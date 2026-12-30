@@ -2725,3 +2725,46 @@ errors.
 左右半差、带符号阶。两口径共用同一误差界。原加密比较虽通过，
 连续模型 1% 加 1e−11 目标仍为 0/32 可确认。总场主要受折射率界
 限制，增量主要受运动界限制。均属未决，不含舍入和模型偏差。
+
+### Through-layer temperature / 层内温差
+
+Run `python -I tests/guided_layer_gap.py` and `python examples/guided_layer_gap.py`.
+`guided_layer_gap.layer_gap` takes the smooth feedback settings. It
+encloses the largest absolute difference between a point and the
+local mean of its optical layer over all x, depths in that layer and
+phases. Rows are lower and upper bounds. `fixed_K` holds the finite
+power series fixed and includes all spatial orders. `feedback_K`
+includes local lateral feedback. The optical model still uses the
+layer mean and distributes the layer absorption uniformly in depth.
+
+In unit cell depth s let D be temperature minus its cell mean.
+Integrating the heat equation gives the jump J in dT/ds from the
+source and cell mean. Accumulate from the insulated surface. Then
+D″=u²D+J with u the complex diffusion wavenumber times cell thickness.
+For left and right derivatives L,R, the two face deviations are
+Rb−La and Ra−Lb with a=(coth u−1/u)/u and b=(csch u−1/u)/u.
+Use series near zero. If F bounds both face magnitudes, the linear
+interpolation remainder is at most (|u²|F+|J|)/(8−|u²|) for |u²|<8.
+Use sampled faces for lower bounds. Add the lateral point tail for
+both mean and point. For feedback propagate the segment-dependent
+absolute source remainder through static diffusion and repeat the
+depth calculation for this majorant. The `source_profile=True` option
+of `smooth_bound` returns equivalent full-area watt bounds per segment
+and layer. As before, rounding is excluded.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8228377173).
+At 128 segments and 4096 modes, the two temperature envelopes fit
+302.79–305.79 K. At fixed source 3/16 layer tests meet 0.01 K and
+10/16 exclude it. With feedback 0/16 meet it, 6/16 exclude it and
+10/16 remain unresolved. In particular the deepest layer deviations
+are in [18.21,38.60] and [18.51,37.78] mK. The uniform DC comparison
+alone gave lower bounds of 12.91 and 13.10 mK for this layer. The
+reconstruction test checks reciprocal sheet responses and a quadratic
+DC solution.
+
+逐层积分热方程取得两端温度导数，再由双曲函数恢复两端相对层均温
+的偏差。层内用二阶插值界，边界采样提供下界，反馈残差按分段正
+静态热核传播并同法求深度界。两频率均在材料温区。0.01 K 目标
+固定源过 3/16、排除 10/16；连续横向反馈过 0/16、排除 6/16、
+未决 10/16。最深层各至少偏离 18.21、18.51 mK。吸收材料仍由
+层均温决定，层内均匀发热，尚未引入局部深度的光热反馈。

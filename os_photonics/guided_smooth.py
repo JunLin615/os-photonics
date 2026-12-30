@@ -50,7 +50,7 @@ def _positive(thermal, length_m, modes, edges, intervals, density):
     return flat, float(high+tail+curvature/(8*intervals**2))
 
 
-def smooth_bound(*, thermal, length_m, frequency_Hz, modes, power_W, edges, pump, incident_W,
+def smooth_bound(*, source_profile=False, thermal, length_m, frequency_Hz, modes, power_W, edges, pump, incident_W,
                  peak_W, bath_K, radius_K, phases, pump_strip, intervals):
     """Test the continuous x model using a finite smooth cosine expansion.
 
@@ -115,4 +115,6 @@ def smooth_bound(*, thermal, length_m, frequency_Hz, modes, power_W, edges, pump
     error = min(accepted)
     power = np.asarray(defects)+extra+error*derivatives
     rms = np.sqrt(widths @ (power**2))
+    if source_profile:
+        info["source_profile_W"] = power
     return dict(info, status="local", error_K=error, rms_W=rms.tolist())
