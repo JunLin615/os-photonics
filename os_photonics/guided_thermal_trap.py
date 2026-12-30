@@ -3,7 +3,7 @@ from .guided_green_bound import green_bound
 from .film_loads import _finite
 
 
-def _surface(thermal, source, frequency_Hz):
+def _surface(thermal, source, frequency_Hz, *, decay=0.):
     """Front temperature rise per incident watt, DC and positive harmonic.
 
     source is a vector of integrated absorbed fractions on equal segments.
@@ -19,9 +19,9 @@ def _surface(thermal, source, frequency_Hz):
     n = len(source)
     remaining = 1-(np.arange(n)+.5)/n
     dc = (rs+rc+rf*remaining) @ source
-    if frequency_Hz == 0:
+    if frequency_Hz == 0 and not decay:
         return float(dc), complex(dc)
-    s = 2j*np.pi*frequency_Hz
+    s = 2j*np.pi*frequency_Hz-decay
     v = np.sqrt(s*rs*cs)
     rear = rc+rs*np.tanh(v)/v
     u = np.sqrt(s*rf*cf)

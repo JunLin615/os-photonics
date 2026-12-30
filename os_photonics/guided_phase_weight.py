@@ -5,15 +5,15 @@ from .guided_thermal_trap import _surface
 from .film_loads import _vector
 
 
-def _majorant(data, source, weight, phases):
+def _majorant(data, source, weight, phases, *, decay=0.):
     """Continuous response to the weighted source, maximized over depth."""
     drive = _drive(data["incident_W"], data["peak_W"], weight)
-    return _profile_bound(data, drive[:, None]*source, phases)
+    return _profile_bound(data, drive[:, None]*source, phases, decay=decay)
 
 
-def _profile_bound(data, watts, phases, *, magnitude=False):
+def _profile_bound(data, watts, phases, *, magnitude=False, decay=0.):
     import numpy as np
-    coeff, error = _response(data["thermal"], watts, data["frequency_Hz"])
+    coeff, error = _response(data["thermal"], watts, data["frequency_Hz"], decay=decay)
     samples = np.fft.irfft(coeff, n=phases, axis=0, norm="forward")
     edge = (abs(samples) if magnitude else samples)+_variation(coeff, phases)
     return (np.maximum(edge[:, 1:], edge[:, :-1])+error).max(axis=1), coeff[:, 0]

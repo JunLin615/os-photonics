@@ -5195,3 +5195,66 @@ actual drive error distributions are enclosed.
 该低端区域再二分两次，三块均排除。合起来覆盖 50% 全域。
 重建边界差小于 1e−15 W，不含舍入保证。分块面积不能解释
 为概率或原三维系数体积比例。
+
+### Shifted thermal response / 移位热响应
+
+[Protocol M](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233582595)
+and [joint check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233617641).
+Run `python -I tests/guided_depth_trap.py`,
+`python -I tests/guided_recovery.py` and
+`python -I examples/guided_weighted_recovery.py`.
+The function guided_recovery.weighted_recovery checks finite
+initial errors around a verified orbit for every allowed fixed
+drive. Initial conditions and boundaries are as in the unweighted
+test. Perturbed and reference histories share the drive. Use
+iterations for the orbit weight and weight_steps for a separate
+positive derivative weight w. Zero weight steps gives unit weight.
+
+For trial decay r, scale temperature error by exp(r t).
+Write τ for memory_s, d for initial_K and h = 1−rτ.
+Require h positive. The unforced shifted heat equation contributes
+at most d/h to the scaled error. This follows from the positive
+unshifted thermal response to the added capacity term r times the
+scaled error. The same argument with zero initial data bounds the
+response to any bounded source on every finite horizon. In particular
+a positive constant source has an increasing bounded response,
+so the shifted impulse kernel is integrable. Equivalently the
+unforced estimate holds for a slightly larger r by strictness.
+
+Evaluate the thermal transfer functions at −r + i j Ω. Bound each
+harmonic magnitude by the shifted zero-frequency response to its
+absolute source, which has a maximum at the insulated front.
+The derivative source times the upper drive times w yields the
+shifted weighted ratio k by the same phase and depth interpolation
+as before. For k below one the uniform scaled film error is at most
+
+    F = d max(w) / (h min(w) (1−k)).
+
+The support has no optical source. Its unshifted response is bounded
+by the larger of d and the film bound, plus at most rτ times the
+support maximum for the shift. Thus F/h suffices there. Each
+independent test needs F strictly below the available film margin.
+Once one rate proves non-exit, every finite-horizon estimate with
+h positive and k below one holds at all times for that same case.
+The joint_rates_per_s list then identifies usable bounds. Take
+the minimum of their respective envelopes times exp(−r t).
+Independent statuses remain unchanged.
+
+At initial error 1 mK the independent tests accept 15/20 rates
+on five verified inputs. At 600 mW, 45%, ±1 mW per coefficient,
+1000/s gives a film prefactor below 0.005663 K, inside the
+0.01049 K available margin. The 5000/s test alone misses that
+margin with 0.01623 K. Its shifted ratio below 0.899 makes it
+usable jointly, giving 16/20 total. The 10000/s shifted ratio
+exceeds one there. Nominal 50% is excluded and the 45% box with
+±5 mW has no uniform inclusion. Neither receives a recovery claim.
+The 120 mW holdout accepts all four rates. Matrix exponentials
+check the shifted harmonic kernel and a homogeneous slab checks
+the memory condition. No rounding or mechanical response included.
+
+扰动与参照使用同一固定驱动。以指数移位的热核和正相位权
+限制初温误差，膜与支承分别输出前因子。五组已确认物理解、
+初误差 1 mK，独立判据过 15/20。600 mW、45%、三系数各
+±1 mW 时，1000/s 可独立保证留在盒内，5000/s 单项因余量不足
+仍未决；前者已保证不越界后，可同时取后者的衰减界。联合共
+16/20。未计舍入，也不包含力学响应。

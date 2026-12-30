@@ -14,7 +14,12 @@ def check():
     f = data["frequency_Hz"]
     source = np.array([.01, .03, .06, .02])
     dc, harmonic, a, b = _profile(thermal, source, f)
-    for s, expected, error in [(0., dc, a), (2j*np.pi*f, harmonic, b)]:
+    cases = [(0., dc, a), (2j*np.pi*f, harmonic, b)]
+    for shift in (100., 1000., 5000., 10000.):
+        for frequency in (0., f):
+            _, shifted, _, radius = _profile(thermal, source, frequency, decay=shift)
+            cases.append((2j*np.pi*frequency-shift, shifted, radius))
+    for s, expected, error in cases:
         matrix = np.eye(3)
         edges = [matrix[0]]
         for q in source:
