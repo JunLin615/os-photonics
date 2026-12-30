@@ -405,6 +405,10 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [multiport](docs/multiport.md) · infer modal matrices / 多通道散射拟合
 - [network](docs/network.md) · interpolate complex two-ports / 复双端口插值
 
+[Prism gap optimization](docs/prism.md) connects a slab mode to
+a lossy coating and checks withheld directions. 棱镜耦合示例区分波导
+相位匹配角与考虑间隙误差后的最优吸收。
+
 ### Thermal interfaces / 热学接口
 
 - [thermalloop](docs/thermalloop.md) · Thermo-optical branch stability / 光热平衡分支稳定性

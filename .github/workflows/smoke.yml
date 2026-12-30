@@ -41,6 +41,7 @@ jobs:
           python "$GITHUB_WORKSPACE/examples/spectral_validation.py"
           python "$GITHUB_WORKSPACE/benchmarks/grating_comparison.py"
           python "$GITHUB_WORKSPACE/benchmarks/grating_pulse.py"
+          python "$GITHUB_WORKSPACE/examples/prism.py"
           python "$GITHUB_WORKSPACE/examples/wedge_pixels.py"
           python "$GITHUB_WORKSPACE/examples/site_aperture.py"
           python "$GITHUB_WORKSPACE/examples/instrument_band.py"
