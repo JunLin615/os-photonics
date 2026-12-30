@@ -56,30 +56,60 @@ def patch_fringe(*, full_opd_m, retained_opd_m, wavelength_nm, bias_turns,
     phase bias in cycles is common to both experiments. The gain scales
     all pump-induced OPDs, never the probe power or the bias.
     """
-    if (not all(map(_finite, (full_opd_m, retained_opd_m, wavelength_nm, bias_turns)))
+    if not all(map(_finite, (full_opd_m, retained_opd_m))):
+        raise ValueError("need finite differential OPDs")
+    f, r = Q(full_opd_m), Q(retained_opd_m)
+    return _bound(dict(full=(f, f), retained=(r, r), sum=(f+r, f+r), omitted=(f-r, f-r)),
+                  wavelength_nm, bias_turns, pump_gain, subdivisions)
+
+
+def patch_fringe_box(*, source, footprint, retained, flux_W_m2, traction_Pa, sensitivity,
+                     wavelength_nm, bias_turns, pump_gain, subdivisions=1):
+    """Propagate a shared linear differential OPD calibration through both ports."""
+    from .patch_observable import _responses
+
+    if sensitivity["unit"] != "m":
+        raise ValueError("sensitivity must report differential OPD in m")
+    readout, bounds = _responses(source=source, footprint=footprint, retained=retained,
+                                 flux_W_m2=flux_W_m2, traction_Pa=traction_Pa,
+                                 sensitivity=sensitivity, include_sum=True)
+    fringe = _bound(bounds, wavelength_nm, bias_turns, pump_gain, subdivisions)
+    if fringe is None:
+        return dict(status="unresolved", readout=readout, fringe=None)
+    return dict(status="computed", readout=readout, fringe=fringe,
+                opd_intervals_m={k: _interval(*v) for k, v in bounds.items()})
+
+
+def _bound(bounds, wavelength_nm, bias_turns, pump_gain, subdivisions):
+    if (not all(map(_finite, (wavelength_nm, bias_turns)))
             or wavelength_nm <= 0 or not _vector(pump_gain, 2)
             or not 0 <= pump_gain[0] <= pump_gain[1]
             or type(subdivisions) is not int or subdivisions < 1):
         raise ValueError("need finite OPDs and bias, positive wavelength, ordered nonnegative "
                          "gain limits and positive integer subdivisions")
+    if bounds["full"] is None:
+        return None
     a, b = map(Q, pump_gain)
     scale = Q(10**9)/Q(wavelength_nm)
-    f, r = Q(full_opd_m)*scale, Q(retained_opd_m)*scale
     bias = Q(bias_turns)
 
-    def port(rate):
-        l, h = _sine(bias+a*rate, bias+b*rate)
+    def sine(key, offset, x, y):
+        values = [offset+g*d*scale for d in bounds[key] for g in (x, y)]
+        return _sine(min(values), max(values))
+
+    def port(key):
+        l, h = sine(key, bias, a, b)
         return (0 if l <= 0 <= h else min(l*l, h*h), max(l*l, h*h))
 
-    full, retained = port(f), port(r)
+    full, retained = port("full"), port("retained")
     lower, upper = full[0]-retained[1], full[1]-retained[0]
     lo, hi = 1, -1
     step = (b-a)/subdivisions
     for i in range(subdivisions):
         x, y = a+i*step, a+(i+1)*step
         # sin² A - sin² B = sin(A+B) sin(A-B)
-        sums = _sine(2*bias+x*(f+r), 2*bias+y*(f+r))
-        gaps = _sine(x*(f-r), y*(f-r))
+        sums = sine("sum", 2*bias, x, y)
+        gaps = sine("omitted", 0, x, y)
         products = [u*v for u in sums for v in gaps]
         lo, hi = min(lo, *products), max(hi, *products)
     return dict(full_fraction=_interval(*full), retained_fraction=_interval(*retained),

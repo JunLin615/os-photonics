@@ -57,7 +57,7 @@ def _readout(matrix, areas, loads, coefficients, errors):
     result = dict(area_m2=float(area), missing_sensitivity_m2=float(unknown),
                   power_W=integrated[0], force_N=integrated[1:])
     if unknown:
-        return dict(result, status="unresolved", value=None)
+        return dict(result, status="unresolved", value=None), None
     components = [0]*4
     bound = 0
     nodal = defaultdict(int)
@@ -71,16 +71,23 @@ def _readout(matrix, areas, loads, coefficients, errors):
     value = sum(components)
     result.update(status="computed", heat=float(components[0]), force_xyz=list(map(float, components[1:])),
                   value=float(value), absolute_contribution_bound=_upper(bound))
+    radius = 0
     if errors is not None:
         # A coefficient is shared over all incident elements at its node.
         radius = sum(abs(v)*errors[n][d] for (n, d), v in nodal.items())
         result.update(coefficient_radius=_upper(radius),
                       interval=[-_upper(radius-value), _upper(value+radius)])
-    return result
+    return result, (value-radius, value+radius)
 
 
 def patch_observable(*, source, footprint, retained, flux_W_m2, traction_Pa, sensitivity):
     """Integrate a scalar load response on the full, retained and omitted regions."""
+    return _responses(source=source, footprint=footprint, retained=retained,
+                      flux_W_m2=flux_W_m2, traction_Pa=traction_Pa,
+                      sensitivity=sensitivity, include_sum=False)[0]
+
+
+def _responses(*, source, footprint, retained, flux_W_m2, traction_Pa, sensitivity, include_sum):
     src, z = _surface(footprint, "footprint")
     mask, zm = _surface(retained, "retained")
     sensor, zs = _surface(sensitivity, "sensitivity")
@@ -108,7 +115,14 @@ def patch_observable(*, source, footprint, retained, flux_W_m2, traction_Pa, sen
         errors = rows(count, errors["heat_per_W"], errors["force_per_N"], True)
     areas = _areas(src, mask)
     matrices = _matrix(src, sensor, mask)
-    domains = {key: _readout(matrix, size, loads, coeff, errors)
-               for key, matrix, size in zip(("full", "retained", "omitted"), matrices, areas)}
-    return dict(source=source, sensitivity_source=sensitivity["source"], unit=sensitivity["unit"],
-                **domains)
+    names = ("full", "retained", "omitted")
+    domains, bounds = {}, {}
+    for key, matrix, size in zip(names, matrices, areas):
+        domains[key], bounds[key] = _readout(matrix, size, loads, coeff, errors)
+    if include_sum and bounds["full"] is not None:
+        # Add incident loads before taking absolute values in the box norm.
+        def combine(full, kept, _):
+            return {key: value+kept.get(key, 0) for key, value in full.items()}
+        _, bounds["sum"] = _readout(combine(*matrices), combine(*areas), loads, coeff, errors)
+    return dict(source=source, sensitivity_source=sensitivity["source"],
+                unit=sensitivity["unit"], **domains), bounds
