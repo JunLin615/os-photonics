@@ -71,6 +71,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
     (device.task===undefined||device.task==='voxeliter')))
     throw Error('Expected a finite angular pupil, labeled power and undriven voxeliter device')
   const lambda=w/n,k=tau/lambda
+  let table
   function pupilField({na,inner_na=0,basis,charge,focus_nm},full){
     if(!(positive(na)&&na<=n&&Number.isFinite(inner_na)&&inner_na>=0&&inner_na<na&&validBasis(basis)&&
       Number.isInteger(charge)&&2*Math.abs(charge)+4<azimuth&&
@@ -124,15 +125,22 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
       const {side,na:outer,inner_na:inner=0}=detector??{}
       if(!(['forward','backward'].includes(side)&&Number.isFinite(outer)&&
         Number.isFinite(inner)&&inner>=0&&inner<outer&&outer<=n&&
-        Object.keys(detector).every(x=>['side','na','inner_na','coating'].includes(x))))
+        Object.keys(detector).every(x=>['side','na','inner_na','coating','power_table'].includes(x))))
         throw Error('Invalid angular detector')
       const a=Math.sqrt(1-(outer/n)**2),b=Math.sqrt(1-(inner/n)**2)
       if(!(b-a>1e-12))throw Error('Unresolved detector width')
-      if(side==='backward')zone(-b,-a,'back',detected)
-      else{
-        zone(a,Math.min(b,cos),'outer',detected)
-        zone(Math.max(a,cos),Math.min(b,top),'cone',detected)
-        zone(Math.max(a,top),b,'central',detected)
+      if(detector.power_table!==undefined)table=require('./angularPower.cjs')(detector,n,w)
+      const cuts=[a,...(table?.cuts??[]),b].sort((x,y)=>x-y)
+      if(cuts.length*radial*azimuth>100000)throw Error('Reduce detector samples')
+      for(let j=1;j<cuts.length;j++){
+        const l=cuts[j-1],h=cuts[j]
+        if(!(h-l>1e-12))throw Error('Unresolved detector ring width')
+        if(side==='backward')zone(-h,-l,'back',detected)
+        else{
+          zone(l,Math.min(h,cos),'outer',detected)
+          zone(Math.max(l,cos),Math.min(h,top),'cone',detected)
+          zone(Math.max(l,top),h,'central',detected)
+        }
       }
       for(const p of detected)for(const v of p.A)for(let j=0;j<2;j++)v[j]/=Math.sqrt(incident_norm)
     }
@@ -247,6 +255,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
         addStokes(S,h.map((v,j)=>sign*x*v-y*g[j]),h.map((v,j)=>y*v+sign*x*g[j]),p)
       }
       rotate(collimated,a,b)
+      if(table)table.add(Math.abs(u[2]),x,y,a,b,p)
       if(stack){
         const mu=Math.abs(u[2])
         if(!cache.has(mu)){
@@ -267,6 +276,7 @@ function voxfocus({device,source,power_W,focus_nm=[0,0,0],na,inner_na=0,
         throw Error('Unresolved detector coating')
       d.filtered=filtered
     }
+    if(table)d.power_only=table.result()
     result.detector={...d,local_stokes_W:local,collimated_stokes_W:collimated}
   }
   if(matched){

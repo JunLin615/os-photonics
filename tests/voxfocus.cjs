@@ -144,3 +144,28 @@ for(const charge of [0,2,-2]){
   if(!(broad.filtered.absorbed_W>0))throw Error('missing detector heat')
   close(broad.filtered.balance_error_W,0,1e-16)
 }
+
+{
+  const t={source:'synthetic',kind:'synthetic',incident_n:1,wavelength_nm:532,
+    interpolation:'linear',rows:[[0,1,1],[45,1,1],[90,1,1]],analyzer:[0,0,1]}
+  const get=(charge,power_table)=>solve({...input,charge,basis:'x',radial:12,
+    detector:{side:'backward',na:1,power_table}}).detector
+  for(const [charge,table,low,high] of [[0,t,.5,.5],[2,t,.125,.875],
+    [0,{...t,analyzer:[1,0,0]},9/16,15/16]]){
+    const d=get(charge,table)
+    close(d.power_only.transmitted_W/d.power_W,1,1e-13)
+    close(d.power_only.analyzed_W[0]/d.power_W,low,1e-13)
+    close(d.power_only.analyzed_W[1]/d.power_W,high,1e-13)
+  }
+  // Axial dipole with Tp(theta)=theta/(pi/2), Ts=0. Integrate
+  // theta sin^3(theta) over a hemisphere independently.
+  const d=solve({...input,basis:'radial',radial:14,detector:{side:'backward',na:1,
+    power_table:{...t,rows:[[0,0,0],[90,1,0]]}}}).detector
+  close(d.power_only.transmitted_W/d.power_W,7/(3*Math.PI),1e-13)
+  for(const change of [{wavelength_nm:550},{rows:[[1,1,1],[90,1,1]]},
+    {rows:[[0,1,1],[89,1,1]]},{rows:[[0,1,1],[90,2,1]]},{analyzer:[0,0,0]}]){
+    let rejected=false
+    try{get(0,{...t,...change})}catch{rejected=true}
+    if(!rejected)throw Error('incomplete power data')
+  }
+}
