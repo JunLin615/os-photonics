@@ -17,6 +17,7 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "slit_reference": ("calibrate","radialsphere",_reference_example()),
         "slit_monitor": ("solve","radialsphere",_monitor_example(force["study"])),
         "slit_counts": ("infer","radialsphere",_counts_example(force["study"])),
         "slit_direction": ("interval","radialsphere",_direction_example(force["study"])),
@@ -227,3 +228,13 @@ def _monitor_example(study):
                    simultaneous=True,common_beam_ratio=True,stable_detectors=True,
                    unsaturated=True,poisson=True)
     return dict(monitor=monitor,receiver=q,alpha=.05)
+
+
+def _reference_example():
+    def frame(counts):
+        return dict(reference=2,events_per_unit=10**11,counts=counts,saturated=False)
+    return dict(source="synthetic coherent pilot",alpha=.05/6,
+                left=frame([[443783911229, 55869327184], [256021840175, 229189033218], [60525342652, 409647673756], [248288694371, 236328146829]]),
+                right=frame([[473614379765, 46399532911], [270444684748, 233939973051], [50266772659, 437181870576], [253433901029, 249640709695]]),
+                slope=[-.25,.25],phase_rad=[-.1,.1],uniform_pilot=True,linear_profile=True,
+                stationary=True,independent_poisson=True,shared_reference=True)
