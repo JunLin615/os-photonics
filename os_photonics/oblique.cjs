@@ -71,6 +71,25 @@ function tensor({axis,n_o,n_e,principal_axes:A,principal_n:N,bias_axis:b,n_plus,
   return matrix(3,3,(i,j)=>add(i===j?ordinary:Z,scale(delta,a[i]*a[j])));
 }
 
+// Build the absorptive eigenchannels before rotating the tensor.
+// A tiny extinction can disappear in an off-diagonal gyrotropic entry.
+function channels(layer,w) {
+  const index=require('./materials.cjs').indexAt
+  const real=a=>a.map(x=>[x,0])
+  const channel=(n,u)=>({weight:epsilon(index(n,w))[1],u})
+  if(layer.principal_axes)
+    return layer.principal_axes.map((u,j)=>channel(layer.principal_n[j],real(u)))
+  const axis=layer.bias_axis??layer.axis
+  const unit=v=>v.map(x=>x/Math.hypot(...v))
+  const cross=(u,v)=>u.map((_,j)=>u[(j+1)%3]*v[(j+2)%3]-u[(j+2)%3]*v[(j+1)%3])
+  const a=unit(axis),u=unit(cross(a,Math.abs(a[0])<.8?[1,0,0]:[0,1,0])),v=cross(a,u)
+  if(!layer.bias_axis)return [channel(layer.n_o,real(u)),channel(layer.n_o,real(v)),
+                              channel(layer.n_e,real(a))]
+  const circular=sign=>u.map((x,j)=>scale([x,sign*v[j]],Math.SQRT1_2))
+  return [channel(layer.n_plus,circular(1)),channel(layer.n_minus,circular(-1)),
+          channel(layer.n_parallel,real(a))]
+}
+
 function generator(layer,s,w) {
   const d=layer.thickness_nm
   if (!Number.isFinite(d) || d<0) throw Error('invalid thickness_nm');
@@ -220,7 +239,7 @@ function profile({source,jones,intervals:N=16,fields=false},{layers,w,incident,s
   const power=v=>v.reduce((s,[z],i)=>s+abs(z)**2*incident[i][i][0],0)
   const R=power(mul(rho[0],f))
   let top=0
-  const rows=states.map(({G,e,ez},i)=>{
+  const rows=states.map(({G,ez},i)=>{
     const d=layers[i].thickness_nm
     const step=scattering(map(G,z=>scale(z,1/N)),incident,{...diagnostics,layer_doublings:[]})
     const load=[],forward=[]
@@ -229,20 +248,21 @@ function profile({source,jones,intervals:N=16,fields=false},{layers,w,incident,s
       forward[j]=mul(feedback(step.rb,load[j+1],diagnostics),step.t)
       load[j]=sum(step.r,mul(step.tb,mul(load[j+1],forward[j])))
     }
-    // Absorptive Hermitian part, including circular dichroism.
-    const loss=fields?matrix(3,3,(i,j)=>[
-      (e[i][j][1]+e[j][i][1])/2,(e[j][i][0]-e[i][j][0])/2]):null
+    const modes=channels(layers[i],w)
     const planes=array(N+1,j=>{
       if(j) f=mul(forward[j-1],f)
       const b=mul(load[j],f),xy=sum(f,b),g=mul(incident,minus(f,b))
       const E=[...xy,...mul([ez],[...xy,...g])]
-      const D=mul(e,E)
       let q=0
-      for(let k=0;k<3;k++) {
-        const [x,y]=E[k][0],[a,b]=D[k][0]
-        q+=x*b-y*a
+      const loss_field=[Z,Z,Z],loss_channels=[]
+      for(const {weight,u} of modes) {
+        const amp=u.reduce((s,[a,b],k)=>add(s,times([a,-b],E[k][0])),Z)
+        q+=weight*abs(amp)**2
+        if(fields)loss_channels.push(scale(amp,Math.sqrt(weight)))
+        if(fields)for(let k=0;k<3;k++)
+          loss_field[k]=add(loss_field[k],scale(times(u[k],amp),weight))
       }
-      const field=fields?{E:E.flat(),loss_field:mul(loss,E).flat()}:{}
+      const field=fields?{E:E.flat(),loss_field,loss_channels}:{}
       return {...field,z_nm:top+j*d/N,net:power(f)-power(b),absorption_per_nm:2*Math.PI*q/w}
     })
     top+=d
