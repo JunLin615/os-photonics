@@ -20,11 +20,17 @@ def _rows(channel):
         return y-e, y+e
 
     for k, (y, e) in enumerate(zip(values, errors)):
-        yield k, False, bounds(y, e)
+        yield AXES[k], False, bounds(y, e)
     by_step = {}
     for k, y, e in channel["observations"]:
-        if type(k) is not int or k not in range(4):
-            raise ValueError("use steps 0 to 3")
+        if type(k) is int and k in range(4):
+            k = AXES[k]
+        elif isinstance(k, (list, tuple)) and len(k) == 2:
+            k = tuple(_number(v) for v in k)
+            if k[0]**2+k[1]**2 > 1:
+                raise ValueError("mean phasor outside the unit disk")
+        else:
+            raise ValueError("use steps 0 to 3 or a mean phasor pair")
         lo, hi = bounds(y, e)
         if k in by_step:
             a, b = by_step[k]
@@ -37,7 +43,9 @@ def _rows(channel):
 def _cofactors(rows, turn):
     # A row is (1, cos(angle), sin(angle)). Its signed three-row minors
     # annihilate the four model values.
-    points = [AXES[(k+turn*rotating) % 4] for k, rotating, _ in rows]
+    u, v = AXES[turn]
+    points = [(u*x-v*y, v*x+u*y) if rotating else (x, y)
+              for (x, y), rotating, _ in rows]
     for i in range(4):
         (a, b), (c, d), (e, f) = points[:i]+points[i+1:]
         yield (-1)**i*((c-a)*(f-b)-(e-a)*(d-b))
@@ -52,6 +60,8 @@ def _groups(channel):
         # Every cofactor is affine in (cos phi, sin phi). A cross
         # product of two rotating vectors cancels the common rotation.
         columns = list(zip(*(_cofactors(subset, t) for t in (0, 1, 2))))
+        divisor = lcm(*(value.denominator for column in columns for value in column))
+        columns = [tuple(int(divisor*v) for v in col) for col in columns]
         alternatives = set()
         bounds = [pair for _, _, pair in subset]
         scale = lcm(*(z.denominator for pair in bounds for z in pair))
@@ -64,7 +74,7 @@ def _groups(channel):
 
 
 def solve(*, source, channels, depth, max_boxes=4096):
-    """One independent unknown harmonic triple per channel at exact quarter steps."""
+    """One independent unknown harmonic triple per channel with known phase averages."""
     if (not isinstance(source, str) or not source.strip() or not channels
             or type(depth) is not int or depth < 0 or type(max_boxes) is not int or max_boxes < 1
             or len({r["quantity"] for r in channels}) != len(channels)):
