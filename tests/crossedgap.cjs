@@ -264,3 +264,32 @@ same(offEmpty.evanescent.S,offEmpty.S)
     })
   })
 }
+
+// A uniform front layer leaves only one translated pattern. Coherent
+// input orders 0,+1 give a known fringe exp(+i G dx), including when
+// the rear center crosses a cell boundary. Integrate its moments exactly.
+{
+  const channel=m=>({side:'front',m,n:0,polarization:'s',power_W:.0005})
+  const select={metric:'pair_power',tolerance:1,
+    outputs:[{side:'rear',m:0,n:0,polarization:'s'}],
+    pair:{inputs:[channel(0),channel(1)],coherence:[0,.6],radius:.4},
+    drift:{half_span_nm:[90,0],atol_W:1e-9}}
+  const y=solve({...input,incident:[],device:{...device,period_nm:700,period_y_nm:400,
+    layers:[{indices:[[1]],thickness_nm:70},{...device.layers[1],shift_x_nm:335}]},select})
+  const {pair,drift}=y.selection
+  const {base,fringe:[a,b]}=pair.reference
+  const u=2*Math.PI*90/700,sinc=x=>Math.sin(x)/x
+  const c=-.6*b,d=-.6*a
+  check(Math.hypot(a,b)>.05,'resolved phase contrast')
+  for (const point of drift.points) {
+    const t=u*point.t
+    near(point.fringe[0],a*Math.cos(t)-b*Math.sin(t))
+    near(point.fringe[1],a*Math.sin(t)+b*Math.cos(t))
+  }
+  near(drift.mean.nominal_W,.001*(base+c*sinc(u)),1e-12)
+  const variance=c*c*((1+sinc(2*u))/2-sinc(u)**2)+d*d*(1-sinc(2*u))/2
+  near(drift.std_W,.001*Math.sqrt(variance),2e-12)
+  near(drift.physical.worst_W,.001*(Math.abs(c)+.4*Math.hypot(a,b))*(1-sinc(u)),1e-12)
+  check(drift.std_change_W>1e-9 && drift.quadrature_status==='unresolved' &&
+    drift.frozen_status==='unresolved','quadrature uncertainty blocks approval')
+}
