@@ -143,6 +143,32 @@ still constrain the x center below 0.000054 mm. Yet at zero offset and
 10.829 mW. The centered 0.50 mm case gives 9.417 mW. Tight position
 calibration alone cannot establish that the part meets 10 mW.
 
+### Independent width measurement
+
+Keep the split sensor and variable radii above. Add a separate slit
+reference to gaussian:
+
+```json
+{"axis":"x","source":"synthetic aperture","edges_mm":[-0.25,0.25],"incident_fraction":[0.68268,0.6827],"simultaneous":true,"saturated":false}
+```
+
+The given axis is the restricted coordinate. The slit covers the full
+beam in the orthogonal direction. Supply an absolute interval for power
+inside the slit divided by the simultaneous incident reference power
+over the full beam, including differential calibration. Map the slit
+edges to the coating plane before use. The slit must contain the entire
+retained center range. Under that condition both half integrals decrease
+as the radius grows. Invert their total using the extreme center positions.
+The output width_readout is an outer interval. Correlations with center
+are discarded and feasibility of a particular joint pair is not implied.
+
+The reference fraction 0.68268–0.68270 retains roughly
+0.499989–0.500010 mm. It excludes the 0.54 mm counterexample and
+restores the 10 mW reflected bound for the synthetic strip.
+This conclusion assumes a separable Gaussian and the supplied geometry,
+thickness slope and power. A saturated or inconsistent slit cannot
+supply this calibration.
+
 ### Absorbing layers / 分层吸收
 
 Use `footprint.method="taylor"` with transparent, propagating exterior

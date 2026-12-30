@@ -74,6 +74,33 @@ function register(sensor,prior,w) {
   return allowed
 }
 
+// A reference slit extending through the beam in the orthogonal
+// coordinate. With the center inside, its fraction decreases with w.
+function measureWidth(sensor,centers,width){
+  const {source,edges_mm,incident_fraction:q,simultaneous,saturated}=sensor
+  if(!(typeof source==='string'&&source.trim()&&simultaneous===true&&saturated===false&&
+       interval(q)&&q[0]>0&&q[1]<=1&&interval(edges_mm)&&edges_mm[0]<edges_mm[1]&&
+       edges_mm[0]<=centers[0]&&centers[1]<=edges_mm[1]))
+    throw Error('Require unsaturated calibrated reference slit spanning the center interval')
+  const prior=Array.isArray(width)?width:[width,width]
+  function end(low){
+    let [l,h]=prior
+    const ruled=w=>{
+      const bounds=mass(...edges_mm,centers,w)
+      return low?bounds[0]>q[1]:bounds[1]<q[0]
+    }
+    if(ruled(low?h:l))throw Error('Incompatible slit fraction and radius')
+    if(!ruled(low?l:h))return low?l:h
+    for(let i=0;i<56;i++){
+      const m=l/2+h/2
+      if(ruled(m)===low)l=m
+      else h=m
+    }
+    return low?l:h
+  }
+  return {source,axis:sensor.axis,prior_mm:prior,radius_mm:[end(true),end(false)]}
+}
+
 module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
   check(g&&interval(g.center_x_mm)&&interval(g.center_y_mm)&&
     Array.isArray(g.radius_mm)&&g.radius_mm.length===2&&
@@ -86,6 +113,15 @@ module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
     const center=register(sensor,g[key],g.radius_mm[sensor.axis==='x'?0:1])
     registration={source:sensor.source,axis:sensor.axis,prior_mm:g[key],center_mm:center}
     g={...g,[key]:center}
+  }
+  let width_readout
+  if(g.slit_sensor!==undefined){
+    const sensor=g.slit_sensor
+    if(!['x','y'].includes(sensor?.axis))throw Error('Expected x or y slit coordinate')
+    const radius_mm=g.radius_mm.slice(),i=sensor.axis==='x'?0:1
+    width_readout=measureWidth(sensor,g['center_'+sensor.axis+'_mm'],radius_mm[i])
+    if(Array.isArray(radius_mm[i]))radius_mm[i]=width_readout.radius_mm
+    g={...g,radius_mm}
   }
   const {center_x_mm:cx,center_y_mm:cy,radius_mm:[wx,wy],power_W:P}=g
   const spans=(grid,c,w)=>grid.slice(1).map((b,i)=>mass(grid[i],b,c,w))
@@ -113,7 +149,7 @@ module.exports=function beam({x_mm:x,y_mm:y,gaussian:g,layer_span:span},X,Y) {
         const [c,d]=others.length?others.reduce(([x,y],h)=>[x+sums[h][0],y+sums[h][1]],[0,0]):[0,1]
         return watts(Math.max(a,lo-d)-1e-11,Math.min(b,hi-c,hi)+1e-11)
       }
-      return {...(registration?{registration}:{}),...(loads?loads.result():{}),power_W:P,intercepted_W:watts(lo,hi),outside_W:watts(1-hi,1-lo),
+      return {...(width_readout?{width_readout}:{}),...(registration?{registration}:{}),...(loads?loads.result():{}),power_W:P,intercepted_W:watts(lo,hi),outside_W:watts(1-hi,1-lo),
         reflected_W:channel(0),transmitted_W:channel(1),absorbed_W:channel(4),
         ...(span?{selected_absorbed_W:channel(5)}:{}),on_passing_area_W:channel(2)}
     }
