@@ -221,13 +221,27 @@ def constrain(model, request):
         return (p*A[i][i].real+q*A[j][j].real,z.real,-z.imag)
 
     response = {name:affine(A) for name,A in H.items()}
+    # Combine detector responses before imposing measurements or taking
+    # extrema. All channels share a single unknown complex correlation.
+    combinations = request.get("readouts",{})
+    if not isinstance(combinations,dict) or len(combinations)>32:
+        raise ValueError("expected named linear readouts")
+    for name,weights in combinations.items():
+        if (not name or name in H or not isinstance(weights,dict) or not weights
+                or any(k not in H or type(w) not in (int,float)
+                       or not isfinite(w) or abs(w)>1 for k,w in weights.items())):
+            raise ValueError("use distinct readout names and signed channel fractions")
+        response[name] = tuple(sum(w*response[k][r] for k,w in weights.items())
+                               for r in range(3))
     cuts = []
     impossible = False
     for reading in readings:
         if reading.get("saturated") is not False:
             return dict(status="unresolved",reason="unknown or clipped response")
         l,h = reading["range_W"]
-        if not (0 <= l <= h and isfinite(h)):
+        name = reading["channel"]
+        if not (name in response and isfinite(l) and l <= h and isfinite(h)
+                and (name in combinations or l >= 0)):
             raise ValueError("expected hard power interval")
         base,x,y = response[reading["channel"]]
         length = abs(complex(x,y))
