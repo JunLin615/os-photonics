@@ -323,3 +323,31 @@ the physical origin of the chosen rates.
 例如 532 nm 零发热和 533 nm 至少 10 µW（各入射 100 µW），即使
 两组比例每 nm 都允许改变 0.03，仍不可能同时满足。只从两端单独
 外推到 580 nm 会漏掉这个矛盾。
+
+### Same-line polarization controls / 同波长异偏振量热
+
+Each reading can override `jones` with a unit complex [p,s] vector at
+fixed incidence. The target keeps the case-level vector. This assumes
+that the two fractions depend on group and wavelength alone. Field
+coupling is recomputed for every input polarization. Preserve relative
+phase when specifying a coherent mixture.
+
+```python
+from os_photonics.oscillator_heat import bound
+from pathlib import Path
+import json
+case = json.loads(Path("examples/oscillator_heat.json").read_text())
+def reading(state, uW):
+    return dict(case["target"], jones=state, saturated=False,
+                heat_W=[(uW-.1)*1e-6, (uW+.1)*1e-6])
+s = reading([[0,0],[1,0]], 3.967618893)
+mix = reading([[.8,0],[.6,0]], 5.369557114)
+for rows in ([s,s],[s,mix]):
+    print(bound(dict(case, readings=rows))["heat_W"])
+```
+
+合成 580 nm、35°、每次 100 µW。目标为未参与约束的 p 偏振。
+重复 s 偏振观测不能确认目标发热 ≤6 µW。改用 s 和同相
+[0.8,0.6] 两个输入时得到 5.522–5.944 µW。全部同波长，
+因此结果不依赖波长斜率上界。把混合态错记为 s 会得到不相容报告。
+输入态本身的标定误差尚未包含在内。
