@@ -1729,3 +1729,57 @@ The risk interpretation assumes a correct model.
 覆盖原真值，±0.1 与 ±0.5 全漏。−0.1 跨零，−0.5 全域法给出
 −64.69 至 −57.33 µW，加权法给出 −64.11 至 −57.90 µW，均与
 实际合成残差 +12.81 µW 反号。失配时原风险预算失效。没有实测。
+
+### Calibrating smooth errors / 平滑失配标定
+
+```sh
+python benchmarks/pupil_channel_smooth.py --export | python -m os_photonics.pupil_channel_smooth
+python benchmarks/pupil_channel_smooth.py
+```
+
+Use the line format above without cubic. Give at least two fit points
+spanning [−1,1] and one distinct interior holdout per state, plus a
+tail fit. curvature is a common upper bound M on the absolute second
+derivative of **actual minus designed contrast** per unit x², independently
+justified across the core. Null leaves the result unresolved. Supply
+knots spanning [−1,1] and powers as two rows of normalized hat masses
+(including tail in the normalization, excluding it from the rows).
+Use rational strings where needed for exact agreement with model
+moments. Confirm the same reference spectra and pointwise modulation
+limit maximum as for the optical residual bound. Counts use the
+preceding assumptions and a family risk divided among all frames.
+
+The chord through adjacent error intervals at u,v has pointwise
+remainder at most M(x−u)(v−x)/2. Check consecutive triples and
+the held points for conflicts. Integrate fitted chords against the
+nominal density by exact piecewise Simpson quadrature. Add M times
+the largest squared spacing divided by eight times core mass.
+For modulation, add maximum times this same remainder and the
+integrated absolute endpoint envelope multiplied by maximum. Include
+the fixed tail's own contrast interval. Only for outer_only pass
+contrast_error to pupil_moment_channel.solve using the same model.
+A pair [L,U] subtracts [L,U] from observed contrast. Scalar radii
+still mean [−r,r]. Add calibration and science risks. Count inversion
+remains numerical. Passing local checks cannot establish joint
+consistency, smoothness or physical feasibility.
+
+[Registered synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229419291)
+uses M=1.25 from the entire blind family, 10 ppm gain allowance, 10¹²
+per science frame, a in {0,−0.1,−0.5,0.5}. Exact contrast shifts
+and nominal power were enclosed in 24/24 cases. At 10⁸ per reference
+every interval crossed zero. At 10¹² per reference, 16 panels failed
+all four, 128 and 256 passed all four each. For −0.5 with 128 panels
+the interval is +2.68 to +22.95 µW. More panels cost more photons.
+With the false M=0 assumption, only 10/18 nonzero cases raised conflicts.
+
+沿用独立线计数格式，去掉 cubic。每态拟合线覆盖两端，另留一个内点，
+尾光单独标定。curvature 是实际与设计对比度之差对 x 的二阶导绝对值上界，
+必须另证。knots 覆盖 [−1,1]，powers 两行给出按含尾总功率归一的核心
+帽函数质量，需与模型名义矩严格相符。逐段积分有符号误差，另计插值余项、
+光源调制和尾光。只有 outer_only 时才将 contrast_error 区间传给同模型的
+科学读出，从观测值减去该区间。标定和科学风险相加。
+
+合成盲族给定 M=1.25 后，24 项均覆盖精确偏差和名义功率。每线 10⁸ 全跨零。
+每线 10¹² 时，16 格 0/4，128 和 256 格各 4/4 判正且宽度低于 0.1 mW。
+加线增加总计数。误设 M=0 仅发现 10/18 失配，不能由局部检查推出曲率界、
+联合可行性或真实仪器能力。

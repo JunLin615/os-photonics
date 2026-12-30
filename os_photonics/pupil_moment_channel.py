@@ -49,9 +49,14 @@ def solve(*,model,source,kind,frames,risk,gain,contrast_error,independent_respon
                                     simultaneous,independent_poisson,unsaturated)):
         return dict(result,status="unresolved")
     g,h = _interval(gain)
-    error = _number(contrast_error)
-    if g<=0 or error<0:
-        raise ValueError("need positive gain bounds and a nonnegative contrast allowance")
+    # Error is actual minus designed contrast. Retain scalar radii.
+    if isinstance(contrast_error,(list,tuple)):
+        lower,upper = _interval(contrast_error)
+    else:
+        upper = _number(contrast_error)
+        lower = -upper
+    if g<=0 or lower>upper:
+        raise ValueError("need positive gain bounds and a signed interval or nonnegative contrast radius")
     summary,net = _pooled(frames,risk,g,h)
     result.update(summary)
     if not net:
@@ -59,7 +64,7 @@ def solve(*,model,source,kind,frames,risk,gain,contrast_error,independent_respon
     a,b = net
     moments = list(map(_value,model["moments"]))
     core = moments[0]+moments[len(moments)//2]
-    l,r = max(-core,a-error),min(core,b+error)
+    l,r = max(-core,a-upper),min(core,b-lower)
     if l>r:
         return dict(result,status="contrast_mismatch")
     scale = F(plan["scale_W"])
