@@ -568,3 +568,23 @@ At relative radii 1e−8 and 1e−6 all 36 predictions keep their sign,
 including 16 that disagree with the radial reference. At 1e−4,
 29 keep their sign and seven have opposite-sign witnesses. At 1e−2
 all 36 have witnesses. The weak band is ±1e−28 N throughout.
+
+### Self-consistent material changes / 重新求解材料扰动
+
+Run `python benchmarks/material_sign.py` for #1110 comment 8230084236.
+Hold the internal E fixed only to choose a perturbation direction.
+Differentiate (n²−1) E V with respect to the real index at each site,
+then choose each sign against the predicted axial force. For the
+uniform control choose the same sign at all sites from the summed
+derivative. Rerun all interactions at the perturbed real indices,
+leaving the imaginary parts unchanged.
+
+At steps 1e−6, 1e−4 and 1e−3 the site patterns reverse 0, 7 and 17
+of 36 predictions. No uniform pattern reverses a prediction. For all
+108 uniform controls the actual change has the opposite sign from
+the frozen-field prediction. These directions are search probes.
+Absence of reversal along one direction gives no robustness bound.
+
+只改折射率实部并重算相互作用。均匀扰动中，冻结场预测的力增量符号
+全部错误。逐点选择符号时，最大一步有 17/36 翻号。该离散材料分布
+无需满足球对称约束，不能据此推断实际连续材料的容差。
