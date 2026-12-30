@@ -7,10 +7,10 @@ from os_photonics import solve
 from os_photonics.slit_polar import nodes,infer
 
 
-def synthetic(radius,g,order,n):
+def synthetic(radius,g,order,n,*,counter=1j):
     t = np.array(nodes(12))
     x,w = np.polynomial.legendre.leggauss(n)
-    ref = reference(532,radius,g,order=order,angles_deg=(t[:,None]+.5*x).ravel())
+    ref = reference(532,radius,g,counter=counter,order=order,angles_deg=(t[:,None]+.5*x).ravel())
     return ref["force"],np.einsum("ijk,j->ik",ref["amplitude"].reshape(len(t),n,2),w/2)
 
 

@@ -20,7 +20,7 @@ def _moment(j,k):
 
 
 def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
-          amplitude_tail,margin_N):
+          amplitude_tail,margin_N,gain_radius=0.,counter_radius=0.):
     """Condition on a uniform cosine-series tail and absolute complex calibration."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("require data provenance")
@@ -28,7 +28,10 @@ def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
     if (not 0<=_real(half_deg)<=_real(angles[0]) or _real(amplitude_tail)<0 or _real(margin_N)<0
             or _real(wavelength_nm)<=0 or _real(irradiance_W_m2)<=0):
         raise ValueError("invalid slit width, scales or budgets")
+    if not 0<=_real(gain_radius)<1 or _real(counter_radius)<0:
+        raise ValueError("expected gain disk below one and nonnegative counter radius")
     z = complex(*_pair(counter))
+    growth = 1+gain_radius
     for row,t in zip(readings,angles):
         if set(row)!={"angle_deg","S1","S2"} or _real(row["angle_deg"])!=_real(t):
             raise ValueError("use the ordered polar centers returned by nodes")
@@ -39,7 +42,8 @@ def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
     D = [[weight(m,t) for t in angles] for m in modes]
     M = [[_moment(j,k) for k in modes] for j in modes]
     scale = pi*(wavelength_nm/(2*pi))**2*irradiance_W_m2*1e-18/299792458
-    ext = recoil = linear = quadratic = 0.
+    extinction = 0j
+    recoil = linear = quadratic = cross = beam = 0.
     tail = 4*(1+abs(z))*amplitude_tail
     for channel in ("S1","S2"):
         data = [r[channel] for r in readings]
@@ -47,26 +51,42 @@ def infer(*,source,wavelength_nm,irradiance_W_m2,counter,half_deg,readings,
             raise ValueError("expected complex field disks")
         y = [complex(*_pair(d["center"])) for d in data]
         # The actual observations also include the omitted angular tail.
-        e = [d["radius"]+amplitude_tail for d in data]
+        e = [growth*d["radius"]+amplitude_tail for d in data]
         c = [sum(w*v for w,v in zip(row,y)) for row in D]
         dc = [fsum(abs(w)*r for w,r in zip(row,e)) for row in D]
         p = [4*(1-(-1)**m*z.conjugate()) if channel=="S1" else 0j for m in modes]
         q = [sum(w*v.conjugate() for w,v in zip(row,c)) for row in M]
-        ext += sum(w*v for w,v in zip(p,c)).real
+        extinction += sum(w*v for w,v in zip(p,c))
+        if channel=="S1":
+            back = sum((-1)**m*c[m] for m in modes)
+            beam = 4*counter_radius*(growth*abs(back)+sum(dc)+amplitude_tail)
         recoil += sum(w*v for w,v in zip(q,c)).real
         # Preserve signed extinction/recoil cancellation for each observation.
         linear += fsum(e[i]*abs(sum((p[j]-2*q[j])*D[j][i] for j in modes)) for i in modes)
+        cross += 2*gain_radius*fsum(e[i]*abs(sum(q[j]*D[j][i] for j in modes)) for i in modes)
         quadratic += fsum(dc[i]*abs(M[i][j])*dc[j] for i in modes for j in modes)
         # Integral |mu| dmu = 1. Charge the omitted field again at output.
-        tail += amplitude_tail*(2*(sum(map(abs,c))+sum(dc))+amplitude_tail)
+        tail += amplitude_tail*(2*(growth*sum(map(abs,c))+sum(dc))+amplitude_tail)
     cost = dict(linear=scale*linear,quadratic=scale*quadratic,tail=scale*tail,numerical=margin_N)
+    if gain_radius:
+        cost["gain_cross"] = scale*cross
+    if counter_radius:
+        cost["beam"] = scale*beam
+    ext = extinction.real
     center = scale*(ext-recoil)
     radius = fsum(cost.values())
-    lo,hi = center-radius,center+radius
+    # Extremize Re[d*(extinction-2*recoil)] - |d|² recoil on the disk.
+    def support(sign):
+        slope = abs(extinction-2*recoil)
+        bend = sign*recoil
+        r = min(gain_radius,slope/(2*bend)) if bend>0 else gain_radius
+        return scale*r*(slope-bend*r)
+    gain = [-support(-1),support(1)]
+    lo,hi = center-radius+gain[0],center+radius+gain[1]
     if not isfinite(lo) or not isfinite(hi) or scale<=0:
         raise ArithmeticError("unresolved force arithmetic")
     return dict(source=source,order=len(angles)-1,extinction_N=scale*ext,recoil_N=scale*recoil,
-                center_N=center,cost_N=cost,conditional_N=[lo,hi],
+                center_N=center,cost_N=cost,gain_shift_N=gain,conditional_N=[lo,hi],
                 sign="positive" if lo>0 else "negative" if hi<0 else "unresolved")
 
 
