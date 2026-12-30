@@ -4,7 +4,7 @@ from slit_visible_witness import (np,minimize,profile,integrate,DRIVES,GAIN,visi
 from slit_uniform import fields,OPTICS,BEAMS,RATIOS,COMMANDS,quadrature,counts
 
 
-def run(g,cases):
+def run(g,cases,export=False):
     case = cases[0]
     family = case["family"]
     study = family["slit"]["receiver"]["study"]
@@ -69,6 +69,9 @@ def run(g,cases):
     controls = check,endpoints(r,n,0),visible(angles,weights,r,n,16,24,True)
     gap = max(abs(x-y).max() for x,y in zip(controls,model(v)))
     residual = errors(v,controls)
+    if export:
+        return dict(study=study,cycle=cycle,measured=measured,poles=poles,B=B,
+                    mass=np.sum(abs(weights),axis=-1)*np.sqrt(1+.35**2),residual=residual)
     peaks = [float(abs(e).max()) for e in residual]
     legal = (abs(r-142.08)<=.02 and abs(n-base)<=study["index_radius"] and abs(a)<=.1
              and max(abs(z-1) for z in (h,b,c))<=.001)
