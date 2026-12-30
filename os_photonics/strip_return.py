@@ -33,6 +33,15 @@ def _heating(terms,pair,inward):
         yield form(x,u,x,u).real,form(y,v,y,v).real,form(x,u,y,v)
 
 
+def _extrema(a,z,beta,radius):
+    # Level lines tangent to the coherence disk.
+    h = z-a*beta
+    k = 1-(radius*beta)**2
+    center = a-radius**2*beta*h.real/k
+    span = radius*sqrt(h.real**2+k*h.imag**2)/k
+    return [center-span,center+span]
+
+
 def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap):
     # Each port stores the incoherent contribution and a complex coefficient.
     # Gamma multiplies conjugate(left)*right in the integrated intensity.
@@ -73,20 +82,41 @@ def _paired_response(chains,values,incident,rear,hop,weight,gamma,radius,overlap
     if min(denominator,1-beta*radius)<1e-8:
         raise ValueError("possible cancellation of incident field")
     def summarize(a,z):
-        # Write the power as a+Re(gamma*(z-a*beta))/(1+beta Re(gamma)).
-        # Extremal level lines are tangent to the coherence disk.
-        h = z-a*beta
-        k = 1-(radius*beta)**2
-        center = a-radius**2*beta*h.real/k
-        span = radius*sqrt(h.real**2+k*h.imag**2)/k
         return dict(value=(a+(gamma*z).real)/denominator,
-                    range=[center-span,center+span],diagonal=a,cross=[z.real,z.imag])
+                    range=_extrema(a,z,beta,radius),diagonal=a,cross=[z.real,z.imag])
     if layers:
         ports["A"] = [sum(v[k] for v in layers) for k in (0,1)]
-    samples = [dict(x_nm=x,layer_fractions=[(a+(gamma*z).real)/denominator for a,z in terms])
+    samples = [dict(x_nm=x,diagonal=sum(t[0] for t in terms),
+                    cross=[sum(t[1].real for t in terms),sum(t[1].imag for t in terms)],
+                    layer_fractions=[(a+(gamma*z).real)/denominator for a,z in terms])
                for x,terms in sorted(locations)]
     return ({name:summarize(*v) for name,v in ports.items()},beta,
             [summarize(*v) for v in layers],samples)
+
+
+def project_heat(result, *, weights, source):
+    """Optimize a linear response to cell absorption with one common coherence."""
+    forms = result["spatial"]["cell_forms"]
+    if (not isinstance(source,str) or not source.strip() or len(weights)!=len(forms)
+            or any(type(v) not in (int,float) or not isfinite(v) for v in weights)):
+        raise ValueError("specify sourced finite response per cell")
+    beta = result.get("beta",0.)
+    radius = result.get("partner",{}).get("radius",0.)
+    a = sum(w*r["diagonal"] for w,r in zip(weights,forms))
+    z = sum(w*complex(*r["cross"]) for w,r in zip(weights,forms))
+    def endpoint(sign):
+        v = _extrema(a,z,beta,radius)[int(sign>0)]
+        normal = z-v*beta
+        gamma = sign*radius*normal.conjugate()/abs(normal) if normal else 0j
+        cells = [(r["diagonal"]+(gamma*complex(*r["cross"])).real)/(1+beta*gamma.real)
+                 for r in forms]
+        check = sum(w*f for w,f in zip(weights,cells))
+        if abs(check-v)>1e-9*max(1.,abs(v)):
+            raise ValueError("unresolved coherence endpoint")
+        return dict(value=v,gamma=[gamma.real,gamma.imag],cell_fractions=cells)
+    low,high = endpoint(-1),endpoint(1)
+    return dict(source=source,weights=weights,minimum=low,maximum=high,
+                range=[low["value"],high["value"]])
 
 
 def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
@@ -187,13 +217,17 @@ def propagate(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
         if heat_cells is not None:
             cells = [[0.]*len(layers) for _ in range(heat_cells)]
             moment = [0.]*len(layers)
+            forms = [dict(diagonal=0.,cross=[0.,0.]) for _ in cells]
             for sample in samples:
                 x = sample["x_nm"]
                 cell = min(heat_cells-1,max(0,int((x-a)*heat_cells/length)))
+                forms[cell]["diagonal"] += sample["diagonal"]
+                for k in (0,1):
+                    forms[cell]["cross"][k] += sample["cross"][k]
                 for i,p in enumerate(sample["layer_fractions"]):
                     cells[cell][i] += p
                     moment[i] += p*x
-            extra["spatial"] = dict(edge_nm=[a,b],cell_layer_fractions=cells,
+            extra["spatial"] = dict(edge_nm=[a,b],cell_layer_fractions=cells,cell_forms=forms,
                                     first_moment_nm=moment,quadrature=samples)
     return dict(source=source,step_nm=step,samples=len(requests),**power,**extra,
                 missed=1-exact,quadrature_error=intercepted-exact,
