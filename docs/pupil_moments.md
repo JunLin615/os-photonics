@@ -363,3 +363,34 @@ are −.545 and −.491 mW. Angle and spectrum were refined together.
 合成试验两例均覆盖参考，粗细两档仍全部跨零。细档下界分解中带内
 响应项约 −.545 与 −.491 mW。两档同时细化角度和谱积分，不能将改善
 单独归于其中之一。
+
+### One-factor checks / 单因素对照
+
+`pupil_radiometry.solve` accepts an optional positive integer
+`core_angle_panels`. It defaults to design.angle_panels. Override
+it to refine the in-band angle calculation while preserving the
+physical pilot codes and the outside-line angular subdivision.
+`python benchmarks/pupil_isolate.py` checks unchanged codes and
+fitted power vertices, reference coverage and held predictions.
+The [registered synthetic controls](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226842141)
+use the #1242 data with one detector calibration cell. Widths are
+in mW. Zero shift is a diagnostic assumption.
+
+可用正整数 core_angle_panels 单独加密带内角度积分，默认沿用设计的
+角度分段数。辅助光指令与带外积分设置保持不变。脚本复核指令和拟合
+功率顶点不变、覆盖独立参考和各项留出。沿用 #1242 合成输入及单格
+探测器标定。表中为余量区间宽度（mW），零平移仅用于诊断。
+
+| Change / 改动 | .05% red | .2% red |
+|---|---:|---:|
+| 2×2 subtiles, 8 spectral, 4 angular / 基准 | 1.42057 | 1.25175 |
+| 4×2 subtiles / 子格 | 1.28320 | 1.10295 |
+| 16 spectral / 光谱 | .82903 | .72907 |
+| 8 angular / 带内角度 | 1.40958 | 1.24057 |
+| Zero shift / 零平移 | 1.34581 | 1.23827 |
+
+Only the first case at 16 spectral subdivisions resolves the sign
+[.07614,.90517] mW. Its lower in-band increment changes from
+−.54526 to −.23208 mW. All ten intervals exceed .1 mW.
+仅第一例光谱 16 分时判正，下界带内响应分项由 −.54526 变为
+−.23208 mW。十项区间宽度均超过 .1 mW。

@@ -13,8 +13,11 @@ from .sector_pupil import _number
 
 
 def solve(*,meter,calibration,design,assessment,observation,pilot_risk,common_geometry,
-          panels=1,segments=1,subtiles=(1,1),scale_range=(1,1)):
+          panels=1,segments=1,subtiles=(1,1),scale_range=(1,1),core_angle_panels=None):
     """Bound signed transmitted power after a common pilot-constrained stop."""
+    if core_angle_panels is not None:
+        if type(core_angle_panels) is not int or core_angle_panels < 1:
+            raise ValueError("positive integer core angle subdivision count required")
     if common_geometry is not True or observation["kind"]!=meter["kind"]:
         return dict(status="unresolved",reason="confirm common geometry and matching provenance")
     if "response_W" in meter or "fixed_W" in meter:
@@ -61,8 +64,10 @@ def solve(*,meter,calibration,design,assessment,observation,pilot_risk,common_ge
     profile = Profile(source=meter["source"],kind=meter["kind"],center_nm=center,
                       knots=[[x,0,1] for x in knots],missing_fraction=0,segments=segments)
     states = [(i,axis) for i in range(len(knots)) for axis in meter["mixture_axes"]]
+    report["core_angle_panels"] = core_angle_panels or design.get("angle_panels",16)
     return _propagate(report,profile,states,ordered,design,assessment,subtiles,
-                      scale_range,center,segments,outside_columns=columns)
+                      scale_range,center,segments,outside_columns=columns,
+                      core_angle_panels=core_angle_panels)
 
 
 if __name__=="__main__":
