@@ -3946,3 +3946,5 @@ subprocess.run([sys.executable,"-I",str(script.with_name("reflected_mueller.py")
 subprocess.run([sys.executable,"-I",str(script.with_name("pulse_gate.py"))],check=True)
 
 subprocess.run([sys.executable,"-I",str(script.parents[1]/"benchmarks"/"strip_y.py")],check=True)
+
+subprocess.run([sys.executable,"-I",str(script.parents[1]/"benchmarks"/"strip_window.py")],check=True)

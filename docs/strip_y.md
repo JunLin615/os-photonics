@@ -181,3 +181,30 @@ quantity without angular separation.
 的透射率增量为 +0.4、−0.2。总交叉占比 0.5，基准透射 0.4 时，平均
 分配得到 0.375，但实际允许 0.30 到 0.45。按谱线独立分配，保持每个
 角度的总入射功率。输出区间未包含模型偏差或校准误差。
+
+### A different observation plane / 另设后表面观察窗
+
+Run `python benchmarks/strip_window.py`. At 532 nm and 50° retain
+the central thicknesses of D510 and uniform glass of 500 µm. Use
+translation invariance in x, a 0.5 µm y amplitude radius and unit
+incident power per unit x length after cutting evanescent components.
+Only the first transmitted path is present. There is no physical stop.
+Observe the signed flux on the air side of the rear face over ±1 µm.
+The original footprint's y interval lies at the entrance and is absent
+here. The output window is a separate diagnostic.
+
+For v=ky/k let A(v) be the transmitted power amplitude per √dv.
+With u=sin θ, w=√(1−u²−v²), r=√(u²+v²), use local p=(uw,vw,−r²)/r
+and s=(−v,u,0)/r. Transform A(v)√[k/(2πw)] exp(i k v y) times
+(p,s) or (s,−p) into electric and magnetic components in flux units.
+The normalization absorbs the common time averaging and impedance.
+Integrate Re(Ex Hy*−Ey Hx*) across y. Across the full plane Parseval
+gives ∫|A|²dv. Only the windowed calculation needs interference
+between distinct angular components. Use a wide free incident beam
+for the paraxial Gaussian error-function limit. Repeat both angular
+and spatial quadratures at twice the panel density.
+
+该例只看均匀膜中心配方的首程，沿 x 无限延伸，观察面位于后表面空气侧。
+输出依次为全平面透射比例和窗内带符号通量比例，均以全入射功率归一。
+它没有描述物理光阑散射、玻璃内多次反射或实际探测器。独立改变入射
+裁剪和接收孔径还需给定相应边界，不能由全 y 功率推断狭缝读数。
