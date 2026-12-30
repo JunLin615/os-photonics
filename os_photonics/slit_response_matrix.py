@@ -39,8 +39,8 @@ def calibrate(*,source,angles,edges,pilots,power,alpha,ideal_steps,stationary,in
                 response=dict(edges=edges,weights=[weights for _ in angles],bin_errors=errors,energy_upper=upper))
 
 
-def inverse(angles,half_deg,motion=0.,order=None,*,edges,weights,radius=None,bin_errors=None,energy_upper=None,flat_bins=False):
-    """Return an approximate left inverse, its defect and angular error bounds."""
+def _operator(angles,half_deg,motion,order,/,*,edges,weights,radius=None,bin_errors=None,energy_upper=None,flat_bins=False):
+    """Return the nominal angular response and per-mode error bounds."""
     n = len(angles) if order is None else order+1
     if (not 2<=len(edges)<=257 or edges[0]!=-1 or edges[-1]!=1
             or any(_real(a)>=_real(b) for a,b in zip(edges,edges[1:]))
@@ -79,6 +79,14 @@ def inverse(angles,half_deg,motion=0.,order=None,*,edges,weights,radius=None,bin
             total += w*cos(u)*(sin(v)/v if v else 1.)
         return total
     B = [[entry(t,row,m) for m in range(n)] for t,row in zip(angles,rows)]
+    angular = [e+radians(m*motion)*mass for m,e in enumerate(errors)]
+    return B,dict(mass_bound=mass,radius=radius,mode_errors=angular,kernel_errors=errors)
+
+
+def inverse(angles,half_deg,motion=0.,order=None,**model):
+    """Return an approximate left inverse, its defect and angular error bounds."""
+    B,info = _operator(angles,half_deg,motion,order,**model)
+    n = len(B[0])
     if n>len(B):
         return None
     D = _square(B,n) if len(B)==n else _left(B,n)
@@ -87,12 +95,11 @@ def inverse(angles,half_deg,motion=0.,order=None,*,edges,weights,radius=None,bin
     defect = max(sum(abs((i==j)-sum(x*y for x,y in zip(row,col)))
                      for j,col in enumerate(zip(*B))) for i,row in enumerate(D))
     norm = max(sum(map(abs,row)) for row in D)
-    angular = [e+radians(m*motion)*mass for m,e in enumerate(errors)]
-    contraction = defect+fsum(angular)*norm
+    contraction = defect+fsum(info["mode_errors"])*norm
     if not isfinite(contraction) or contraction>=1:
         return None
     return D,dict(inverse_norm=norm,inverse_defect=defect,contraction=contraction,
-                  mass_bound=mass,radius=radius,mode_errors=angular,kernel_errors=errors)
+                  **info)
 
 
 def _square(B,n):

@@ -4,14 +4,17 @@ from os_photonics.slit_polar import lobatto
 from os_photonics.slit_response_matrix import calibrate_pixels
 
 
-def challenge():
-    rng = np.random.default_rng(761245)
+def challenge(anchors=False,replace=False):
+    from os_photonics.slit_anchors import infer as anchored
+    from radial_reference import reference
+    rng = np.random.default_rng(761251 if replace else 761245)
     gain = 1+8e-6*np.exp(1.1j)
     labels = ("S1","S2")
     def frame(v,N):
-        raw = [[int(rng.poisson(N*abs(v+s*r)**2/2+d)) for s,d in ((1,40),(-1,70))]
+        ref = .8 if n==7 else 1
+        raw = [[int(rng.poisson(N*abs(v+s*r*ref)**2/2+d)) for s,d in ((1,40),(-1,70))]
                for r in (1,1j,-1,-1j)]
-        return dict(reference=1,events_per_unit=N,counts=raw,saturated=False)
+        return dict(reference=ref,events_per_unit=N,counts=raw,saturated=False)
     for radius in (142.074,142.096):
         for g in (-.001,0,.001):
             task = dict(request(532,radius,g),max_order=8,force_tail=True)
@@ -20,7 +23,7 @@ def challenge():
                 print("unresolved tail",radius,g)
                 continue
             for gap in (0,2,4):
-                n = 17-2*gap
+                n = 17-2*gap-2*int(replace)
                 angles = lobatto(n,nodes(16)[gap],nodes(16)[-1-gap])
                 response,actual = profile(angles)
                 j,k = np.indices((n,2))
@@ -29,6 +32,13 @@ def challenge():
                 force,y = synthetic(radius,g,angles,16,24)
                 f0,y0 = synthetic(radius,g,angles,14,16)
                 good = abs(force-f0)<=1e-28 and abs((y-y0)*factor).max()<=1e-9
+                if anchors:
+                    x,x0 = [reference(532,radius,g,order=L,angles_deg=(0,180))["amplitude"][:,0]
+                            for L in (16,14)]
+                    good = good and abs(x-x0).max()<=1e-9
+                    def pole(i,offset=0.):
+                        v = x[i]+.8e-6*np.exp(1j*(.3+i))+offset
+                        return dict(center=[float(v.real),float(v.imag)],radius=1.001e-6)
                 rows = []
                 for i,t in enumerate(angles):
                     row = dict(angle_deg=t)
@@ -49,6 +59,17 @@ def challenge():
                                               independent_poisson=True,matched=True,flat_bins=True)
                     pixels = result["response"]
                     common = dict(pixels["S1"],weights=[pixels["S1"]["weights"][n//2]]*n)
+                    if anchors:
+                        for name,offset in (("replace",0.),) if replace else (("add",0.),("bias",.02)):
+                            out = anchored(**args,response=pixels,forward=pole(0,offset),backward=pole(1),
+                                           residual_margin=1e-10)
+                            if "conditional_N" not in out:
+                                print(radius,g,gap,scale,name,good,out["status"],out["reason"])
+                                continue
+                            lo,hi = out["conditional_N"]
+                            print(radius,g,gap,scale,name,good,out["status"],lo<=force<=hi,
+                                  hi< -1e-28 or lo>1e-28,hi-lo,lo,hi,force)
+                        continue
                     for name,model in (("pixels",pixels),("common",common)):
                         covered = True
                         for c,label in enumerate(labels):
@@ -66,4 +87,5 @@ def challenge():
 
 
 if __name__=="__main__":
-    challenge()
+    import sys
+    challenge("--anchors" in sys.argv or "--replace" in sys.argv,"--replace" in sys.argv)
