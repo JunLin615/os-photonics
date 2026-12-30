@@ -6097,3 +6097,43 @@ comparison on six-gate inputs agrees on all steps.
 16/24 组。0.03 F0 六门单段上限为 193.251 µs，原浮点方法仍
 未决。0.055 F0 全部未决。结论以存在相容波形为条件，不能直接
 当成实测或其他材料的结论。
+
+### Combined gate report / 有限曝光联合报告
+
+[Protocol Q](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8234949487).
+For the fixed synthetic 532 nm film, install NumPy, SciPy and
+python-flint. Both commands below work outside the source checkout.
+
+```sh
+python -I -m os_photonics.guided_trace_report --example |
+    python -I -m os_photonics.guided_trace_report
+```
+
+```python
+from os_photonics.guided_trace_report import example, assess
+request = example()
+answer = assess(**request)
+print(answer["status"], answer["limit_s"])
+```
+
+Record the provenance in source. Use the shutter settings above
+and split for the independent compatible-history search. Require
+both a verified history and a thermal contradiction for exit.
+An exact incompatibility gives inconsistent. If compatibility is
+undecided, status is unresolved_compatibility and the top-level
+limit_s stays null even if the conditional comparison would exit.
+A failed thermal comparison with a compatible history remains
+unresolved. No case returns a physical temperature. A missing
+numerical dependency is reported separately.
+
+From the matching checkout, pipe the output of
+`python -I examples/guided_shutter.py` into
+`python -I examples/guided_trace_replay.py` to compare the
+conditional results and retain one witness per compatible case.
+Use `python -I tests/guided_trace_report.py` to check CLI replay
+and the distinction between unresolved inputs and thermal bounds.
+
+联合报告先检验读数是否有共同波形，再判温区。只有找到共同波形
+且得到热学反证时才在外层给出保持时限。读数冲突、无法确认读数
+兼容、温区未决或缺依赖分别报告。内层条件结果不能替代外层判定。
+仅适用于给定合成膜，不自动验证任何真实膜系或仪器。
