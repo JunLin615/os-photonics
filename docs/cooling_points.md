@@ -86,3 +86,53 @@ the grouping on a small case. No rounding enclosure is included.
 时标的系数求差再取绝对值，能保留压缩前后的相消。三档半径下
 压缩差均满足预算，绝对温升相对标称的变化仍多项未决。以上仅限
 合成 x 向双脉冲 Q，不改变 P 的历史超差或 9 点训练失败。
+
+## Shared power and clock inference / 同时反推功率与时标
+
+Pass the training receiver subset of an envelope as model to
+clock_fit.fit. Supply bands_K with a [lower,upper] pair per gate
+and receiver, a multiplier interval for nonnegative heat scaling,
+fractional clock resolution, max_nodes and optional padding_K.
+The returned boxes contain clock limits followed by power limits.
+Use clock_fit.predict on a new envelope and the same boxes only when
+both factors transfer. The new radius must cover all retained clocks.
+
+Interval Horner evaluation bounds each numerator on a clock branch.
+Divide by the positive scale where required, include both the
+envelope error and the optional numerical allowance, and intersect
+with nonnegative temperature rise. If the resulting temperature per
+unit multiplier lies in [a,b] and the measurement is in [l,h], then
+a feasible nonnegative multiplier m satisfies ma≤h and mb≥l.
+Intersect these linear inequalities over all rows before bisecting.
+An empty cover gives incompatible. An outer cover does not establish
+existence. On budget exhaustion even untested branches remain in the
+cover. No directed rounding is used.
+
+Run `python -I tests/clock_fit.py` and
+`PYTHONPATH=$PHYSICS python examples/heat_scale_fit.py < inscribed.jsonl`.
+[Registration L](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8233504481)
+fits only the first four asynchronous receivers at each of the three
+Q gates. Use clock offsets −.0037, 0, .0061 and powers .998 or 1.002
+times nominal. The synthetic 56-term observations have 1e−12 K bands
+with reference tails and 1e−18 K numerical allowance. Compare fifth
+degree, order 48 predictions with clock ±.01 and power [.995,1.005].
+
+| Angles | Held Q coverage | Q within 1e−12 K | P coverage | P within 1e−12 K |
+|---|---|---|---|---|
+| 53 | 144/144 | 72/144 | 216/216 | 96/216 |
+| 17 | 144/144 | 72/144 | 216/216 | 96/216 |
+| 9 | 132/144 | 72/144 | 192/216 | 102/216 |
+
+All 18 outer fits contain the generating clock and multiplier.
+Forcing unit multiplier is incompatible in all 18. Each search uses
+at most 3029 of 8192 nodes with 1e−8 clock resolution. Coverage tests
+whether the whole reference band (series tail and numerical allowance)
+lies inside the forecast. The accuracy column asks separately whether
+the entire forecast fits the 1e−12 K budget around the reference.
+No angular model error is added. Nine angles can exclude the reference
+center by up to 2.36e−13 K even with the true parameters retained.
+
+逐时标分支先相交全部功率限制，再二分时偏。预算不足时保留剩余分支，
+非空外包不证明存在。训练仅用 Q 前四区。固定单位功率时全部不相容，
+允许功率变化则 18 组均保留真参数。9 点预测漏掉 36 个留出中心值，
+即使部分区间仍满足绝对误差预算。表中未给角向离散误差另加余量。
