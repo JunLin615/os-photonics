@@ -191,3 +191,7 @@ continuum value for this finite-wavelength strip has been established.
 
 静电改善不保证有限波长下的网格变化更小。此例 square 的吸收随格距变化反而较大。
 需分别核查网格和角积分加密。尚无此有限波长条纹的独立连续解。
+
+For incidence from the substrate including total internal reflection, see
+[glass-side illumination](open2d.md#illumination-from-glass--基底侧照明).
+基底侧照明时角度由 −z 朝 +x 计，基准为相同入射辐照度。

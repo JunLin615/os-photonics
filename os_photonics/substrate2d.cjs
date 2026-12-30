@@ -70,7 +70,20 @@ function interfaceKernel(input,m,gap,panels,beam) {
       node.v=Math.hypot(U,node.c)
       node.r=reflect([node.c,0],[node.v,0])
     }
+    const below=input.incidence_side==='substrate'
+    if((input.incidence_side!==undefined&&!below&&input.incidence_side!=='host')||(below&&beam))
+      throw Error("Specify host or substrate plane-wave illumination")
+    const q=m*s,v=m*c
+    const w=Math.abs(q)<=1?[Math.sqrt(1-q*q),0]:[0,Math.sqrt(q*q-1)]
+    const Y=scale(w,tm?M:1)
+    const reverse=div(sub([v,0],Y),add([v,0],Y))
     const drive=cells.flatMap((a,i)=>{
+      if(below){
+        // Equal incident irradiance on either side, independent of angle.
+        const wave=scale(phase(q*a.x+w[0]*depth[i]),Math.exp(-w[1]*depth[i]))
+        const scalar=scale(mul(add(one,reverse),wave),tm?Math.sqrt(m):1/Math.sqrt(m))
+        return tm?[scale(mul(w,scalar),-1),scale(scalar,-q)]:[scalar]
+      }
       const field=Array.from({length:dim},zero)
       for(const {s,c,r,A,W} of illumination){
         const inc=phase(s*a.x-c*depth[i]),back=mul(r,phase(s*a.x+c*depth[i]));
@@ -209,7 +222,8 @@ function interfaceKernel(input,m,gap,panels,beam) {
       return {field,...components,spectrum,upper_nm,ordinary_nm,supercritical_nm,lower_nm,scattering_nm,
         extinction_nm,absorption_nm,cell_absorption_nm:grid(loss),
         balance_error_nm:extinction_nm-absorption_nm-scattering_nm,
-        center_z_nm:-height/k,reflection:r,self_reflected:reflected(cells.length-1,cells.length-1)};
+        center_z_nm:-height/k,reflection:below?reverse:r,
+        ...(below?{incidence_side:"substrate",host_kz_over_k:w}:{}),self_reflected:reflected(cells.length-1,cells.length-1)};
     }
     return {drive,reflected,finish};
   });

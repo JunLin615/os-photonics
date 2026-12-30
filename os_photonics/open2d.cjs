@@ -316,7 +316,7 @@ module.exports.normalLattice=(input,readout)=>open2d(input,readout);
 module.exports.angular=(input,beam)=>open2d(input,null,beam);
 function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
     angle_deg=0,polarization="TE",directions=128,padding_cells:pad=6,pml_cells:pml=12,
-    escape_panels,extra_fill=false,substrate_n:ns,gap_nm=0,absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
+    incidence_side='host',escape_panels,extra_fill=false,substrate_n:ns,gap_nm=0,absorption,pml_strength=3,rtol=1e-8,max_iterations=500},readout,beam) {
   if (absorption!==undefined && (typeof absorption?.source!=="string" ||
       !absorption.source.trim() || !positive(absorption.incident_W_m2) ||
       !positive(absorption.length_y_m) || !Array.isArray(absorption.center_m) ||
@@ -335,6 +335,8 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
   const width=indices?.[0]?.length, height=indices?.length, margin=pad+pml;
   if(typeof extra_fill!=='boolean')throw Error('Invalid extra_fill');
   if(escape_panels!==undefined&&ns===undefined)throw Error("Lattice escape requires substrate_n");
+  if(incidence_side!=='host'&&(incidence_side!=='substrate'||ns===undefined))
+    throw Error('Specify host or substrate incidence and substrate_n');
   const supported=ns!==undefined,gap=Math.round(gap_nm/h);
   if(!Number.isFinite(gap_nm)||gap_nm<0||!Number.isSafeInteger(gap)||Math.abs(gap_nm/h-gap)>1e-9||
      (!supported&&gap_nm!==0)||(supported&&(!positive(ns)||ns<nb||Math.abs(angle_deg)>=90||
@@ -345,7 +347,7 @@ function open2d({wavelength_nm,pitch_nm:h,disk,indices,background_n:nb=1,
       nx*nz>65536||width*height*directions>2e7) throw Error("invalid or oversized grid");
   const k0=tau/wavelength_nm, k=k0*nb, step=k*h;
   if (!positive(step*step)) throw Error("unresolved optical scale");
-  const plate=supported?require('./openplate.cjs')(ns/nb,step,angle_deg,tm,height,gap):null;
+  const plate=supported?require('./openplate.cjs')(ns/nb,step,angle_deg,tm,height,gap,incidence_side==='substrate'):null;
   let maxIndex=ns??nb;
   const cells=indices.map((row,z)=>row.map((index,x)=>{
     const pair=typeof index==="number"?[index,0]:index;

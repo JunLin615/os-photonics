@@ -64,3 +64,49 @@ with session() as run:
         minus = lattice(2,pol,30,angle_deg=-25)
         print("Separated strip",pol,plus,integral(2,pol,30))
         assert max(abs(a-b) for a,b in zip(plus,minus)) < 1e-6
+
+        # Equal incident irradiance from the glass. Test complex bare fields
+        # on both sides of the critical angle before adding the strip.
+        from cmath import sqrt, exp
+        from math import sin, cos, radians, pi
+        for angle in (25,55):
+            base = dict(case(1,pol,40), incidence_side="substrate",angle_deg=angle,
+                        indices=[[1]])
+            m = base["substrate_n"]
+            q = m*sin(radians(angle))
+            v = m*cos(radians(angle))
+            w = sqrt(1-q*q)
+            wave = exp(2j*pi/532*w*50)
+            vi = run(dict(base,task="substrate2d"))["result"]
+            if pol == "TE":
+                expected = {"Ey":2*v*wave/(v+w)/sqrt(m)}
+            else:
+                H = 2*v*sqrt(m)*wave/(v+m*m*w)
+                expected = {"Ex":-w*H, "Ez":-q*H}
+            for name,value in expected.items():
+                assert abs(complex(*vi[name][0][0])-value)<1e-11
+            fd = run(dict(base,task="open2d"))["result"]
+            assert abs(fd["background"]["balance_error"])<1e-12
+            field = "Ey" if pol=="TE" else "Hy"
+            if angle == 55:
+                assert abs(abs(complex(*fd["background"]["r"]))-1)<1e-12
+                deeper = run(dict(base,task="open2d",gap_nm=80))["result"]
+                ratio = complex(*deeper[field][0][0])/complex(*fd[field][0][0])
+                assert abs(ratio-exp(-2*fd["background"]["host_kz"][1]))<1e-12
+                assert 0 < abs(ratio) < 1
+
+        errors = []
+        for n in (1,2):
+            base = dict(case(n,pol), incidence_side="substrate",angle_deg=55)
+            fd = run(dict(base,task="open2d",pml_cells=10*n,padding_cells=5*n,
+                          escape_panels=3,extra_fill=True))["result"]
+            if pol == "TM":
+                base["tm_cell"] = "square"
+            vi = run(dict(base,task="substrate2d"))["result"]
+            assert fd["status"]=="converged" and vi["status"]=="computed"
+            assert abs(fd["flux_balance_error_nm"])<1e-7
+            widths = fd["escape"]["scattering_nm"],fd["absorption_nm"]
+            target = vi["scattering_nm"],vi["absorption_nm"]
+            errors.append(max(abs(a-b) for a,b in zip(widths,target)))
+            print("TIR strip",pol,20/n,widths,target)
+        assert errors[1]<errors[0] and errors[1] < (.003 if pol=="TE" else .019)

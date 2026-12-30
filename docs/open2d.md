@@ -537,3 +537,37 @@ width. A continuum factor of 1/4 would miss this check.
 10 nm 时 TE 的上方、下方普通和超临界截面约为 0.05339、0.10327、0.08477 nm，
 与独立积分方程各差不到 0.0002 nm。TM 最大差仍约 0.00237 nm。出射积分与
 轮廓的差异用于诊断截断影响，不能作为连续解误差上界。
+
+## Illumination from glass / 基底侧照明
+
+Use `incidence_side="substrate"` for a plane wave in either open2d with
+substrate_n or substrate2d. The default is host. Now angle_deg is measured
+in the glass from −z toward +x. The interface remains z=0. Keep the same
+**incident irradiance perpendicular to the beam** as for unit electric
+amplitude in the host. For glass/host index ratio m, the incoming scalar
+is Ey=1/√m (TE) or Hy=√m (TM, host impedance units). Do not scale the
+reported widths by m again. The returned reflection is a scalar Ey or Hy
+ratio at the interface. This convention includes no specular power in
+the device scattering width.
+
+For the continuum q=m sin θ, v=m cos θ, w=√(1−q²), Im w≥0. In the host
+the TE amplitude is 2v/[√m(v+w)] and the TM electric vector is
+(−w,−q)2v√m/(v+m²w), multiplied by exp[i k(q x−w z)].
+The difference calculation instead conserves the tangential lattice
+phase and uses the decaying root of its discrete dispersion relation.
+Its critical angle is grid dependent. The returned host_kz in the
+substrate-incident lattice background is a complex phase increment per
+cell toward −z. A continuum evanescent mode can still propagate on a
+coarse grid near cutoff. Check this before using the widths.
+
+运行 `python benchmarks/open_plate.py`。在无条纹界面以 25° 和 55° 检查
+复场和功率。55° 时另检验倏逝衰减。玻璃侧 55° 照明合成接触条纹，
+10 nm 网格的差分出射谱与积分方程对照（散射、吸收宽度，单位 nm）如下。
+
+| Wave | Difference lattice | Integral equation |
+|---|---|---|
+| TE | 0.51213, 0.39619 | 0.50970, 0.39430 |
+| TM | 0.35193, 0.29788 | 0.33898, 0.27979 |
+
+TM 吸收仍相差约 0.0181 nm。这里的功率按基底内入射辐照度归一，不能用
+倏逝场在界面处的法向净功率作分母。未考虑玻璃背面或仪器光瞳。
