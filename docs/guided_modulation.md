@@ -7880,3 +7880,47 @@ over all cells using independent absorption at 320 K and absolute
 正性限制其绝对值。原 6/15，一次更新 10/15，八次 11/15 可证
 存在唯一温区内周期解。另有两项仅收缩、两项两判据均未决。
 不从零移位判据推断启动时间或指定指数率。
+
+### Startup with layer-specific memory / 分层热记忆与启动
+
+[15M](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238347391).
+Use `guided_pulse_shifted.startup` with the 15L inputs and positive
+integers rate_per_s and target_uK. Run `python -I tests/guided_pulse_shifted.py`
+and `python -I examples/guided_pulse_shifted.py`. The result separates
+periodic existence from a sufficient cycle count. Null leaves the
+startup criterion unresolved.
+
+From bath startup the clipped temperature is bounded by the positive
+periodic comparison source in 15L, because the past before startup
+can only increase that comparison response. Hence clipping stays
+inactive. The initial difference from the periodic solution is at
+most the same rise bound.
+
+Let Y be the 15L linear response to the derivative envelope for 1 K,
+and Yᵣ the response to that source with the heat generator shifted by
+r. Both are periodic. Their difference solves the shifted heat equation
+driven by r times the local capacity times Y. If X bounds Y throughout
+and S in the support, split the majorant into S everywhere and
+max(X−S,0) in the film. The steady shifted response to r times the
+capacity everywhere is w/D − 1 in the notation of 15B. Indeed adding
+one changes the bath to unit temperature and cancels the source.
+Use the 15B kernel maximum for the film-only part. This gives
+
+    Yᵣ ≤ X + (1/D−1) S + r Cf (base+slope) max(X−S,0).
+
+Use the smallest certified D and largest film capacity Cf. Where 15D
+also supplies a shifted comparison, keep the smaller bound. Below
+1 K this supplies a shifted contraction and the 15D startup argument.
+
+For the 11 certified periodic cases the trial rates 5000, 10000,
+15000 and 20000/s yield 11, 11, 10 and 7 startup guarantees.
+Using X throughout would give 11, 9, 8 and 2 before combining with
+15D. Both resolutions and precisions agree on counts. At 10000/s
+the 1 mK waits are 17–25 periods. The independent 16-cell network
+checks the shifted pulse-end peaks from fixed absorption secants.
+
+自浴温启动时，规定正热源的周期响应限制实际温升。对单位温差
+导数源，移位与零移位响应之差由后者乘以试率和局部热容驱动。
+分别约束支撑和膜层，四档试率各有 11、11、10、7 项可保证启动，
+10000/s 下 11 项均可在 17–25 周期后保证温差不超过 1 mK。
+其余速率未决不表示发散。独立有限体积只核对定源脉冲末端。
