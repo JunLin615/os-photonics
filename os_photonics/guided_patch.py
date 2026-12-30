@@ -1,5 +1,5 @@
 """Continuum harmonic reflected OPD from rectangular front-face loads."""
-from math import pi
+from math import expm1, isfinite, pi, sqrt, tanh
 
 from .film_loads import _finite, _vector
 
@@ -34,9 +34,39 @@ def _transfer(a, b):
     return thermal, ratio(np.tanh(b), b)
 
 
+def _tail(size, pump, probe, orders, mu, axial, inertia, heat_scale, force_scale):
+    """Bound the two omitted index strips, double-counting their intersection."""
+    heat = force = 0.
+    h = size[2]
+    spans = [[(r[i][1]-r[i][0])/size[i] for i in (0, 1)] for r in (pump, probe)]
+    for i, n in enumerate(orders):
+        if any(tuple(r[i]) == (0, size[i]) for r in (pump, probe)):
+            continue
+        step = pi*h/size[i]
+        a0 = (n+1)*step
+        margin = mu-inertia*(h/a0)**2
+        if margin <= 0:
+            return None
+        beta = sqrt(margin/axial)
+        b0 = beta*a0
+        # Absolute coefficient products summed over the other axis by
+        # Cauchy-Schwarz and Parseval for normalized interval densities.
+        other = 1/sqrt(spans[0][1-i]*spans[1][1-i])
+        coefficient = 8*other/(pi**2*spans[0][i]*spans[1][i])
+        # Convexity bounds the tail sum by the integral starting n+1/2.
+        force += coefficient/(2*(n+.5)**2*beta*step*tanh(b0))
+        decay = expm1(-2*a0)*expm1(-2*b0)
+        heat += 4*coefficient/(3*(n+.5)**3*(1+beta)*step**2*decay)
+    heat *= abs(heat_scale)
+    force *= abs(force_scale)
+    if not isfinite(heat+force):
+        raise ValueError("nonfinite modal tail estimate")
+    return dict(heat=heat, force=force, joint=heat+force)
+
+
 def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, force_N, conductivity_W_mK,
                  capacity_J_m3K, E_Pa, nu, alpha_per_K, density_kg_m3, mass_per_s,
-                 frequency_Hz, orders):
+                 frequency_Hz, orders, tail=False):
     """Return complex reflected heat, force and joint paths (m), exp(+i Omega t).
 
     Use [[x0,x1],[y0,y1]] rectangles on the z=0 face, normalized total
@@ -46,6 +76,9 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
     and temperature rise are zero. Mass-proportional damping only.
     Instead of probe_m, pass a list of [x,y] coordinates in sample_xy_m
     to return lists of point paths on the front face.
+    For a rectangular average, tail=True adds tail_m, a componentwise
+    absolute truncation estimate or None if decay cannot be established.
+    This excludes floating-point, geometry and model errors.
     """
     import numpy as np
 
@@ -56,6 +89,8 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
             or not all(map(_finite, (nu, alpha_per_K, heat_W, force_N, mass_per_s, frequency_Hz)))
             or not -1 < nu < .5 or frequency_Hz < 0 or mass_per_s < 0):
         raise ValueError("need physical slab constants, real load amplitudes and nonnegative orders")
+    if type(tail) is not bool or (tail and probe_m is None):
+        raise ValueError("tail requires a boolean and a rectangular readout")
     if (probe_m is None) == (sample_xy_m is None):
         raise ValueError("choose one probe rectangle or a set of point samples")
     if sample_xy_m is not None:
@@ -105,10 +140,16 @@ def guided_patch(*, size_m, pump_m, probe_m=None, sample_xy_m=None, heat_W, forc
         return np.sum((px[indices] @ kernel)[inverse]*py, axis=1)
 
     scale = 2*h/(x*y)
-    heat = -scale*alpha_per_K*(1+nu)/(1-nu)*heat_W*h/conductivity_W_mK*evaluate(thermal)
-    force = scale*force_N/axial*evaluate(compliance)
+    heat_scale = -scale*alpha_per_K*(1+nu)/(1-nu)*heat_W*h/conductivity_W_mK
+    force_scale = scale*force_N/axial
+    heat = heat_scale*evaluate(thermal)
+    force = force_scale*evaluate(compliance)
     if not np.isfinite([heat, force, heat+force]).all():
         raise ValueError("nonfinite guided response")
     if probe_m is None:
         return dict(heat=heat.tolist(), force=force.tolist(), joint=(heat+force).tolist())
-    return dict(heat=complex(heat), force=complex(force), joint=complex(heat+force))
+    result = dict(heat=complex(heat), force=complex(force), joint=complex(heat+force))
+    if tail:
+        result["tail_m"] = _tail(size_m, pump_m, probe_m, orders, mu, axial,
+                                 density_kg_m3*omega**2, heat_scale, force_scale)
+    return result
