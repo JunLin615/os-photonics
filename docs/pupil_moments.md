@@ -319,3 +319,47 @@ knot_fractions 为 null，设正的 compensation_nm。给出一至三条已知
 合成算例中已知探测响应时两例均通过。若忽略红线，虽仍能判对符号，
 两例均漏掉真实余量。用单格拟合探测响应并保留独立监控时两例均覆盖，
 但宽度超限，第二例跨零。
+
+### From photon counts to an angular film / 从计数到角度分布膜系
+
+```sh
+python benchmarks/pupil_radiometry.py
+python benchmarks/pupil_radiometry.py --export | python -I -m os_photonics.pupil_radiometry
+```
+
+pupil_radiometry.solve accepts meter and calibration as above,
+without response_W or fixed_W. Outside line entries contain
+wavelength_nm only. Add design, assessment and pilot observation
+from [the shared pupil model](pupil_spectrometer.md), a separate
+pilot_risk and common_geometry. Match the film target wavelength
+and the source anchor. Keep the same angular distribution and
+mask for every component. Each spectral and polarization mixture
+is spatially uniform before masking. Give panels for detector
+calibration, segments for spectral subdivision and subtiles for
+pupil subdivision. The incident watts come from design.target.
+
+The internal fit retains every outer power vertex. At each vertex
+combine the spectral and polarization components before optimizing
+the common stop. For outside lines use the envelope over s and p.
+The returned spectrum.fit_vertices, endpoints and vertex_residual_W
+support [ordered attribution](pupil_spectrometer.md). Reported
+residuals compare transmitted power against design.limit times the
+surviving incident power. Conditional optical signs alone do not
+establish joint count compatibility.
+
+调用时去掉手工响应系数与固定偏置，带外条目只给波长。按公共瞳模型
+提供膜系设计、评估条件、辅助光读数及单独风险，确认几何共用。膜系
+目标波长与光源锚点一致。遮挡前各处谱形与偏振混合一致，各分量共用
+角度分布和遮挡。输入功率由 design.target 给定。逐个拟合外包顶点先混合
+各分量，再优化同一个光阑。带外取 s、p 包络。余量为透射功率相对存活
+入射功率乘限值的差。仅条件符号正确不能确认计数联合相容。
+
+In the [synthetic transfer](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226619654)
+492 and 456 vertices cover the independent references. Both cases
+cross zero at both resolutions. With 2×2 subtile and eight spectral
+subdivisions the two intervals are [−.223,1.199] and [−.695,.558]
+mW. Ordered in-band response increments on the two lower endpoints
+are −.545 and −.491 mW. Angle and spectrum were refined together.
+合成试验两例均覆盖参考，粗细两档仍全部跨零。细档下界分解中带内
+响应项约 −.545 与 −.491 mW。两档同时细化角度和谱积分，不能将改善
+单独归于其中之一。

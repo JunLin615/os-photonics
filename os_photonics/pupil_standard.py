@@ -106,7 +106,7 @@ def _trial(points,planes):
     return min(points,key=lambda p:sum(x.denominator.bit_length() for x in p))
 
 
-def solve(*,calibration,meter,panels=1):
+def _solve(*,calibration,meter,panels=1,collect=None):
     """Propagate fit-only response bounds, require joint calibration and meter witness."""
     risk = _number(calibration["risk"])+_number(meter["risk"])
     if meter.get("outside") is not None:
@@ -127,7 +127,7 @@ def solve(*,calibration,meter,panels=1):
     witness = None
     possible = False
     for region,trial in _panels(cuts,both,panels):
-        result = _compare(**meter,region=region)
+        result = _compare(**meter,region=region,collect=collect)
         if result["status"]=="fit_mismatch":
             continue
         if "fit" not in result:
@@ -145,7 +145,7 @@ def solve(*,calibration,meter,panels=1):
                                powers=fixed["joint_weights"],replay=fixed["replay"])
     if not fits:
         return dict(report,status="fit_mismatch")
-    residual = [min(r["fit"]["residual_W"][0] for r in fits),max(r["fit"]["residual_W"][1] for r in fits)]
+    residual = None if collect is not None else [min(r["fit"]["residual_W"][0] for r in fits),max(r["fit"]["residual_W"][1] for r in fits)]
     holds = [dict(id=rows[0]["id"],share=[min(r["share"][0] for r in rows),max(r["share"][1] for r in rows)])
              for rows in zip(*(result["holdout"] for result in fits))]
     if "knot_bounds" in fits[0]:
@@ -158,10 +158,15 @@ def solve(*,calibration,meter,panels=1):
             for rows in zip(*(r["guard_holdout"] for r in fits))]
         report["outside_bounds"] = [[min(p[0] for p in group),max(p[1] for p in group)]
                                     for group in zip(*(r["outside_bounds"] for r in fits))]
-    status = "above" if residual[0]>0 else "below" if residual[1]<0 else "unresolved"
+    status = "not_excluded" if collect is not None else "above" if residual[0]>0 else "below" if residual[1]<0 else "unresolved"
     if not witness:
         status = "unresolved" if possible else "holdout_mismatch"
     return dict(report,status=status,residual_W=residual,holdout=holds,witness=witness,counts=fits[0]["counts"])
+
+
+def solve(*,calibration,meter,panels=1):
+    """Calibrated meter for an externally supplied signed linear response."""
+    return _solve(calibration=calibration,meter=meter,panels=panels)
 
 
 if __name__=="__main__":
