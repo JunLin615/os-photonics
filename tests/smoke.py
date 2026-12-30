@@ -1631,6 +1631,40 @@ def receiver_controls():
     print("Backflow box W",box["net_w"],box["closure_w"])
 
 receiver_controls()
+from os_photonics.phase_moments import transmission as averaged_ports
+def mirror(r):
+    return dict(source="synthetic reciprocal",S=[[[r,0],[.6,0]],[[.6,0],[-r,0]]])
+
+def phase_controls():
+    config = dict(source="synthetic phase",wavelength_nm=532,basis="s",
+                  sections=[mirror(-.8),mirror(.8)],run=run_case)
+    def bounds(values):
+        result = averaged_ports(**config,moments=[[v.real,v.imag] for v in values])
+        assert result["status"]=="bounded"
+        return result["transmission"]
+    uniform_first = bounds([0j])
+    for j,z in enumerate((1j,1+0j)):
+        atom_mean = sum(abs(.36/(1-.64*sign*z))**2/2 for sign in (-1,1))
+        assert abs(uniform_first[j]-atom_mean)<1e-12
+        fixed = bounds([0j,z*z])
+        assert max(abs(v-atom_mean) for v in fixed)<1e-12
+    assert max(abs(v-1) for v in bounds([1+0j]))<1e-12
+    # Nontrivial complex phase law held out from the support calculation.
+    atoms = [(0.2,1+0j),(.3,1j),(.5,-.8-.6j)]
+    actual = sum(p*abs(.36/(1-.64*z))**2 for p,z in atoms)
+    data = [sum(p*z**j for p,z in atoms) for j in (1,2)]
+    prior = bounds(data[:1])
+    after = bounds(data)
+    assert prior[0]<after[0]<actual<after[1]<prior[1]
+    try:
+        bounds([.9+0j,-.9+0j])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("incompatible moments")
+    print("Phase moments",uniform_first,prior,after,actual)
+
+phase_controls()
 _worker_scope.close()
 
 from os_photonics.cubepolar import build, replay
