@@ -23,11 +23,11 @@ def fields(worker, n, axis, x):
     return data, bg
 
 
-def central():
+def central(base=BASE):
     rows = []
-    for channels in models():
+    for channels in models(base):
         # center_rows also masks noncentral channels in place.
-        stress = center_rows(channels, R)
+        stress = center_rows(channels, base["radius_nm"])
         flux = []
         for phi in PHASE:
             a = illuminate(channels=channels, degree=2, forward=[1, 0],
