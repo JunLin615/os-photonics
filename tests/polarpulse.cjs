@@ -230,3 +230,25 @@ check(knot.status==='material_knot'&&knot.sources[6]==='synthetic')
     }
   }
 }
+
+{
+  const load={"model":"lorentz","source":"synthetic","valid_nm":[400,1000],"epsilon_inf":2,"terms":[[0.3,600,0.2]]}
+  const h=Math.PI/.025,windows=[[-h,0],[0,h],[-h,h]]
+  const layers=[800,1000].map(thickness_nm=>({axis:[1,0,0],n_o:1,n_e:1,thickness_nm}))
+  const run={...base,solver:"oblique",stack:{substrate_n:load,layers},
+    amplitudes:base.amplitudes.map(([[a]])=>[[a,0],[0,0]]),domega_rad_fs:.025,
+    substrate_edges_nm:[0,50,150,300],substrate_gates_fs:windows,
+    gates_fs:windows,layer_gates_fs:windows}
+  const r=solve(run),energy=r.incident.energy_J_m
+  for(const [i,g] of r.layer_gates.entries()){
+    near(g.flux_J_m[0]/energy,(r.incident.gates[i].energy_J_m-r.reflected.gates[i].energy_J_m)/energy,1e-11)
+    near(g.flux_J_m[2]/energy,r.substrate_depth.gates[i].entered_J_m/energy,1e-11)
+  }
+  for(const j of [0,1]){
+    check(r.layer_gates[0].net_J_m[j]>.1*energy && r.layer_gates[1].net_J_m[j]<-.1*energy)
+    near(r.layer_gates[2].net_J_m[j]/energy,0,1e-11)
+  }
+  const free=solve({...run,stack:{layers,substrate_n:1},substrate_edges_nm:undefined,substrate_gates_fs:undefined})
+  for(const [i,g] of free.layer_gates.entries())
+    near(g.flux_J_m[2]/energy,free.transmitted.gates[i].energy_J_m/energy,1e-11)
+}
