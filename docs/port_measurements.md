@@ -212,3 +212,33 @@ These synthetic results use two wavelengths, signs and unit scales.
 
 Use `python -I -m os_photonics --python-example port_report` for two
 unit inputs sent to the same unit output. 单列均守恒，合并后违反无源性。
+
+### Frequency-dependent contractions / 随频率变化的无源端口
+
+Pass one frequency_Hz per column and a nonnegative slope_per_Hz to
+`os_photonics.port_exclusion.exclude`. This assumes identical ordered
+power bases and reference planes, exact frequencies, and operator norm
+distance between two scattering matrices at most slope times frequency
+difference. Use ordinary frequency, not angular frequency. No assumption
+of reciprocity or causal realizability enters the exclusion.
+
+For each candidate drive z and anchor frequency, decompose the calibrated
+output into the anchor response and a difference per column. Charge
+each column its calibrated input norm times |z_j| times the smaller of
+two and the allowed distance. Independent input errors pass through the
+actual contraction, so their original radius already covers them.
+Subtracting the new sum preserves concavity. Minimize over common
+calibration corners before selecting the strongest anchor. A failed
+search leaves the question open.
+
+Run `python benchmarks/spectral_exclusion.py`. Each of 48 synthetic
+contractions of norm .95 acquires a common phase ramp of .4 rad/THz
+across 193–194 THz. Input and output errors include a common mode and
+independent radii. Assuming a constant matrix excludes 29 genuine
+records. At .4 and 4 per THz neither excludes any genuine record.
+Reversing the last output gives 48, 48 and 12 exclusions respectively.
+
+传入普通频率 Hz 和每 Hz 的算子范数变化上限，需固定通道顺序、
+功率归一化和参考面。共同标定误差先在各角取最差值，再选择锚点。
+假定频率无误差。合成对照中锁死频率变化误排 29/48，允许每 THz
+变化 .4 时误排为零，反向 48 项均排除。未排除不保证物理可实现。
