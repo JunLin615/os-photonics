@@ -300,3 +300,35 @@ is found. Equal signs yield no exclusion at any of these slopes.
 每个真空波长导入一份文件，所有编号跨文件唯一，标定模式覆盖全部编号。
 核对相同器件、模式相位、通道和参考面。示例两条留出分别检查均未决，
 共同检查时每 THz 变化 .4 仍能排除反向组合。未排除不代表已通过。
+
+### Unseen incident power / 未监测的入射通道
+
+In port_exclusion.exclude, optionally pass hidden_input as one
+nonnegative amplitude norm bound per drive, in the wave units of the
+incident columns. Use a common unseen subspace orthogonal to every
+observed input and incident calibration mode. Pad the missing input rows
+and their shifts with zero in the arrays. Keep all outputs. The bounds
+must cover the actual hidden inputs, including any calibration error
+there. No phase is supplied. Keep independent observed errors separate.
+
+For drive coefficients z the hidden sum has norm at most
+H=Σ hⱼ |zⱼ|. Replace the observed input norm U by hypot(U,H), including
+at every calibration corner. Use the same construction for individual
+columns in the spectral slope cost. Joint concavity of the gap in
+calibration coefficients still holds because these subtracted terms
+are norms of affine maps. This is an exclusion test only.
+
+Run `python benchmarks/port_missing.py` for the
+[synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237006640).
+At 0.4/THz, forcing the last incident component to zero falsely excludes
+19/48 genuine records. Both valid bounds retain all genuine records.
+At exact magnitude caps, additive radii exclude 32/48 reversals and
+orthogonal bounds 33/48. With caps enlarged by 25% these counts fall
+to 21 and 26. At 4/THz both approaches exclude just 5/48 reversals in
+either case. The remaining records have no feasibility guarantee.
+
+仅在未测子空间与观测输入及其标定模式正交时使用 hidden_input。
+逐列给出实际未测振幅范数上限，输入和输入标定的缺失行填零。禁止将
+未测振幅本身假定为零。每 THz 变化上限 0.4 时，错误置零误排 19/48，
+两种有效处理均未误排。上限放大 25% 后，正交处理排除 26/48 反向记录，
+直接相加仅排除 21/48。未排除仍未决。
