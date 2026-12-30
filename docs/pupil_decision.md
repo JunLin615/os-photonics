@@ -392,3 +392,60 @@ share lies in [.44109,.44193]. Forcing zero linewidth rejects the fit.
 光子，在结点交叉间以四次 Bernstein 多项式表示计数不等式。细分到
 容差仍未定的区间只进入外界，联合见证必须落在内界。合成参考在
 1001 点独立复核未发现外界遗漏或内界误收。强制单色会拒绝拟合。
+
+### Uncertain line shape / 参考线形不确定度
+
+In pupil_marker.compare or solve, replace profile with mixture.
+
+```json
+{
+  "first":{"offsets_nm":[-0.08,0,0.14],"heights":[0,1,0]},
+  "second":{"offsets_nm":[-0.14,0,0.06],"heights":[0,1,0]},
+  "fraction":[0,1],"tolerance_nm":0.000001
+}
+```
+
+Normalize the two power densities separately. The fraction of **power**
+in the second component must be identical across all frames, as must
+the zero-offset wavelength. The two centroids may differ. Each detector
+table must cover both supports. Treat response and gain bounds as
+independent boxes between frames. The model excludes drift of the
+mixture and profiles outside this convex family.
+
+For each wavelength subinterval, blend the two minimum Bernstein
+coefficients of each count inequality. This gives a necessary linear
+constraint on the fraction. Requiring every corresponding blended
+coefficient to be nonpositive gives sufficient constraints. Intersect
+over all pairs at once. A nonempty sufficient interval gives a witness
+for every wavelength in that box. Otherwise bisect in wavelength up
+to tolerance, retaining undecided boxes in the outer prediction. The
+fraction bounds may remain loose even on a certified wavelength box.
+Use fit boxes alone to predict held shares. Read fit_fraction as an
+outer hull and joint_boxes as certified [low nm, high nm, low fraction,
+high fraction] rational strings. The joint_witness in solve includes
+second_fraction. Its top-level holdout spans all fit-feasible science
+branches even when the marker fit is disconnected.
+
+用 mixture 替换 profile。两条分段线性功率谱分别归一，共用零偏移
+波长和第二分量功率占比，探测标定须覆盖全部支撑。每帧的响应和增益
+误差按独立区间处理。固定位置小段内，用两谱各自最小 Bernstein 系数
+的混合作必要条件，逐项混合系数均非正作充分条件。对所有帧共用同一
+比例取交集。仅充分条件通过才计入内界，容差内未决部分保留在外界。
+fit_fraction 是拟合比例外包，可能较宽。joint_boxes 依次列位置和占比
+的内界有理数端点。联合见证给出 second_fraction。科学留出区间覆盖
+所有拟合可行分支，未用留出读数筛选。此法不含谱形漂移及族外谱形。
+
+Run `python benchmarks/pupil_family.py` for the [synthetic study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225641711).
+On 1001 centers, direct brightness elimination with segmented Gaussian
+integration found no outer misses or false inner admissions. At 10⁷
+expected net counts, [534.36984,534.39959] nm remains. At 10⁶, two
+components [534.33608,534.34522] and [534.36414,534.38309] survive.
+Forcing the first profile fails only at higher counts. Both cover held
+shares and the independent optical reference with joint witnesses.
+Residuals in mW are [−8.652,−2.574] and [−8.676,−2.645]. Both miss
+the .005 nm union length target, leaving 0/2 complete passes.
+
+按上列命令复算合成试验。1001 个中心点独立高斯积分与亮度消元复核
+未发现外界遗漏或内界误收。低计数保留两支，误设仅有第一条谱仍相容。
+两例留出份额、光学参考均覆盖，有共同见证且余量判负，但拟合区间
+总长均超 .005 nm，完整通过 0/2。

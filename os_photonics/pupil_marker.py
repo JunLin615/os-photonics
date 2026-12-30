@@ -1,11 +1,12 @@
 """Independent blocked two-port tracking of one narrow wavelength marker."""
+from fractions import Fraction
 import json
 import sys
 
 from .analyzer_swap import _Dark
 from .pupil_budget import _span
 from .pupil_center import solve as _center
-from .pupil_line import Profile
+from .pupil_line import Mixture, Profile
 from .sector_pupil import _interval, _number
 
 
@@ -73,7 +74,7 @@ def _prediction(segments,support):
 
 
 def _fit(*,source,kind,marker_nm,frames,risk,stationary_line,independent_poisson,
-         simultaneous,unsaturated,stable_dark,profile=None):
+         simultaneous,unsaturated,stable_dark,profile=None,mixture=None):
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
             or not 1e-12<=_number(risk)<1 or not 2<=len(frames)<=32
             or {x["split"] for x in frames}!={"fit","holdout"}):
@@ -87,6 +88,13 @@ def _fit(*,source,kind,marker_nm,frames,risk,stationary_line,independent_poisson
     shape = Profile(**profile,domain=domain) if profile is not None else None
     if shape:
         report["profile"] = profile
+    family = None
+    fitted,all_rows = [],[]
+    if mixture is not None:
+        if shape:
+            raise ValueError("specify only one marker model")
+        family = Mixture(**mixture,domain=domain)
+        report["mixture"] = mixture
     fit = inner = [domain]
     held,seen,counts = [],set(),{}
     for row in frames:
@@ -100,8 +108,15 @@ def _fit(*,source,kind,marker_nm,frames,risk,stationary_line,independent_poisson
         net = blocked.add(row)
         counts[key] = blocked.describe()
         table = row["table"]
-        segments = _segments(table,shape.support if shape else domain)
+        segments = _segments(table,(family or shape).support if family or shape else domain)
         limits = blocked.probability(net) if net else None
+        if family:
+            all_rows.append((table,limits,gain))
+            if row["split"]=="fit":
+                fitted.append(all_rows[-1])
+            else:
+                held.append((key,table))
+            continue
         if shape:
             support,inside = shape.admitted(table,domain,limits,gain)
         else:
@@ -112,6 +127,21 @@ def _fit(*,source,kind,marker_nm,frames,risk,stationary_line,independent_poisson
         else:
             held.append((key,segments,table,support,inside))
     report["counts"] = counts
+    if family:
+        boxes,inside = family.boxes(domain,fitted)
+        fit = _union((x,y) for x,y,_,_ in boxes)
+        if fit:
+            both,certain = family.boxes(domain,all_rows)
+            joint = _intersect(fit,[(x,y) for x,y,_,_ in both])
+            inner = _union((x,y) for x,y,_,_ in certain)
+            report.update(inner_fit_nm=_strings(_union((x,y) for x,y,_,_ in inside)),
+                          inner_joint_nm=_strings(inner),
+                          joint_boxes=[[str(v) for v in box] for box in certain],
+                          fit_fraction=_span([v for box in boxes for v in box[2:]]),
+                          holdout=[dict(id=k,share=family.prediction(t,boxes)) for k,t in held],
+                          fit_nm=list(map(_span,fit)),joint_nm=list(map(_span,joint)),
+                          status="not_excluded" if inner else "unresolved" if joint else "holdout_mismatch")
+            return report,fit,joint,inner
     if not fit:
         return dict(report,status="fit_mismatch"),[],[],[]
     joint = fit
@@ -178,6 +208,12 @@ def solve(*,marker,marker_minus_center_nm,independent_marker,spectrometer,alpha,
                     witness = dict(center_nm=str(center),marker_nm=str(line),
                                    marker_minus_center_nm=str(line-center),
                                    powers=panel["joint_weights"])
+                    if "joint_boxes" in audit:
+                        for box in audit["joint_boxes"]:
+                            lo,hi,u,v = map(Fraction,box)
+                            if lo<=line<=hi:
+                                witness["second_fraction"] = str((u+v)/2)
+                                break
     if not possible:
         return dict(report,status="fit_mismatch",branches=branches)
     low = min(r["residual_W"][0] for r in possible)
@@ -186,7 +222,11 @@ def solve(*,marker,marker_minus_center_nm,independent_marker,spectrometer,alpha,
     if witness is None:
         status = ("holdout_mismatch" if not transfer(joint) or all(r["status"]=="holdout_mismatch" for r in possible)
                   else "unresolved")
-    return dict(report,status=status,branches=branches,residual_W=[low,high],
+    predictions = []
+    for rows in zip(*(r["holdout"] for r in possible)):
+        key = "ratio" if "ratio" in rows[0] else "share"
+        predictions.append({"id":rows[0]["id"],key:[min(r[key][0] for r in rows),max(r[key][1] for r in rows)]})
+    return dict(report,status=status,branches=branches,residual_W=[low,high],holdout=predictions,
                 matched=witness is not None,joint_witness=witness)
 
 

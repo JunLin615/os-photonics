@@ -20,3 +20,21 @@ bad = dict(request["frames"][1],gain_ratio=[2,2])
 mismatch = compare(**dict(request,frames=[request["frames"][0],bad]))
 assert mismatch["status"]=="holdout_mismatch" and mismatch["fit_nm"]==report["fit_nm"]
 print(report["fit_nm"])
+
+# Two disjoint normalized power slabs give optical shares 0 and 1.
+# Their different photon energies make equal detected counts correspond
+# to unequal powers. A different held mixture must be rejected.
+mixture = dict(first=dict(offsets_nm=[-2,-1],heights=[2,2]),
+               second=dict(offsets_nm=[1,2],heights=[1,1]),
+               fraction=[0,1],tolerance_nm=1e-6)
+table = [[x,[p,p],[1-p,1-p]] for x,p in ((8,0),(9,0),(11,1),(12,1))]
+pairs = [dict(row(k,500000,500000,split,1),table=table) for k,split in zip("ab",("fit","holdout"))]
+model = dict(request,marker_nm=[10,10],frames=pairs,mixture=mixture)
+fit = compare(**model)
+assert fit["status"]=="not_excluded"
+a,b = fit["fit_fraction"]
+assert a<=8.5/20<=b<.5
+pairs[1].update(T=900000,C=100000)
+rejected = compare(**model)
+assert rejected["status"]=="holdout_mismatch" and rejected["holdout"]==fit["holdout"]
+assert compare(**dict(model,mixture=dict(mixture,fraction=[.5,1])))["status"]=="fit_mismatch"
