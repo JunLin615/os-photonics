@@ -438,3 +438,40 @@ lower bound assumes the fixed synthetic readings and exact arithmetic.
 
 [Finite-surface flux](vacuum_stress.md) reconstructs the exterior
 fields for an independent pressure check. 另可用近场应力复核受力。
+
+## Replay a fixed slit receiver / 固定狭缝接收复算
+
+```sh
+python -m os_photonics --python-example slit_replay | python -m os_photonics.slit_replay
+```
+
+Use `os_photonics.slit_replay.replay(**request)` with the same input and Node.
+Retain the request. All exposures share one nondispersive profile, gain
+(in a disk about gain_center of radius gain_error), forward irradiance
+and angular half width. Each exposure supplies a unique id, fit or holdout
+label, wavelength, complex backward amplitude and signed drift. Add
+offset_deg and drift_deg to each nominal polar angle. Absolute shifts
+including the base are limited by offset_limit_deg. The full span including
+the base is limited by drift_limit_deg. No parameter is selected here.
+Each S1 and S2 is a dimensionless complex slit average in the convention
+above, multiplied by gain before comparison. Optional force_N is signed
+along +z and unaffected by receiver settings. Each component and force
+counts once. passed counts raw inclusive comparisons. status uses a separate
+nonnegative margin on the final difference. A disk wholly inside its error
+budget is within, a disjoint disk outside, overlap at the boundary unresolved.
+Margins are supplied assumptions, with no automated convergence claim.
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/slit_replay.py` with SciPy
+and NumPy for the [registered study](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222624464).
+Use --example to regenerate the two original wavelengths. The frozen uniform
+candidate fits 10/10 synthetic amplitudes at 532 nm. Only 2/10 at 488,
+0/10 at 405, 7/10 at 594 and 8/10 at 780 nm pass. All five forces pass.
+The margins change no decisions. Independent propagation and slit quadrature
+differ from the engine by at most 6.45e−11 in amplitude and 3.34e−30 N
+for these inputs. This checks a single candidate.
+
+安装入口共用无色散球层、复增益和狭缝半宽。名义极角加固定偏移和各次漂移，
+同时约束绝对偏移和含基准在内的最大差。fit 与 holdout 仅标明来源，均不重拟合。
+每个复分量以模差比较，力沿 +z，单位 N，独立于接收增益。通过数按原始
+闭阈值统计，另用调用者指定的数值余量判断稳定性。上述合成例五项力均通过，
+四个留出波长的振幅均有超限，不能据此排除其他均匀球或断定梯度唯一。
