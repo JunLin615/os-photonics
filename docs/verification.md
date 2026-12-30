@@ -15,7 +15,8 @@ For an installed-package check outside the repository, invoke the scripts by abs
 
 ## Reproducing coupled readings / 双仓读数复算
 
-Use the benchmark scripts at Photonics b92494c4512e6f0c6417830e337124585699273e.
+Use benchmark scripts at Photonics b92494c4512e6f0c6417830e337124585699273e,
+except ramp_face.py at a165c388f9adf138463ec0458ec1b57bc11c0691.
 Install the two **engine** snapshots listed for each row into its own clean
 environment. Keep each [Physics](https://github.com/JunLin615/os-physics)
 checkout available as PHYS for scripts importing its benchmark inputs.
@@ -27,7 +28,7 @@ benchmark checkout. The linked checks record the synthetic observations.
 | [`python benchmarks/thermal_scan.py --out traces.json`](https://github.com/JunLin615/os-photonics/actions/runs/52568123688) | `05bd3c4fab7168edd255237f224a090bffa4f0ac` | `c02eef56d1c519d8b876d8063dbd834e85165fa2` |
 | [`python benchmarks/mirror_port.py "$PHYS"`](https://github.com/JunLin615/os-photonics/actions/runs/52591354575) | `abfc508a44f4cb2ead56520956ccb251f4ed1641` | `186e3d8f2e655837afd3ba85c08541799458bbd3` |
 | [`python benchmarks/piston.py "$PHYS"`](https://github.com/JunLin615/os-photonics/actions/runs/52627388666) | `ba29f0f2af700541259b779e33038d301df243d4` | `45e0f5c45d98f3532a4e210b25d0e8211c7d7a11` |
-| [`OPENBLAS_NUM_THREADS=1 python benchmarks/ramp_face.py "$PHYS"`](https://github.com/JunLin615/os-photonics/actions/runs/52641988268) | `f36c59a40684fe2df111e62cce0b5a831857f1d3` | `f4ec15c6d1d70a09b74d7668c99b73c2cf99751b` |
+| [`OPENBLAS_NUM_THREADS=1 python benchmarks/ramp_face.py "$PHYS"`](https://github.com/JunLin615/os-photonics/actions/runs/52644114673) | `91acaa11263912c3aacb09893f0a392636669f63` | `f4ec15c6d1d70a09b74d7668c99b73c2cf99751b` |
 
 - [Thermal scan](thermal_scan.md) records commanded and sample temperatures.
   Both models give about 1.20 K at 0.05 K/s. At 0.025 K/s the widths
@@ -43,7 +44,18 @@ benchmark checkout. The linked checks record the synthetic observations.
   232.636–301.712 expected electrons. Independent offsets admit
   161.552–372.756. Allow an additional 2.109 electrons for linear
   motion interpolation under the stated discrete mechanical assumptions.
-  The spatial difference between meshes remains unresolved.
+  With a fixed 3.25–14.75 ms shutter, changing mechanics at the
+  common vertices and restoring finer sampling contribute −127.141
+  and +230.432 electrons respectively. They partially cancel.
+  Neither mesh establishes continuum accuracy.
+- Four calibration windows constrain a synthetic 51 µs offset to
+  37.48–64.52 µs. Keep the fifth shutter (13–14 ms) out of the fit.
+  Joint prediction spans −497.755 to −486.062 electrons including
+  motion and readout allowances. Dense integration gives −491.944.
+  This checks interpolation and timing on the same elastic mesh.
+
+固定快门下，力学离散和面采样的读数差会相互抵消。用四帧约束增益、偏置和
+钟差，保留第五帧独立对照。这里的负数是互补端读数之差。
 
 每行用独立安装环境，脚本版本与引擎版本分别固定。PHYS 是对应 Physics
 检出路径。温度扫描、反射光程和曝光积分均为合成对照。标量与规定矢量模式、
