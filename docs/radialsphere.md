@@ -2658,3 +2658,54 @@ the entire array missed all 36 forces and reversed 16 signs.
 扫描风险中。将输出响应交给同顺序的极角读出，不启用共用探测器。
 表内为六例判号数和最大区间宽度（N）。合成标定和力均覆盖 36/36，
 误用中心角 S1 标定时力覆盖 0/36，16 例反号。
+
+### Independent forward and backward fields / 独立前后向复场
+
+`os_photonics.slit_anchors.infer` takes the calibrated visible
+`slit_polar` scan with explicit order and response, fixed centers
+and exact counter ratio. Also give absolute, pointwise complex S1
+disks `forward` at 0° and `backward` at 180°, referred to the same
+incident field, origin and phase. The visible gain disk does not
+apply to the poles. For this spherical model S2 equals S1 at 0° and
+its negative at 180°. The two poles give extinction directly.
+
+Subtract the line in cos θ joining the poles. Fit modes
+Tₘ − T₍ₘ mod 2₎ for m ≥ 2 on the visible slits. Charge the omitted
+series at both poles and the slits, evaluate the full inverse defect,
+and retain a common complex gain in the linear recoil term. With B
+the augmented forward matrix and D its approximate left inverse,
+test (I−BD)y against noise, calibration, tail and inverse defect.
+Set `residual_margin` in field units for numerical error and `margin_N`
+in N. Rejection is a necessary-condition failure subject to those
+margins. A bounded result remains conditional on compatible data.
+
+```sh
+python -I tests/slit_anchors.py
+python benchmarks/slit_pixels.py --anchors
+python benchmarks/slit_pixels.py --replace
+```
+
+[Registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226971007)
+and [seven-angle reference](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227007773).
+Each cell shows sign decisions out of six and largest width (N).
+All 72 unbiased synthetic rows covered the independent force. Replacing
+two visible angles with two poles keeps the number of angular stations.
+It requires separate absolute channels with stated precision and does
+not control photon cost. Adding 0.02 to the real forward reading
+triggered 30/36 rejections. The six low-scale, largest-gap survivors
+all missed truth.
+
+| Design | Pilot scale | Drop 0 | Drop 2 each | Drop 4 each |
+|---|---:|---:|---:|---:|
+| Add | 8e14 | 6, 4.32e-23 | 6, 3.54e-23 | 4, 1.94e-22 |
+| Add | 8e16 | 6, 7.79e-24 | 6, 6.84e-24 | 6, 2.66e-23 |
+| Replace | 8e14 | 6, 4.06e-23 | 6, 3.26e-23 | 6, 1.46e-22 |
+| Replace | 8e16 | 6, 7.53e-24 | 6, 6.56e-24 | 6, 2.10e-23 |
+
+另给绝对前后向 S1 点复场盘，要求与已标定可见场同入射、原点和相位。
+两极不受可见场增益误差影响。固定极角与反向光比，利用球对称关系，
+以两端消光直接读出，拟合扣除端点连线后的余项求反冲。残差余量以场为
+单位，力余量以 N 为单位。表内为六例判号数及最大宽度（N）。合成无偏
+覆盖 72/72。替换两角保持总角位数，仍需独立绝对通道，未匹配总光子数。
+前端点实部加 0.02 时拒绝 30/36，重遮挡低标度六例全漏真值，区间仍以
+数据相容为前提。
