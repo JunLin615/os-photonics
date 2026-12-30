@@ -177,6 +177,27 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
     if not isfinite(limit):
         raise ArithmeticError("nonfinite shared error budget")
     report = dict(result, separate_error=result["operator_error"], operator_error=limit)
+    def coefficient(weights):
+        exact = sum(weights[i]*corrected[i] for i in weights)/power
+        return exact, bound(weights, exact)
+
+    estimates = []
+    for low, high in _query_bounds(coefficient, inputs, coherence, coherence_radius, arm_amplitudes):
+        estimate = float((low+high)/2)
+        error = max(Fraction(estimate)-low, high-Fraction(estimate))
+        width = float(error)
+        if Fraction(width) < error:
+            width = nextafter(width, float("inf"))
+        if not isfinite(width):
+            raise ArithmeticError("nonfinite functional budget")
+        estimates.append(dict(value=estimate, error=width))
+    if estimates:
+        report["predictions"] = estimates
+    return report
+
+
+def _query_bounds(coefficient, inputs, coherence, coherence_radius, arm_amplitudes):
+    """Rational endpoints from a probe-weight to center/budget map."""
     radius = Fraction(coherence_radius)
     coherence = tuple(map(Fraction, coherence))
     u, s = coherence
@@ -184,15 +205,8 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
         raise ValueError("coherence disk must lie inside the closed unit disk")
     box = _amplitude_box(arm_amplitudes) if arm_amplitudes is not None else None
 
-    def coefficient(weights):
-        exact = sum(weights[i]*corrected[i] for i in weights)/power
-        return exact, bound(weights, exact)
-
-    estimates = []
     for v in inputs:
         row = _functional(v, coherence)
-        estimate = float(sum(row[i]*corrected[i] for i in range(16))/power)
-        error = bound(row, estimate)
         disk_error = Fraction(0)
         if radius:
             # The true linear response to mean coherence has two
@@ -206,7 +220,8 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
                 slopes.append(abs(exact)+budget)
             disk_error = radius*_norm_upper(*slopes)
         if box is None:
-            error += disk_error
+            value, error = coefficient(row)
+            yield value-error-disk_error, value+error+disk_error
         else:
             # The cross coefficient includes the unknown coherence.
             # Products are nonnegative, so the lower and upper
@@ -220,17 +235,7 @@ def _shared(result, *, power, times, errors, ratio, knots, widths,
             ec += disk_error
             low = _quad_min(a-ea, b-eb, c-ec, *box)
             high = -_quad_min(-a-ea, -b-eb, -c-ec, *box)
-            estimate = float((low+high)/2)
-            error = max(Fraction(estimate)-low, high-Fraction(estimate))
-        width = float(error)
-        if Fraction(width) < error:
-            width = nextafter(width, float("inf"))
-        if not isfinite(width):
-            raise ArithmeticError("nonfinite functional budget")
-        estimates.append(dict(value=estimate, error=width))
-    if estimates:
-        report["predictions"] = estimates
-    return report
+            yield low, high
 
 
 def _quad_min(aa, bb, ab, x, y):
@@ -411,8 +416,9 @@ def shutter_errors(*, times_s, widths_s, errors, curvature):
     return adjusted
 
 
-def gain_predictions(*, inputs, gains, anchor_gains, gain_offset=(0, 0), **settings):
-    """Known-state intervals after factoring out a shared positive gain.
+def gain_predictions(*, inputs, gains, anchor_gains, gain_offset=(0, 0),
+                     coherence=(1, 0), coherence_radius=0, arm_amplitudes=None, **settings):
+    """Query intervals after factoring out a shared positive gain.
 
     Uses gain_intervals settings. The offset c must satisfy 1+c > 0.
     The returned denominator is for the normalized system.
@@ -436,13 +442,16 @@ def gain_predictions(*, inputs, gains, anchor_gains, gain_offset=(0, 0), **setti
         return info
     intervals = [tuple(map(Fraction, pair)) for pair in normalized["intervals"]]
     scale = Fraction(settings["squared_norm"])
-    predictions = []
-    for v in inputs:
-        row = _functional(v)
+
+    def coefficient(row):
         # Combine before undoing the common multiplier, preserving
         # cancellation between opposite signs of probe weights.
         pairs = [(w*intervals[i][0], w*intervals[i][1]) for i, w in row.items()]
-        ends = (sum(map(min, pairs)), sum(map(max, pairs)))
-        values = [x/(f*scale) for x in ends for f in factors]
+        a, b = sum(map(min, pairs))/scale, sum(map(max, pairs))/scale
+        return (a+b)/2, (b-a)/2
+
+    predictions = []
+    for ends in _query_bounds(coefficient, inputs, coherence, coherence_radius, arm_amplitudes):
+        values = [x/f for x in ends for f in factors]
         predictions.append([str(min(values)), str(max(values))])
     return dict(info, predictions=predictions)

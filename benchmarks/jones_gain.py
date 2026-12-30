@@ -7,18 +7,23 @@ from os_photonics.jones_probe import gain_intervals, gain_predictions
 from jones_disk import setup, settings, KEYS, SHIFT
 
 
+def disturbed(row, key, held, probes, radius, offset):
+    args = settings(row, key, held)
+    bias = offset or 0
+    change = .8*radius if offset is None else .0008
+    args["readings"] = [v+(bias+(-1)**i*change)*p[key]
+                        for i, (v, p) in enumerate(zip(args["readings"], probes))]
+    args["anchors"] = [(t, v+(bias-(-1)**i*change)*row["ratio"]*probes[0][key], e)
+                       for i, (t, v, e) in enumerate(args["anchors"])]
+    return args
+
+
 def trial(row, data, *, offset=None, query=False):
     true, held, refs, probes = data
     for key, tol in zip(KEYS, SHIFT):
         for radius in ((1e-7, 1e-3, .07) if offset is None else (.07,)):
-            args = settings(row, key, held)
+            args = disturbed(row, key, held, probes, radius, offset)
             del args["inputs"]
-            bias = offset or 0
-            change = .8*radius if offset is None else .0008
-            args["readings"] = [v+(bias+(-1)**i*change)*p[key]
-                                for i, (v, p) in enumerate(zip(args["readings"], probes))]
-            args["anchors"] = [(t, v+(bias-(-1)**i*change)*row["ratio"]*probes[0][key], e)
-                               for i, (t, v, e) in enumerate(args["anchors"])]
             control = ("locked", 0, 0) if offset is None else ("common", .001, .069)
             for method, width, shared in (("bounded", radius, 0), control):
                 box = [1-width, 1+width]

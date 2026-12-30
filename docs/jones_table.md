@@ -458,3 +458,24 @@ of using known states instead of a uniform operator bound.
 384 项均覆盖，排零从 128 增至 331。独立模型 256 项覆盖，排零
 从 64 增至 150，另 128 项未决。均未见错误判号。改善也包含
 从统一算子界改为已知态预算的贡献。
+
+### Gain and query uncertainty together / 增益与查询不确定度联合传播
+
+The same `coherence`, `coherence_radius` and `arm_amplitudes`
+options as segmented() are accepted by gain_predictions(). The
+quadratic bounds use normalized gain intervals and the final scalar
+interval is divided by the common scale once. Probe gain errors and
+query arm variations may occur together.
+
+Run `python benchmarks/jones_gain_query.py <shutter.jsonl`.
+At field half-width 1/32 and mean coherence radius 1/1024,
+384/384 intervals cover the nine sampled amplitude pairs and their
+phase extrema. Of these, 316 exclude zero. Locking the query at its
+nominal amplitude and disk center misses all 288 force, torque and
+net power cases and loses a possible opposite force sign 16 times.
+These budgets require independent justification for any instrument.
+
+将相干圆盘和场幅区间参数传给 gain_predictions()。在归一化的
+探针增益区间上求二次式范围，最后只除一次共同倍率。九对幅值
+采样及其相位极值全部覆盖，384 项中 316 项排零。锁死查询态后
+前三量 288 项全漏，16 项可能反号的轴力被漏掉。预算均为假定。
