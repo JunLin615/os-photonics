@@ -111,6 +111,11 @@ module.exports = {
     "description": "fabrication sensitivity / 制造偏差",
     "guide": "docs/tolerance.md"
   },
+  "coating_batch": {
+    "group": "Design and data / 设计和数据",
+    "description": "Witness calibration and joint system limits / 见证片校验与整机联合判定",
+    "guide": "docs/coating_batch.md"
+  },
   "calibrate": {
     "group": "Design and data / 设计和数据",
     "description": "fit and holdout scores / 拟合与留出校验",

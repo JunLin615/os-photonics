@@ -176,6 +176,29 @@ module.exports = {
   anisotropic: {"task":"anisotropic","wavelength_nm":600,"substrate_n":1,"layers":[{"n_u":2,"n_v":1,"axis_deg":45,"thickness_nm":300}]},
   backside: {"task":"backside","wavelength_nm":600,"polarization":"s","substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":0},
   beam: {"task":"beam","stack":{"substrate_n":1.5},"source":"synthetic","rays":[{"wavelength_nm":532,"angle_deg":45,"polarization":"p","band":"pump","point_m":[0,0,0],"power_W":1}]},
+  coating_batch: {
+    task:"coating_batch", source:"synthetic single-layer run and two-line receiver",
+    candidates:[150,300,450].map(d => ({id:"H"+d,stack:{substrate_n:1,
+      layers:[{material_id:"H",n:2,thickness_nm:d}]}})),
+    calibration:{
+      delta_chi2:1, process:[{min_nm:100,max_nm:350,allowed:["H"]}],
+      specimens:[{id:"witness",source:"same deposition on glass",substrate_n:1.5,
+        layers:[{index:0,scale:1}]},
+        {id:"part",source:"free-standing product",substrate_n:1,layers:[{index:0,scale:1}]}],
+      observations:[
+        {id:"w",specimen:"witness",source:"synthetic Airy",kind:"synthetic",instrument:"ideal",
+         split:"fit",quantity:"R",value:.04,sigma:.01,
+         samples:[{wavelength_nm:600,angle_deg:0,polarization:"s",weight:1}]},
+        {id:"p",specimen:"part",source:"synthetic Airy",kind:"synthetic",instrument:"ideal",
+         split:"holdout",quantity:"R",value:.36,sigma:.01,
+         samples:[{wavelength_nm:400,angle_deg:0,polarization:"s",weight:1}]}
+      ]},
+    max_fit_chi2:1,max_holdout_chi2:4,
+    bands:[{id:"pump",quantity:"T",max:.7,
+      rays:[{wavelength_nm:400,angle_deg:0,polarization:"s",power_W:.001}]},
+      {id:"signal",quantity:"T",min:.9,
+       rays:[{wavelength_nm:1200,angle_deg:0,polarization:"unpolarized",power_W:.002}]}]
+  },
   calibrate: {"task":"calibrate","delta_chi2":1,"candidates":[{"substrate_n":1,"layers":[]}],"observations":[{"split":"fit","id":"a","kind":"synthetic","specimen":"air","instrument":"ideal","quantity":"R","value":0,"sigma":0.01,"source":"analytic","samples":[{"wavelength_nm":500,"angle_deg":0,"polarization":"s","weight":1}]}]},
   cellheat: {"task":"cellheat","source":"synthetic","device":{"wavelength_nm":532,"pitch_nm":20,"indices":[[1.5,[1.5,0.04]],[1,1.5]]},"irradiance_W_m2":1000000,"width_m":0.001,"origin_m":[0,0,0],"axes_bench":[[1,0,0],[0,1,0],[0,0,1]]},
   channel: {"task":"channel","wavelength_nm":1000,"spacing_nm":500,"n_clad":1.45,"index_grid":[[1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.45,1.47,1.47,1.47,1.47,1.47,1.45,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.47,1.47,1.47,1.47,1.47,1.47,1.47,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.47,1.47,1.47,1.47,1.47,1.47,1.47,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.47,1.47,1.47,1.47,1.47,1.47,1.47,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.47,1.47,1.47,1.47,1.47,1.47,1.47,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.47,1.47,1.47,1.47,1.47,1.47,1.47,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.45,1.47,1.47,1.47,1.47,1.47,1.45,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45],[1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45,1.45]],"count":1},
