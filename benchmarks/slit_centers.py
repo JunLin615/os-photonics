@@ -4,19 +4,22 @@ import json
 from slit_moments import fields,np,guide,solve
 
 
-def challenge(export=False):
-    rng = np.random.default_rng(741112)
-    def frame(y):
-        counts = [[int(rng.poisson(1e12*abs(y+s*ref)**2/2+d))
-                   for s,d in ((1,40),(-1,70))] for ref in (2,2j,-2,-2j)]
-        return dict(reference=2,events_per_unit=10**12,counts=counts,saturated=False)
+def challenge(export=False,axes=False):
+    rng = np.random.default_rng(741116 if axes else 741112)
+    steps = (2*np.exp(1j*np.deg2rad([.4,89.1,181.3,270.7])) if axes else (2,2j,-2,-2j))
+    def frame(y,N=10**12):
+        counts = [[int(rng.poisson(N*abs(y+s*ref)**2/2+d))
+                   for s,d in ((1,40),(-1,70))] for ref in steps]
+        return dict(reference=2,events_per_unit=N,counts=counts,saturated=False)
 
     a,b = (.13,.041,-.14,.057),(-.09,-.034,.13,-.052)
+    if axes:
+        a,b = (.12,-.026,.11,.035),(-.08,.037,-.16,-.03)
     gain = [.993*np.exp(.013j),1.009*np.exp(-.011j)]
     anchor = .81*np.exp(-.09j)
     for optics,gradient in ((a,.001),(b,.001),(b,0)):
         m,y,f = fields(optics,gradient,48,14)
-        for drift in (2e-6,2e-4):
+        for drift,N in ([(2e-6,10**10),(2e-6,10**13)] if axes else [(2e-6,None),(2e-4,None)]):
             receiver = guide("slit_counts")["example"]
             del receiver["alpha"]
             receiver.update(common_phase_deg=.001,common_amplitude_error=1e-5)
@@ -30,11 +33,15 @@ def challenge(export=False):
             for i,(row,v) in enumerate(zip(rows,y)):
                 sign = 1 if i<2 else -1
                 row["frame"] = frame(v*gain[i//2]*(1+.8*drift*np.exp(.7j*sign)))
+            invalid_case = dict(case)
+            if axes:
+                invalid_case["center"] = center
+                case["axes"] = dict(real=frame(1,N),imag=frame(1j,N),stable=True)
             if export:
                 print(json.dumps(dict(case,center=center),indent=2))
                 return
             truth = w@y/m[0]/sum(abs(w))
-            invalid = solve(**case)
+            invalid = solve(**invalid_case)
             result = solve(**case,center=center)
             def fraction(d,v):
                 return float(abs(v-complex(*d["center"]))/d["radius"])
@@ -42,10 +49,10 @@ def challenge(export=False):
                       zip(("first","second","projection"),(m[1]/m[0],m[2]/m[0],truth))]
             bounds = result.get("receiver",{}).get("conditional_N")
             accepted = bounds and (bounds[1]<-1e-28 if gradient else bounds[0]<=f<=bounds[1])
-            print(optics,gradient,drift,"disk fractions",errors,"force",f,bounds,
+            print(optics,gradient,N if axes else drift,"disk fractions",errors,"force",f,bounds,
                   "pass",bool(accepted and max(errors)<=1),
-                  "invalid shared",fraction(invalid["projection"],truth),invalid["status"])
+                  "invalid axes" if axes else "invalid shared",fraction(invalid["projection"],truth),invalid["status"])
 
 
 if __name__=="__main__":
-    challenge(sys.argv[1:]==["--export"])
+    challenge("--export" in sys.argv,"--axes" in sys.argv)

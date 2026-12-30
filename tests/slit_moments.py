@@ -54,3 +54,13 @@ a = solve(**case,center=center)["projection"]
 b = solve(**case)["projection"]
 assert abs(complex(*a["center"])-complex(*b["center"]))<1e-14
 assert a["radius"]>b["radius"]>0
+
+# Equal columns cannot define two quadratures. A reflected basis can.
+from os_photonics.slit_axes import calibrate
+axes = dict(real=bright,imag=bright,stable=True)
+assert solve(**case,axes=axes)["status"]=="unresolved"
+assert solve(**case,axes=dict(axes,stable=False))["status"]=="unresolved"
+axes["imag"] = dict(bright,counts=bright["counts"][1:]+bright["counts"][:1])
+read,report = calibrate(axes,.001,"synthetic reflected Q")
+assert abs(report["sigma_min"]-1)<1e-14
+assert read(axes["imag"])[0]==1j and read(bright)[0]==1

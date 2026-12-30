@@ -5,6 +5,7 @@ from math import cos, sin, radians, isfinite, sqrt, fsum
 
 from .complex_gain import _real, _pair
 from .slit_reference import _disk
+from .slit_axes import calibrate
 from .slit_counts import project
 from .slit_family import _basis, _coefficients
 from .slit_direction import interval
@@ -57,13 +58,12 @@ def _correction(study, row, report, first, second, variation, beam):
     return center,cost+gain*(abs(center)+cost)
 
 
-def _readout(rows,channels,settings,zero,noise,drift,center):
+def _readout(rows,channels,settings,zero,noise,drift,center,read,individual):
     """One complex projection per drift block and only one shared pilot ratio."""
     groups = {}
     for i,row in enumerate(rows):
         groups.setdefault(None if center is None else row["group"],[]).append(i)
-    source,risk = settings["source"],settings["alpha"]
-    pilot,dp = (1.,0.) if center is None else _disk(center["pilot"],risk,source)
+    pilot,dp = (1.,0.) if center is None else read(center["pilot"])
     if abs(pilot)<=dp:
         return None
     weights = [abs(complex(*_pair(row["weight"]))) for row in rows]
@@ -74,26 +74,39 @@ def _readout(rows,channels,settings,zero,noise,drift,center):
     error = 0.
     for name,indices in groups.items():
         subset = [channels[i] for i in indices]
-        real = project(channels=subset,**settings)
-        imag = project(channels=[dict(r,weight=[r["weight"][1],-r["weight"][0]])
-                                 for r in subset],**settings)
-        monitor,dm = (1.,0.) if center is None else _disk(center["blocks"][name],risk,source)
+        total = fsum(weights[i] for i in indices)
+        if not total:
+            raise ValueError("each center requires a nonzero projection")
+        if individual:
+            # An unknown real-linear map does not commute with complex
+            # weights. Invert each channel before summing projections.
+            disks = [read({k:v for k,v in r.items() if k!="weight"}) for r in subset]
+            values = [v for v,e in disks]
+            point = sum(v*complex(*rows[i]["weight"]) for i,v in zip(indices,values))/total
+            radius = fsum(weights[i]*e for i,(_,e) in zip(indices,disks))/total
+        else:
+            real = project(channels=subset,**settings)
+            imag = project(channels=[dict(r,weight=[r["weight"][1],-r["weight"][0]])
+                                     for r in subset],**settings)
+            values = [complex(*v) for v in real["amplitudes"]]
+            point = complex(real["estimate"],imag["estimate"])
+            radius = sqrt(2)*real["radius"]
+        monitor,dm = (1.,0.) if center is None else read(center["blocks"][name])
         if abs(monitor)<=dm:
             return None
         # Remove the block center first. A single unknown pilot center
         # multiplies the signed sum, including cancellations between blocks.
-        part = _ratio(complex(real["estimate"],imag["estimate"]),sqrt(2)*real["radius"],
-                      monitor,dm,drift if center is not None else 0.)
-        fraction = fsum(weights[i] for i in indices)/norm
+        part = _ratio(point,radius,monitor,dm,drift if center is not None else 0.)
+        fraction = total/norm
         value += fraction*complex(*part["center"])
         error += fraction*part["radius"]
-        for i,y in zip(indices,real["amplitudes"]):
-            rows[i]["estimate"] = complex(*y)*pilot/monitor/zero
+        for i,y in zip(indices,values):
+            rows[i]["estimate"] = y*pilot/monitor/zero
     return _ratio(value*pilot,abs(value)*dp+(abs(pilot)+dp)*error,zero,noise,
                   drift if center is None else 0.)
 
 
-def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None):
+def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, axes=None):
     """Pilot frames use fixed real amplitude masks 1, x and x² on [-1,1]."""
     if (not 8e-12<=_real(alpha)<1 or not 0<=_real(drift)<1
             or _real(modulus_cap)<=0 or len(pilot)!=3):
@@ -112,10 +125,25 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None):
                 or set(center["blocks"])!=groups):
             return dict(status="unresolved",reason="require stable centers for all groups")
         allocation += 4*len(groups)
-    risk = alpha/allocation
-    disks = [_disk(frame,risk,study["source"]) for frame in pilot]
+    diagnostics = {}
+    if axes is not None:
+        if receiver["stationary"] is not True or receiver["independent_poisson"] is not True:
+            raise ValueError("require stationary independent Poisson frames")
+        # Replace a weighted projection per block by individual channel disks.
+        allocation += 4+2*(len(study["readings"])-(len(groups) if center is not None else 1))
+        risk = alpha/allocation
+        read,diagnostics = calibrate(axes,risk,study["source"])
+        if read is None:
+            return dict(status="unresolved",axes=diagnostics)
+    else:
+        risk = alpha/allocation
+        def read(frame):
+            return _disk(frame,risk,study["source"])
+    disks = [read(frame) for frame in pilot]
     zero,noise = disks[0]
     base = dict(source=study["source"],alpha=alpha,throughput=[zero.real,zero.imag],noise=noise)
+    if axes is not None:
+        base["axes"] = diagnostics
     if abs(zero)<=noise:
         return dict(base,status="unresolved",reason="pilot throughput may vanish")
     variation = modulus_cap/(abs(zero)-noise)
@@ -137,7 +165,7 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None):
     del options["study"]
     settings = dict(source=study["source"],alpha=risk,stationary=options.pop("stationary"),
                     independent_poisson=options.pop("independent_poisson"))
-    projection = _readout(rows,channels,settings,zero,noise,drift,center)
+    projection = _readout(rows,channels,settings,zero,noise,drift,center,read,axes is not None)
     if projection is None:
         return dict(base,status="unresolved",reason="center reference may vanish")
     base.update(first=first,second=second,projection=projection,variation=variation)
