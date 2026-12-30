@@ -2841,3 +2841,30 @@ remain unresolved.
 用有理数代回原不等式，把对偶残差按变量上限扣除。三种提议各有
 80/80 覆盖真值，原精度、三位小数和零乘子分别判正 64、42、0 项。
 这只核对给定计数区间的推论，未证明计数反演舍入或物理解存在。
+
+### Checking count endpoints / 核对计数端点
+
+With python-flint 0.9.0 use count_ball.interval(count, risk="1/2400")
+to check the two endpoints for one fixed-design Poisson mean. Use the
+bounds field, a pair of fractions. For positive endpoints verify the
+side and the strict inequality μ−k+k log(k/μ) > log(2/risk) with
+real balls. Use cost μ for zero observed counts. A lower endpoint of
+zero is always safe. If the proposed endpoint cannot be verified, round
+outward to an integer and check again, allowing one further outward
+count before reporting arithmetic failure. This is a separate audit
+and does not alter earlier floating-point count calculations.
+
+Run `python benchmarks/count_ball.py` for the
+[registered verification](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237300538).
+Six frames times four raw means give 24 intervals per contrast.
+Allocate risk 1/2400 per mean for total risk at most 1/100 per contrast.
+Of 3840 proposed endpoints over the 80 fixtures, 76 needed expansion.
+The largest adjustment was below 0.98 expected count. Both precisions
+(96 and 160 bits) give identical reports with 80/80 truth coverage and
+64/64 high-dose positive lower bounds. This checks conditional Poisson
+limits and rational projection, without validating the acquisition model.
+
+每个对比度分配 24 个原始均值区间，合计风险上限 .01。用实球算术
+检查浮点端点，3840 个端点中 76 个需要向外扩展，最大变化小于 0.98
+计数。96、160 位结果一致，全部覆盖真值，高计数档 64/64 判正。
+旧浮点计算未改动，计数分布及共同漂移假设仍需独立依据。
