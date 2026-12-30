@@ -339,16 +339,7 @@ function readout(spec,channels,planes,S,incident,c,links,bounds,T,inverse,inside
 
   // Extremize |A + exp(-i delta) B|² or its expectation. Both
   // complementary outputs have this form up to an overall phase.
-  function candidates(cross) {
-    const [lo,hi]=calibration.offset_rad;
-    const points=[lo,hi];
-    const tau=2*Math.PI,phi=Math.atan2(cross[1],cross[0]);
-    for (const a of [phi,phi+Math.PI]) {
-      const d=a+tau*Math.ceil((lo-a)/tau);
-      if (d>=lo&&d<=hi) points.push(d);
-    }
-    return points;
-  }
+  const candidates=cross=>phaseCandidates(cross,calibration);
   const shifted=(a,b,d)=>add(a,mul([Math.cos(d),-Math.sin(d)],b));
   const peak=(a,b)=>Math.max(...candidates(mul(conj(a),b)).map(d=>abs(shifted(a,b,d))));
   function sweep(a,b) {
@@ -376,7 +367,7 @@ function readout(spec,channels,planes,S,incident,c,links,bounds,T,inverse,inside
     const padding=64*Number.EPSILON*(1+Math.max(...calibration.offset_rad.map(Math.abs)))*scale**2;
     const range=[Math.max(0,ends[0].value_W_m-radius-padding),ends[1].value_W_m+radius+padding];
     if (!range.every(Number.isFinite)) throw new RangeError('unresolved phase sweep');
-    return {nominal_phase_extrema:ends,input_error_W_m:radius,roundoff_padding_W_m:padding,range};
+    return {cross_W_m:cross,nominal_phase_extrema:ends,input_error_W_m:radius,roundoff_padding_W_m:padding,range};
   }
   function project(weights,vary=false) {
     const scaled=(M,k)=>M[ids[k]].map(x=>mul(weights[k],x));
@@ -432,7 +423,91 @@ function readout(spec,channels,planes,S,incident,c,links,bounds,T,inverse,inside
   return result;
 }
 
+function phaseCandidates(cross,calibration) {
+  const [lo,hi]=calibration.offset_rad;
+  const points=[lo,hi];
+  const tau=2*Math.PI,phi=Math.atan2(cross[1],cross[0]);
+  for (const a of [phi,phi+Math.PI]) {
+    const d=a+tau*Math.ceil((lo-a)/tau);
+    if (d>=lo&&d<=hi) points.push(d);
+  }
+  return points;
+}
+
+
+// Integrate power over disjoint flat frequency bins. A full-turn
+// analyzer sweep at each center gives a first harmonic and uniform
+// uncertainty bounds, even if a bin spans many differential cycles.
+function bandReadout(band,solve) {
+  const {bins,source,phase_calibration:cal}=band??{};
+  if (!named(source)||!named(cal?.source)||
+      !vector(cal.offset_rad,2,x=>Number.isFinite(x)&&Math.abs(x)<=1e6)||
+      cal.offset_rad[0]>cal.offset_rad[1]||!Array.isArray(bins)||!bins.length||bins.length>32)
+    throw new TypeError('need source, common calibration and 1..32 frequency bins');
+  const info={method:'flat-frequency-bin-circuit-analyzer',source,phase_calibration:cal};
+  let last=-Infinity,lastCenter=0,identity;
+  const records=[];
+  for (const bin of bins) {
+    const {center,width_THz:w,differential_delay_ps:delay,profile_error_W_m:profile}=bin??{};
+    const f=299792.458/center?.wavelength_nm,x=Math.PI*w*delay;
+    if (!named(bin?.source)||!Number.isFinite(f)||!Number.isFinite(w)||w<0||f<=w/2||
+        !Number.isFinite(delay)||Math.abs(x)>1e7||!Number.isFinite(profile)||profile<0||
+        f<=lastCenter||f-w/2<last-16*Number.EPSILON*f||!center?.readout||
+        center.band_readout!==undefined||center.readout.phase_calibration!==undefined||
+        center.incident_coherence?.monitors!==undefined||
+        (center.incident===undefined&&center.incident_coherence===undefined))
+      throw new TypeError('need increasing disjoint bins, explicit integrated drives, readout and profile bounds');
+    const key=JSON.stringify([center.readout.channels,center.readout.reference_planes_nm]);
+    if (identity!==undefined&&key!==identity) throw new RangeError('same analyzer channel pair and planes required');
+    identity=key;
+    last=f+w/2;
+    lastCenter=f;
+    const q=solve({...center,readout:{...center.readout,phase_calibration:{
+      source:'full-turn support for bin integration',offset_rad:[0,2*Math.PI]}}});
+    if (q.status!=='solved'||q.readout.selected.status!=='bounded')
+      return {...info,status:'unresolved',failed_bin:records.length,reason:'center circuit or link bound unresolved'};
+    const sinc=x===0?1:Math.sin(x)/x;
+    const rec={source:bin.source,frequency_THz:f,width_THz:w,differential_delay_ps:delay,
+      profile_error_W_m:profile,sinc,pair_center_W_m:q.readout.pair_power.value_W_m};
+    for (const key of ['selected','rejected']) {
+      const p=q.readout[key], [min,max]=p.nominal_phase_extrema;
+      const dc=(min.value_W_m+max.value_W_m)/2;
+      const cross=p.cross_W_m.map(v=>sinc*v);
+      const e=p.link_amplitude_error_sqrt_W_m,r=p.input_error_W_m+p.roundoff_padding_W_m;
+      const error=r+2*Math.sqrt(max.value_W_m+r)*e+e*e+profile;
+      if (![dc,...cross,error].every(Number.isFinite)) throw new RangeError('unresolved bin power');
+      rec[key]={dc_W_m:dc,cross_W_m:cross,error_W_m:error};
+    }
+    records.push(rec);
+  }
+  function aggregate(key) {
+    const dc=records.reduce((s,r)=>s+r[key].dc_W_m,0);
+    const cross=records.reduce((s,r)=>add(s,r[key].cross_W_m),zero);
+    const phasePad=64*Number.EPSILON*(1+Math.max(...cal.offset_rad.map(Math.abs)))*dc;
+    const error=records.reduce((s,r)=>s+r[key].error_W_m,phasePad);
+    const points=phaseCandidates(cross,cal).map(d=>({offset_rad:d,
+      value_W_m:Math.max(0,dc+2*(cross[0]*Math.cos(d)+cross[1]*Math.sin(d)))}));
+    points.sort((a,b)=>a.value_W_m-b.value_W_m);
+    const extrema=[points[0],points.at(-1)];
+    const range_W_m=[Math.max(0,extrema[0].value_W_m-error),extrema[1].value_W_m+error];
+    if (!range_W_m.every(Number.isFinite)) throw new RangeError('unresolved integrated power');
+    return {dc_W_m:dc,cross_W_m:cross,error_W_m:error,nominal_phase_extrema:extrema,range_W_m};
+  }
+  const selected=aggregate('selected'),rejected=aggregate('rejected');
+  const total=records.reduce((s,r)=>s+r.pair_center_W_m,0);
+  const balance_error_W_m=Math.abs(selected.dc_W_m+rejected.dc_W_m-total)+
+    2*abs(add(selected.cross_W_m,rejected.cross_W_m));
+  if (!Number.isFinite(balance_error_W_m)) throw new RangeError('unresolved analyzer balance');
+  return {...info,status:'bounded',records,selected,rejected,nominal_pair_W_m:total,balance_error_W_m};
+}
+
 module.exports = function circuit(input) {
+  if (input.band_readout!==undefined) {
+    if (input.components!==undefined||input.links!==undefined||input.incident!==undefined||
+        input.incident_coherence!==undefined||input.readout!==undefined||input.wavelength_nm!==undefined)
+      throw new TypeError('supply complete circuit requests inside band_readout bins');
+    return bandReadout(input.band_readout,circuit);
+  }
   const {components,links:rawLinks,wavelength_nm,tolerance=1e-10}=input;
   if (!Number.isFinite(wavelength_nm) || wavelength_nm<=0 || !Array.isArray(components) ||
       !components.length || !Array.isArray(rawLinks) || !rawLinks.length ||
