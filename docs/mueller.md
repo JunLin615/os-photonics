@@ -138,3 +138,27 @@ See `node tests/mueller.cjs`.
 留出组共用拟合预算内的同一个矩阵。逐条可解释不代表联合可解释。
 用区间下界检验是否排除整组拟合候选，上界对应的矩阵已看过留出数据，
 不可再将其成绩作为独立预测。原拟合矩阵与原留出得分不变。
+
+## Can any physical matrix fit? / 物理性与测量预算
+
+With fit_radius, inspect physical_budget separately from the nominal
+physicality flags. minimum brackets the least whitened residual norm
+needed by a passive Jones mixture. A lower bound above budget excludes
+the entire set. A trial within budget is a numerical witness. Otherwise
+the test can remain unresolved. The normalized and holdout bounds above
+still use the original unrestricted ellipsoid. The trial never replaces
+the original estimate or uses held-out observations.
+
+For a linear condition c·z ≤ L the necessary additional radius is
+max(0,c·x−L)/||Bᵀc||. Combine in quadrature with the nominal residual.
+Check unit gain for unpolarized input and for the maximum-gain input
+of the fit. For complete positivity, project the nominal coherency onto
+the positive cone to get p and use c=x−p. The identity
+c·z=4 trace(H(c)H(z)) and 0≤trace H(z)≤1 give a bound using the largest
+eigenvalue of H(c). The trial uniformly rescales p if needed for passivity.
+This is not an optimal weighted projection. Trial physicality is checked
+with absolute numerical tolerance 1e−11.
+
+合成共轭映射保留所有偏振长度，仍然不满足完全正性。对 16 条读数、
+每条 0.01 W 的尺度，所需加权残差二范数至少约 33.33，已有物理候选
+约 57.74。处于两者之间的预算可能未决。程序不把修正候选冒充原拟合。

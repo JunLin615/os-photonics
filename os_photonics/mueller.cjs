@@ -134,6 +134,47 @@ function diagnose(m,tol) {
       "physical" : "nonphysical"};
 }
 
+// Separate the entire ellipsoid from physical Mueller matrices when
+// possible. A projected, gain-limited matrix is an upper witness only.
+function physicalBudget(x,B,fit_chi2,observations,radius) {
+  const positive=module.exports.project(x);
+  const gain=positive[0]+Math.hypot(...positive.slice(1,4));
+  const trial=positive.map(v=>v/Math.max(1,gain));
+  const matrix=square(trial);
+  let upper=0;
+  for(const {split,response,incident_W,power_W,sigma_W} of observations){
+    if(split!=="fit")continue;
+    const value=dot(response,matrix.map(row=>dot(row,incident_W)));
+    upper=Math.hypot(upper,(power_W-value)/sigma_W);
+  }
+  let lower=Math.sqrt(fit_chi2),reason="fit_residual";
+  function bound(c,limit,label){
+    const width=Math.hypot(...array(16,j=>dot(c,B.map(row=>row[j]))));
+    const deficit=dot(c,x)-limit;
+    if(width>0&&deficit>0){
+      const needed=Math.hypot(Math.sqrt(fit_chi2),deficit/width);
+      if(needed>lower){lower=needed;reason=label}
+    }
+  }
+  const direct=zeros(16);
+  direct[0]=1;
+  bound(direct,1,"mean_gain");
+  const contrast=Math.hypot(...x.slice(1,4));
+  if(contrast>0){
+    for(let j=1;j<4;j++)direct[j]=x[j]/contrast;
+    bound(direct,1,"polarized_gain");
+  }
+  const c=x.map((v,i)=>v-positive[i]);
+  // c·z = 4 trace(H(c) H(z)), with H(z) positive, trace <= 1.
+  const top=diagnose(square(c),0).coherency_eigenvalues[0];
+  bound(c,4*Math.max(0,top)+1e-12*(1+Math.hypot(...x)),"coherency");
+  const pad=1e-10*Math.max(1,upper,lower);
+  if(!Number.isFinite(pad)||lower>upper+pad||diagnose(matrix,1e-11).status!=="physical")
+    return {status:"unresolved"};
+  const status=lower>radius+pad?"excluded":upper<=radius?"witness":"unresolved";
+  return {status,reason,minimum:[Math.max(0,lower-pad),upper+pad],trial:matrix,trial_radius:upper};
+}
+
 // Distance of all held-out readings to the same fit ellipsoid.
 // Search for a witness with ridge regression. A residual direction
 // supplies an independent lower bound even for deficient holdout rank.
@@ -258,6 +299,8 @@ module.exports=function mueller({source,instrument,specimen,kind,observations,fi
     throw Error("unresolved reconstruction");
   if(fit_radius!==undefined)
     diagnostics.normalized=normalized(coefficients,inverse,fit_chi2,fit_radius);
+  if(fit_radius!==undefined)
+    diagnostics.physical_budget=physicalBudget(coefficients,inverse,fit_chi2,observations,fit_radius);
   if(fit_radius!==undefined&&diagnostics.holdout_count&&fit_radius>=Math.sqrt(fit_chi2))
     diagnostics.holdout_test=challenge(observations,coefficients,inverse,
       Math.sqrt(Math.max(0,fit_radius**2-fit_chi2)));

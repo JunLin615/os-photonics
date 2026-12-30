@@ -94,3 +94,14 @@ for(const [data,d,m] of [[[.8,-.8],Math.sqrt(1.28),.5],[[2,2],Math.sqrt(2),.52]]
   const [lo,hi,w]=joint(data);
   check(lo<=d&&d<=hi&&Math.abs(w-m)<1e-9);
 }
+
+const classify=(observations,fit_radius)=>solve({...base,observations,fit_radius}).physical_budget;
+const tooBright=uniform.map(r=>({...r,power_W:.75}));
+const bright=classify(tooBright,24);
+check(bright.status==="excluded"&&bright.minimum[0]>24.999);
+check(classify(tooBright,101).status==="witness");
+check(classify(uniform,1).status==="witness");
+const anti=rows([[.5,.5,.5,.5],[.5,1,.5,.5],[.5,.5,1,.5],[.5,.5,.5,0]]);
+const bound=classify(anti,1);
+check(bound.reason==="coherency"&&bound.status==="excluded");
+check(classify(anti,bound.trial_radius+.1).status==="witness");
