@@ -5,33 +5,36 @@ from math import isfinite, sqrt
 from .slit_counter import cycle
 
 
-def allocate(coefficients, budget, minimum, maximum):
-    """Minimize sum(c/sqrt(N)) at fixed total, with common box limits."""
+def allocate(coefficients, budget, minimum, maximum, *, rates=None):
+    """Minimize sum(c/sqrt(N)) at fixed summed rate*N, with common box limits."""
     c = list(coefficients)
-    if (not c or any(type(v) not in (int,float) or not isfinite(v) or v<0
+    rates = [1.]*len(c) if rates is None else list(rates)
+    if (not c or len(c)!=len(rates)
+            or any(type(v) not in (int,float) or not isfinite(v) or v<=0 for v in rates)
+            or any(type(v) not in (int,float) or not isfinite(v) or v<0
                      for v in [*c,budget,minimum,maximum])
-            or not minimum or not len(c)*minimum<=budget<=len(c)*maximum):
+            or not minimum or not sum(rates)*minimum<=budget<=sum(rates)*maximum):
         raise ValueError("infeasible scales or invalid sensitivities")
-    weights = [v**(2/3) for v in c]
+    weights = [(v/r)**(2/3) for v,r in zip(c,rates)]
     result = [minimum]*len(c)
-    # Free coordinates are proportional to c^(2/3). If clipping spends
+    # Free coordinates are proportional to (c/rate)^(2/3). If clipping spends
     # too much the multiplier must shrink, so lower hits are final.
     free = list(range(len(c)))
     remaining = budget
     while free:
-        total = sum(weights[i] for i in free)
+        total = sum(weights[i]*rates[i] for i in free)
         if not total:
             for i in free:
-                result[i] = min(maximum,max(minimum,remaining/len(free)))
+                result[i] = min(maximum,max(minimum,remaining/sum(rates[j] for j in free)))
             break
         for i in free:
             result[i] = min(maximum,max(minimum,remaining*(weights[i]/total)))
-        cost = sum(result[i] for i in free)
+        cost = sum(result[i]*rates[i] for i in free)
         stop = minimum if cost>remaining else maximum
         fixed = [i for i in free if result[i]==stop]
         if not fixed or cost==remaining:
             break
-        remaining -= stop*len(fixed)
+        remaining -= stop*sum(rates[i] for i in fixed)
         free = [i for i in free if i not in fixed]
     return result
 
@@ -48,7 +51,7 @@ def frames(case):
     return out
 
 
-def design(pilot, budget, minimum, maximum):
+def _sensitivity(pilot, joint=False):
     """Estimate noise costs by scaling one pilot frame at a time, without resampling."""
     def score(case):
         out = cycle(**case)
@@ -56,16 +59,72 @@ def design(pilot, budget, minimum, maximum):
         p = audit.get("receiver",{}).get("projection",{})
         if "signed_lower" not in p:
             raise ValueError("need resolved pilot with residual projection")
-        return p["signed_lower"]
+        bounds = out["slit"]["receiver"].get("conditional_N")
+        if joint and (not bounds or out["status"]!="bounded"):
+            raise ValueError("joint pilot needs conditional force bounds")
+        return p["signed_lower"],-bounds[1] if joint else 0.
     initial = score(pilot)
     keys = frames(pilot)
-    costs = {}
+    costs,force = {},{}
     for key in keys:
         trial = deepcopy(pilot)
         frame = frames(trial)[key]
         n = frame["events_per_unit"]
         frame["events_per_unit"] *= 4
         frame["counts"] = [[4*v for v in pair] for pair in frame["counts"]]
-        costs[key] = 2*sqrt(n)*max(0.,score(trial)-initial)
+        residual,negative = score(trial)
+        costs[key] = 2*sqrt(n)*max(0.,residual-initial[0])
+        force[key] = 2*sqrt(n)*max(0.,negative-initial[1])
+    return initial,costs,force
+
+
+def design(pilot, budget, minimum, maximum):
+    """Plan equal-rate exposures for discrepancy alone."""
+    initial,costs,_ = _sensitivity(pilot)
     plan = allocate(costs.values(),budget,minimum,maximum)
-    return dict(signed_lower=initial,coefficients=costs,exposure=dict(zip(keys,plan)))
+    return dict(signed_lower=initial[0],coefficients=costs,exposure=dict(zip(costs,plan)))
+
+
+def minimax(first, second, reference, rates, minimum, maximum):
+    """Balance two inverse-root proxies relative to their reference values."""
+    if (not reference or not len(first)==len(second)==len(reference)==len(rates)
+            or any(not isfinite(v) or v<0 for v in [*first,*second])
+            or any(not minimum<=n<=maximum or n<=0 for n in reference)):
+        raise ValueError("invalid proxy vectors or reference scales")
+    def noise(c,x):
+        return sum(v/sqrt(n) for v,n in zip(c,x))
+    a,b = noise(first,reference),noise(second,reference)
+    if not a or not b:
+        raise ValueError("both objectives need positive noise proxies")
+    budget = sum(r*n for r,n in zip(rates,reference))
+    lo,hi = 0.,1.
+    best,dual = 1.,0.
+    plan = list(reference)
+    for _ in range(48):
+        t = (lo+hi)/2
+        c = [t*u/a+(1-t)*v/b for u,v in zip(first,second)]
+        x = allocate(c,budget,minimum,maximum,rates=rates)
+        one,two = noise(first,x)/a,noise(second,x)/b
+        dual = max(dual,t*one+(1-t)*two)
+        if max(one,two)<best:
+            best,plan = max(one,two),x
+        # The derivative of the minimum mixture cost is one - two.
+        if one>two:
+            lo = t
+        else:
+            hi = t
+    return dict(exposure=plan,budget=budget,relative=[noise(first,plan)/a,noise(second,plan)/b],
+                dual=dual)
+
+
+def joint_design(pilot, reference, minimum, maximum):
+    """Use pilot count rates and both discrepancy and fixed-force sensitivities."""
+    initial,costs,force = _sensitivity(pilot,True)
+    if set(reference)!=set(costs):
+        raise ValueError("expected one reference exposure per frame")
+    rates = {k:sum(map(sum,f["counts"]))/f["events_per_unit"] for k,f in frames(pilot).items()}
+    out = minimax(list(costs.values()),list(force.values()),[reference[k] for k in costs],
+                  list(rates.values()),minimum,maximum)
+    out["exposure"] = dict(zip(costs,out["exposure"]))
+    return dict(out,signed_lower=initial[0],upper_N=-initial[1],rates=rates,
+                coefficients=costs,force_coefficients_N=force)
