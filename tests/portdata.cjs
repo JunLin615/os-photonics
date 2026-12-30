@@ -147,7 +147,7 @@ const fixture={...joint,absolute_error:.0001,S:[
   [[.15,.2],[.48,-.1],[.03,-.04],[.16,.05]]]};
 function wire(fixture,S) {
   return circuit({wavelength_nm:1000,components:[fixture,
-    {source:'synthetic device',channels:['x','y'],reference_planes_nm:[0,30],S}],
+    {source:'synthetic device',channels:['x','y'],reference_planes_nm:fixture.reference_planes_nm.slice(2),S}],
     links:[{source:'ideal',channels:['L','x'],through:one},
            {source:'ideal',channels:['R','y'],through:one}]}).S;
 }
@@ -176,3 +176,64 @@ for (const patch of [{channels:['q','p','L','R']},{reference_planes_nm:[-10,40,3
   try {portdata({...q,coupled_fixture:{...joint,...patch}});} catch {failed=true;}
   check(failed);
 }
+
+// The unit launch and return analyzer are both (1,i)/sqrt(2).
+// D and D plus any orthogonal projector give the same measurement.
+{
+const z=[0,0],s=Math.SQRT1_2,a=[s,0],b=[0,s],c=[0,-s];
+const f={channels:['p','q','L','R'],source:'synthetic quadrature probe',
+  wavelength_nm:1000,reference_planes_nm:[0,0,10,10],absolute_error:0,
+  S:[[z,z,a,c],[z,z,z,z],[a,z,z,z],[b,z,z,z]]};
+const request={channels:['p','q'],source:'synthetic observed return',
+  propagation_source:'exact fixture',reference_planes_nm:[0,0],target_planes_nm:[10,10],
+  outward_sign:[-1,-1],wavelength_nm:1000,absolute_error:.001,coupled_fixture:f,
+  S:[[[.3,.4],z],[z,z]]};
+const r=portdata(request);
+const v=r.observable;
+check(r.S===null&&v.status==='projected'&&v.inputs.length===1&&v.outputs.length===1);
+near(v.inputs[0].mode[1][1],s);
+near(v.outputs[0].mode[1][1],s);
+near(v.projected_S[0][0][0],.3);
+near(v.projected_S[0][0][1],.4);
+near(v.absolute_error_bounds[0][0],.001);
+const A=[.15,.2],B=[.2,-.15];
+for (const d of [0,.25]) {
+  const D=[[[A[0]+d,A[1]],[B[0],B[1]+d]],[[-B[0],-B[1]-d],[A[0]+d,A[1]]]];
+  wire(f,D).flat(2).forEach((x,i)=>near(x,request.S.flat(2)[i]));
+}
+const wrong=portdata({...request,S:[[[.3,.4],z],[z,one]]});
+check(wrong.observable.status==='unresolved'&&wrong.observable.projected_S===null);
+const uncertain=portdata({...request,coupled_fixture:{...f,absolute_error:1e-6}});
+check(uncertain.observable.projected_S===null);
+}
+
+// If an unobserved wave feeds a visible incident channel, even
+// the visible reflection coefficient need not be identifiable.
+const feedbackProbe={...joint,S:[[o,o,h,o],[o,o,o,o],[h,o,o,h],[o,o,o,o]]};
+const returnA=wire(feedbackProbe,[[[.4,0],o],[o,o]]);
+const returnB=wire(feedbackProbe,[[[.32,0],o],[[.4,0],o]]);
+returnA.flat(2).forEach((x,i)=>near(x,returnB.flat(2)[i]));
+const blocked=portdata({...q,coupled_fixture:feedbackProbe,S:returnA,absolute_error:0});
+check(blocked.S===null&&blocked.observable.projected_S===null);
+near(blocked.observable.hidden_feedback_norm,.5);
+near(blocked.observable.observed[0][0][0],.2);
+
+// In contrast, a measured return can be used to recover the drive.
+// An in-phase subspace sees reflection 0.4 with 0.5 feedback.
+const visibleFeedback={...joint,S:[[o,o,h,o],[o,o,o,o],[h,o,h,o],[o,o,o,o]]};
+const reflectedVisible=wire(visibleFeedback,[[[.4,0],o],[o,o]]);
+const partial=portdata({...q,coupled_fixture:visibleFeedback,S:reflectedVisible,absolute_error:0});
+near(partial.observable.projected_S[0][0][0],.4);
+near(partial.observable.inputs[0].witness[0][0],1.6);
+const noisy=portdata({...q,coupled_fixture:visibleFeedback,S:reflectedVisible});
+check(noisy.observable.status==='unresolved'&&noisy.observable.projected_S===null);
+
+// A dependent incident pair with two independent complex receivers.
+// The second receiver witness must remove the first using conjugation.
+const asymmetric={...joint,S:[
+  [o,o,h,o],[o,o,[0,.2],[.3,0]],
+  [h,[0,.2],o,o],[o,o,o,o]]};
+const partialPair=portdata({...q,coupled_fixture:asymmetric,
+  S:wire(asymmetric,device),absolute_error:0}).observable;
+check(partialPair.status==='projected'&&partialPair.inputs.length===1&&partialPair.outputs.length===2);
+for (const i of [0,1]) partialPair.projected_S[i][0].forEach((v,j)=>near(v,device[i][0][j]));
