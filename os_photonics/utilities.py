@@ -17,6 +17,15 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "port_groups": ("infer","port_groups",dict(
+            source="two synthetic counters",kind="synthetic",alpha=.05,stationary=True,
+            equal_duration=True,linear_poisson=True,unsaturated=True,segments=8,endpoints=True,
+            objective=dict(coefficients=[.5,.5,0,0],error=0),
+            groups=[dict(dark=100,full=100000100,signals=[
+                dict(coefficients=[.5,.5,0,0],error=0,count=60000100,slope=.1),
+                dict(coefficients=[.5,0,0,0],error=.001,count=50000100,slope=.1)]),
+                    dict(dark=150,full=200000150,signals=[
+                dict(coefficients=[.5,.5,0,0],error=0,count=120000150,slope=-.1)])])),
         "shell_study": ("compare","vector_shell",dict(
             source="synthetic non-axisymmetric shell", radius_nm=142.08, wavelength_nm=532,
             core=[1.5,.01], harmonics=[dict(order=1,amplitude=[.003,0],angle_deg=0)],

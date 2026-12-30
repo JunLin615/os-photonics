@@ -10,7 +10,7 @@ from shell_focus import LIGHT
 from port_state import form
 
 
-def trials(with_cross=False, seed=7019, gains=1.):
+def trials(with_cross=False, seed=7019, gains=1., include_power=False):
     rng = np.random.default_rng(seed)
     drift = np.arange(1, 5)*5e-5
     offsets = .8*drift+np.array([1, -1, 1, -1])*5e-7
@@ -54,6 +54,8 @@ def trials(with_cross=False, seed=7019, gains=1.):
                                     drift=None if model == "independent" else drift[:size].tolist())
                         record = ((j, axis, scale, model), end, case, target,
                                   form(row["absorption"]), replay["heat_W"])
+                        if include_power:
+                            record = (*record, abs(receivers@v)**2)
                         yield (*record, constraint) if with_cross else record
 
 

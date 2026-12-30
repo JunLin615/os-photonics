@@ -813,6 +813,8 @@ angle_deg，后者相对表内参考方向。超出列举扰动范围会返回 u
 
 ## Varying gain across frames / 逐帧增益变化
 
+See [independent count groups](port_groups.md) for separate detector calibrations with correlated multiplicative drift. 多组探测器可分别标定并共用乘性漂移参数。
+
 With shared calibration pass gain_slopes to port_counts.infer. For each
 signal, multiply the nominal fraction by (1+c η) before adding the
 baseline drift and independent error. Supply one signed slope c per
