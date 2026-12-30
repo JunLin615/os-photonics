@@ -6381,3 +6381,40 @@ comparisons yield no estimate of the actual out-of-range peak.
 13B 单步预热的四项未决结果保留。四段、十六段均排除保持温区
 推进 13/8 周期，包括 5000 ppm 的 .0805、.081 F0 和留出
 7500 ppm 的 .08、.0805 F0。不能推算温区外实温。
+
+### Installed thermal comparison / 安装后热参数复算
+
+[Protocol 13D](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235510767).
+Install the package with python-flint, then run
+
+```sh
+python -I tests/guided_layer_report.py
+for ratio in .08 .0805; do
+  python -I -m os_photonics.guided_layer_report --example |
+    sed "s/\"\\.08\"/\"$ratio\"/" |
+    python -I -m os_photonics.guided_layer_report
+done > layer.jsonl
+python -I examples/guided_layer_report.py < layer.jsonl
+```
+
+Call `os_photonics.guided_layer_report.assess(**case)` with a dictionary
+from `example()`. The frequency ceiling is a decimal string in units of
+F0. The integer drift budget in mW applies separately to the mean and
+both quadratures. The integer radius in ppm applies to each constant
+factor. Missing python-flint gives missing_dependency. A reported
+comparison contains individual outcomes, including unresolved entries.
+At 5000 ppm and .08 F0 the separate gain and speed bounds remain
+unresolved, while the other four methods exclude confinement.
+At .0805 F0 just three of four common scale blocks exclude confinement.
+Only the independent comparison with repeated preheat excludes the
+entire specified set. A stronger comparison can thus cover more cases
+despite a broader uncertainty set. Never infer that independent errors
+reduce temperature.
+
+安装 python-flint 后可用同一份 JSON 重算五种方法。频率上限用
+十进制字符串，单位 F0。漂移按均值与两正交项各自计 mW，各常数
+倍率误差按 ppm 计。reported 只说明已生成各项报告。5000 ppm
+的 .08 F0 仍保留增益和时标分开取界的未决。换成 .0805 F0，
+共同倍率四块仅三块排除，只有独立层四段预热排除整盒。差异来自
+预热比较精度，不能推断独立误差会降温。无 python-flint 时返回
+missing_dependency。
