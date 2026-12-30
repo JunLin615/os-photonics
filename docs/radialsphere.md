@@ -1819,3 +1819,27 @@ about 1.8–3.7 ×10⁻²³ N. Sign agreement does not validate that shortcut.
 与接收增益分组独立。同一命令先带符号合并，再累加各命令误差。六例
 合成测量均覆盖，四例渐变球均判负。误用 +i 监测替代所有命令也得到
 负号，但夸大了可用余量。
+
+### Offline cycle replay / 离线复算相位循环
+
+With the package and Node installed, no benchmark checkout, NumPy
+or SciPy is required for replay of this fixed synthetic trial.
+
+```sh
+python -I -m os_photonics --python-guide slit_counter
+python -I -m os_photonics --python-example slit_counter | python -I -m os_photonics.slit_counter
+```
+
+The bundled JSON is the first case from `benchmarks/slit_commands.py
+--export` at 10¹⁰ incident-monitor events per unit. It includes raw
+four-step counts, the segmented masks, center and axes calibration,
+integrated intensity with dark, fixed projection and force family.
+Inspect `monitors` first, then `slit.power`, `slit.orthogonal` and
+`slit.projection`. When bounded, `slit.receiver.conditional_N` gives
+the axial interval in newtons. Its upper endpoint is approximately
+−3.49246e−23 N here. Changing the fixed design after observing the
+counts can invalidate the simultaneous error budget.
+
+安装本包和 Node 后即可离线复算首组模拟计数，无需基准脚本及数值库。
+先检查四个监测结果，再查看强度、正交余量和固定投影。条件力区间
+上限约 −3.49246e−23 N。看到计数后修改设计可能破坏原风险预算。

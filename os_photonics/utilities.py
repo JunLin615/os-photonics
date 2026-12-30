@@ -25,6 +25,7 @@ def _records():
             fine=dict(order=10,radial=14,polar=22,azimuth=45),
             limits=dict(force_N=1e-28,torque_Nm=1e-33,net_W=1e-18,heat_W=1e-18,
                         mode_l1_W=1e-20,balance_W=1e-18))),
+        "slit_counter": ("cycle","radialsphere",None),
         "slit_reference": ("calibrate","radialsphere",_reference_example()),
         "slit_monitor": ("solve","radialsphere",_monitor_example(force["study"])),
         "slit_counts": ("infer","radialsphere",_counts_example(force["study"])),
@@ -119,7 +120,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter")) for key,(fn,file,_) in records.items()}
     catalog["shell_study"]["requires_python_packages"] = ["numpy", "scipy>=1.15"]
     catalog["guided_return"]["requires_python_packages"] = ["numpy", "scipy"]
     if name is None:
@@ -131,7 +132,12 @@ def guide(name=None):
         page = resources.files("os_photonics.guides").joinpath(filename)
     except ModuleNotFoundError:
         page = Path(__file__).resolve().parents[1]/"docs"/filename
-    return dict(catalog[name],example=records[name][2],markdown=page.read_text(encoding="utf8"))
+    example = records[name][2]
+    if name=="slit_counter":
+        # Keep all raw event counts out of unrelated guide lookups.
+        example = json.loads(resources.files("os_photonics").joinpath(
+            "slit_counter_example.json").read_text(encoding="utf8"))
+    return dict(catalog[name],example=example,markdown=page.read_text(encoding="utf8"))
 
 
 def _slit_example():
