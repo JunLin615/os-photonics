@@ -63,3 +63,35 @@ for gap in (75, 225):
                               centroid_m=heat["centroid_z_m"], mapping_m=error, rise_K=mean)))
     means.append(mean)
 assert .39 < means[1]-means[0] < .40
+
+# Unaligned optical and thermal interfaces. One whole period, centered
+# at z=0. Keep the same stack and incident phases on both depth grids.
+pair = json.loads('{"task":"crystalheat","stack":{"layers":[{"bias_axis":[1,2,-3],"n_plus":[1.6,0.01],"n_minus":[1.5,0.04],"n_parallel":1.55,"thickness_nm":1425},{"axis":[1,-3,2],"n_e":1.5,"n_o":[1.6,0.05],"thickness_nm":500}],"substrate_n":1},"source":"synthetic","orders":[{"m":1,"normal_W_m2":100000000,"jones":[[0.7071067811865476,0],[0,0.7071067811865476]]},{"m":0,"normal_W_m2":70000000,"jones":[[1,0],[0,0]]}],"volume":{"center_m":[0,0,0],"shape":[8,4],"length_y_m":0.001,"loss_atol":0.00001},"period_nm":879.767511383775,"wavelength_nm":600,"integral":true,"intervals":4}')
+blind = solve(pair)["result"]["volume"]
+pair["align_depth"] = True
+previous = None
+for nz in (4,8):
+    pair["volume"]["shape"][1] = nz
+    result = solve(pair)["result"]
+    heat = result["volume"]
+    assert len(result["depth_segments"]) == nz+1 and len(heat["layer_W"]) == 2
+    assert abs(sum(heat["layer_W"])-heat["total_W"])<1e-13
+    power = heat["power_W"]
+    if previous is None:
+        residual = max(abs(x-y) for x,y in zip(blind["power_W"],power))
+        assert .00022<residual<.00023
+    else:
+        for i,watt in enumerate(previous):
+            j = i + 8*(i//8)
+            assert abs(watt-power[j]-power[j+8])<1e-13
+    previous = power
+    problem = periodic_strip(heat,k_W_mK=10.,bath_K=300.)["problem"]
+    answer = thermal(problem)
+    assert abs(sum(answer["environment_W"])/heat["total_W"]-1)<1e-6
+    nx = problem["grid"]["shape"][0]
+    rise = sum(answer["temperature_K"][:nx])/nx-300
+    resistance = 1/(10*pair["period_nm"]*1e-9*pair["volume"]["length_y_m"])
+    ideal = (962.5e-9-heat["centroid_z_m"])*heat["total_W"]*resistance
+    mapped = ideal-heat["shift_z_m"]*heat["total_W"]*resistance
+    assert abs(mapped-rise)<1e-6
+    print("Aligned crystal",nz,heat["total_W"],heat["shift_z_m"],rise,ideal,residual)
