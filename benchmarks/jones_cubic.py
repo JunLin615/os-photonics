@@ -26,13 +26,17 @@ def moments():
     return float(WEIGHTS@np.mean(np.array(sites)[:, :, 0]**6, axis=1)-1/7)
 
 
-def trial(data, centers, refs, gap):
+def mix(data, weights):
     combined = []
     for pair in zip(*data):
         points = np.vstack([row[0] for row in pair])
-        plus, minus = [np.vstack([w*row[k] for w, row in zip(WEIGHTS, pair)]) for k in (1, 2)]
+        plus, minus = [np.vstack([w*row[k] for w, row in zip(weights, pair)]) for k in (1, 2)]
         combined.append((points, plus, minus))
-    yield from score(centers, refs, gap, combined, views=VIEWS, weights=WEIGHTS,
+    return combined
+
+
+def trial(data, centers, refs, gap):
+    yield from score(centers, refs, gap, mix(data, WEIGHTS), views=VIEWS, weights=WEIGHTS,
                      sixth_moment_residual=moments())
 
 
