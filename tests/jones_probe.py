@@ -133,3 +133,11 @@ assert common["denominator"] == ["1/4", "1"]
 for bad in ((-1, 0), (1, 0)):
     with np.testing.assert_raises(ValueError):
         gain_intervals(**gain_case, gain_offset=bad)
+
+from os_photonics.jones_probe import gain_predictions
+
+query = dict(gain_case, inputs=[[1, 0, 0, 0], [0, 0, 0, 0]])
+out = gain_predictions(**query, gain_offset=(-.5, 1))
+assert out["predictions"] == [["1/2", "2"], ["0", "0"]]
+with np.testing.assert_raises(ValueError):
+    gain_predictions(**query, gain_offset=(-1, 1))

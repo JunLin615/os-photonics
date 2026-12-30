@@ -433,3 +433,28 @@ The independent-gain failures above remain in effect for that data.
 首项和 c 之间的相关性。合成共同偏移 ±0.068 加交替残差后，
 共同模型覆盖 192 个矩阵和 384 个留出，排零 128 项。独立模型
 有 64 个矩阵未决，排零 64 项。原独立扰动的负结果仍保留。
+
+### Common gain in a known-state prediction / 已知态的共同增益
+
+Call `jones_probe.gain_predictions(inputs=held, **settings)` with
+the same settings as gain_intervals and 1+c strictly positive.
+Factor the gain gᵢ+c into (1+c) times 1+(gᵢ−1)/(1+c). Bound the
+normalized probes for (1+c)M. Combine their signed coefficients for
+each known state before dividing by the common scale. The returned
+predictions are pairs of exact rational strings. Denominator and
+status refer to the normalized system. Broad normalized intervals
+can remain unresolved. The result is for command states with fixed
+amplitudes and phases.
+
+Run `python benchmarks/jones_gain.py --query <shutter.jsonl`.
+With the shared gain offset, zero exclusions increase from 128 to
+331 of 384 covered queries. With independent intervals they increase
+from 64 to 150 of 256 covered queries, with 128 unresolved. No wrong
+signs occurred in either comparison. The changes include the benefit
+of using known states instead of a uniform operator bound.
+
+把共同正倍率 1+c 提出，先在归一化区间上组合各已知态的探针
+权重，最后再除回共同倍率。结果是有理数字符串对。共同模型
+384 项均覆盖，排零从 128 增至 331。独立模型 256 项覆盖，排零
+从 64 增至 150，另 128 项未决。均未见错误判号。改善也包含
+从统一算子界改为已知态预算的贡献。
