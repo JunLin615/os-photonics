@@ -33,6 +33,14 @@ def bounds(samples, center_rad, half_width_rad, *, depth):
     are independent real observables. Assumes a quadratic dependence of
     each field on ONE affine material parameter. No rounding enclosure.
     """
+    controls = _pieces(samples, depth)
+    low, high = phase_bounds(np.moveaxis(controls, 2, 0), center_rad, half_width_rad)
+    outer = np.stack([low.min(axis=(0, 1)), high.max(axis=(0, 1))])
+    inner = np.stack([low[:, ::4].min(axis=(0, 1)), high[:, ::4].max(axis=(0, 1))])
+    return dict(outer=outer, inner=inner, pieces=len(controls))
+
+
+def _pieces(samples, depth):
     if type(depth) is not int or depth < 0:
         raise ValueError("expected a nonnegative subdivision depth")
     controls = _controls(samples)[None, ...]
@@ -44,7 +52,27 @@ def bounds(samples, center_rad, half_width_rad, *, depth):
         left = np.stack([a[:, 0] for a in rows], axis=1)
         right = np.stack([a[:, -1] for a in reversed(rows)], axis=1)
         controls = np.concatenate([left, right])
-    low, high = phase_bounds(np.moveaxis(controls, 2, 0), center_rad, half_width_rad)
-    outer = np.stack([low.min(axis=(0, 1)), high.max(axis=(0, 1))])
-    inner = np.stack([low[:, ::4].min(axis=(0, 1)), high[:, ::4].max(axis=(0, 1))])
-    return dict(outer=outer, inner=inner, pieces=len(controls))
+    return controls
+
+
+def paired_bounds(samples, center_rad, half_width_rad, *, depth):
+    """Joint extrema for two independent material coordinates and one phase.
+
+    Supply (5,5,4,...) real samples. Both first axes use equally spaced
+    parameters from low to high, the third uses phase quadratures as in
+    bounds(). Assumes degree <=4 in each material coordinate. The number
+    of rectangles grows as 4**depth. Arithmetic is floating point.
+    """
+    data = np.asarray(samples)
+    if data.shape[:3] != (5, 5, 4):
+        raise ValueError("expected a 5 by 5 table of phase quadratures")
+    # Keep phase immediately after the active material index for _pieces.
+    first = _pieces(data.swapaxes(1, 2), depth)  # patch, i, phase, j, ...
+    second = _pieces(np.moveaxis(first, (3, 2), (0, 1)), depth)
+    # phase, second patch, j, first patch, i, ...
+    lo, hi = phase_bounds(np.moveaxis(second, 2, 0), center_rad, half_width_rad)
+    axes = (0, 1, 2, 3)
+    outer = np.stack([lo.min(axis=axes), hi.max(axis=axes)])
+    inner = np.stack([lo[:, ::4, :, ::4].min(axis=axes),
+                      hi[:, ::4, :, ::4].max(axis=axes)])
+    return dict(outer=outer, inner=inner, pieces=len(first)*len(second))
