@@ -725,3 +725,92 @@ interface and Malus law for the two accepted orders.
 123.185 和 132.698 µW，总功率在整个相干圆盘内为 251.849 至
 259.916 µW。保留一个倏逝级后，相对 H=2 的最坏差异为 2.444 µW。
 测试对两个入选级独立核对斜入射菲涅耳界面和马吕斯定律。
+
+## Coherent receiver mode / 多级次相干接收
+
+Save this as `mode.json`, reusing `aperture.json` above. Alternatively
+run `node tests/crossedgap.cjs --installed-mode` after installation.
+将本段保存为 `mode.json` 并使用上节的 `aperture.json`。也可在安装后
+运行 `node tests/crossedgap.cjs --installed-mode`。
+
+<!-- installed-mode -->
+```json
+{
+  "center_nm": [111,37], "outward_nm": 170,
+  "coefficients": [
+    {"m":0, "n":0, "jones":[[0.7071067811865476,0],[0,0]]},
+    {"m":-1,"n":0, "jones":[[0,0.5],[0.5,0]]}
+  ]
+}
+```
+
+```python
+import json
+from os_photonics import solve
+with open("aperture.json") as f:
+    q = json.load(f)
+with open("mode.json") as f:
+    mode = json.load(f)
+q["select"]["pair"].update(coherence=[0,1], radius=0)
+q["select"]["analyzer"]["mode"] = mode
+for x in (111, 471, 831):
+    mode["center_nm"][0] = x
+    if x != 111:
+        q["select"].pop("compare_harmonics", None)
+    s = solve(q)["result"]["selection"]
+    r = s["pair"]["reference"]
+    print(x, r["nominal_W"], r["resolved"]["nominal_W"])
+    if "refinement" in s:
+        print(s["refinement"]["combined"]["worst_W"])
+```
+
+With an aperture analyzer, supply a sparse unit-power detector mode at
+an exterior plane. Each admitted order may occur once. The two complex
+[real, imaginary] entries are coefficients along the normalized transverse
+analyzer vector t and k × t after the analyzer. k here is the outgoing
+unit direction. Unlisted entries are zero. The sum of squared moduli
+across all entries must equal one. The modeled analyzer adds no phase
+delay. Include any calibrated collection phase in the prescribed mode.
+
+For exp(−iωt), an outgoing amplitude E at the appropriate stack face
+contributes conj(u) E exp(iφ) to the overlap, with mode coefficient u and
+φ = (2π n/λ)(k_x x + k_y y + |k_z| d). The center (x,y) translates the
+receiver in the common laboratory frame. The nonnegative outward distance
+d places it at z = −d on the front or z = stack thickness + d on the rear.
+Lengths are in nm. The reported projection follows the admitted order
+list with both polarizations per order. coupling gives the two complex
+overlaps for unit input amplitudes. Apply input coherence after combining
+all orders. resolved records the mutually exclusive power sum at the same
+analyzer. The modal power cannot exceed this for any input coherence.
+
+为孔径检偏器指定外侧参考面上的单位功率接收模式。每个入选级至多出现
+一次，未列项为零。两个复数分别对应检偏后的单位横向轴 t 与 k × t，
+k 表示出射单位方向。所有级和偏振的模方和必须为一。此检偏器不附加
+相移。已知的收集相位可写入模式系数。
+
+时间约定 exp(−iωt)。每个器件表面出射振幅 E 对重叠振幅的贡献为上式
+conj(u) E exp(iφ)。接收模式在实验室坐标中横移 (x,y)，沿器件外法向
+移动 d≥0。前侧参考面 z = −d，后侧 z = 总厚度 + d，单位 nm。输出
+projection 依获选级排列，每级两个偏振。coupling 给出两路单位输入的
+复重叠振幅。各级相干合成后再加入输入互相干度。resolved 是相同检偏器
+下按级次分开接收的总功率。程序核对任意输入相干度下模式功率均不超过它。
+
+| Center x (nm) / 中心 | H=1 mode (µW) / 模式 | Resolved (µW) / 分级求和 |
+|---:|---:|---:|
+| 111 | 65.072 | 253.585 |
+| 471 | 110.580 | 253.585 |
+| 831 | 65.072 | 253.585 |
+
+At x=111 nm the centered gap model passes the 5 µW budget at H=1 but
+differs from unfiltered H=2 by 6.913 µW. A half-period translation flips
+the relative order phase. Tests compare two signed phase offsets against
+Fresnel propagation and laboratory vector projections. This is a discrete
+Bloch-mode overlap per period cell. It does not predict a finite spot or
+model the focusing optics. Use numerical drift for moving gratings since
+the translation shortcut cancels outgoing phases only within each order.
+
+x=111 nm 时，H=1 选级满足 5 µW 预算，但相对 H=2 未筛选参照的差异
+达 6.913 µW。横移半周期翻转两级相对相位。测试用菲涅耳传播和实验室
+矢量投影对照两种相反的输入相位。结果是每周期单元的离散布洛赫模式
+重叠，不提供有限焦斑或聚焦光学系统模型。光栅位移应采用数值积分，
+因为解析平移方法仅能在同一级内部消去出射相位。
