@@ -255,3 +255,70 @@ instrument resolution or measured accuracy guarantee.
 和力响应作为离散灵敏度，与整面和截断加载的正向联算分别核对。
 左右遗漏功率相同，表中热和力的贡献却分别反号。两条路径共用线性
 物理离散模型，不能由此推断连续解、实测精度或非线性相干功率误差。
+
+## Two-beam power with a common pump gain / 共用泵浦增益的双束读出
+
+```python
+from os_photonics.patch_fringe import patch_fringe
+print(patch_fringe(full_opd_m=-17.2534e-12, retained_opd_m=-17.8086e-12,
+                   wavelength_nm=633, bias_turns=0, pump_gain=[.9, 1.1],
+                   subdivisions=8))
+```
+
+Use two equal, mutually coherent, polarization-matched weak probe arms.
+Each OPD is the signed right-minus-left path change at nominal pump
+power, including both thermal and mechanical response and the reflection
+factor. A pump multiplier g scales **both** power deposition and force on
+a fixed linear structure. Bias b (cycles) includes all fixed path and
+reflection phases. The output port subtracts fields. For OPD d the
+fraction of total probe power is sin²(π(b + gd/λ)). Use a positive
+vacuum wavelength and nonnegative ordered gain limits. This is an ideal
+two-point readout without spatial averaging, phase drift or feedback.
+
+full_fraction and retained_fraction enclose the individual powers.
+independent_delta subtracts those intervals, allowing two different
+pump gains. shared_delta bounds full minus retained at the same gain.
+For the latter, multiply sine ranges for arguments in half turns
+2b + g(d_full + d_retained)/λ and g(d_full − d_retained)/λ in each
+equal gain subdivision. Take the hull and intersect with the independent
+bound. Double subdivisions to reduce dependency overestimation.
+An interval containing zero leaves the sign unresolved.
+
+Reduce the supplied binary inputs in rational arithmetic. Include all
+interior sine extrema. On [0, π/2] round the angle down to a multiple
+of 2⁻⁹⁶ radians using a lower decimal approximation to π. Allow two
+steps for the angle error by the unit slope bound. Enclose sine by
+alternating partial sums through degrees 31 and 33 and round outward.
+These bounds treat supplied OPDs as exact. A missing or uncertain
+sensitivity requires a separate analysis.
+
+Run `python examples/patch_fringe.py` with
+[Physics 29aba356](https://github.com/JunLin615/os-physics/tree/29aba3565a57575e12641019502b8d84563d8936)
+and installed Photonics. On the mirrored guided cube above illuminate
+x/L from zero to 5/8 (full) or 9/16 (retained) at the same incident
+density. The differential OPDs are −17.2534 and −17.8086 pm. Repeat the
+point power and force solves at gains 0.9, 0.95, 1.05 and 1.1 and
+subtract complex fields directly. The check allows 10⁻¹⁴ absolute
+fraction for numerical replay. It shares the discrete solid model.
+
+| Bias / 偏置 (turns) | Independent / 独立 Δ | Shared / 共用 Δ |
+|---|---:|---:|
+| 0 | [−3.514, 2.545] ×10⁻⁹ | [−5.802, −3.883] ×10⁻¹⁰ |
+| 0.25 | [−1.465, 2.016] ×10⁻⁵ | [2.479, 3.032] ×10⁻⁶ |
+
+At zero bias, adding separate nominal thermal and force port changes
+gives −7.4271 ×10⁻¹⁰, outside the joint interval. Synthetic only.
+
+等功率、同偏振、互相干的弱探测光在端口作场相减。输入标称泵浦下
+右减左的双程光程变化，先合并热和力的位移。静态偏置以周为单位。
+同一增益同时缩放两次加载的点功率和点力，结构线性且边界固定。
+两次各自的端口功率份额区间直接相减得到独立增益范围。共用增益时，
+利用平方正弦差的积化形式，在每个等分增益段分别包围相位和与差的
+正弦，再合并并与独立界取交。范围跨零则符号未决。二进制输入按
+有理数处理，计入内部极值和正弦级数余项。界只针对给定光程，
+不含光程模型误差、探测光斑平均、偏置漂移或反馈。
+
+合成导向立方体按相同密度照亮左侧 5/8 或 9/16。在四个增益点
+重新投影载荷并正向求解，以复场相减复核表中范围。零偏置下把
+热和力各自引起的端口功率变化直接相加，结果落在联合范围外。
+两路径共用离散结构模型，未作实测或连续体精度认证。

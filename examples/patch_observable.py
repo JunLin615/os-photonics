@@ -38,7 +38,7 @@ def control():
     print("Analytic omission", miss)
 
 
-def differential(run):
+def guided_model(run):
     length, n = 1e-4, 2
     area = length**2
     mesh = solve(dict(kind="mesh", frame="bench", size_m=[length]*3, shape=[n]*3, mirror_axes="xy"))
@@ -50,6 +50,17 @@ def differential(run):
                      materials=[dict(E_Pa=1e6, nu=0, alpha_per_K=1.5e-8)], fixed=fixed)
     left = nodes.index([0, length/2, 0])
     right = nodes.index([length, length/2, 0])
+    model = dict(structure=structure, triangles=triangles, conductivity_W_mK=[100],
+                 bath_nodes=bath, reference_K=300, observe=top, area_m2=[area/len(top)]*len(top),
+                 wavelength_nm=633, tolerance_m=1e-12, max_angle_deg=.1, run=run)
+    return model, length, left, right
+
+
+def differential(run):
+    model, length, left, right = guided_model(run)
+    structure, triangles = model["structure"], model["triangles"]
+    nodes, top, bath = structure["nodes_m"], model["observe"], model["bath_nodes"]
+    area = length**2
     def read(solid):
         u = solid["displacement_m"]
         return 2*(u[right][2]-u[left][2])
@@ -71,9 +82,6 @@ def differential(run):
     sensor = dict(frame="bench", source="synthetic signed nodal OPD response", unit="m",
                   nodes_m=[nodes[i] for i in top], triangles=[[index[i] for i in t] for t in triangles],
                   heat_per_W=heat, force_per_N=forces)
-    model = dict(structure=structure, triangles=triangles, conductivity_W_mK=[100],
-                 bath_nodes=bath, reference_K=300, observe=top, area_m2=[area/len(top)]*len(top),
-                 wavelength_nm=633, tolerance_m=1e-12, max_angle_deg=.1, run=run)
     # Same opaque-limit 0.5 W pump as the guided example.
     inputs = dict(source="synthetic uniform 532 nm pump", flux_W_m2=[.25/area]*4,
                   traction_Pa=[[0, 0, .75/(299792458*area)]]*4)
