@@ -25,10 +25,14 @@ jobs:
           nproc
           free -h
           df -h .
-          node tests/run-js.js tests/*.cjs
           python -m venv "$RUNNER_TEMP/env"
           source "$RUNNER_TEMP/env/bin/activate"
           python -m pip install .
+          # Keep both checks on this runner. Use separate Node caches and
+          # preserve the JS exit status even if it finishes before Python.
+          python --version
+          NODE_COMPILE_CACHE="$RUNNER_TEMP/photonics-test-cache" node tests/run-js.js tests/*.cjs &
+          js_pid=$!
           cd "$RUNNER_TEMP"
           python "$GITHUB_WORKSPACE/tests/smoke.py"
           python "$GITHUB_WORKSPACE/examples/coherent_pilot.py"
@@ -53,6 +57,7 @@ jobs:
           python "$GITHUB_WORKSPACE/benchmarks/yee_strip.py"
           python "$GITHUB_WORKSPACE/benchmarks/open_cylinder.py"
           python "$GITHUB_WORKSPACE/benchmarks/open_plate.py"
+          wait "$js_pid"
           python "$GITHUB_WORKSPACE/benchmarks/guide_pair.py"
           python "$GITHUB_WORKSPACE/examples/calibrated_dichroic.py"
           python "$GITHUB_WORKSPACE/benchmarks/cavity_pole.py"
