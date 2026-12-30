@@ -997,7 +997,7 @@ moment sign. The conduction check uses the same one-dimensional fixture.
 
 ### Rectangular stops on both faces
 
-For a lossless plate, add e.g. `"y_aperture":{"edge_nm":[-4000,4000],
+For a rectangular plate, add e.g. `"y_aperture":{"edge_nm":[-4000,4000],
 "cells":16,"waist_nm":1600,"center_nm":4000}` to the diffraction input
 (Python or JSON). The incident field is separable with 1/e amplitude
 radii in surface coordinates. The xz carrier plane, x coating gradient,
@@ -1019,3 +1019,16 @@ direct summation, then swaps axes at normal incidence. Placing the
 beam on the y rim misses half the original power before propagation.
 `mask_loss` accounts for subsequent clipping only. R and T use the
 original incident denominator. Cell projection loss remains separate.
+
+With `layer_absorption=True` the front coating can absorb. Each x column
+uses its own two-sided layer quadratic forms at every y, including the
+local complex return. `spatial.shape_xy` is [nx,ny], flattened index
+x+nx*y. The two moment arrays are incident-normalized integrals of
+absorbed power times x and y in nm by layer. The x-only mapper rejects
+these results. Use `heat_rectangle(result,incident_W=.001,cells_x=13,cells_y=9)`
+from the same module for uniform-area overlap onto the same rectangle.
+Output coordinates are in m, layer and cell powers in W, signed moment
+changes in W m. For each axis the centroid displacement from replacing
+uniform optical cells by target centres is bounded by half the target
+pitch. This accounts only for remapping. No temperature, depth profile
+or underlying continuum accuracy follows from that bound.

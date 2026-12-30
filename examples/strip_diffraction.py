@@ -3,7 +3,7 @@ from cmath import exp
 from math import pi, sqrt
 
 from os_photonics import session
-from os_photonics.strip_diffraction import diffract, _hop, _rect_hop
+from os_photonics.strip_diffraction import diffract, _hop, _rect_hop, heat_grid, heat_rectangle
 from os_photonics.strip_return import propagate
 
 
@@ -104,3 +104,29 @@ if __name__=="__main__":
         assert abs(full["balance_error"])<1e-10
         print("Coherent strip heat",broad["absorption_by_layer"],full["A"],
               full["mask_loss"],drift,brief["iteration_error_A_l1"])
+
+        # Mirror the incident spot in y. The x coating gradient stays fixed.
+        rect = dict(clipped,cells=32,returns=8,sampling="cell")
+        pair = [diffract(**rect,run=run,y_aperture=dict(edge_nm=[-3e5,3e5],
+                cells=16,center_nm=c,waist_nm=1.4e5)) for c in (-2e5,2e5)]
+        first,last = pair
+        assert abs(first["A"]-last["A"])<1e-11
+        for r in pair:
+            assert abs(r["balance_error"])<1e-9
+            try:
+                heat_grid(r,incident_W=.001,cells=13)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("flattened rectangle accepted by x-only transfer")
+            grid = heat_rectangle(r,incident_W=.001,cells_x=13,cells_y=9)
+            assert abs(grid["balance_error_W"])<1e-16
+            assert all(abs(change)<=limit for change,limit in
+                       zip(grid["moment_change_W_m"],grid["moment_allowance_W_m"]))
+            for a,col in zip(r["absorption_by_layer"],zip(*grid["cell_layer_W"])):
+                assert abs(a*.001-sum(col))<1e-16
+            # Independent centroid from target watts and known aperture.
+            cy = sum(p*((i//13+.5)*6e5/9-3e5)
+                     for i,p in enumerate(grid["cell_W"]))/grid["total_W"]
+            assert cy*(-1 if r is first else 1)>1e5
+            print("Rectangular heat",grid["total_W"],cy,grid["moment_change_W_m"])
