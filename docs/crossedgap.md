@@ -411,3 +411,82 @@ s 轴，反射 p 分量按切向场约定换号。H=1 须已覆盖全部对外�
 6.53 pW，未筛选的 H=1 与 H=2 却相差 8.42 µW，超过 5 µW 预算。
 另用背面照明的单界面菲涅耳振幅及 150 nm 空气传播相位核验全部输出
 复系数，包含非零级 p 偏振输入。
+
+## Relative lateral motion / 横向相对错位
+
+```python
+from os_photonics import solve
+device = dict(wavelength_nm=600, period_nm=595, layers=[
+    dict(indices=[[2, 1], [1, 1]], thickness_nm=70),
+    dict(indices=[[1, 2], [1, 1]], thickness_nm=70, shift_x_nm=60)])
+rear = dict(side="rear", m=0, n=0, polarization="s")
+inputs = [dict(rear, side=s, power_W=0.0005) for s in ("front", "rear")]
+select = dict(metric="pair_power", outputs=[rear], tolerance=0.005,
+              pair=dict(inputs=inputs, coherence=[0, 0.6], radius=0.4),
+              drift=dict(half_span_nm=[80, 20], panels=1, atol_W=1e-7))
+request = dict(task="crossedgap", source="synthetic", device=device,
+               gap_nm=50, atol=0.001, select=select)
+s = solve(request)["result"]["selection"]
+d = s["drift"]
+print(s["status"], d["quadrature_status"], d["frozen_status"])
+print(d["mean"]["nominal_W"], d["std_W"], d["frozen"]["worst_W"])
+```
+
+Use pair_power and H=1. The rear pattern moves by t × half_span_nm
+relative to its specified (shift_x_nm, shift_y_nm), with one uniform
+random variable t in [−1,1]. The front slab, laboratory axes, reference
+planes and illumination statistics stay fixed. This describes quasistatic
+time averaging or an ensemble of rigid offsets along one line. It excludes
+rotation, independent x and y jitter, Doppler effects and optical phase
+changes in the source. The user supplies the displacement law parameters.
+
+仅用于 pair_power 和 H=1。第二片光栅相对指定的 (shift_x_nm, shift_y_nm)
+再移动 t × half_span_nm，两坐标共用同一均匀随机数 t∈[−1,1]。第一片、
+实验室坐标、参考面及入射统计不变。适用于准静态时间平均或直线方向
+刚性装调误差的样本平均。未包括旋转、独立双轴抖动、多普勒效应或
+光源相位变化。位移参数由使用者提供。
+
+At each position the unfiltered stack supplies both input columns.
+Average the power coefficients base and fringe, keeping a single
+coherence for the ensemble. mean.range_W varies that fixed coherence
+over its disk. std_W describes displacement-induced spread at the disk
+center. points contains normalized quadrature weights and t values.
+Read physical as mean minus centered unfiltered prediction. frozen
+compares the **centered selected model** minus the displaced mean.
+It is null if selection failed. Both report nominal_error_W and worst_W
+over coherence, not over positions. Only the centered stack undergoes
+order selection and optional H=2 comparison.
+
+每个位置对未筛选的完整结构求两入射列，再平均功率系数 base 和 fringe。
+全程共用一个互相干度。mean.range_W 对应这个相干度在圆盘内变化时的
+平均功率范围。std_W 是固定于圆心相干度时由位移产生的标准差。points
+列出积分节点 t 和归一化权重。physical 表示位移平均减去中心未筛选预测，
+frozen 表示中心选定模型减去位移平均，选级失败则为空。两者分别报告
+中心相干度下的有符号偏差和相干圆盘内的最大绝对偏差，并非逐位置最坏值。
+选级和可选 H=2 对照仅针对中心结构。
+
+Each of 1–4 equal panels (default 1) spans at most half a period per
+axis. Compare three- and five-node Gauss–Legendre estimates, sharing
+center nodes. At most 14 additional stack solves per panel.
+quadrature_status checks passivity, integration.worst_W for the mean
+and std_change_W against the absolute atol_W. frozen_status additionally
+requires frozen.worst ≤ selection.tolerance. Refine panels to check for
+missed resonances. Rule differences cannot certify convergence.
+
+每轴每段跨度至多半个周期，可分 1 至 4 等段，默认一段。每段比较三点与
+五点高斯勒让德积分，共用中心节点，最多增加 14 次全栈计算。
+quadrature_status 检查无源性、均值差 integration.worst_W 和标准差变化
+std_change_W 是否满足绝对容差 atol_W。frozen_status 另要求 frozen.worst
+满足归一化选级容差。应增加分段排查漏采共振，积分规则差异不能保证收敛。
+
+Here the centered approximation passes 5 µW with a 3.55 µW difference.
+Motion gives a mean of 377.157 µW, standard deviation 35.28 µW and
+worst frozen-model error 25.49 µW. Two panels change the mean by
+0.030 nW. The test uses a uniform first layer and two input orders.
+The second layer's translation multiplies the interference term by
+exp(i 2π Δx / period), giving independent sinc formulas for both moments.
+
+本例中心模型差异 3.55 µW，满足 5 µW 预算。引入位移后均值 377.157 µW，
+标准差 35.28 µW，固定模型最坏偏差 25.49 µW。改为两段后均值变化
+0.030 nW。测试采用均匀首层和两个入射级。第二层平移给干涉项带来
+exp(i 2π Δx / 周期) 因子，可以用 sinc 公式独立核对一阶和二阶矩。
