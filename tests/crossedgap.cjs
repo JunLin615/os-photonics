@@ -239,7 +239,8 @@ same(offEmpty.evanescent.S,offEmpty.S)
 {
   const inputs=[{side:'rear',m:0,n:0,polarization:'s',power_W:.0005},
     {side:'rear',m:-1,n:0,polarization:'p',power_W:.0005}]
-  const mode={outward_nm:170,center_nm:[111,37],coefficients:[
+  const mode={outward_nm:170,center_nm:[111,37],
+    exposure:{duration_s:.001,velocity_nm_s:[1080000,300000]},coefficients:[
     {m:0,n:0,jones:[[Math.SQRT1_2,0],[0,0]]},{m:-1,n:0,jones:[[0,.5],[.5,0]]}]}
   const analyzer={axis:[0,0,-1],na:.8,lab_axis:[Math.SQRT1_2,Math.SQRT1_2,0],pass:.9,reject:.03,mode}
   const select={metric:'pair_power',tolerance:1e-6,compare_harmonics:2,
@@ -292,13 +293,27 @@ same(offEmpty.evanescent.S,offEmpty.S)
   near(r.pair.reference.resolved.nominal_W,expected,1e-12)
   near(y.selection.analyzer.mode.plane_z_nm,-170)
   const [[a,b],[c,d]]=coupling
-  const ref=r.pair.reference
+  const avg=r.pair.reference,ref=avg.exposure.midpoint
   coupling.forEach((z,j)=>z.forEach((v,i)=>near(ref.coupling[j][i],v)))
   for (const sign of [-1,1]) {
     const power=.0005*((a-sign*d)**2+(b+sign*c)**2)
     near(.001*(ref.base-sign*ref.fringe[1]),power,1e-12)
     check(power<expected,'unit mode is a contraction')
+    // Sample the moving detector directly. The +300 nm y travel
+    // contributes a common phase and cancels between the two orders.
+    let sampled=0
+    const N=2048
+    for (let j=0;j<N;j++) {
+      const phase=-3*Math.PI*((j+.5)/N-.5)
+      const x=c*Math.cos(phase)-d*Math.sin(phase)
+      const y=c*Math.sin(phase)+d*Math.cos(phase)
+      sampled+=.0005*((a-sign*y)**2+(b+sign*x)**2)/N
+    }
+    near(.001*(avg.base-sign*avg.fringe[1]),sampled,1e-10)
+    check((power-ref.nominal_W)*(sampled-avg.nominal_W)<0,'signed exposure reversal')
   }
+  near(avg.exposure.energy_J,avg.nominal_W*.001,1e-14)
+  near(avg.range_W[1]-avg.range_W[0],(ref.range_W[1]-ref.range_W[0])*2/(3*Math.PI),1e-12)
   near(ref.range_W[1],.0005*(Math.hypot(a,b)+Math.hypot(c,d))**2,1e-12)
 }
 
@@ -423,17 +438,19 @@ same(offEmpty.evanescent.S,offEmpty.S)
 // Opt-in installed Python replay. Extract data only from the documentation.
 // Run in an empty directory so the checkout cannot shadow the installation.
 if (typeof process!=='undefined' &&
-    process.argv.some(x=>['--installed-aperture','--installed-mode'].includes(x))) {
+    process.argv.some(x=>['--installed-aperture','--installed-mode','--installed-exposure'].includes(x))) {
   const fs=require('node:fs'),path=require('node:path')
   const doc=fs.readFileSync(path.join(__dirname,'../docs/crossedgap.md'),'utf8')
   const payload=doc.split('<!-- installed-aperture -->')[1].split('```json')[1].split('```')[0]
   const request=JSON.parse(payload)
-  const mode=process.argv.includes('--installed-mode')
+  const exposure=process.argv.includes('--installed-exposure')
+  const mode=exposure || process.argv.includes('--installed-mode')
   if (mode) {
     const patch=doc.split('<!-- installed-mode -->')[1].split('```json')[1].split('```')[0]
     request.select.analyzer.mode=JSON.parse(patch)
     Object.assign(request.select.pair,{coherence:[0,1],radius:0})
   }
+  if (exposure) request.select.analyzer.mode.exposure={duration_s:.001,velocity_nm_s:[1080000,0]}
   const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'gap-aperture-'))
   try {
     const script='import json, sys, os_photonics as op\n'+
@@ -442,7 +459,12 @@ if (typeof process!=='undefined' &&
     const stdout=require('node:child_process').execFileSync(process.env.PYTHON||'python3',
       ['-I','-c',script],{cwd:tmp,input:JSON.stringify(request),encoding:'utf8'})
     const s=JSON.parse(stdout)
-    if (mode) {
+    if (exposure) {
+      near(s.pair.reference.nominal_W,92.654359e-6,1e-11)
+      near(s.pair.reference.exposure.interference_W,4.828593e-6,1e-11)
+      near(s.refinement.combined.worst_W,.57533e-6,1e-11)
+      check(s.refinement.status==='within_tolerance','installed receiver exposure')
+    } else if (mode) {
       near(s.pair.reference.nominal_W,65.071557e-6,1e-11)
       near(s.pair.reference.resolved.nominal_W,253.584652e-6,1e-11)
       near(s.refinement.combined.worst_W,6.912776e-6,1e-11)
