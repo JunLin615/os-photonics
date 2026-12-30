@@ -8,7 +8,7 @@ from .guided_scale_chord import _point
 
 def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, preheat=1):
     """Exclude 300–320 K confinement conditional on an advance from the trough."""
-    from flint import arb, ctx
+    from flint import arb
     delta, floor = _settings(max_ratio, radius_ppm, False, drift_mW, segments, steps)
     if type(preheat) is not int or preheat < 1:
         raise ValueError("positive integer preheat subdivisions required")
@@ -17,18 +17,42 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, pre
                   status="unresolved")
     if preheat != 1:
         report["preheat"] = preheat
-    try:
-        modes = layer_modes(ctx.prec, radius_ppm)
-    except ArithmeticError as exc:
-        return dict(report, reason=str(exc))
-    radius = arb(radius_ppm)/10**6
-    lo, hi = 1-radius, 1+radius
     period = arb('.0004')/(arb(max_ratio)*arb(1000).sqrt())
     arc = arb(5)/8
     dt = period*arc/steps
     end = (arb.pi()/4).cos()
     cosines = [(arb.pi()*(2*j*arc/steps-1)).cos().min(end) for j in range(steps)]
     powers = [floor]*preheat+[_drifting(c, delta, "box") for c in cosines]
+    return _series(report, powers, dt, segments, radius_ppm, preheat, period/preheat)
+
+
+def layer_shutter(*, segments, bits, radius_ppm, **settings):
+    """Conditional exit time for finite gate readings, with no phase assumption."""
+    from flint import arb, ctx
+    from .guided_gate_floor import gate_bounds
+    if type(segments) is not int or segments < 1 or type(bits) is not int or bits < 64:
+        raise ValueError("positive depth count and at least 64 bits required")
+    report = gate_bounds(**settings)
+    report.update(model="synthetic 532 nm film, independent thermal factors",
+                  bits=bits, segments=segments, radius_ppm=radius_ppm)
+    if report["status"] == "inconsistent":
+        return report
+    with ctx.workprec(bits):
+        powers = list(map(arb, report["suffix_W"]))
+        dt = arb(settings["step_s"])
+        return _series(report, powers, dt, segments, radius_ppm, 0, dt)
+
+
+def _series(report, powers, dt, segments, radius_ppm, preheat, warm_dt):
+    """Each supplied floor persists through all later steps."""
+    from flint import arb, ctx
+    steps = len(powers)-preheat
+    try:
+        modes = layer_modes(ctx.prec, radius_ppm)
+    except ArithmeticError as exc:
+        return dict(report, reason=str(exc))
+    radius = arb(radius_ppm)/10**6
+    lo, hi = 1-radius, 1+radius
     rf = arb('101e-9')/(arb('1.5')*arb('1e-8'))
     base = 10/hi
     weights = [base+rf/hi*(2*j+1)/(2*segments) for j in range(segments)]
@@ -43,7 +67,6 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, pre
         return total
 
     kernels = [[residual(j*dt, x) for j in range(1, steps+1)] for x in (lo, hi)]
-    warm_dt = period/preheat
     if not (kernels[0][0] <= 1 and residual(warm_dt, lo) <= 1):
         return dict(report, reason="youngest step tail may exceed one")
     previous = [arb(0)]*segments
@@ -80,8 +103,11 @@ def layer_band(max_ratio, *, radius_ppm, drift_mW=5, segments=256, steps=96, pre
         if not front.is_finite():
             raise ArithmeticError("nonfinite front")
         if front > arb('20.00001'):
-            cycles = Fraction(prior_steps, preheat)+Fraction(5*ramp_steps, 8*steps)
-            report.update(status="exit", limit_cycles=str(cycles))
+            if preheat:
+                cycles = Fraction(prior_steps, preheat)+Fraction(5*ramp_steps, 8*steps)
+                report.update(status="exit", limit_cycles=str(cycles))
+            else:
+                report.update(status="exit", step=i, limit_s=str(i*dt))
             break
         # At depth z subtract the largest possible front-to-z DC drop.
         static = _depth_floor(current, arb(0), arb(0), rf/lo)
