@@ -7,7 +7,7 @@ const tau=2*Math.PI
 // function. A meridional pupil excites electric multipoles, an azimuthal
 // pupil magnetic ones. The sharp pupil edge stays in the direct field.
 module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,source,power_W,
-  na,basis='radial',max_order,nodes=32,matched=false,axial_scan_nm,interior_nodes}) {
+  na,basis='radial',max_order,nodes=32,matched=false,axial_bracket_nm,axial_scan_nm,interior_nodes}) {
   if (!(typeof matched==='boolean'&&typeof source==='string'&&source.trim()&&Number.isFinite(power_W)&&power_W>0&&
     Number.isFinite(na)&&na>0&&na<=background_n&&['radial','azimuthal'].includes(basis)&&
     Number.isInteger(nodes)&&nodes>=4&&nodes<=192)) throw Error('Invalid focused sphere')
@@ -15,6 +15,7 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
   const end=Math.asin(na/background_n),omega=2*tau*Math.sin(end/2)**2
   const norm=1/Math.sqrt(omega)
   const scan=axial_scan_nm!==undefined
+  if(axial_bracket_nm!==undefined&&background_n!==1)throw Error('vacuum bracket only')
   if(scan&&!(background_n===1&&Array.isArray(axial_scan_nm)&&axial_scan_nm.length>0&&
     axial_scan_nm.length<=64&&axial_scan_nm.every(z=>Number.isFinite(z)&&Math.abs(z/wavelength_nm)<=20)))
     throw Error('axial scan requires vacuum and 1 to 64 positions within 20 wavelengths')
@@ -131,7 +132,8 @@ module.exports=function miefocus({wavelength_nm,radius_nm,n,background_n=1,sourc
         angular_force_N:unit*direct,balance_error_W:balance*power_W}
     })
   }
-  return {...(scan?{axial}:{}),...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
+  const root=axial_bracket_nm===undefined?null:bracket(axial_bracket_nm,pupil,norm,terms,basis,wavelength_nm,power_W)
+  return {...(root?{axial_bracket:root}:{}),...(scan?{axial}:{}),...(matched?{matched:reception}:{}),...(inside?{inside}:{}),source,basis,power_W,nodes,estimated_order,max_order:terms.length,modes,
     reflected_W,collected_W,transmitted_W,scattered_W,absorbed_W,extinction_W,
     balance_error_W:power_W-transmitted_W-reflected_W-absorbed_W,
     modal_error_W:extinction_W-scattered_W-absorbed_W}
@@ -208,3 +210,81 @@ function interior({wavelength_nm,radius_nm:R,n,background_n:bg,power_W,basis,mod
   return {rings,total_W,centroid_z_nm:total_W?first/total_W:null,
     rms_rho_nm:total_W?Math.sqrt(second/total_W):null}
 }
+
+// Expand F(z) in phase differences of discrete pupil directions. This
+// certification only concerns interpolation within that fixed model.
+function bracket(interval,pupil,norm,terms,basis,wavelength,power) {
+  if(!Array.isArray(interval)||interval.length!==2||!interval.every(z=>
+    Number.isFinite(z)&&Math.abs(z/wavelength)<=20)||interval[0]>=interval[1]||
+    pupil.length**2*terms.length>1e6)throw Error('invalid axial bracket or excessive modal pairs')
+  const C=pupil.map(v=>terms.map((_,i)=>norm*v.solid*v.functions[i]))
+  const S=C.map(row=>row.map((x,i)=>scale(basis==='radial'?terms[i].a:terms[i].b,-2*x)))
+  const link=terms.map(({l})=>Math.sqrt(l*(l+2)/((2*l+1)*(2*l+3))))
+  const conj=([x,y])=>[x,-y]
+  function kernel(i,j){
+    let value=[0,0]
+    for(let l=0;l<terms.length;l++){
+      value=add(value,scale(S[j][l],C[i][l]*pupil[i].cosine))
+      if(l+1<terms.length)value=add(value,scale(mul(conj(S[i][l]),S[j][l+1]),link[l]))
+    }
+    return scale(value,-2*power/299792458)
+  }
+  const pairs=[]
+  let curvature=0,dc=0,amplitude=0
+  for(let i=0;i<C.length;i++){
+    const diagonal=kernel(i,i)[0]
+    dc+=diagonal
+    amplitude+=Math.abs(diagonal)
+    for(let j=0;j<i;j++){
+      const [x,y]=add(kernel(i,j),conj(kernel(j,i)))
+      const w=tau/wavelength*(pupil[j].cosine-pupil[i].cosine)
+      curvature+=Math.hypot(x,y)*w*w
+      amplitude+=Math.hypot(x,y)
+      pairs.push([x,y,w])
+    }
+  }
+  const at=z=>{
+    let force=dc,slope=0
+    for(const [x,y,w] of pairs){
+      const c=Math.cos(w*z),s=Math.sin(w*z)
+      force+=x*c-y*s
+      slope-=w*(x*s+y*c)
+    }
+    return {force,slope}
+  }
+  let [lo,hi]=interval
+  const ends=[at(lo).force,at(hi).force]
+  const guard=1e-11*amplitude
+  const result={range_nm:interval,endpoint_N:ends,curvature_N_nm2:curvature,
+    force_guard_N:guard,status:'unresolved'}
+  if(![...ends,guard,curvature].every(Number.isFinite))throw Error('nonfinite bracket')
+  const dir=ends[1]>ends[0]?1:-1
+  if(!(dir*ends[0]<-guard&&dir*ends[1]>guard))return result
+  for(let panels=1;panels<=64;panels*=2){
+    const d=(hi-lo)/panels
+    let lower=Infinity,upper=-Infinity
+    for(let j=0;j<panels;j++){
+      const slope=at(lo+(j+.5)*d).slope
+      lower=Math.min(lower,slope-curvature*d/2)
+      upper=Math.max(upper,slope+curvature*d/2)
+    }
+    result.panels=panels
+    result.slope_N_nm=[lower,upper]
+    if((dir===1?lower:-upper)<=guard*tau/wavelength)continue
+    for(let j=0;j<36;j++){
+      const mid=(lo+hi)/2
+      const value=dir*at(mid).force
+      if(Math.abs(value)<=guard){
+        const reach=(guard+Math.abs(value))/(dir===1?lower:-upper)
+        lo=Math.max(lo,mid-reach)
+        hi=Math.min(hi,mid+reach)
+        break
+      }
+      if(value>0)hi=mid
+      else lo=mid
+    }
+    return {...result,status:'unique_discrete',root_nm:[lo,hi],restoring:dir<0}
+  }
+  return result
+}
+

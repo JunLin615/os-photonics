@@ -28,9 +28,16 @@ for basis in ("radial", "azimuthal"):
     else:
         assert -.07 < errors[1] < -.05
 
-    request = dict(example,basis=basis,matched=True,interior_nodes=12,axial_scan_nm=[-700.,0.,700.])
+    request = dict(example,basis=basis,matched=True,interior_nodes=12,axial_bracket_nm=[0.,500.],axial_scan_nm=[-700.,0.,700.])
     other = dict(request,nodes=48,interior_nodes=16,max_order=ref["max_order"]+4)
-    scan,hold = [r["result"]["axial"] for r in solve([request,other])]
+    main,fine = [r["result"] for r in solve([request,other])]
+    scan,hold = main["axial"],fine["axial"]
+    for row in (main,fine):
+        root = row["axial_bracket"]
+        assert root["status"]=="unique_discrete" and root["restoring"]
+        lo,hi = root["root_nm"]
+        assert hi-lo<1e-5 and abs(lo-(439.25747 if basis=="radial" else 175.72516))<1e-4
+        print("Discrete bracket",basis,row["nodes"],root)
     assert scan[0]["force_N"]>0>scan[-1]["force_N"]
     assert abs(scan[0]["absorbed_W"]-scan[-1]["absorbed_W"])<1e-19
     for row,test in zip(scan,hold):
