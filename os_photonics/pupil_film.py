@@ -42,9 +42,7 @@ def _envelopes(keys, stack, wavelength, count):
         yield min(lo for lo, _ in group), max(hi for _, hi in group)
 
 
-def bounds(*, source, target_nm, pilot_nm, stack, target, pilot, shift_u, shift_v,
-           chromatic_error, panels=4, tiles=(1, 1), angle_panels=16):
-    """Bound the power ratio across angle, within-pixel shading and shared shift."""
+def _prepare(stack, target, target_nm, tiles, angle_panels):
     if not isinstance(stack, dict) or _number(stack.get("incident_n", 1)) != 1:
         raise ValueError("require a film stack in air")
     if (not isinstance(tiles, (list, tuple)) or len(tiles) != 2 or
@@ -71,18 +69,66 @@ def bounds(*, source, target_nm, pilot_nm, stack, target, pilot, shift_u, shift_
     for row, key in zip(rows, keys):
         row["T"] = table[key]
     pair = [[_number(table[key][k]) for key in keys] for k in range(2)]
+    return cells, weights, pair, rows
+
+
+def bounds(*, source, target_nm, pilot_nm, stack, target, pilot, shift_u, shift_v,
+           chromatic_error, panels=4, tiles=(1, 1), angle_panels=16, followup=None):
+    """Bound the power ratio across angle, within-pixel shading and shared shift."""
+    prepared = _prepare(stack, target, target_nm, tiles, angle_panels)
+    return _evaluate(prepared, source=source, target_nm=target_nm, pilot_nm=pilot_nm, pilot=pilot,
+                     shift_u=shift_u, shift_v=shift_v, chromatic_error=chromatic_error,
+                     panels=panels, tiles=tiles, angle_panels=angle_panels, followup=followup)
+
+
+def _evaluate(prepared, *, source, target_nm, pilot_nm, pilot, shift_u, shift_v,
+              chromatic_error, panels, tiles, angle_panels, followup):
+    cells, weights, pair, rows = prepared
+    total = None
+    if followup is not None:
+        if len(_cells(pilot)) != 1 or followup.get("axis") not in ("u", "v"):
+            raise ValueError("one full monitor and one u or v cut required")
+        total = pilot[0]
+        axis, edge = followup["axis"], followup["edge"]
+        a, b = total[axis]
+        if not _number(a) < _number(edge) < _number(b):
+            raise ValueError("cut must be strictly inside the monitor")
+        first = {k: followup[k] for k in ("reading", "offset", "gain")}
+        rest = dict(reading=[0, 1], offset=[0, 0], gain=[1, 1])
+        for k in ("u", "v"):
+            first[k] = [edge, b] if k == axis else total[k]
+            rest[k] = [a, edge] if k == axis else total[k]
+        pilot = [first, rest]
     low, high = [
         _solve(targets=cells, watts=weights, trans=t, source=source,
                target_nm=target_nm, pilot_nm=pilot_nm, pilot=pilot,
                shift_u=shift_u, shift_v=shift_v, chromatic_error=chromatic_error,
-               panels=panels, response_bounds=pair) for t in pair]
+               panels=panels, response_bounds=pair, total=total) for t in pair]
     report = dict(low, tiles=tiles, angle_panels=angle_panels, rows=rows)
+    if total is not None:
+        report["followup"] = followup
     if low["status"] == "bounded":
         # Minimize the upper surrogate and maximize the lower to find
         # masks with one-sided guarantees for the actual film.
         report.update(low=high["low"], high=low["high"],
                       fraction=[low["fraction"][0], high["fraction"][1]])
     return report
+
+
+def select(*, candidates, source, target_nm, pilot_nm, stack, target, pilot, shift_u, shift_v,
+           chromatic_error, panels=4, tiles=(1, 1), angle_panels=16):
+    """Rank predicted extra readings by the smallest outer upper bound."""
+    if not isinstance(candidates, list) or not candidates or not all(isinstance(c, dict) for c in candidates):
+        raise ValueError("supply candidate cuts with predicted reading intervals")
+    prepared = _prepare(stack, target, target_nm, tiles, angle_panels)
+    reports = [_evaluate(prepared, source=source, target_nm=target_nm, pilot_nm=pilot_nm,
+                         pilot=pilot, shift_u=shift_u, shift_v=shift_v, chromatic_error=chromatic_error,
+                         panels=panels, tiles=tiles, angle_panels=angle_panels, followup=row)
+               for row in candidates]
+    eligible = [i for i, r in enumerate(reports)
+                if r["status"] == "bounded" and not r["dark_not_excluded"]]
+    best = min(eligible, key=lambda i: reports[i]["fraction"][1], default=None)
+    return dict(selected=best, reports=reports)
 
 
 if __name__ == "__main__":
