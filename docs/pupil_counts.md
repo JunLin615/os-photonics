@@ -123,3 +123,6 @@ specific control. None of these examples are measured.
 未决，长曝光只有在整组共模条件下支持低于 4%。另一组双图案的宽先验
 仍未决，收窄假设需要独立证据。原遮挡留出未重做。所有数据均为合成，
 没有仪器实测结论。
+
+For a stationary target analyzer, see [shared projections](pupil_analyzer.md).
+目标光检偏约束见[联合投影](pupil_analyzer.md)。

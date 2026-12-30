@@ -10,6 +10,19 @@ from .pupil_weighted import Monitor as _Monitor, _outward
 from .sector_pupil import _interval, _number
 
 
+def _clip(poly, x, y, bound):
+    distances = [x*p+y*r-bound for p, r in poly]
+    result = []
+    for j, (p, r) in enumerate(poly):
+        left, right = distances[j-1], distances[j]
+        if left*right < 0:
+            h, k = poly[j-1]
+            result.append(((right*h-left*p)/(right-left), (right*k-left*r)/(right-left)))
+        if right <= 0:
+            result.append((p, r))
+    return result
+
+
 def _vertices(q, u, degree, steps):
     """Rational circumscribed polygon clipped to the calibration box."""
     a, b = _interval(q)
@@ -26,16 +39,7 @@ def _vertices(q, u, degree, steps):
         t = F(i, steps)
         x, y = (1-t*t)/(1+t*t), 2*t/(1+t*t)
         for _ in range(4):
-            distances = [x*p+y*r-radius for p, r in poly]
-            result = []
-            for j, (p, r) in enumerate(poly):
-                left, right = distances[j-1], distances[j]
-                if left*right < 0:
-                    h, k = poly[j-1]
-                    result.append(((right*h-left*p)/(right-left), (right*k-left*r)/(right-left)))
-                if right <= 0:
-                    result.append((p, r))
-            poly = result
+            poly = _clip(poly, x, y, radius)
             x, y = -y, x
     return list(dict.fromkeys(poly))
 
@@ -161,13 +165,22 @@ class SharedMonitor(_Monitor):
         return dict(self._metadata, Q=Q, U=U, residual_W=result)
 
     def assess(self, *, readings, calibration_source, chromatic_error, weight_error,
-               shift_u, shift_v, Q=(-1, 1), U=(-1, 1), degree_max=1, tangents=4, allocate=False):
+               shift_u, shift_v, Q=(-1, 1), U=(-1, 1), degree_max=1, tangents=4, allocate=False,
+               projections=()):
         """Enclose the power residual with one normalized source Stokes vector."""
         report, args = self._constraints(readings, calibration_source, chromatic_error,
                                          weight_error, shift_u, shift_v)
         if args is None:
             return report
         vertices = _vertices(Q, U, degree_max, tangents)
+        for x, y, lo, hi in projections:
+            x, y = _number(x), _number(y)
+            lo, hi = _interval([lo, hi])
+            if not x and not y:
+                raise ValueError("zero Stokes projection")
+            vertices = _clip(_clip(vertices, x, y, hi), -x, -y, -lo)
+        if projections:
+            report["projections"] = projections
         report.update(Q=Q, U=U, degree_max=degree_max, tangents=tangents, vertices=len(vertices))
         if not vertices:
             return dict(report, status="incompatible", reason="source_polarization")
