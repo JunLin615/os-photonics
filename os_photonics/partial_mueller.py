@@ -68,6 +68,41 @@ def axis_test(*, spectra, source, axis_limit_deg=None):
                 instrument_error="unknown",**extra)
 
 
+def _fixed_models(rows,x,y,h,error,pure):
+    # Intersect the two intervals in each intrinsic coordinate,
+    # then take the point nearest the origin in the resulting box.
+    models = []
+    for a,b,c,d,e,f in rows:
+        lower = [max((a-error)/x,(b-error)/y),
+                 max((-f-error)/x,(e-error)/y),max(d-error,(c-h-error)/(x*y))]
+        upper = [min((a+error)/x,(b+error)/y),
+                 min((-f+error)/x,(e+error)/y),min(d+error,(c-h+error)/(x*y))]
+        if any(i>j for i,j in zip(lower,upper)):
+            return None
+        p,q,r = [max(i,min(j,0.)) for i,j in zip(lower,upper)]
+        if hypot(p,q,r)>1:
+            return None
+        extra = {}
+        if pure:
+            far = [max((i,j),key=abs) for i,j in zip(lower,upper)]
+            if hypot(*far)<1:
+                return None
+            near = [p,q,r]
+            minimum = sum(v*v for v in near)
+            gap = sum(v*v for v in far)-minimum
+            t = min(1.,max(0.,(1-minimum)/gap)) if gap>0 else 0.
+            p,q,r = [(1 if b>=0 else -1)*hypot(sqrt(1-t)*a,sqrt(t)*b)
+                     for a,b in zip(near,far)]
+            # V = 2 Im(Ep Es*). Fix the larger amplitude to 1.
+            if p>=0:
+                pair = [[1.,0.],[r/(1+p),q/(1+p)]]
+            else:
+                pair = [[r/(1-p),-q/(1-p)],[1.,0.]]
+            extra["jones_ps"] = pair
+        models.append(dict(diagonal=[p,q,r],elements=[p*x,p*y,h+r*x*y,r,q*y,-q*x],
+                           **extra))
+    return models
+
 def _axis_witness(rows,direction,bound,lo,hi,pure=False):
     """Test exact fixed angles. Direction search gives an upper bound only."""
     from math import acos, degrees
@@ -76,39 +111,7 @@ def _axis_witness(rows,direction,bound,lo,hi,pure=False):
     best = None
 
     def fit(x,y,h,error):
-        # Intersect the two intervals in each intrinsic coordinate,
-        # then take the point nearest the origin in the resulting box.
-        models = []
-        for a,b,c,d,e,f in rows:
-            lower = [max((a-error)/x,(b-error)/y),
-                     max((-f-error)/x,(e-error)/y),max(d-error,(c-h-error)/(x*y))]
-            upper = [min((a+error)/x,(b+error)/y),
-                     min((-f+error)/x,(e+error)/y),min(d+error,(c-h+error)/(x*y))]
-            if any(i>j for i,j in zip(lower,upper)):
-                return None
-            p,q,r = [max(i,min(j,0.)) for i,j in zip(lower,upper)]
-            if hypot(p,q,r)>1:
-                return None
-            extra = {}
-            if pure:
-                far = [max((i,j),key=abs) for i,j in zip(lower,upper)]
-                if hypot(*far)<1:
-                    return None
-                near = [p,q,r]
-                minimum = sum(v*v for v in near)
-                gap = sum(v*v for v in far)-minimum
-                t = min(1.,max(0.,(1-minimum)/gap)) if gap>0 else 0.
-                p,q,r = [(1 if b>=0 else -1)*hypot(sqrt(1-t)*a,sqrt(t)*b)
-                         for a,b in zip(near,far)]
-                # V = 2 Im(Ep Es*). Fix the larger amplitude to 1.
-                if p>=0:
-                    pair = [[1.,0.],[r/(1+p),q/(1+p)]]
-                else:
-                    pair = [[r/(1-p),-q/(1-p)],[1.,0.]]
-                extra["jones_ps"] = pair
-            models.append(dict(diagonal=[p,q,r],elements=[p*x,p*y,h+r*x*y,r,q*y,-q*x],
-                               **extra))
-        return models
+        return _fixed_models(rows,x,y,h,error,pure)
 
     candidates = [(1.,1.,1)]
     for i in range(33):
@@ -136,6 +139,41 @@ def _axis_witness(rows,direction,bound,lo,hi,pure=False):
         if best["error"]<=hi+1e-12:
             break
     return dict(diagonal_entry=[max(0.,lo-1e-12),best["error"]+1e-12],witness=best)
+
+
+def axis_holdout(*, spectra, source, frozen_deg, training_error):
+    """Use two fixed frame offsets without refitting them on the holdout."""
+    from math import cos, radians, sin
+    if (len(frozen_deg)!=2 or not all(type(v) in (int,float) and abs(v)<=44.9
+                                      for v in frozen_deg)
+            or type(training_error) not in (int,float) or not isfinite(training_error)
+            or training_error<0 or not 1<=len(spectra)<=128 or not isinstance(source,str)
+            or not source.strip() or any(len(row)!=6 or not all(type(x) in (int,float)
+            and isfinite(x) for x in row) for row in spectra)):
+        raise ValueError("supply fixed offsets, training error, source and six elements per row")
+    alpha,beta = [radians(2*v) for v in frozen_deg]
+    x,y = cos(alpha),cos(beta)
+    h = sin(alpha)*sin(beta)
+    results = []
+    for row in spectra:
+        a,b,c,d,e,f = row
+        predicted = [a*y/x,-e*x/y]
+        residuals = [b-predicted[0],f-predicted[1]]
+        needed = [abs(residuals[0])*x/(x+y),abs(residuals[1])*y/(x+y)]
+        lo,hi = 0.,max(abs(v) for v in row)+2
+        for _ in range(52):
+            mid = (lo+hi)/2
+            if _fixed_models([row],x,y,h,mid,True) is None:
+                lo = mid
+            else:
+                hi = mid
+        model = _fixed_models([row],x,y,h,hi,True)[0]
+        results.append(dict(predicted_21_43=predicted,residuals=residuals,
+                            required_pair_error=needed,
+                            pair_exceeds=[v>training_error+1e-12 for v in needed],
+                            jones_entry=[max(0.,lo-1e-12),hi+1e-12],witness=model))
+    return dict(source=source,frozen_deg=frozen_deg,training_error=training_error,
+                rows=results,instrument_error="unknown")
 
 
 def consistency(a,b,c,d,e,f):
@@ -372,5 +410,5 @@ if __name__=="__main__":
     import json
     import sys
     data = json.load(sys.stdin)
-    method = axis_test if "spectra" in data else conversion
+    method = axis_holdout if "frozen_deg" in data else (axis_test if "spectra" in data else conversion)
     print(json.dumps(method(**data),allow_nan=False))

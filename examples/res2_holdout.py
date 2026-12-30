@@ -1,0 +1,38 @@
+"""Registered 45-degree transfer check. Data credit and scope in docs/res2.md."""
+from pathlib import Path
+from runpy import run_path
+import sys
+from os_photonics.partial_mueller import axis_test, axis_holdout
+
+
+if __name__=="__main__":
+    base = Path(__file__)
+    tools = run_path(str(base.with_name("res2.py")))
+    def measured(angle):
+        path = base.with_name("res2_s5.txt" if angle==30 else "res2_s5_45.txt")
+        data = path.read_bytes()
+        if len(sys.argv)>1 and tools["extract"](Path(sys.argv[1]),angle)!=data:
+            raise ValueError("measurement extract changed")
+        list(tools["replay"](data))
+        return [list(map(float,r.split()[1:])) for r in data.splitlines()[1:]]
+
+    source = "Tomasz J. Antosiewicz, Zenodo 6205431, sample 5 o1 600–604 nm"
+    training = axis_test(spectra=measured(30),source=source+" 30 deg",axis_limit_deg=5)
+    angles = training["jones_witness"]["angles_deg"]
+    error = training["jones_entry"][1]
+    assert abs(error-.000766673454)<1e-11
+    print("Frozen angles and training benchmark",angles,error)
+    holdout = measured(45)
+    test = axis_holdout(spectra=holdout,source=source+" 45 deg",frozen_deg=angles,
+                        training_error=error)
+    for nm,(data,result) in enumerate(zip(holdout,test["rows"]),600):
+        replay = result["witness"]["elements"]
+        assert max(abs(a-b) for a,b in zip(data,replay))<=result["jones_entry"][1]
+        print("Held incidence",nm,result["residuals"],result["required_pair_error"],
+              result["pair_exceeds"],result["jones_entry"])
+
+    assert [r["pair_exceeds"] for r in test["rows"]]==[
+        [i!=2,False] for i in range(5)]
+    expected = [.001189928070,.001297208468,.000674641904,.000876543860,.001113478697]
+    for row,value in zip(test["rows"],expected):
+        assert abs(row["jones_entry"][1]-value)<2e-12
