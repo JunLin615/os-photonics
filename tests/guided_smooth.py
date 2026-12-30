@@ -2,7 +2,7 @@
 import numpy as np
 from os_photonics.guided_cycle import example
 from os_photonics.guided_smooth import smooth_bound
-from os_photonics.guided_lateral import lateral_cycle, strip_response
+from os_photonics.guided_lateral import lateral_cycle, strip_response, strip_opd, strip_bands
 
 
 def check():
@@ -24,6 +24,22 @@ def check():
         pts = lo+(hi-lo)*(1+x)/2
         values = row["cosine_K"] @ np.cos(np.outer(np.pi*np.arange(21), pts))
         np.testing.assert_allclose(values @ (w/2), ref[:, i], atol=1e-13, rtol=0.)
+    shape = dict(thermal=thermal, length_m=1e-4, modes=20, frequency_Hz=1e5,
+                 power_W=row["power_W"], edges=edges)
+    paths = strip_opd(**shape, **data["mechanics"], cosine=True)
+    opts = dict(bath_K=300., coating=data["coating"], mechanics=data["mechanics"],
+                samples=16, orders=[1, -1, 2, -2])
+    for count in (11, 257):
+        v = strip_bands(**shape, **opts, midpoints=count)
+        pts = (np.arange(count)+.5)/count
+        expected = paths @ np.cos(np.outer(np.pi*np.arange(21), pts))
+        np.testing.assert_allclose(v["opd_m"], expected, atol=1e-24, rtol=1e-12)
+        mirror = strip_bands(**dict(shape, edges=1-np.array(edges[::-1]),
+                              power_W=row["power_W"][:, ::-1]), **opts, midpoints=count)
+        for k in ("total", "common_total", "change"):
+            np.testing.assert_allclose(v[k], mirror[k][:, ::-1], atol=1e-14, rtol=0.)
+    with np.testing.assert_raises(ValueError):
+        strip_bands(**shape, **opts, midpoints=10)
     # With fixed absorption, only the unresolved spatial tail remains.
     spec = dict(setup, pump=dict(data["pump"], dn_dK=0., dk_dK=0.), edges=edges, modes=128)
     coarse = lateral_cycle(**spec)

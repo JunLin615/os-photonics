@@ -143,9 +143,10 @@ def lateral_cycle(*, pump, thermal, length_m, incident_W, peak_W, frequency_Hz, 
 
 
 def strip_opd(*, thermal, length_m, frequency_Hz, modes, power_W,
-              E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K):
+              E_Pa, nu, density_kg_m3, mass_per_s, alpha_per_K, edges=None, cosine=False):
     """Return reflected support paths [harmonic, strip] in metres.
 
+    Set cosine=True to return mode coefficients instead of segment means.
     Input rows contain DC then positive Fourier orders of absorbed
     watts per strip and layer. Use the constrained guided_patch solid.
     """
@@ -163,6 +164,8 @@ def strip_opd(*, thermal, length_m, frequency_Hz, modes, power_W,
     thermal_matrix(**thermal, frequency_Hz=0.)
     h, k, c = (thermal[key] for key in ("height_m", "conductivity_W_mK", "capacity_J_m3K"))
     m, basis = _cosines(modes, q.shape[1])
+    if edges is not None:
+        basis = _segments(edges, q.shape[1], modes)
     lateral = (np.pi*m/length_m)**2
     mu = E_Pa/(2*(1+nu))
     axial = 2*mu*(1-nu)/(1-2*nu)
@@ -179,22 +182,26 @@ def strip_opd(*, thermal, length_m, frequency_Hz, modes, power_W,
                              lateral_per_m2=lateral, omega=float(w), slices=None,
                              source_fractions=p.tolist())
             flux += r["flux_ratio"]*column
-        paths.append(scale*((1.+(m != 0))*transfer*flux) @ basis)
+        paths.append(scale*((1.+(m != 0))*transfer*flux))
     paths = np.asarray(paths)
     if not np.isfinite(paths).all():
         raise ValueError("unresolved strip support path")
-    return paths
+    return paths if cosine else paths @ basis
 
 
 def strip_bands(*, thermal, length_m, frequency_Hz, modes, power_W, bath_K,
-                coating, mechanics, samples, orders):
-    """Local reflected fields for prescribed strip powers, before aperture weighting."""
+                coating, mechanics, samples, orders, edges=None, midpoints=None):
+    """Local reflected fields for prescribed strip powers, before aperture weighting.
+
+    midpoints selects a uniform grid for the continuous truncated fields.
+    With midpoints omitted, evaluate at segment means as before.
+    """
     import numpy as np
     from .guided_periodic import _stack
 
     paths = strip_opd(thermal=thermal, length_m=length_m, frequency_Hz=frequency_Hz,
-                      modes=modes, power_W=power_W, **mechanics)
-    count, strips = paths.shape
+                      modes=modes, power_W=power_W, edges=edges, cosine=True, **mechanics)
+    count = len(paths)
     if (type(samples) is not int or samples <= 2*(count-1) or not _finite(bath_K)
             or not isinstance(orders, (tuple, list)) or not orders
             or any(type(j) is not int or abs(j)*2 >= samples for j in orders)
@@ -210,27 +217,53 @@ def strip_bands(*, thermal, length_m, frequency_Hz, modes, power_W, bath_K,
             or min(layer["n"]+layer["dn_dK"]*(t-coating["reference_K"]) for t in (lo, hi)) <= 0):
         raise ValueError("require matched fixed thickness and a positive probe index")
     freq = [j*frequency_Hz for j in range(count)]
-    g = strip_response(thermal=thermal, length_m=length_m, strips=strips, modes=modes, frequencies_Hz=freq)
-    rise = np.einsum("fiajb,fjb->fia", g, power_W)
+    basis, project = _project(thermal, length_m, np.shape(power_W)[1], modes, freq, edges)
+    coeff = project(np.asarray(power_W))
+    common = paths[:, :1]
+    if midpoints is None:
+        rise = (coeff @ basis).transpose(0, 2, 1)
+        paths = paths @ basis
+    else:
+        if type(midpoints) is not int or midpoints <= modes//2:
+            raise ValueError("need more than half the lateral order in midpoint samples")
+        rise = _midpoint_series(coeff, midpoints).transpose(0, 2, 1)
+        paths = _midpoint_series(paths, midpoints)
     center = bath_K+rise[0].real
     variation = 2*abs(rise[1:]).sum(axis=0)
     if (center-variation).min() < lo or (center+variation).max() > hi:
         return dict(status="unresolved_range")
     def sample(x):
         return np.fft.irfft(x, n=samples, axis=0, norm="forward")
-    temp = bath_K+sample(rise)
-    index = layer["n"]+layer["dn_dK"]*(temp-coating["reference_K"])
-    wavelength = coating["wavelength_nm"]
-    phase = 2*np.pi*layer["thickness_nm"]/(wavelength*thermal["count"])
-    r, _ = _stack(index.reshape(samples*strips, -1), coating["substrate_n"], phase)
-    reflection = r.reshape(samples, strips)
-    def bands(x):
-        return np.fft.fft(x, axis=0, norm="forward")[list(orders)]
-    fixed = bands(reflection)
-    path = sample(paths)*(2j*np.pi*1e9/wavelength)
-    change = bands(reflection*np.expm1(path))
-    common = bands(reflection*np.expm1(path.mean(axis=1, keepdims=True)))
+    def piece(start):
+        local = rise[:, start:start+256]
+        count = local.shape[1]
+        temp = bath_K+sample(local)
+        index = layer["n"]+layer["dn_dK"]*(temp-coating["reference_K"])
+        wavelength = coating["wavelength_nm"]
+        phase = 2*np.pi*layer["thickness_nm"]/(wavelength*thermal["count"])
+        r, _ = _stack(index.reshape(samples*count, -1), coating["substrate_n"], phase)
+        reflection = r.reshape(samples, count)
+        def bands(x):
+            return np.fft.fft(x, axis=0, norm="forward")[list(orders)]
+        fixed = bands(reflection)
+        path = sample(paths[:, start:start+count])*(2j*np.pi*1e9/wavelength)
+        change = bands(reflection*np.expm1(path))
+        uniform = bands(reflection*np.expm1(sample(common)*(2j*np.pi*1e9/wavelength)))
+        return fixed, change, uniform
+    fixed, change, common = np.concatenate([piece(i) for i in range(0, paths.shape[1], 256)], axis=2)
     if not np.isfinite([fixed, change, common]).all():
         raise ValueError("nonfinite strip fields")
     return dict(status="computed", orders=list(orders), opd_m=paths, fixed=fixed,
                 change=change, total=fixed+change, common_change=common, common_total=fixed+common)
+
+
+def _midpoint_series(coeff, size):
+    """Complex cosine series at (j+1/2)/size, degree below 2*size."""
+    import numpy as np
+    mode = np.arange(1, coeff.shape[-1])
+    padded = np.zeros(coeff.shape[:-1]+(2*size,), complex)
+    padded[..., 0] = coeff[..., 0]
+    phase = np.exp(1j*np.pi*mode/(2*size))
+    padded[..., mode] += .5*phase*coeff[..., 1:]
+    padded[..., -mode] += .5*phase.conj()*coeff[..., 1:]
+    return np.fft.ifft(padded, norm="forward")[..., :size]
