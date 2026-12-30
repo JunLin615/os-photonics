@@ -244,3 +244,57 @@ no evidence for a physical clock's stability.
 把既有 488 nm 合成例的各组初始零位放宽至 ±10⁻⁵ 周。每秒漂移
 不超过 10⁻⁷ 周时，干扰组可排除零差，但仍不能确定绝对差是否超过
 1 pm。表中六项容差检查均未决。已知冷光程也不能消除参考计数误差。
+
+### A signed change with one zero history / 同一零位轨迹下的变化量
+
+```python
+drift["differences"] = [dict(first="control", second="perturbed", tolerance_m=1e-12)]
+```
+
+In drift.differences inspect each status, second_minus_first_m and
+tolerance. The quantity is the change of measured path, with no
+subtraction of the pump forecast. For identical pump response across
+groups it is also the change of discrepancy. If loading changes
+between groups, justify that interpretation separately.
+
+Use turns. Let x be minus the first path divided by wavelength,
+z the current phase zero and C the interval for z−x. Start with
+each allowed first phase arc as C. For path interval X and zero
+interval Z, tighten X against Z−C, Z against X+C and C against Z−X.
+These are the three projections of a rectangle clipped by two
+parallel lines. For drift allowance h, eliminating the previous
+zero expands Z and C by h on both sides and leaves X unchanged.
+Intersect Z with each surviving next zero interval and tighten
+again. Keep these branches separate.
+
+At the second group let y be minus its path in turns and D bound
+z−y from a measured phase arc. Tighten y and D against the same Z
+to obtain Y and the reduced D. The change x−y must lie in both
+X−Y and D−C. These bounds suffice on that branch: the difference
+constraints between x and y pass through the origin or z, and
+the individual projections already include paths through both.
+Merge overlapping results only at the end. The pair budget also
+limits candidate states per transition. An exhausted difference
+budget leaves the single-group projections available.
+
+For the [same drift cases](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8223673087),
+compare the 2 s probe minus the 1 s probe. All entries below
+are outward summaries in pm.
+
+| Rate / 漂移界 (turn/s) | Subtract marginal intervals / 边缘区间相减 | One history / 同一轨迹 |
+|---|---:|---:|
+| 10⁻⁷ | [−0.577, 4.595] | [0.889, 3.129] |
+| 10⁻⁶ | [−2.286, 6.304] | [0.319, 3.698] |
+
+Both joint changes are positive, but the 1 pm change criterion
+remains unresolved. All previous single-exposure results stand.
+The script also checks reversed time order, three disconnected
+aliases across an intermediate reference and pair exhaustion.
+
+在 drift.differences 中指定两组名称及变化量容差。返回第二组减
+第一组的光程差集。仅在预测载荷响应确实相同时，才可解释为偏差
+的变化。以首帧负光程周数及当前零位为变量，保留两个区间及其差值
+区间。随时间推进，扩张零位和差值区间，与下一时刻各分支分别求交。
+末端同时用两组光程之差和同一零位下的相位差约束，再合并重叠部分。
+两种漂移速率下单独区间相减均跨零，加入共同轨迹后可确定增量为正，
+但相对 1 pm 容差的判定仍未决。各次绝对误差检查不变。
