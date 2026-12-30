@@ -134,3 +134,53 @@ assert max(abs(a-b) for a,b in zip(bright["share"],[.1,.9]))<1e-8
 bad = reflected_share(**dict(test,elements=[1,0,0,0,0,0],unpolarized_return=.8))
 assert bad["status"]=="incompatible_passivity" and bad["share"] is None
 print("Calibrated reflected share",bright["total_lower_over_M11"],bright["share"])
+
+# Synthetic simultaneous complementary counts. Two equal-split standards
+# at different fluxes identify the ratio, a quarter split separates darks.
+from os_photonics.analyzer_counts import compare
+
+
+def counts(T,C,share,split="fit"):
+    return dict(T=[T,T],C=[C,C],share=[share,share],split=split,saturated=False)
+
+
+priors = dict(source="synthetic complementary ports",gain_ratio=[1,3],
+              dark_T=[0,15],dark_C=[0,10])
+standards = [counts(110,55,.5),counts(210,105,.5),counts(60,80,.25)]
+target = counts(90,65,.4,"holdout")
+known = compare(**priors,readings=standards+[target])
+assert known["joint_calibration"]==dict(gain_ratio=2,dark_T=10,dark_C=5)
+assert known["holdout"][0]["inferred_share"]==[.4,.4]
+assert compare(**priors,readings=standards+[counts(90,65,.5),target])["status"]=="fit_mismatch"
+for change in (dict(T=[15,20]),dict(saturated=True),dict(saturated=None)):
+    assert compare(**priors,readings=standards+[dict(target,**change)])["status"]=="unresolved"
+
+# Each row alone agrees, but opposite endpoints require incompatible gains.
+conflict = dict(source="synthetic gain drift",gain_ratio=[.5,2],dark_T=[0,0],dark_C=[0,0],
+                readings=[dict(counts(100,100,.5),T=[80,120]),
+                          counts(80,100,.5,"holdout"),counts(120,100,.5,"holdout")])
+joint = json.loads(subprocess.check_output(
+    [sys.executable,"-I","-m","os_photonics.analyzer_counts"],
+    input=json.dumps(conflict),text=True))
+assert joint["fit_gain_ratio"]==[.8,1.2] and joint["status"]=="holdout_mismatch"
+assert all(row["intersects"] for row in joint["holdout"])
+assert [row["inferred_share"] for row in joint["holdout"]]==[[.4,.5],[.5,.6]]
+print("Synthetic common gain",joint["fit_gain_ratio"],joint["status"])
+
+# Conditional ReS2 model interval, synthetic counts only. No new measurement.
+noisy = [dict(row,T=[row["T"][0]-1,row["T"][0]+1]) for row in standards]
+test_counts = dict(counts(110,55,.5,"holdout"),share=observed["share"],C=[54,56])
+uncertain = compare(**dict(priors,source=query["source"]+" with synthetic counts"),
+                    readings=noisy+[test_counts])
+held = uncertain["holdout"][0]
+assert uncertain["status"]=="not_excluded"
+for value,point,C in zip(held["inferred_share"],held["endpoints"],[56,54]):
+    # Independently replay both endpoint calibrations in detector coordinates.
+    gain,offset,dark = point["gain_ratio"],point["dark_T"],point["dark_C"]
+    for row in noisy:
+        f = row["share"][0]
+        T = offset+gain*f/(1-f)*(row["C"][0]-dark)
+        assert row["T"][0]-1e-11<=T<=row["T"][1]+1e-11
+    optical_T = (110-offset)/gain
+    assert abs(optical_T/(optical_T+C-dark)-value)<1e-12
+print("Synthetic counts with calibration uncertainty",held["inferred_share"])
