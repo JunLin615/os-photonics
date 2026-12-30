@@ -1679,3 +1679,37 @@ kernel variation only, with the monitor response unchanged.
 之间任意变化。第一材料仍严格反号，第二材料两谱均为负。
 共用偏差函数时先对相同波长的权重作差，可保留两谱间的相关性。
 这里未改变监测器分光函数。
+
+### Additional monitor / 补充监测器
+
+Run `python -I benchmarks/line_extra.py offsets.jsonl < equal.jsonl`.
+The [frozen comparison](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8234383448)
+uses all 260 reversing cases from equal.jsonl and all 110 recovered by
+common admixture. On each resulting **fixed** pair, add a complementary
+monitor at the extra dose N with known background 23 red and 31 blue.
+The red fraction is t⁴ or (1+clip(t/h,−1,1))/2, averaged with power
+weights. The ideal sign limit splits the center equally. With known
+calibration use both arms and the affinity test above. With bounded
+calibration use red alone. For either red fraction allow ±.0001 split
+error and independent relative gain and efficiency errors ±.001.
+When the two red mean intervals separate, call their nearest endpoints
+a<b. Decide higher red for counts ≥ceil((b−a)/log(b/a)). Check the
+two one-sided Poisson Chernoff bounds at this threshold and one count
+below, respectively. An overlap gives no conclusion from this test.
+
+| Red response | Known, 10⁶ | Known, 10⁹ | Bounded, 10⁶ | Bounded, 10⁹ |
+|---|---:|---:|---:|---:|
+| t⁴ | 0 | 0 | 0 | 0 |
+| h=.25 | 4 | 342 | 0 | 48 |
+| h=.01 | 345 | 370 | 260 | 339 |
+| h=.001 | 369 | 370 | 366 | 368 |
+| Ideal sign | 369 | 370 | 366 | 368 |
+
+Counts are sufficient cases out of 370 at .005 per side. No pair had
+exactly equal fractions on these extra channels. Even at 10⁹ the
+quartic monitor had 368 impossible and two unresolved known-calibration
+cases. This synthetic design adds photons and assumes stable dark rates.
+
+表中按新增通道剂量列出满足逐侧错误 .005 充分条件的谱对数。
+原三通道不变。已知标定用双臂，有界标定仅用红臂最坏均值。
+未达充分条件不一概判失败。固定的 370 对不能覆盖任意新光谱。
