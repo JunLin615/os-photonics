@@ -3557,3 +3557,53 @@ nrad, keeping the extra moment condition exact in the latter case.
 不严格反号。若各谱另有原前三阶矩精确约束，可到 17517 nrad，
 与 17537 nrad 同谱见证之间相差 20 nrad。归一误差半宽 10⁻⁸
 时相应为 4553 和 17338 nrad，后一项仍要求前三阶矩精确。
+
+### Two response-specific power tables / 两张响应专用分光表
+
+Use `line_split_table.design` separately for the two polynomial
+quadratures of the same material, phase slope and broadening law.
+Supply a response pair from line_uniform.response, absolute
+remainder_N, positive ramp half-width transition g, panel count and
+1..64 bits. The calculation requires python-flint. In normalized
+coordinates x∈[−1,1], insert ±g inside the band as additional knots.
+Quantize node midpoints across their range to integer ticks between
+zero and 2ᵇⁱᵗˢ−1. Use `line_split_table.red(table, x)` for linear
+interpolation of the red share. Keep tables unchanged and save the
+model and settings with them.
+
+If p is the resulting red share averaged over the incident power,
+offset_N + span_N p estimates the integrated force quadrature. The
+absolute error_N covers the maximum node error, a linear interpolation
+error (panel width squared times a second derivative bound divided by
+eight), and the original uniform remainder. All table scalars with
+units are rational strings. This design assumes the target response
+law known when constructing the tables.
+
+Call `line_split_table.half_gap_N(cosine=a, sine=b, radius_rad=".001",
+half_error="1e-8", shift=0)` for a common phase offset bounded by
+radius_rad. Each pair of candidate red shares differs by at most
+twice half_error, with shift bounding each table's normalized
+horizontal error. Hold end values outside the band during shifts.
+The maximum slope converts the shift to share error. Compare the
+result to the near-zero floor as in half_gap above. An unresolved
+test does not imply ambiguous signs actually occur.
+
+两张表分别针对同一模型的两个正交分量。将斜坡折点加入节点，
+按指定比特数量化为红端份额并线性插值。以读数乘跨度加偏置恢复
+相应力分量。误差含节点偏差、二阶导数控制的插值误差和原力余项。
+每张表的归一光谱坐标误差按最大斜率转为份额误差，平移出界按端值
+延拓。要求模型已知且两解相位相同，不保证表可制造或用于其他材料。
+
+Run `python -I benchmarks/line_split_table.py`. Of
+[108 synthetic tests](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238309569)
+with g=.001, sixteen excluded strict reversal at zero shift. They used
+512 or 2048 panels before inserting knots, 24 bits and half-error 0
+or 10⁻⁸. With 512 panels, material one, .001 rad and 10⁻⁸, a normalized
+shift of 3.852 × 10⁻⁸ still suffices. At the .05 nm half-band this is
+only 1.926 × 10⁻⁹ nm. Neither achievable calibration nor physical
+implementation has been established.
+
+108 项中 16 项在零偏移下排除严格反号，均为 512 或 2048 格、24 位、
+误差半宽 0 或 10⁻⁸。首材料、512 格、.001 rad、10⁻⁸ 时，允许的
+充分偏移量 3.852 × 10⁻⁸ 在半带宽 .05 nm 下仅为 1.926 × 10⁻⁹ nm。
+这是计算充分条件，未验证标定可达性。
