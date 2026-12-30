@@ -305,6 +305,8 @@ function single({stack,quantity="T",layer_span,index_error,range_nm,angle_deg=0,
   check([incident_W,unfiltered_e_s].every(v=>Number.isFinite(v) && v>0),
     'Expected finite positive power and unfiltered response')
   const cache=new Map()
+  const quick=!direct&&quantity==='T'&&!layer_span&&
+    require('./samplepower.cjs')(sampleStack,angle_deg,polarization)
   function at(w) {
     if (cache.has(w)) return cache.get(w)
     const n=media.map((m,i)=>{
@@ -314,7 +316,7 @@ function single({stack,quantity="T",layer_span,index_error,range_nm,angle_deg=0,
       check(direct || (k===0 && v>=0.001 && v<=1000),'Expected transparent indices')
       return v
     })
-    const response=solve({...sampleStack,wavelength_nm:w,angle_deg,polarization})
+    const response=(quick&&quick(n,w))||solve({...sampleStack,wavelength_nm:w,angle_deg,polarization})
     check(Math.abs(response.balance_error)<1e-8,'Film balance error')
     const data={n,T:layer_span?response.fields.slice(...layer_span).reduce((s,l)=>s+l.A,0):response[quantity]}
     cache.set(w,data)
