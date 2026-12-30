@@ -274,3 +274,29 @@ disk. No posterior probability is assigned to individual solutions.
 0.5 时，0.1 µs 至 10 µs 的吸收区间明显缩小。若共同效率范围为
 [0.45,0.55]，10 µs 仍可超过 110 nW。统计覆盖假设不包含网格偏差、
 效率漂移、饱和与未知暗计数误差。饱和或未确认平稳时保留未决。
+
+### Efficiency transfer and endpoint checks / 参考通道与端点复核
+
+Before calling count above, optionally supply one separate same-line
+calibration exposure. The optical power interval at the detector must be
+known independently.
+
+```python
+q["reference"] = dict(source="synthetic transfer standard",power_W=[29.9e-9,30.1e-9],
+    wavelength_nm=532,electrons=401728,dark_mean_e=[4,6],seconds=1e-5,
+    max_qe_change=.001,saturated=False)
+print(count(model,q)["channels"]["absorbed"])
+```
+
+Include this count in the simultaneous confidence allocation. Divide
+its dark-corrected interval by the reference power interval, intersect
+with physical efficiencies, expand by max_qe_change (absolute, not
+relative), then intersect with shared_qe. The example bounds the upper
+absorption below 105 nW. Allowing 0.06 absolute drift admits values
+above 110 nW again. qe_at_limits gives a common efficiency for each
+endpoint subject to 1e−10 numerical tolerance.
+
+微弱通道的矛盾可能远小于总功率的 1e−13。恒定响应与读数在舍入尺度
+不相容时保留未决。每个端点重新计算所有通道的效率交集。两个功率份额
+均为 5e−14 的理想通道在 1 mW、1 s 下读到 25 和 100 电子时，所需效率
+区间不相交。两路都为 25 电子时存在共同效率。此项仅检查数值判定。

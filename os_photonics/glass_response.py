@@ -235,6 +235,7 @@ def constrain(model, request):
                                for r in range(3))
     cuts = []
     impossible = False
+    uncertain = False
     for reading in readings:
         if reading.get("saturated") is not False:
             return dict(status="unresolved",reason="unknown or clipped response")
@@ -248,10 +249,14 @@ def constrain(model, request):
         for a,b,c in [(x,y,h/total-base),(-x,-y,base-l/total)]:
             if c < -length-1e-13:
                 impossible = True
-            elif c < length and length>0:
+            elif c < -length:
+                uncertain = True
+            elif c < length:
                 cuts.append((a/length,b/length,c/length))
     if impossible:
         return dict(status="incompatible")
+    if uncertain:
+        return dict(status="unresolved",reason="constraint outside disk at roundoff scale")
     # Candidate extrema on the disk: smooth supports, circle-line
     # contacts and pairwise intersections. Include the origin for flats.
     points = [(0.,0.),(1.,0.),(-1.,0.),(0.,1.),(0.,-1.)]
@@ -318,20 +323,52 @@ def count(model,request):
     if request.get("stationary") is not True or any(
             f.get("saturated") is not False for f in frames):
         return dict(status="unresolved",reason="stationarity or clipping")
-    t = log(2*len(frames)/alpha)
+    ref = request.get("reference")
+    if ref is not None and ref.get("saturated") is not False:
+        return dict(status="unresolved",reason="reference clipping unknown or present")
+    t = log(2*(len(frames)+int(ref is not None))/alpha)
     energy = 6.62607015e-34*299792458/(model["input"]["device"]["wavelength_nm"]*1e-9)
+    def signal(f):
+        seconds = f["seconds"]
+        d0,d1 = f["dark_mean_e"]
+        if not (0<seconds and isfinite(seconds) and 0<=d0<=d1 and isfinite(d1)):
+            raise ValueError("check exposure and dark mean")
+        l,h = _poisson(f["electrons"],t)
+        if h < d0:
+            return None
+        a,b = max(0.,l-d1)*energy/seconds,(h-d0)*energy/seconds
+        if not (isfinite(a) and isfinite(b)):
+            raise ValueError("unresolved count scale")
+        return a,b
+
+    evidence = {}
+    if ref is not None:
+        p0,p1 = ref["power_W"]
+        drift = ref["max_qe_change"]
+        if not (isinstance(ref["source"],str) and ref["source"].strip() and
+                ref["wavelength_nm"] == model["input"]["device"]["wavelength_nm"] and
+                0<p0<=p1 and isfinite(p1) and 0<=drift<=1):
+            raise ValueError("check reference source, line, power and absolute QE drift")
+        measured = signal(ref)
+        if measured is None:
+            return dict(status="incompatible",reason="reference below dark mean")
+        l,h = measured
+        a,b = l/p1,min(1.,h/p0)
+        if a>b:
+            return dict(status="incompatible",reason="no physical reference QE")
+        evidence = dict(reference_qe=[a,b],reference_source=ref["source"])
+        low,high = max(low,a-drift),min(high,b+drift)
+        if low>high:
+            return dict(status="incompatible",reason="QE calibration conflict",**evidence)
     intervals = {}
     for f in frames:
         key = f["channel"]
-        seconds = f["seconds"]
-        d0,d1 = f["dark_mean_e"]
-        if (key in intervals or key=="absorbed" or key not in model["matrices"] or
-                not (0<seconds and isfinite(seconds) and 0<=d0<=d1 and isfinite(d1))):
-            raise ValueError("check optical channels, exposure and dark mean")
-        l,h = _poisson(f["electrons"],t)
-        if h < d0:
+        if key in intervals or key=="absorbed" or key not in model["matrices"]:
+            raise ValueError("expected distinct optical channels")
+        interval = signal(f)
+        if interval is None:
             return dict(status="incompatible",reason="dark mean exceeds count interval")
-        intervals[key] = (max(0.,l-d1)*energy/seconds,(h-d0)*energy/seconds)
+        intervals[key] = interval
     # For P_i >= 0 and l_i <= QE P_i <= h_i, a common QE exists iff
     # each interval meets the specified QE range and all pairs intersect.
     readings = [dict(channel=k,range_W=[a/high,b/low],saturated=False)
@@ -350,7 +387,29 @@ def count(model,request):
                                   readings=readings,readouts=weights))
     for key in weights:
         result.get("channels",{}).pop(key,None)
-    return dict(result,alpha=alpha,qe_weighted_W=intervals,shared_qe=[low,high])
+    # Reject ill-conditioned disk candidates that cannot be realized
+    # with a single physical efficiency, even in extremely dark channels.
+    if result["status"] == "bounded":
+        H,_ = _checked(model)
+        i,j = result["indices"]
+        p,q = (request["powers_W"][index] for index in (i,j))
+        for output in result["channels"].values():
+            output["qe_at_limits"] = []
+            for x,y in output["gamma_at_limits"]:
+                lower,upper = low,high
+                for key,(a,b) in intervals.items():
+                    A = H[key]
+                    watts = (p*A[i][i].real+q*A[j][j].real+
+                             2*sqrt(p)*sqrt(q)*(A[i][j]*complex(x,y)).real)
+                    if watts<=0:
+                        if a>0 or watts<0:
+                            return dict(status="unresolved",reason="dark channel at endpoint")
+                        continue
+                    lower,upper = max(lower,a/watts),min(upper,b/watts)
+                if lower>upper+1e-10:
+                    return dict(status="unresolved",reason="no common QE at endpoint")
+                output["qe_at_limits"].append((lower+upper)/2)
+    return dict(result,alpha=alpha,qe_weighted_W=intervals,shared_qe=[low,high],**evidence)
 
 
 if __name__ == "__main__":
