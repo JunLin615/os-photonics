@@ -1,6 +1,11 @@
-"""Thermal sheet transfer from a finite homogeneous coating to the support."""
+"""Thermal transfer from finite coatings to the support."""
 
 from .film_loads import _finite
+
+
+def tanhc(v):
+    import numpy as np
+    return np.divide(np.tanh(v), v, out=np.ones_like(v), where=v != 0)
 
 
 def cap_response(*, support_argument, support_resistance, lateral_per_m2, omega, thickness_m,
@@ -28,9 +33,6 @@ def cap_response(*, support_argument, support_resistance, lateral_per_m2, omega,
             or np.any(lateral < 0) or np.any(a.real < 0) or np.any(a.imag < 0)):
         raise ValueError("need matching diffusion arguments and squared lateral wavenumbers")
 
-    def tanhc(v):
-        return np.divide(np.tanh(v), v, out=np.ones_like(v), where=v != 0)
-
     z = support_resistance*tanhc(a)
     base = z+contact_m2K_W
     resistance = thickness_m/conductivity_W_mK
@@ -42,7 +44,7 @@ def cap_response(*, support_argument, support_resistance, lateral_per_m2, omega,
                 or not all(_finite(p) and p >= 0 for p in source_fractions)
                 or abs(sum(source_fractions)-1) > 1e-12):
             raise ValueError("supply normalized cell powers without a buried sheet")
-        return _volume(z, base, resistance, b, slices, source_fractions, tanhc)
+        return _volume(z, base, resistance, b, slices, source_fractions)
 
     # Use homogeneous solutions scaled by the growing exponential
     # from the contact (left) and the insulated face (right).
@@ -85,7 +87,7 @@ def cap_response(*, support_argument, support_resistance, lateral_per_m2, omega,
     return result
 
 
-def _volume(z, base, resistance, b, slices, powers, tanhc):
+def _volume(z, base, resistance, b, slices, powers):
     """Condense from the support outward, recover fluxes from the insulated face."""
     import numpy as np
 
@@ -93,45 +95,90 @@ def _volume(z, base, resistance, b, slices, powers, tanhc):
     # Union of both depth partitions in integer ticks, including non-nested grids.
     ticks = sorted(set(range(0, count*layers+1, count)) | set(range(0, count*layers+1, layers)))
 
-    def factors(width):
-        x, r = b*width, resistance*width
-        decay = np.exp(-x)
-        sech = 2*decay/(1+decay**2)
-        t, half = tanhc(x), tanhc(x/2)
-        # Mean of the zero-Dirichlet particular solution, in units of p*r.
-        small = abs(x) < .01
-        m = np.divide(1-half, x*x, out=np.zeros_like(x), where=~small)
-        u = np.where(small, x*x, 0.)
-        return sech, t, x*x*t/r, half, r, np.where(small, 1/12-u/120+17*u*u/20160, m)
+    cache, cells = {}, []
+    for lo, hi in zip(ticks, ticks[1:]):
+        span = hi-lo
+        if span not in cache:
+            width = span/(count*layers)
+            cache[span] = _factors(b*width, resistance*width)
+        cells.append((lo//count, span/count, powers[lo//layers]*span/layers, 0., cache[span]))
+    return _transport(z, base, cells, [1/layers]*layers, slices is not None)
+
+
+def layered_response(*, support_argument, support_resistance, lateral_per_m2, omega,
+                     layers, source_fractions):
+    """Homogeneous cells from the exposed face inward, with contacts below each."""
+    import numpy as np
+
+    if (not _finite(support_resistance) or support_resistance <= 0 or not _finite(omega) or omega < 0
+            or not isinstance(layers, (list, tuple)) or not layers
+            or not isinstance(source_fractions, (list, tuple)) or len(source_fractions) != len(layers)
+            or not all(_finite(v) and v >= 0 for v in source_fractions)
+            or abs(sum(source_fractions)-1) > 1e-12):
+        raise ValueError("match thermal layers to normalized heat shares")
+    a, lateral = np.asarray(support_argument, complex), np.asarray(lateral_per_m2, float)
+    if (a.shape != lateral.shape or not np.isfinite(a).all() or not np.isfinite(lateral).all()
+            or np.any(lateral < 0) or np.any(a.real < 0) or np.any(a.imag < 0)):
+        raise ValueError("need matching diffusion arguments and squared lateral wavenumbers")
+    z = support_resistance*tanhc(a)
+    cache, cells, thickness = {}, [], []
+    keys = ("thickness_m", "conductivity_W_mK", "capacity_J_m3K", "contact_m2K_W")
+    for j, (layer, power) in enumerate(zip(layers, source_fractions)):
+        if not isinstance(layer, dict) or set(layer) != set(keys) or not all(map(_finite, layer.values())):
+            raise ValueError("supply finite layer constants")
+        d, k, c, contact = (layer[key] for key in keys)
+        if min(d, k, c) <= 0 or contact < 0:
+            raise ValueError("need positive layer properties and nonnegative contact")
+        if (d, k, c) not in cache:
+            x = d*np.sqrt(lateral+1j*omega*c/k)
+            cache[d, k, c] = _factors(x, d/k)
+        cells.append((j, 1., power, contact, cache[d, k, c]))
+        thickness.append(d)
+    total = sum(thickness)
+    return _transport(z, z, cells, [d/total for d in thickness], True)
+
+
+def _factors(x, r):
+    import numpy as np
+
+    decay = np.exp(-x)
+    sech = 2*decay/(1+decay**2)
+    t, half = tanhc(x), tanhc(x/2)
+    # Mean of the zero-Dirichlet particular solution, in units of p*r.
+    small = abs(x) < .01
+    m = np.divide(1-half, x*x, out=np.zeros_like(x), where=~small)
+    u = np.where(small, x*x, 0.)
+    return sech, t, x*x*t/r, half, r, np.where(small, 1/12-u/120+17*u*u/20160, m)
+
+
+def _transport(z, base, cells, weights, emit):
+    import numpy as np
 
     impedance, offset = base, 0.
     history = []
-    cache = {}
-    for lo, hi in reversed(list(zip(ticks, ticks[1:]))):
-        span = hi-lo
-        if span not in cache:
-            cache[span] = factors(span/(count*layers))
-        sech, t, g, half, r, _ = cache[span]
-        p = powers[lo//layers]*span/layers
+    for j, share, p, contact, coeff in reversed(cells):
+        below = impedance
+        impedance = impedance+contact
+        sech, t, g, half, r, _ = coeff
         # T = impedance*q + offset at each cut, q positive toward support.
         den = 1+g*impedance
-        history.append((lo//count, span, p, impedance, offset))
+        history.append((j, share, p, impedance, offset, below, coeff))
         offset = (sech*offset+p*t*(impedance+r*half/2))/den
         impedance = (impedance+r*t)/den
 
     top = temp = offset
     flux = 0.
-    means = [0.]*layers
-    for j, span, p, impedance, offset in reversed(history):
-        sech, t, g, half, r, m = cache[span]
+    means = [0.]*len(weights)
+    for j, share, p, impedance, offset, below, coeff in reversed(history):
+        sech, t, g, half, r, m = coeff
         flux = (sech*flux+p*t-g*offset)/(1+g*impedance)
         bottom = impedance*flux+offset
-        means[j] = means[j]+(span/count)*((temp+bottom)*half/2+p*r*m)
-        temp = bottom
-    result = dict(flux_ratio=flux, mean_m2K_W=sum(means)/layers,
+        means[j] = means[j]+share*((temp+bottom)*half/2+p*r*m)
+        temp = below*flux+offset
+    result = dict(flux_ratio=flux, mean_m2K_W=sum(w*t for w, t in zip(weights, means)),
                   top_m2K_W=top, support_m2K_W=z*flux)
     if not all(np.isfinite(x).all() for x in (*result.values(), *means)):
         raise ValueError("nonfinite volume response")
-    if slices is not None:
+    if emit:
         result["slices_m2K_W"] = iter(means)
     return result
