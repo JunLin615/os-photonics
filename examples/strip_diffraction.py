@@ -196,10 +196,14 @@ if __name__=="__main__":
 
         # All nominal beams at the same y rim. The two opposite translations
         # below can occur together only if registration varies by wavelength.
-        same = receive(plate=plate,run=run,target_nm=532,detector_source="synthetic QE",
-                       rays=[dict(ray,center_y_nm=300000.,center_y_radius_nm=28000.,
-                                  registration_panels=6) for ray in rays],
-                       common_y_shift=True)
+        import json
+        from pathlib import Path
+        import subprocess
+        import sys
+        fixture = Path(__file__).with_name("d510_registration.json").read_text()
+        same = json.loads(subprocess.check_output(
+            [sys.executable,"-I","-m","os_photonics.strip_diffraction"],
+            input=fixture,text=True))
         shared = same["common_y_shift"]["primary_share"]["range"]
         independent = same["primary_share"]["range"]
         def combination(pump,other):

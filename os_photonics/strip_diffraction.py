@@ -452,5 +452,7 @@ if __name__=="__main__":
     import json
     import sys
     case = json.load(sys.stdin)
-    result = receive(**case) if "rays" in case else diffract(**case)
+    from . import session
+    with session() as run:
+        result = receive(**case,run=run) if "rays" in case else diffract(**case,run=run)
     print(json.dumps(result,allow_nan=False))
