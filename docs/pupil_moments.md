@@ -2699,3 +2699,37 @@ endpoint. The other endpoint allows an exact tie at equal means.
 开启 share_calibration 后，将样品自身的负端标定与净份额共同约束同一
 增益区域。相同样本未重复计入风险。原高计数单独校准样品的 0/64
 变为 32/64，其余 32 项仍不能确定严格符号。
+
+### Matched sample and reference scales / 同色等尺度
+
+Run `python benchmarks/paired_scale.py` with NumPy and SciPy for the
+[synthetic comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237151690).
+Use os_photonics.paired_scale.signal_box on each independent exposure
+with stationary backgrounds. Assign each of six exposures risk .01/6.
+Each of four raw Poisson means uses a two-tail deviance bound at
+log(8/risk). Subtract blocked intervals after division by the duration
+ratio. A reversed net interval indicates incompatible count bounds.
+The projector needs positive lower net counts for both reference arms.
+
+Pass net [plus, minus] interval pairs to project. Sample replicates
+must have identical true share p. The standard has share q in the
+reference_share interval. All exposures in one color share unknown N
+and gain g, with plus and minus means Ngp and N(1−p) after subtraction.
+No equality across colors is required. Put x=1/N and y=1/(Ng).
+A net box [A,B] × [C,D] requires the share in both [Ay,By] and
+[1−Dx,1−Cx]. Intersect the resulting half planes with the gain strip
+and reference limits. Include switches of active share bounds when
+evaluating extrema. None means no common solution under those limits.
+The polygon uses rational arithmetic on supplied bounds. Statistical
+count inversions and final reporting are numerical.
+
+Allow q in [.498,.502] and independent color gains in [.86,1.14].
+All 192 synthetic contrasts cover +2 µW. At 10⁶, 10⁸ and 10¹⁰ the
+positive lower counts are 0, 0 and 64 of 64. All 768 share endpoints
+agree with separate four-variable LPs within 1e−9. Unknown independent
+efficiencies invalidate the common-scale assumption.
+
+同一颜色的样品和参考共用未知曝光尺度和增益，两次样品另共用真实
+份额。以两个倒数变量作有理多边形裁剪。两色相互独立，参考份额
+半宽 .002。192 项均覆盖 +2 µW，仅最高计数档 64/64 判正。不可用于
+独立效率问题，参考净计数下界不为正时该接口不支持。
