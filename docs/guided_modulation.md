@@ -1901,3 +1901,43 @@ phases at 0.5% plus 1e−11. Three 600 mW cases remain unresolved.
 九组合成解均匀、倒序、冻结直流份额三种替换，基波各过 18/18，二次项
 分别过 16、11、14 项，门槛为 1% 加 1e−11，64、256 相位加密均满足
 0.5% 加 1e−11。示例另报折射率、支承运动和交叉贡献。600 mW 三项未决。
+
+### Periodic residual / 周期反馈余量
+
+`guided_residual.feedback_bound` compares the given thermal response
+T of a finite power series q with the continuous-phase pump law P(T)
+in the same full-face cell model. Include all Fourier orders of the
+new power implicitly. Over each phase interval of half-width h, bound
+the defect by its center magnitude plus h times a bound on
+|I′ A + I J T′ − q′|. I is incident power, A the vector of absorbed
+shares and J its temperature Jacobian. Temperature and power derivative
+ranges use Fourier second derivatives. Complex disks propagated through
+the transfer matrices enclose A and J, including the trial temperature
+radius r in each cell. The whole film envelope expanded by r must be
+inside the pump's temperature range.
+
+Positive thermal convolution maps componentwise power bounds to an
+all-depth bound via the DC surface response. Apply it to the residual
+and to suprema of the absolute row sums of I J to obtain b and g.
+When g < 1 and b ≤ (1−g)r the periodic heat map contracts the closed
+sup-norm ball into itself. The unique periodic solution in that ball
+differs from T by at most b/(1−g) K. This excludes floating-point error,
+transient stability, layer discretization and mechanical readout errors.
+Failure to establish the inequalities leaves the result unresolved.
+
+[Study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8226946547).
+Run `python -I tests/guided_residual.py` and `python examples/guided_residual.py`.
+Independent scattering derivatives, phase refinement and a frozen DC
+solution check the bounds. With r = 0.01 K, 128 intervals resolve seven
+of nine computed synthetic cases. The 200 mW 60% low frequency and
+600 mW 20% high frequency cases exceed the residual budget. At 1024
+intervals all nine resolve, maximum g = 0.66550 and error bound 0.000905 K.
+The three previously unresolved 600 mW cases remain so.
+
+以给定功率截断级数产生的温度为中心，在半径 r 内用复圆盘包络传播矩阵和
+吸收雅可比。各相位段以中心功率残差加半步长乘导数界，覆盖未截断的泵浦
+反馈。正热核的直流表面响应把残差和雅可比行和分别转为温度残差界 b 与
+增益界 g。全膜温区含半径余量合法、g 小于一且 b 不超过 (1−g)r 时，
+球内周期解唯一，温差不超过 b/(1−g)。不含舍入、瞬态稳定性、深度离散
+及机械读出误差。合成算例 r 为 0.01 K，128 和 1024 段分别通过 7/9 和
+9/9，细分最大温差界为 0.000905 K，原 600 mW 三项仍未决。
