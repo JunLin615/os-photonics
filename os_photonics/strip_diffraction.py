@@ -1,4 +1,4 @@
-"""One transverse dimension, fixed-angle interfaces and diffractive glass hops."""
+"""One or two transverse dimensions, fixed-angle interfaces and diffractive glass hops."""
 from cmath import exp as phase
 from math import cos, erf, erfc, exp, isfinite, pi, radians, sin, sqrt
 
@@ -42,6 +42,33 @@ def _hop(cells,padding,dx,kx,n,d,wavelength):
     return advance
 
 
+def _rect_hop(nx,ny,padding,dx,dy,kx,n,d,wavelength):
+    """Apply the full glass dispersion on a zero-padded rectangle, x fast."""
+    mx,my = nx*padding,ny*padding
+    fx,fy = _transform(mx),_transform(my)
+    def transform(rows):
+        columns = zip(*(fx(row) for row in rows))
+        return list(zip(*(fy(col) for col in columns)))
+
+    def shift(i,m,h):
+        return (i if i<m//2 else i-m)*wavelength/(m*h)
+    squared = [(kx+shift(i,mx,dx))**2 for i in range(mx)]
+    factors = []
+    for j in range(my):
+        v2 = shift(j,my,dy)**2
+        if max(squared)+v2>=n*n:
+            raise ValueError("grid includes evanescent glass orders")
+        factors.append([phase(2j*pi*d*sqrt(n*n-u2-v2)/wavelength) for u2 in squared])
+
+    def advance(field):
+        rows = [field[j*nx:(j+1)*nx]+[0j]*(mx-nx) for j in range(ny)]
+        modes = transform(rows+[[0j]*mx]*(my-ny))
+        inverse = transform([[(a*b).conjugate() for a,b in zip(row,p)]
+                             for row,p in zip(modes,factors)])
+        return [v.conjugate()/(mx*my) for row in inverse[:ny] for v in row[:nx]]
+    return advance
+
+
 def _cell(x,dx,w):
     """Normalized Gaussian projected onto a unit-norm constant cell."""
     left,right = (x-dx/2)/w,(x+dx/2)/w
@@ -56,7 +83,8 @@ def _cell(x,dx,w):
 
 def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
              angle_deg, polarization, edge_nm, center_nm, waist_nm,
-             slope_per_mm=0., cells=256, padding=2, returns=8, sampling="midpoint", layer_absorption=False, run=solve):
+             slope_per_mm=0., cells=256, padding=2, returns=8, sampling="midpoint", layer_absorption=False,
+             y_aperture=None, run=solve):
     """Propagate a coherent Gaussian between equal absorbing aperture masks."""
     a,b = edge_nm
     n,d,w = substrate_n,thickness_nm,waist_nm
@@ -85,7 +113,21 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     if polarization=="p":
         air = 1/air
     rear = (y-air)/(y+air)
-    advance = _hop(cells,padding,dx,kx,n,d,wavelength_nm)
+    if y_aperture is None:
+        advance = _hop(cells,padding,dx,kx,n,d,wavelength_nm)
+    else:
+        if (layer_absorption or not isinstance(y_aperture,dict) or
+                set(y_aperture)!={"edge_nm","center_nm","waist_nm","cells"}):
+            raise ValueError("supply y edge_nm, center_nm, waist_nm and cells for a lossless plate")
+        lo,hi = y_aperture["edge_nm"]
+        cy,wy,ny = (y_aperture[k] for k in ("center_nm","waist_nm","cells"))
+        size = cells*ny*padding**2 if type(ny)==int else 0
+        if (not all(type(t) in (int,float) and isfinite(t) for t in (lo,hi,cy,wy))
+                or not (lo<hi and wy>0) or type(ny)!=int or ny<8 or ny&(ny-1)
+                or size>65536 or size*(returns+1)>524288):
+            raise ValueError("expected bounded rectangular grid with power-of-two y cells")
+        dy = (hi-lo)/ny
+        advance = _rect_hop(cells,ny,padding,dx,dy,kx,n,d,wavelength_nm)
     g,ports,projected = [],[],[]
     for start in range(0,cells,128):
         batch = []
@@ -113,6 +155,15 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
             t = t/abs(t)*sqrt(f["T"])
             ports.append((r,t,-r.conjugate()*t/t.conjugate()))
 
+    if y_aperture is not None:
+        offsets = [lo+(j+.5)*dy-cy for j in range(ny)]
+        py = [_cell(v,dy,wy) for v in offsets]
+        gy = py if sampling=="cell" else [(2/pi)**.25*sqrt(dy/wy)*exp(-(v/wy)**2)
+                                          for v in offsets]
+        projected = [u*v for v in py for u in projected]
+        g = [u*v for v in gy for u in g]
+        ports *= ny
+
     def power(field):
         return sum(abs(v)**2 for v in field)
     launch = [u*t for u,(_,t,_) in zip(g,ports)]
@@ -132,11 +183,13 @@ def diffract(*, source, layers, substrate_n, thickness_nm, wavelength_nm,
     lost = power(forward)-power(at_back)+rear**2*power(at_back)-power(inward)
     incident = power(g)
     exact = (erf(sqrt(2)*(b-center_nm)/w)-erf(sqrt(2)*(a-center_nm)/w))/2
+    if y_aperture is not None:
+        exact *= (erf(sqrt(2)*(hi-cy)/wy)-erf(sqrt(2)*(lo-cy)/wy))/2
     # Orthogonality separates input projection loss from the additional
     # deviation due to midpoint sampling, even for a subcell waist.
     omitted = max(0.,exact-power(projected))
     difference = power([u-v for u,v in zip(g,projected)])
-    extra = {}
+    extra = {} if y_aperture is None else dict(y_aperture=dict(y_aperture))
     absorption = 0.
     if layer_absorption:
         # Power-normalized two-sided excitation at each front cell.

@@ -994,3 +994,28 @@ moment sign. The conduction check uses the same one-dimensional fixture.
 两个网格同向且共享端点。逐层按重叠长度分配功率，不能直接插值每格
 瓦数。末端温升误差由相对热沉的一阶功率矩变化除以导热率与截面积
 之积得到。热源只含吸收，假定全部局域转热。该界不包含光学离散误差。
+
+### Rectangular stops on both faces
+
+For a lossless plate, add e.g. `"y_aperture":{"edge_nm":[-4000,4000],
+"cells":16,"waist_nm":1600,"center_nm":4000}` to the diffraction input
+(Python or JSON). The incident field is separable with 1/e amplitude
+radii in surface coordinates. The xz carrier plane, x coating gradient,
+sampling rule and padding stay fixed. In receive mode all rays share
+the supplied y illumination. Omission keeps the original x-only model.
+
+Each pass zero pads both axes, applies the phase with longitudinal
+index sqrt(n²−(sin θ+λ f_x)²−(λ f_y)²), and crops to the rectangle.
+This couples the two frequency axes even for separable inputs.
+Both crops contract the discrete field norm, so the return residual
+bound still applies. The padded grid is capped at 65536 points and
+524288 divided by (returns+1). Reject evanescent grid orders.
+Fixed-angle scalar ports omit polarization rotation, angular coating
+variation, edge scattering and sidewall returns. Check window and
+resolution separately from the iteration bound.
+
+`python examples/strip_diffraction.py` checks a displaced impulse by
+direct summation, then swaps axes at normal incidence. Placing the
+beam on the y rim misses half the original power before propagation.
+`mask_loss` accounts for subsequent clipping only. R and T use the
+original incident denominator. Cell projection loss remains separate.

@@ -3,7 +3,7 @@ from cmath import exp
 from math import pi, sqrt
 
 from os_photonics import session
-from os_photonics.strip_diffraction import diffract, _hop
+from os_photonics.strip_diffraction import diffract, _hop, _rect_hop
 from os_photonics.strip_return import propagate
 
 
@@ -22,9 +22,43 @@ def direct_check():
         assert abs(v-independent)<1e-11
 
 
+def rectangle(run):
+    # Direct finite Fourier series of an off-centre impulse, unequal pitches.
+    impulse = [0j]*128
+    impulse[3*16+4] = 1.
+    out = _rect_hop(16,8,2,690.,410.,.45,1.52,8400.,532.)(impulse)
+    for x,y in [(0,7),(4,3),(14,1)]:
+        direct = 0j
+        for j in range(-8,8):
+            for i in range(-16,16):
+                u,v = .45+i*532/(32*690),j*532/(16*410)
+                cycles = i*(x-4)/32+j*(y-3)/16+8400/532*sqrt(1.52**2-u*u-v*v)
+                direct += exp(2j*pi*cycles)/512
+        assert abs(out[16*y+x]-direct)<2e-13
+
+    plate = dict(source="synthetic finite glass",layers=[],angle_deg=0.,
+                 polarization="s",substrate_n=1.52,wavelength_nm=532.,
+                 thickness_nm=18000.,sampling="cell",returns=7)
+    ax = dict(edge_nm=[-8000.,8000.],cells=32,waist_nm=3000.,center_nm=0.)
+    ay = dict(edge_nm=[-4000.,4000.],cells=16,waist_nm=1600.,center_nm=4000.)
+    def model(x,y):
+        return diffract(**plate,**x,y_aperture=y,run=run)
+    rim,swap = model(ax,ay),model(ay,ax)
+    center = model(ax,dict(ay,center_nm=0.))
+    for key in ("T","R","missed","mask_loss","sampled_incident"):
+        assert abs(rim[key]-swap[key])<1e-12
+    assert abs(rim["missed"]-.5)<1e-7
+    assert rim["T"]<.5<center["T"] and rim["mask_loss"]>.01
+    for r in (rim,center):
+        assert abs(r["balance_error"])<1e-9
+        assert abs(1-r["missed"]-r["sampled_incident"]-r["projection_loss"])<1e-12
+    print("Rectangular transmission",center["T"],rim["T"],rim["mask_loss"],rim["missed"])
+
+
 if __name__=="__main__":
     direct_check()
     with session() as run:
+        rectangle(run)
         layers = [dict(n=n-.02*100/350,thickness_nm=510/4/sqrt(n*n-.5))
                   for n in (2.15,1.45)*8]
         case = dict(source="synthetic D510 right spot",layers=layers,
