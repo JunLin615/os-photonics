@@ -1608,3 +1608,42 @@ beam ratio and pupil. No likelihood fit to counts is implied.
 另行验证。首次两例未过，事后只调整搜索目标。在已知入射复比例与有
 跳变的孔径下，三组正力和一组负力均匀球均与同一组合成真值相容。
 仍要求最大残差含 1e−7 余量不超过 1e−4。无噪声真值对照不代表计数拟合。
+
+### Distinguish two candidate responses / 区分两个候选响应
+
+```sh
+python -I tests/slit_contrast.py
+python benchmarks/slit_contrast.py
+python benchmarks/slit_contrast.py --export | python -I -m os_photonics.slit_contrast
+```
+
+For each reading give `group` and two hypotheses `first` and `second`.
+Each predicts (1+g)(field + shift t + e) with complex pairs for
+`field` and `shift`, one real t in [−1,1] across all readings, complex
+g per group bounded by `gain`, and |e| ≤ `remainder` per reading.
+Allow additive `error` independently per hypothesis and reading.
+The two models may choose different nuisance parameters. Use
+`slit_contrast.design` (SciPy) to propose complex weights via a relaxed
+linear fit. Use `assess` with fixed weights to bound each real projection
+after normalizing by the sum of weight magnitudes. Sum signed pointing
+and grouped gain terms before charging their supports. Bound the
+gain-motion product and remainders independently. Only a positive gap
+shows separation. Overlap does not establish identical responses.
+
+[Registered design](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8224860935)
+used angular field derivatives from the exact cosine expansion of the
+truncated model and a global second derivative cap. Across orders 12
+and 14 and 24 vs 40 nodes per segment, center changes stayed below
+2.6e−15. For the two held pairs, ±i at 90° and ±i at 15° increments
+both gave 0/2 separated. With ±1 added and a shared complex gain,
+the held gaps were 3.998e−5 and 4.068e−5 after both 1e−4 tolerances
+and other costs. The fitted projection used only four S1 readings:
+(−i,165°), (+1,90°), (−1,15°), (−1,165°), with each command multiplied
+by the same known beam multiplier. Independent gains per setting
+left every design unresolved. This compares specific pairs, with
+synthetic inputs and no force claim for the entire family.
+
+按每个候选独立选择共用指向和分组复增益，先用线性规划提出投影，
+再按固定权重计入混合项和余项。正间隙表示可区分。两组留出在只用
+±i 时均未决，增加 ±1 且所有设置共用增益后均可区分，实际用四个
+S1 读数。各设置独立增益时均未决。结果只适用于所列候选对。
