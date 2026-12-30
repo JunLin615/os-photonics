@@ -146,3 +146,16 @@ except ValueError:
     pass
 else:
     raise AssertionError("ambiguous drive input")
+
+# The integrated energy is per visible pixel. A missing power meter
+# cannot be replaced by a flat-bin assertion.
+measured = [dict(row,S1_power=power(1,1),S2_power=power(1,1)) for row in pilots]
+test = dict(case,flat_bins=False,pilots=measured)
+out = solve(**test)
+assert out["status"]=="bounded" and out["allocations"]==60
+assert len(out["calibration"]["energy"]["S1"])==len(rows)
+lo,hi = out["force"]["conditional_N"]
+assert lo<=truth<=hi
+assert solve(**dict(case,flat_bins=False))["status"]=="unresolved"
+measured[1]["S2_power"] = power(1,.9)
+assert solve(**test)["status"]=="incompatible"

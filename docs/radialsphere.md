@@ -3002,3 +3002,32 @@ still fails the interior criterion.
 对边界量的非负贡献。八阶时 205、245、300 nm 三档各覆盖 48/48，
 判号 32、30、0 例，365 nm 全部未决。245 nm 十阶虽减小尾界，却仅
 判号 14 例。独立高阶对照 16/16 通过，原默认 245 nm 条件仍未通过。
+
+### Visible pixel power / 可见像元功率
+
+In `slit_pole_ports.solve` or `slit_response_matrix.calibrate_pixels`
+set `flat_bins=False` and add `S1_power` and `S2_power` to each pilot
+row. Use matched local light/dark readings with the same normalization
+as the integrated bin amplitudes. Measure the integrated intensity
+over the whole pixel before coherent averaging. The solver subtracts
+the lower energy in the bin means from the intensity upper bound for
+each pixel. Propagate the largest residual within each polarization.
+Use `pool_energy=True` to substitute the maximum total energy for all
+angles after checking local consistency. The family risk includes both
+light and dark observations.
+
+Run `python -I tests/slit_pole_ports.py` and
+`python benchmarks/slit_pixel_energy.py`.
+[Registered synthetic test](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227519884)
+retained all 48 energies, point pairs and forces with both power
+treatments. Neither decided **any** signs. Maximum widths for 4 and
+16 bins fell from 6.22e−21 and 1.74e−21 N with pooling to 5.72e−21
+and 1.41e−21 N with individual caps. Incorrectly assuming flat bins
+also happened to cover all forces and decided 15/24 and 2/24 signs.
+Those decisions lack support. The fixed total pilot scale does not
+imply a fixed count total.
+
+若无法保证段内平坦，每个角度和偏振独立提供合束前局部功率及暗场帧。
+逐像元扣除已测复均值的能量下界，按偏振取最大剩余能量。逐像元和
+全局放宽方案在合成实验中均覆盖 48/48，均未判号。误设平坦虽碰巧
+覆盖，四段和十六段分别给出 15 和 2 个判号，不能据此采信平坦假设。
