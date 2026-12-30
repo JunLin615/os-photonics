@@ -130,3 +130,7 @@ weight_error 是相对峰值的逐点绝对误差，覆盖指令为零的位置�
 上述均为已知遮挡的事后合成复验，未替换原预登记的 0/3。旧读数完全相同
 的 A、B 用两次加权读数可判定在 4% 两侧，interrupted 仍未决。独立积分
 值已知具体遮挡形状，不能直接用于读数推断。没有实测或实际仪器精度声明。
+
+For one incompletely characterized source state across the target,
+see [shared polarization](pupil_stokes.md).
+若入射偏振未完全标定且全瞳共用，参见[偏振与遮挡](pupil_stokes.md)。
