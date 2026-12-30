@@ -79,3 +79,13 @@ assert fit["resolved"] and fit["upper"] <= 1e-6
 assert abs(fit["fraction"]-.36) < 1e-6 and abs(np.sin(fit["offset_rad"])-.1) < 1e-6
 with np.testing.assert_raises(ValueError):
     fit_frames(signal, [0], [1], 1., offset_rad=[1, 0], tolerance=1., max_splits=0)
+
+# The same unknown material fraction drives both channels.
+# The difference eliminates it and forces a lower bound of 0.3.
+common = np.stack([line, line], axis=2)
+for use_pair in (False, True):
+    result = fit_frames(common, [0], [[.2, .8]], [1., 1.], offset_rad=[-.2, .2],
+                        tolerance=1e-12, max_splits=0, pair_support=use_pair)
+    assert result["resolved"] == use_pair
+    np.testing.assert_allclose(result["upper"], .3, atol=1e-14)
+    np.testing.assert_allclose(result["lower"], .3 if use_pair else 0., atol=1e-14)

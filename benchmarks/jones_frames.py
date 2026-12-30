@@ -13,7 +13,7 @@ def read(rows, phases, offset):
     return np.array([phase_bounds(rows, angle+offset, 0.)[0] for angle in phases])
 
 
-def trial(expansions, grids, independent, control):
+def trial(expansions, grids, independent, control, *, pair_support=False):
     for order, channels, (_, direct) in zip((17, 19), expansions, grids):
         samples = [quadratures(channels, t) for t in np.linspace(.9, 1.1, 5)]
         for truth, model, (refs, gap) in ((HELD, direct, independent),
@@ -25,7 +25,7 @@ def trial(expansions, grids, independent, control):
                     truth_error = read(model, phases, ZERO)-readings
                     for window in ([ZERO, ZERO], [-.04, .04]):
                         fit = fit_frames(samples, phases, readings, SHIFT, offset_rad=window,
-                                         tolerance=.02, max_splits=384)
+                                         tolerance=.02, max_splits=384, pair_support=pair_support)
                         t = .9+.2*fit["fraction"]
                         pred = read(quadratures(channels, t), phases, fit["offset_rad"])
                         diff = pred-readings
