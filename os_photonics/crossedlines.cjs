@@ -38,14 +38,22 @@ function events(device,axis,na,index) {
   return output
 }
 
-module.exports=function crossedlines({source,device,lines,receiver,stokes=[1,0,0,0],spectrum_W_nm,panels=1,atol_W}) {
+module.exports=function crossedlines({source,device,lines,rays,detector,receiver,stokes=[1,0,0,0],spectrum_W_nm,panels=1,atol_W}) {
   const {axis,na,analyzer}=receiver??{}
   check(typeof source==='string' && source.trim() && device && unit(axis) && axis[2]!==0 &&
     (analyzer===undefined || unit(analyzer) && Math.abs(dot(axis,analyzer))<1e-12),
     'Require provenance, fixed receiver direction and optional transverse unit analyzer')
   const side=axis[2]>0?'T':'R',index=(side==='T'?device.substrate_n:device.incident_n)??1
   const continuous=spectrum_W_nm!==undefined
-  check(continuous?lines===undefined:Array.isArray(lines) && lines.length>0 && lines.length<=32 &&
+  const joint=rays!==undefined
+  check(!continuous || detector===undefined,'Detector calibration requires discrete samples')
+  if (joint) {
+    check(!continuous && lines===undefined && Array.isArray(rays) && rays.length>0 && rays.length<=32 &&
+      rays.every(r=>r && Object.keys(r).every(k=>
+        ['wavelength_nm','incident_W','angle_deg','azimuth_deg','stokes'].includes(k)) &&
+        [r.wavelength_nm,r.incident_W].every(x=>Number.isFinite(x)&&x>0)),
+      'Use 1..32 independent rays with positive wavelength_nm and incident_W instead of lines or spectrum_W_nm')
+  } else check(continuous?lines===undefined:Array.isArray(lines) && lines.length>0 && lines.length<=32 &&
     lines.every((r,i)=>Array.isArray(r) && r.length===2 && r.every(x=>Number.isFinite(x)&&x>0) &&
       (!i || r[0]>lines[i-1][0])),'Use increasing [vacuum wavelength nm, incident W] lines')
   check([undefined,'crossed'].includes(device.task) &&
@@ -55,15 +63,20 @@ module.exports=function crossedlines({source,device,lines,receiver,stokes=[1,0,0
   const profiles=device.layers===undefined?[device]:device.layers
   const h=device.harmonics??1
   check(Array.isArray(profiles) && profiles.length>0 && profiles.every(p=>Array.isArray(p?.indices) &&
-    p.indices.every(row=>Array.isArray(row))) && (continuous?1:lines.length)*profiles.length*(2*h+1)**6<=150000,
+    p.indices.every(row=>Array.isArray(row))) && (continuous?1:joint?rays.length:lines.length)*profiles.length*(2*h+1)**6<=150000,
     'Require pixel layers within the line and harmonic budget')
   check(Array.isArray(stokes) && stokes.length===4 && stokes.every(Number.isFinite),
     'Expected a unit Stokes vector')
-  const [,Q,U,V]=stokes
-  function sample(w,incident_W) {
+  const {angle_deg:defaultAngle=0,azimuth_deg:defaultAzimuth=0}=device
+  function sample(w,incident_W,ray={}) {
+    const {angle_deg=defaultAngle,azimuth_deg=defaultAzimuth,stokes:polarization=stokes}=ray
+    const profile={...device,angle_deg,azimuth_deg}
+    check(Array.isArray(polarization),'Expected a Stokes vector for each ray')
+    const [,Q,U,V]=polarization
     const layers=profiles.map(p=>({...p,indices:p.indices.map(row=>row.map(n=>indexAt(n,w)))}))
     const material=device.layers===undefined?layers[0]:{...device,layers}
-    const result=crossed({...material,wavelength_nm:w,receiver:{axis,na,stokes}})
+    const result=crossed({...material,angle_deg,azimuth_deg,wavelength_nm:w,
+      receiver:{axis,na,stokes:polarization}})
     const r=result.receiver
     const orders=r.orders.map(o=>{
       const power_W=incident_W*o.power, collected_W=o.accepted?power_W:0
@@ -85,19 +98,24 @@ module.exports=function crossedlines({source,device,lines,receiver,stokes=[1,0,0
     })
     const collected_W=incident_W*r.collected, detected_W=orders.reduce((s,o)=>s+o.detected_W,0)
     return {wavelength_nm:w,incident_W,orders,collected_W,detected_W,
+      ...(joint?{angle_deg,azimuth_deg,stokes:polarization,incident:result.incident,
+        events:events(profile,axis,na,index)}:{}),
       missed_W:incident_W*r.missed,blocked_W:collected_W-detected_W,
       min_edge_distance_rad:r.min_edge_distance_rad}
   }
   if (continuous) return integrate({source,device,receiver,stokes,side,axis,na,index,h,profiles,
     spectrum_W_nm,panels,atol_W,sample})
-  const by_line=lines.map(([w,p])=>sample(w,p))
+  const by_line=joint?rays.map(r=>sample(r.wavelength_nm,r.incident_W,r)):lines.map(([w,p])=>sample(w,p))
   const totals={}
   for (const key of ['incident_W','collected_W','detected_W','missed_W','blocked_W']) {
     totals[key]=by_line.reduce((s,r)=>s+r[key],0)
     check(Number.isFinite(totals[key]),'Unresolved power scale')
   }
-  return {source,device,lines,receiver,side,stokes,...totals,by_line,
-    events:events(device,axis,na,index),warnings:['discrete_lines_only','harmonic_refinement_required']}
+  const output={source,device,receiver,side,stokes,...totals,
+    ...(joint?{rays,by_ray:by_line}:{lines,by_line,events:events(device,axis,na,index)}),
+    warnings:[joint?'independent_rays_only':'discrete_lines_only','harmonic_refinement_required']}
+  if (detector!==undefined) output.detector=photocount(detector,by_line)
+  return output
 }
 
 // Embedded Gauss 3 / Kronrod 7, open at both ends. Under the cubic
@@ -195,4 +213,44 @@ function integrate({source,device,receiver,stokes,side,axis,na,index,h,profiles,
     orders:output,events:selected,bounds_nm,segments,evaluations:count,changes,error_W,
     detector_error_W,detector_status:detector_error_W<=atol_W?'sampled':'unresolved',
     quadrature_status:error_W<=atol_W?'sampled':'unresolved',warnings:['harmonic_refinement_required']}
+}
+
+// Convert post-analyzer power at each vacuum wavelength independently.
+// A gap in calibration is not a dark detector. Keep the unmeasured
+// contribution bounded by the incident photon rate for a passive sensor
+// with at most one primary electron per photon.
+function photocount(spec,rows) {
+  const {source,qe_bands:bands}=spec??{}
+  check(typeof source==='string' && source.trim() &&
+    Object.keys(spec).every(k=>['source','qe_bands'].includes(k)) &&
+    Array.isArray(bands) && bands.length>0 && bands.length<=32 &&
+    bands.every((band,i)=>Array.isArray(band) && band.length>=2 && band.length<=1024 &&
+      band.every((r,j)=>Array.isArray(r) && r.length===3 && r.every(Number.isFinite) &&
+        r[0]>0 && r[1]>=0 && r[1]<=r[2] && r[2]<=1 && (!j || r[0]>band[j-1][0])) &&
+      (!i || band[0][0]>bands[i-1].at(-1)[0])),
+    'Supply detector source and disjoint increasing bands of [nm, lower QE, upper QE]')
+  const hc=6.62607015e-34*299792458
+  let uncovered_W=0,photons_s=0
+  const bounds_e_s=[0,0]
+  for (const row of rows) {
+    const {wavelength_nm:w,detected_W:p}=row
+    check(p>=-1e-12*row.incident_W,'Negative detector power')
+    const rate=Math.max(0,p)*(w*1e-9)/hc
+    const i=bands.findIndex(b=>w>=b[0][0] && w<=b.at(-1)[0])
+    let qe=[0,1]
+    if (i<0) uncovered_W+=Math.max(0,p)
+    else {
+      const band=bands[i],j=band.findIndex(r=>r[0]>=w)
+      const hi=band[j],lo=hi[0]===w?hi:band[j-1]
+      const t=hi===lo?0:(w-lo[0])/(hi[0]-lo[0])
+      qe=[1,2].map(k=>(1-t)*lo[k]+t*hi[k])
+    }
+    photons_s+=rate
+    const bounds=qe.map(v=>v*rate)
+    bounds.forEach((v,k)=>{bounds_e_s[k]+=v})
+    row.detector={band_index:i<0?null:i,qe,photons_s:rate,bounds_e_s:bounds}
+  }
+  check([uncovered_W,photons_s,...bounds_e_s].every(Number.isFinite),'Unresolved detector rate')
+  return {source,qe_bands:bands,photons_s,bounds_e_s,uncovered_W,
+    status:uncovered_W>0?'incomplete':'covered',warnings:['single_electron_limit','qe_only']}
 }
