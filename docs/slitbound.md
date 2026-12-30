@@ -241,3 +241,28 @@ d 全透，其余全黑，读数为 d²/8。取 d=√0.08 nm 时读数 0.01，
 在 530–530.4 nm 内平均透射率为 1/√2。把透射移出目标带也可以
 得到相同读数。安装测试按两种响应的原函数积分复核两个构造谱。
 不假定可制造性、膜层平滑性或额外校准信息。
+
+### Several fixed readings / 多条读数共同构造谱
+
+With witness enabled and two or more fixed readings, inspect
+spectra.low and spectra.high. Each non-null result uses transmission
+one on intervals_nm and zero elsewhere. Every response uses this same
+spectrum. reading_T follows ids. Inspect the largest absolute excess
+error (accepted at most 10⁻¹⁰), and gap to the continuous outer bound.
+Limit (readings + 1) × segments to 256.
+
+On each normalized cell x∈[0,1] keep p=∫T and u=∫(2x−1)T.
+Linear profiles only need these moments. Moving all mass to either
+edge gives |u|≤p(1−p). Conversely any such pair is realized by an
+interval of length p centered at (1+u/p)/2 for p>0. Alternate
+projections onto these curved regions and the reading slabs, testing
+progressively tighter target levels. Integrate the actual output
+endpoints before reporting any witness. Limited iterations may leave a
+gap or return unresolved. Failure to construct a spectrum never excludes it.
+
+合成相反三角响应覆盖 500–502 nm，权重从 1 到 0 及 0 到 1，
+各读到 0.5。将波长归一到 [0,1] 后，总质量 0.5、一阶矩 0.25。
+若左半区质量为 m，两半分别靠右摆放所得最大一阶矩为
+0.375−m²。因此左半带平均透射率 2m 至多 1/√2，取补谱即可
+得到下限 1−1/√2。安装测试对构造谱的两条读数逐段积分，
+两个目标值与解析极限相差均小于 3×10⁻⁶。

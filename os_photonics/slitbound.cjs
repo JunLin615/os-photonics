@@ -172,10 +172,12 @@ module.exports=function slitbound({source,kind,instrument,specimen,polarization,
   const {padding:r,unknown_fraction:h}=goal.budget
   const low=Math.max(0,-negative.upper),high=Math.min(1,upper.upper)
   const a=(1-h)*Math.max(0,low-r),b=h+(1-h)*Math.min(1,high+r)
-  ok(typeof witness==="boolean"&&(!witness||(readings.length===1&&
+  ok(typeof witness==="boolean"&&(!witness||(
     scale_cover===undefined&&[goal,...forms].every(f=>!f.budget.padding&&!f.budget.unknown_fraction))),
-    "Spectrum witness needs one fixed calibrated reading and target without a coating prior")
-  const spectra=witness&&low<=high?require("./slitwitness.cjs")(axis,t,k[0],readings[0],[a,b]):undefined
+    "Spectrum witness needs fixed calibrated readings and target without a coating prior")
+  const spectra=witness&&low<=high?(readings.length===1?
+    require("./slitwitness.cjs")(axis,t,k[0],readings[0],[a,b]):
+    require("./slitmoments.cjs")(axis,t,k,readings,[a,b])):undefined
   const cover=scale_cover===undefined?undefined:
     infer(scale_cover,readings,effective,angle_deg,polarization)
   return {cover,spectra,source,kind,instrument,specimen,polarization,angle_deg,ids:[...ids],
