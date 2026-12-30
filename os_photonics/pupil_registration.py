@@ -1,0 +1,116 @@
+"""Resolve two periodic pupil shutters against a common pilot translation."""
+from fractions import Fraction as F
+import json
+import sys
+from .count_limits import solve as count_limits
+from .pupil_budget import _span
+from .pupil_counts import _ratio
+from .pupil_stokes import _clip
+from .sector_pupil import _interval,_number
+
+
+def _keep(period,blocked,probe,offset):
+    # Integrate the periodic indicator by an exact antiderivative.
+    def closed(x):
+        n,t = divmod(x-offset,period)
+        return n*blocked+min(t,blocked)
+    a,b = probe
+    return 1-(closed(b)-closed(a))/(b-a)
+
+
+def _pieces(period,blocked,origin,probes,shift):
+    # Only crossings of a probe edge by a stop edge change the slope.
+    l,h = shift
+    knots = {l,h}
+    for probe in probes:
+        for x in probe:
+            for edge in (origin,origin+blocked):
+                start = x-edge
+                j = (l-start)//period+1
+                while start+j*period<h:
+                    knots.add(start+j*period)
+                    j += 1
+    points = sorted(knots)
+    return list(zip(points,points[1:])) or [(l,l)]
+
+
+def _fit(period,blocked,origin,rows,shift,unit):
+    g,h = unit
+    if g>h:
+        return []
+    cells = []
+    for a,b in _pieces(period,blocked,origin,[r[0] for r in rows],shift):
+        # Coordinates are shift and reciprocal gain. An ideal survival
+        # y can match the net ratio interval [l,r] if
+        # l/gain-error <= y <= r/gain+error. Also require l<=gain.
+        poly = [(a,1/h),(b,1/h),(b,1/g),(a,1/g)]
+        for probe,l,r,error in rows:
+            left = _keep(period,blocked,probe,a+origin)
+            right = _keep(period,blocked,probe,b+origin)
+            m = (right-left)/(b-a) if a!=b else F(0)
+            c = left-m*a
+            poly = _clip(_clip(poly,-m,l,c+error),m,-r,error-c)
+            if not poly:
+                break
+        if poly:
+            vertices = list(dict.fromkeys(poly))
+            cells.append(dict(shift_u=_span([s for s,z in vertices]),
+                              vertices=[[str(s),str(z)] for s,z in vertices]))
+    return cells
+
+
+def solve(*,source,kind,frames,alpha,period_u,blocked_u,shift_u,unit_ratio,
+          weight_error,chromatic_error,linear_poisson,simultaneous,shared_ratio,unsaturated):
+    """Test low- and high-edge opaque stripes in each repeated period."""
+    if not all(x is True for x in (simultaneous,shared_ratio,unsaturated)):
+        return dict(status="unresolved",reason="confirm timing, common gain and saturation")
+    p,w = _number(period_u),_number(blocked_u)
+    shift = _interval(shift_u)
+    g,h = _interval(unit_ratio)
+    eta,delta = _number(weight_error),_number(chromatic_error)
+    if not 0<w<p<=2 or g<=0 or not 0<=eta<1 or not 0<=delta<=1:
+        raise ValueError("require passive geometry, positive gain and fractional errors")
+    if not -p<=shift[0]<=shift[1]<=p:
+        raise ValueError("express registration within one period on either side")
+    probes,raw = [],[]
+    for frame in frames:
+        row = dict(frame)
+        probe = row.pop("probe_u")
+        if "unit_ratio" in row or "stable_background" not in row:
+            raise ValueError("supply separate dark pairs and one shared gain")
+        raw.append(dict(row,unit_ratio=unit_ratio))
+        probes.append(None if probe is None else _interval(probe))
+    if not any(probes) or None not in probes:
+        raise ValueError("supply both clear and patterned frames")
+    audit = count_limits(source=source,kind=kind,frames=raw,alpha=alpha,
+                         linear_poisson=linear_poisson)
+    if audit["status"]!="bounded":
+        return dict(status="incompatible",counts=audit)
+    rows = []
+    for probe,row in zip(probes,audit["rows"]):
+        lo,hi = map(_number,_ratio(row,float(h)))
+        if lo>hi:
+            return dict(status="incompatible",counts=audit)
+        g = max(g,lo)
+        if probe is None:
+            h = min(h,hi)
+            continue
+        a,b = probe
+        if not 0<=a<b<=p:
+            raise ValueError("use nonempty probe intervals within one period")
+        error = min(F(1),delta+eta*max(b-a,p-b+a)/(b-a))
+        rows.append((probe,lo,hi,error))
+    alternatives = {key:_fit(p,w,start,rows,shift,(g,h))
+                    for key,start in (("low",F(0)),("high",-w))}
+    compatible = [k for k,v in alternatives.items() if v]
+    # Equal translated stripe origins imply equal images under any
+    # pilot code. The two unknown shifts can differ by w modulo p.
+    gap = min(w,p-w)
+    alias = shift[1]-shift[0]>=gap
+    return dict(status="not_excluded" if compatible else "incompatible",counts=audit,
+                compatible=compatible,cells=alternatives,geometric_alias=alias,
+                minimum_alias_separation_u=_span([gap]))
+
+
+if __name__=="__main__":
+    print(json.dumps(solve(**json.load(sys.stdin)),allow_nan=False))
