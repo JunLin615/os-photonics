@@ -714,3 +714,27 @@ within 3e−17 W net and 1e−32 Nm torque.
 净功率和非目标功率的二阶预报，并从复幅另算通量。收敛检查与物理
 准确性需分别判断。96 项合成输入中，18 项直接展开力未分辨，37 项
 八角通过却未闭合。最大梯度两种通量预测均为 0/32 联合通过。
+
+### Interpolation over gradient / 梯度区间插值
+
+Add `nodes=3`, `5` or `9` to the radial_forecast call to interpolate
+on d = 0.1 cos(jπ/(nodes−1)) including both endpoints. The same index
+restrictions then apply to the full gradient range. The samples array
+lists these gradients. Each terms row is one Chebyshev coefficient
+multiplied by its basis function at the requested gradient, starting
+at degree zero. The default remains the local quadratic study above.
+The two levels test layer and multipole sensitivity at fixed node count.
+Change nodes separately to test interpolation sensitivity.
+
+Run `python benchmarks/gradient_nodes.py` for the
+[registered transfer](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8231959148).
+On the earlier 96 inputs the three-node polynomial passes 44 flux
+tests, its field reconstruction 19, angles 80 and closure 18.
+At 154 nm radius, 459 nm wavelength, mean 1.68+0.003i and
+d=±0.023, ±0.067, ±0.097 with both drives, the respective counts are
+4, 0, 4 and 0 of 12. Five and nine nodes each pass every test on
+both sets. None of these gradients is an interpolation node.
+
+三个节点的二次插值与零点附近二阶展开的误差不同。五、九节点
+各在 96 项及另 12 项留出通过，但测试点之间仍缺少误差界。以上
+仅适用于给定径向族，不改变体素绝对力矩判定。

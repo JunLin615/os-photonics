@@ -40,11 +40,16 @@ def trial(q):
                    angle_error=np.stack((err.real, err.imag), axis=-1).tolist())
 
 
-if __name__ == "__main__":
+def cases():
     case = guide("radial_forecast")["example"]
     for mean, radius, wave, (spin, counter) in product(
             ([1.5, .01], [1.61, .025]), (121, 163), (486, 612), ((1, [0, 1]), (-1, [.4, -.7]))):
         query = dict(case, radius_nm=radius, wavelength_nm=wave, mean_index=mean,
                      counter=counter, spin=spin, gradients=[-.009, .009, -.035, .035, -.08, .08])
+        yield query
+
+
+if __name__ == "__main__":
+    for query in cases():
         for result in trial(query):
             print(json.dumps(result, allow_nan=False), flush=True)
