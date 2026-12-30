@@ -7,6 +7,7 @@ from .complex_gain import _real, _pair
 from .slit_reference import _disk
 from .slit_axes import calibrate, shared_radius
 from .slit_masks import cells
+from .slit_energy import monitor, orthogonal
 from .slit_counts import project
 from .slit_family import _basis, _coefficients
 from .slit_direction import interval
@@ -107,11 +108,11 @@ def _readout(rows,channels,settings,zero,noise,drift,center,read,individual):
                   drift if center is None else 0.)
 
 
-def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, axes=None,
-          shared_axes=False, masks=None):
+def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap=None, center=None, axes=None,
+          shared_axes=False, masks=None, power=None):
     """Pilot frames use fixed real amplitude masks 1, x and x² on [-1,1]."""
     if (not 8e-12<=_real(alpha)<1 or not 0<=_real(drift)<1
-            or _real(modulus_cap)<=0 or len(pilot)!=3):
+            or (power is None and _real(modulus_cap)<=0) or len(pilot)!=3):
         raise ValueError("expected three masks, positive modulus cap, drift below one and risk")
     if matched is not True:
         return dict(status="unresolved",reason="require shared coherent calibration")
@@ -120,7 +121,9 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, a
         raise ValueError("pilot moments supply the entire angular weighting")
     if _real(study["slit_half_deg"])<=0 or _real(study["margin"])<0:
         raise ValueError("expected positive half-width and nonnegative margin")
-    allocation = 8
+    if power is not None and (modulus_cap is not None or masks is None or masks.get("layout","mean")!="mean"):
+        raise ValueError("power replaces the modulus cap for mean masks")
+    allocation = 8 if power is None else 10
     if center is not None:
         groups = {row["group"] for row in study["readings"]}
         if (set(center)!={"pilot","blocks","stable"} or center["stable"] is not True
@@ -150,11 +153,26 @@ def solve(*, pilot, receiver, alpha, matched, drift, modulus_cap, center=None, a
         base["axes"] = diagnostics
     if abs(zero)<=noise:
         return dict(base,status="unresolved",reason="pilot throughput may vanish")
+    if power is not None:
+        energy = monitor(risk=risk,**power)
+        base["power"] = energy
+        if energy["status"]!="bounded":
+            return dict(base,status=energy["status"])
+        modulus_cap = sqrt(energy["energy"][1])
     variation = modulus_cap/(abs(zero)-noise)
     if variation<1:
         return dict(base,status="incompatible",reason="pilot exceeds modulus cap")
     if masks is not None:
         report = cells(**masks,modulus_cap=modulus_cap)
+        if power is not None:
+            audit = orthogonal(masks["edges"],report["amplitudes"],disks,
+                               report["fabrication"],energy["energy"][1])
+            base["orthogonal"] = audit
+            if audit["status"]!="bounded":
+                return dict(base,status=audit["status"])
+            report["discretization"] = [min(a,b) for a,b in
+                                        zip(report["discretization"],audit["defect"])]
+            report["total"] = [a+b for a,b in zip(report["discretization"],report["fabrication"])]
         base["masks"] = {k:v for k,v in report.items() if k!="amplitudes"}
         disks[1:] = [(v,e+d) for (v,e),d in zip(disks[1:],report["total"])]
     first,second = [_ratio(v,e,zero,noise) for v,e in disks[1:]]
