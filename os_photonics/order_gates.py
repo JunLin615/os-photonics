@@ -96,7 +96,7 @@ def positions(packet, limits_J_m, *, tolerance_nm=0.):
 
 
 def clock_positions(plus, minus, *, limits_J_m, tolerance_nm, offset_fs, panels,
-                    gates_fs, **kwargs):
+                    gates_fs, spectral_error=None, **kwargs):
     """Bracket acceptable settings over a continuous common shutter offset."""
     lo,hi = offset_fs
     if not (isfinite(hi-lo) and lo<hi and type(panels)==int and 1<=panels<=128
@@ -118,10 +118,29 @@ def clock_positions(plus, minus, *, limits_J_m, tolerance_nm, offset_fs, panels,
     margin = 2*bandwidth*cap**2*(dw/(2*pi))*h**2/8
     if not isfinite(margin):
         raise ValueError("unresolved shutter interpolation")
-    inner = (positions(packet,{j:v-margin for j,v in limits.items()},tolerance_nm=tolerance_nm)
-             if min(limits.values())>=margin else dict(status="unresolved"))
+    radii = [0.]*len(gates_fs)
+    if spectral_error is not None:
+        from math import sqrt
+        p,m = spectral_error["plus"],spectral_error["minus"]
+        if not (isinstance(spectral_error["source"],str) and spectral_error["source"].strip()
+                and len(p)==len(m)==len(plus) and all(isfinite(x) and x>=0 for x in (*p,*m))):
+            raise ValueError("expected sourced absolute complex radii in sqrt(J/m)")
+        errors = [(x+y)/sqrt(2) for x,y in zip(p,m)]
+        if not isfinite(sum(errors)):
+            raise ValueError("unresolved spectral errors")
+        # The gated error norm cannot exceed either its whole-period
+        # norm or the time-domain peak times sqrt(window duration).
+        radii = [min(hypot(*errors),sum(errors)*sqrt((b-a)*dw/(2*pi)))
+                 for a,b in gates_fs]
+        target = {j:sqrt(v)-radii[j//len(nodes)] for j,v in limits.items()}
+        tightened = {j:v*v-margin for j,v in target.items()} if min(target.values())>=0 else {}
+    else:
+        tightened = {j:v-margin for j,v in limits.items()}
+    inner = (positions(packet,tightened,tolerance_nm=tolerance_nm)
+             if tightened and min(tightened.values())>=0 else dict(status="unresolved"))
     status = ("infeasible" if outer["status"]=="infeasible" else
               "compatible" if inner["status"]=="compatible" else "unresolved")
     return dict(status=status,inner=inner,outer=outer,interpolation_J_m=margin,
+                spectral_error=spectral_error,gate_error_sqrt_J_m=radii,
                 offset_fs=offset_fs,panels=panels,source=packet["source"],gates_fs=gates_fs,
                 tolerance_nm=tolerance_nm,limits_J_m=limits_J_m)

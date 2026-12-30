@@ -395,3 +395,27 @@ probes, with no claim about achievable timing or placement.
 全部快门共用一个时间偏移，要求在整个偏移范围内同时满足上限。外集只检查节点，
 内集还扣除节点间线性插值余量。外集为空才能据此排除，内集非空才有可用位置。
 横向谐波数改变会翻转判断，不能由时间插值误差小推断光场误差小。
+
+### Spectral uncertainty in placement / 谱线误差对位置选择的影响
+
+Optional spectral_error contains source, plus and minus. Each array gives
+one absolute complex-amplitude radius per input bin, in √(J/m), already
+including illumination. The disks allow zero perturbation. The nodal
+outer test therefore uses nominal spectra. For the sufficient inner test,
+set r[k] = (plus[k]+minus[k])/√2 for these radii. In a gate of duration
+D the perturbation norm is bounded by both ‖r‖₂ (whole-period Parseval)
+and √(D/T) Σ r[k] (peak amplitude). Call the smaller value ρ. To guarantee
+an energy limit L, require the nominal energy below (√L−ρ)² over the
+clock interval, including interpolation allowance. A negative √L−ρ
+leaves no sufficient test. The reported gate_error_sqrt_J_m contains ρ
+for each window. An empty inner interval does not demonstrate failure.
+
+In the H=6 example, take the per-bin absolute H=4 to H=6 differences
+as a sensitivity scenario. The normalized norm allowance is about
+5.82e−5 relative to √(8e−15 J/m). The inner interval disappears while
+the outer stays nonempty. The changes between two truncations do not
+bound the error of either one against a continuous field.
+
+输入两级各频点的绝对复振幅误差半径。先按整周期能量和快门内峰值分别估计
+误差场的范数，再取较小值收紧能量上限。示例把两种离散结果之差作为假设，
+并未用它证明真实误差上界。内集为空且外集非空时仍无法判断。

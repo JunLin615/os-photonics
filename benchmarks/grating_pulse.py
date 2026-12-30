@@ -112,13 +112,13 @@ def delayed(run):
                                 for x,y in zip(pair,exact))<1e-10
     assert positions(control,{0:2.},tolerance_nm=300.)["status"]=="compatible"
     from os_photonics.order_gates import clock_positions
-    def placements(fields,span,panels=8):
+    def placements(fields,span,panels=8,error=None):
         def order(m):
             return [sqrt(BIN_J_M)*pair[m] for pair in fields]
         return clock_positions(order(1),order(-1),period_nm=1000,omega0_rad_fs=3,
                     domega_rad_fs=pi/40,delay_fs=10,gates_fs=windows[1:],
                     source="synthetic opposite orders",run=run,tolerance_nm=2.5,
-                    offset_fs=[-span,span],panels=panels,limits_J_m=list(limits.values()))
+                    offset_fs=[-span,span],panels=panels,spectral_error=error,limits_J_m=list(limits.values()))
     dense = response(run,4,96,30)["fields"]
     narrow = placements(dense,.001)
     assert narrow["status"]=="compatible"
@@ -133,6 +133,20 @@ def delayed(run):
     check = placements(high,.004,16)
     assert abs(h6["interpolation_J_m"]/check["interpolation_J_m"]-4)<1e-10
     assert check["inner"]["intervals_nm"][0][0]<=lo
+    def changes(m):
+        return [sqrt(BIN_J_M)*abs(x[m]-y[m]) for x,y in zip(vector,high)]
+    error = dict(source="synthetic H4 vs H6 scenario",plus=changes(1),minus=changes(-1))
+    cautious = placements(high,.004,error=error)
+    assert cautious["status"]=="unresolved" and cautious["outer"]["status"]=="compatible"
+    rho = cautious["gate_error_sqrt_J_m"][0]/sqrt(total)
+    assert .000058<rho<.000059
+    # Equal additive errors on the two orders in a single frequency
+    # bin. At x=0, zero delay, the peak-time bound is attained exactly.
+    eps = sqrt(BIN_J_M)*.001
+    one = [eps]+[0.]*7
+    sparse = placements(high,.004,error=dict(source="one bin",plus=one,minus=one))
+    assert abs(sparse["gate_error_sqrt_J_m"][0]/eps-.5)<1e-12
+    print("Order error scenario",rho,cautious["status"])
     print("Common clock nm",narrow["inner"]["intervals_nm"],[lo,hi],
           h6["interpolation_J_m"]/total)
     print("Joint receiver nm",coarse_fine,robust["intervals_nm"])
