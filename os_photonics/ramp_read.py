@@ -12,7 +12,21 @@ def solve(*, source, kind, states, risk, bias_modes, independent, equal_gain,
     result = dict(source=source, kind=kind, risk=risk, difference_W=None, status="unresolved")
     if not all(flag is True for flag in (independent, equal_gain, dark_free, stationary, unsaturated)):
         return dict(result, reason="conditional count assumptions unavailable")
-    weights, counts, ids = [], [], set()
+    weights, frames, error = _geometry(states)
+    if any("dark" in row for row in frames):
+        raise ValueError("use ramp_dark for blocked frames")
+    counts = [frame["ports"] for frame in frames]
+    report = interval(weights=weights, counts=counts, risk=risk, bias_modes=bias_modes,
+                      remainder=error)
+    if report["bounds"] is None:
+        return dict(result, reason="empty informative exposure")
+    return dict(result, status="outer", difference_W=report["bounds"], estimate_W=report["center"],
+                noise_W=report["noise"], bias_W=report["drift"], curvature_W=report["remainder"],
+                sensitivities_W=list(map(float, weights)))
+
+
+def _geometry(states):
+    weights, frames, ids = [], [], set()
     error = F(0)
     for state in states:
         edges = state["edges_nm"]
@@ -32,14 +46,10 @@ def solve(*, source, kind, states, risk, bias_modes, independent, equal_gain,
                 if not isinstance(name, str) or not name.strip() or name in ids:
                     raise ValueError("use distinct exposure IDs")
                 ids.add(name)
-                counts.append(frame["ports"])
-    report = interval(weights=weights, counts=counts, risk=risk, bias_modes=bias_modes,
-                      remainder=error)
-    if report["bounds"] is None:
-        return dict(result, reason="empty informative exposure")
-    return dict(result, status="outer", difference_W=report["bounds"], estimate_W=report["center"],
-                noise_W=report["noise"], bias_W=report["drift"], curvature_W=report["remainder"],
-                sensitivities_W=list(map(float, weights)))
+                frames.append(frame)
+    if not frames:
+        raise ValueError("empty exposures")
+    return weights, frames, error
 
 
 if __name__ == "__main__":

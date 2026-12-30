@@ -2522,3 +2522,40 @@ source density uncertainty and gain calibration are not inferred here.
 确认波长响应与光子转换。二阶导约束此处针对完整对比度，单位为
 每平方纳米。偏差向量按状态、分格、下降和上升顺序排列。每次曝光
 记录唯一编号及正负端计数。未声明波段之外的功率不进入结果。
+
+### Paired dark exposures / 配对暗场
+
+For fixed-time independent Poisson exposures use
+`python -I -m os_photonics.ramp_dark` or its solve function.
+Start with the ramp_read example, remove dark_free and equal_gain
+and set linear_poisson to true only when appropriate. Specify
+gain_ratio (plus efficiency divided by minus) and dark_factor
+(bright background rate divided by blocked rate) as endpoint
+pairs. Each falling and rising exposure now needs a dark object
+with its own id, ports and blocked-to-bright duration_ratio.
+For a complete request see tests/ramp_dark.py.
+
+Split risk equally among the ramp pairs of port counts. For each
+exposure use half for the conditional bright share, a quarter for
+the total bright mean and an eighth per blocked mean. Expand
+blocked means by the allowed drift before subtraction. Independent
+drift is allowed across ports and exposures. The common gain ratio
+may be subdivided using panels before summing signed contributions.
+Unconstrained informative shares give unresolved. Intervals are
+numerical, with no directed rounding guarantee.
+
+每次曝光另给独立暗场编号、双端计数以及暗场时长与亮场时长之比。
+增益比为正端除以负端。暗率倍率指亮场背景率相对于遮光背景率，
+允许每次和每端独立变化。信号保持平稳，光子计数假设线性独立
+泊松。净份额无约束时返回未决。
+
+Run `python -I benchmarks/pupil_ramp_dark.py`. Signal scale N is
+before applying the 1.1 relative gain. Blocked rates on the bright
+time scale are 0.7N and 0.5N, changing by +5% and −5% respectively.
+All 384 synthetic reports with both uncertainties cover 300 µW.
+Ignoring either drift or unequal gains misses all 128 frames at
+each of N = 10⁶ and 10⁸, with no misses at 10⁴. Every lower endpoint
+remains positive. Correct sign alone does not validate the interval.
+
+忽略暗漂移或强制等增益时，中、高两档各漏掉全部 128 帧的
+300 µW 真值，但下端仍全部为正。判对符号不足以验证计量精度。
