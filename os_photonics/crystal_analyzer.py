@@ -1,16 +1,15 @@
 """Linear reflection analyzer with one shared angle registration error."""
-from math import acos, atan2, cos, degrees, hypot, isfinite, pi, radians
+from math import acos, atan2, cos, degrees, fsum, hypot, isfinite, pi, radians, sin
 
 
 def _finite(*values):
     return all(type(x) in (int,float) and isfinite(x) for x in values)
 
 
-def _power(run,stack,row,parallel,leak):
+def _component(run,stack,row):
     w,t,p = row["wavelength_nm"],row["incidence_deg"],row["incident_W"]
-    a = row["analyzer_deg"]
     jones = row["jones"]
-    if not (_finite(w,t,p,a) and w>0 and p>0 and abs(t)<90 and abs(a)<=360 and
+    if not (_finite(w,t,p) and w>0 and p>0 and abs(t)<90 and
             len(jones)==2 and all(len(z)==2 and _finite(*z) for z in jones)):
         raise ValueError("bad illumination or analyzer angle")
     u,v = (complex(*z) for z in jones)
@@ -22,9 +21,32 @@ def _power(run,stack,row,parallel,leak):
     m = cos(radians(t))
     r = [[complex(*z) for z in line] for line in response["r"]]
     x,y = r[0][0]*u+r[0][1]*v/m,r[1][0]*m*u+r[1][1]*v
-    I,Q,U = abs(x)**2+abs(y)**2,abs(x)**2-abs(y)**2,2*(x.conjugate()*y).real
-    base = p*(parallel+leak)*I/2
-    amplitude = p*(parallel-leak)*hypot(Q,U)/2
+    if "retarder" in row:
+        plate = row["retarder"]
+        axis,delta = plate["axis_deg"],plate["relative_phase_rad"]
+        if not (_finite(axis,delta) and abs(axis)<=360 and abs(delta)<=2*pi):
+            raise ValueError("expected known retarder axis and signed relative phase")
+        c,s = cos(radians(axis)),sin(radians(axis))
+        along = c*x+s*y
+        other = (-s*x+c*y)*complex(cos(delta),sin(delta))
+        x,y = c*along-s*other,s*along+c*other
+    return p*(abs(x)**2+abs(y)**2),p*(abs(x)**2-abs(y)**2),2*p*(x.conjugate()*y).real
+
+
+def _power(run,stack,row,parallel,leak):
+    a = row["analyzer_deg"]
+    if not _finite(a) or abs(a)>360:
+        raise ValueError("invalid analyzer angle")
+    fields = {"wavelength_nm","incident_W","incidence_deg","jones","retarder"}
+    components = row.get("components",[row])
+    if not (isinstance(components,list) and 1<=len(components)<=32):
+        raise ValueError("expected 1 to 32 incoherent components")
+    if "components" in row and (fields.intersection(row) or any(set(c)-fields for c in components)):
+        raise ValueError("specify illumination and retarder only on each component")
+    # Perform the incoherent sum before solving for the common analyzer.
+    I,Q,U = map(fsum,zip(*(_component(run,stack,c) for c in components)))
+    base = (parallel+leak)*I/2
+    amplitude = (parallel-leak)*hypot(Q,U)/2
     phase = 2*radians(a)-atan2(U,Q)
     if not _finite(base,amplitude,phase):
         raise ValueError("unresolved reflected power")

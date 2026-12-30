@@ -3471,3 +3471,31 @@ for j in [2,3]:
 joint = reflected_readings(conflict)
 assert joint["status"]=="holdout_mismatch" and joint["calibration_deg"]==reference["calibration_deg"]
 print("Calibrated reflection",reference,reverse["holdout"])
+
+from math import pi, sin
+# A normal air/glass surface has R=0.04 independent of input polarization.
+def circular(hand,w=580):
+    t = 2**-.5
+    return dict(wavelength_nm=w,incidence_deg=0,incident_W=.001,jones=[[t,0],[0,hand*t]])
+analyzer = dict(source="synthetic bare reflection",offset_deg=[-2,2],parallel=.9,leak=.01,
+                stack=dict(layers=[],substrate_n=1.5))
+quarter = dict(axis_deg=0,relative_phase_rad=pi/2)
+def check_plate(parts,low,high):
+    control = dict(circular(1),analyzer_deg=0,split="fit",saturated=False,
+                   range_W=[18.199e-6,18.201e-6])
+    observed = dict(components=parts,analyzer_deg=45,split="holdout",saturated=False,
+                    range_W=[low*1e-6,high*1e-6])
+    return reflected_readings(dict(analyzer,readings=[control,observed]))
+
+bright = dict(circular(-1),retarder=quarter)
+dark = dict(circular(1),retarder=quarter)
+dark_result = check_plate([dark],.39,.45)
+assert dark_result["status"]=="compatible"
+assert check_plate([bright],.39,.45)["status"]=="holdout_mismatch"
+l,h = dark_result["holdout"][0]["range_W"]
+assert abs(l-.4e-6)<1e-16 and abs(h-(.4+35.6*sin(2*pi/180)**2)*1e-6)<1e-16
+pair = [dict(bright,incident_W=.0005),dict(dark,incident_W=.0005,wavelength_nm=620)]
+mix_plate = check_plate(pair,18.199,18.201)
+assert mix_plate["status"]=="compatible"
+assert all(abs(y-18.2e-6)<1e-16 for y in mix_plate["holdout"][0]["range_W"])
+print("Quarter wave return",dark_result["holdout"],mix_plate["holdout"])
