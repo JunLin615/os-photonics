@@ -182,3 +182,28 @@ dε/dx = −15−1.5i. The derivative of log r is (dε/dx)/(n(ε−1)),
 independent of reflected p sign. Its imaginary part divided by ω₀ is
 1.573049376 fs for both axes. The example uses an analytic oscillator
 and makes no claim about any specific substrate.
+
+### Oriented resonances
+
+PMD and polarpulse also accept oblique layers with
+[oriented_lorentz](oblique.md). In this case layer_index_keys labels
+the entries of indices as susceptibility[i] (complex dimensionless
+oscillator coefficients in input order). Keep the supplied directions
+and ε∞ with them. In general the axes need not be orthogonal and no
+fixed real principal frame is assumed. Each sample must be within the
+specified validity range.
+
+```python
+from os_photonics import solve
+import json
+with open("examples/crystal_analyzer.json") as f:
+    stack = json.load(f)["stack"]
+print(solve(dict(stack, task="pmd", solver="oblique", side="T",
+                 wavelength_nm=600))["result"]["delay_extrema_fs"])
+```
+
+For this synthetic orthogonal pair the extrema are 1.21294 and 1.53302
+fs. [Pulse tests](../tests/polarpulse.cjs) compare an equivalent model
+in principal coordinates and the centroids of 81-bin pulses along the
+two diagonals. General lossy extrema need not be orthogonal. Pulse
+propagation retains real constant exterior indices.
