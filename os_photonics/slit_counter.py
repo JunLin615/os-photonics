@@ -27,17 +27,19 @@ def calibrate(*, forward, reverse, transfer, matched, ideal_steps, stationary,
     return dict(result,status="bounded",source=source,alpha=alpha)
 
 
-def solve(*,monitor,slit,alpha,symmetric=False):
+def solve(*,monitor,slit,alpha,symmetric=False,phase_cycle=False):
     """Both quadrature commands and force share one incident-field multiplier."""
     if not 0<_real(alpha)<1 or _real(monitor["alpha"])+_real(slit["alpha"])>_real(alpha):
         raise ValueError("monitor and slit risks exceed total risk")
-    if type(symmetric) is not bool:
-        raise ValueError("expected boolean symmetric")
+    if type(symmetric) is not bool or type(phase_cycle) is not bool:
+        raise ValueError("expected boolean symmetric and phase_cycle")
+    commands = (1,-1,1j,-1j) if phase_cycle else (1j,-1j)
     receiver = dict(slit["receiver"])
     rows = receiver["study"]["readings"]
     if ({"common_amplitude_error","common_phase_deg","common_complex_error"} & receiver.keys()
-            or any(complex(*_pair(r["counter"])) not in (1j,-1j) for r in [receiver,*rows])):
-        raise ValueError("supply nominal quadrature commands without separate beam errors")
+            or complex(*_pair(receiver["counter"])) not in (1j,-1j)
+            or any(complex(*_pair(r["counter"])) not in commands for r in rows)):
+        raise ValueError("supply declared commands and quadrature force without separate beam errors")
     result = calibrate(**monitor)
     base = dict(monitor=result,alpha=alpha)
     if result["status"]!="bounded":

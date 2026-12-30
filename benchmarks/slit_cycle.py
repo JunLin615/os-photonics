@@ -1,0 +1,94 @@
+"""Registered phase-cycle projection with a separately monitored common multiplier."""
+import json
+import sys
+from slit_energy import response,segment,reference,np
+from os_photonics.slit_counter import solve
+from os_photonics.utilities import guide
+from os_photonics.slit_solve import _json
+
+COMMANDS = [(-1j,165),(1,90),(-1,15),(-1,165)]
+WEIGHTS = -np.array([.11623267267255619+.0776641889080683j,
+                     .27407874275681426+.4101878258339603j,
+                     -.13166820919049682-.19705540063434268j,
+                     .07215909216422284+.10799371316168603j])
+BEAM = (1-.00012)*np.exp(-1j*np.deg2rad(.009))
+
+
+def fields(optics,gradient,n,commands=COMMANDS):
+    x,w = np.polynomial.legendre.leggauss(n)
+    t = np.concatenate([.625*x-.375,.375*x+.625])
+    weight = np.concatenate([.625*w,.375*w])/2
+    y = response(optics,t)
+    m = np.array([(weight*y)@(t**k) for k in range(3)])
+    values = []
+    for z,angle in commands:
+        data = reference(532,142.08,gradient,counter=z*BEAM,order=14,angles_deg=angle+.5*t)
+        values.append((weight*y)@data["amplitude"][:,0])
+    f = reference(532,142.08,gradient,counter=1j*BEAM,order=14)["force"]
+    return m,np.array(values),f,float(weight@abs(y)**2)
+
+
+def acquire(rng,optics,gradient,N,values,energy):
+    ideal = [2,2j,-2,-2j]
+    steps = 2*np.exp(1j*np.deg2rad([-.32,90.64,179.27,271.12]))
+    def frame(y,scale=10**12,phases=steps):
+        counts = [[int(rng.poisson(scale*abs(y+s*ref)**2/2+d))
+                   for s,d in ((1,40),(-1,70))] for ref in phases]
+        return dict(reference=2,events_per_unit=scale,counts=counts,saturated=False)
+    receiver = guide("slit_counts")["example"]
+    del receiver["alpha"],receiver["common_phase_deg"]
+    study = receiver["study"]
+    study["source"] = "synthetic S1 cycle, gradient %g"%gradient
+    study["readings"] = []
+    links = {str(i):"common" for i in range(4)}
+    study.update(gain_links=links,offset_links=links)
+    gains = [.993*np.exp(.013j),1.009*np.exp(-.011j),.997*np.exp(.007j),1.006*np.exp(-.009j)]
+    pilot = [frame(y) for y in segment(optics,256,16)]
+    center = .81*np.exp(-.09j)
+    centers = dict(pilot=frame(center),stable=True,blocks={str(i):frame(center*g) for i,g in enumerate(gains)})
+    for i,((z,t),w,g,v) in enumerate(zip(COMMANDS,WEIGHTS,gains,values)):
+        y = v*g*(1+1.6e-6*np.exp((-1)**i*.7j))
+        study["readings"].append(dict(counter=_json(z),angle_deg=t,group=str(i),channel="S1",
+                                      weight=_json(w),frame=frame(y,N)))
+    axes = dict(real=frame(1,10**11),imag=frame(1j,10**11),stable=True)
+    power = dict(count=int(rng.poisson(1e12*(1+8e-6)*energy+80)),dark=int(rng.poisson(800)),
+                 duration_ratio=10,scale=[1e12*(1-1e-5),1e12*(1+1e-5)],matched=True,
+                 unsaturated=True,poisson=True,stable_dark=True)
+    slit = dict(pilot=pilot,receiver=receiver,center=centers,axes=axes,shared_axes=True,
+                masks=dict(edges=np.linspace(-1,1,257).tolist(),error=[1e-5]*2),
+                power=power,matched=True,drift=2e-6,alpha=.00735294117647058)
+    anchor = .87*np.exp(-.15j)
+    monitor = dict(forward=frame(anchor,10**13,ideal),reverse=frame(1j*BEAM*anchor,10**13,ideal),
+                   transfer=1e-6,matched=True,ideal_steps=True,stationary=True,
+                   independent_poisson=True,source="synthetic center",alpha=.000980392156862745)
+    return dict(monitor=monitor,slit=slit,alpha=.05/6,phase_cycle=True)
+
+
+def challenge(export=False):
+    rng = np.random.default_rng(741145)
+    a,b = (-.11,-.028,.093,-.047,-.023),(.094,.021,-.097,.039,.017)
+    for optics,gradient in ((a,.001),(b,.001),(b,0)):
+        m,y,f,energy = fields(optics,gradient,48)
+        delta = max(abs(y-fields(optics,gradient,32)[1]))
+        for N in (10**10,10**12):
+            case = acquire(rng,optics,gradient,N,y,energy)
+            if export:
+                print(json.dumps(case,indent=2))
+                return
+            for linked in (True,False):
+                if not linked:
+                    case["slit"]["receiver"]["study"]["gain_links"] = None
+                out = solve(**case)
+                result = out["slit"]
+                lo,hi = result["power"]["energy"]
+                truth = m[1]/m[0],m[2]/m[0],WEIGHTS@y/m[0]/sum(abs(WEIGHTS)),BEAM
+                disks = [result[k] for k in ("first","second","projection")]+[out["monitor"]]
+                errors = [float(abs(v-complex(*d["center"]))/d["radius"]) for d,v in zip(disks,truth)]
+                bounds = result.get("receiver",{}).get("conditional_N")
+                accepted = bounds and (bounds[1]<-1e-28 if gradient else bounds[0]<=f<=bounds[1])
+                print(optics[0],gradient,N,linked,delta,max(errors),lo<=energy<=hi,f,out["status"],bounds,
+                      "pass",bool(accepted and max(errors)<=1 and lo<=energy<=hi and delta<1e-9))
+
+
+if __name__=="__main__":
+    challenge("--export" in sys.argv)
