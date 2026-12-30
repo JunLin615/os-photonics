@@ -18,16 +18,25 @@ function check(ok, message) {
 const material = require("./materials.cjs").indexAt;
 
 function film({wavelength_nm:w, angle_deg:angle=0, polarization:pol,
-               incident_n:n0=1, substrate_n:ns, layers=[], transmission_sensitivity=false}) {
+               incident_n:n0=1, substrate_n:ns, layers=[], critical_exit=false, transmission_sensitivity=false}) {
   check(Number.isFinite(w) && w>0 && Number.isFinite(angle) && Math.abs(angle)<90,
     "invalid wavelength or angle");
   check(pol==="s" || pol==="p", "polarization must be s or p");
   check(typeof transmission_sensitivity==="boolean","Expected a boolean sensitivity flag");
   const incident = material(n0,w);
   check(incident[1]===0, "incident medium must be lossless");
-  const sx = incident[0]*Math.sin(angle*Math.PI/180);
+  let sx = incident[0]*Math.sin(angle*Math.PI/180);
   const media = [incident,...layers.map(l=>material(l.n,w)),material(ns,w)];
-  const modes = media.map(n => {
+  check(typeof critical_exit==="boolean","expected boolean critical_exit");
+  if (critical_exit) {
+    check(!transmission_sensitivity,"no transmission sensitivity at critical exit");
+    const [n,k]=media.at(-1);
+    check(k===0 && n<incident[0] && Math.abs(Math.abs(sx)-n)<=8*Number.EPSILON*n,
+      "critical_exit requires the critical angle of a transparent substrate");
+    sx=angle<0?-n:n;
+  }
+  const modes = media.map((n,i) => {
+    if (critical_exit && i===media.length-1) return {q:[0,0]};
     const eps = mul(n,n);
     const [a,b] = sub(eps,[sx*sx,0]);
     const h = Math.hypot(a,b);
@@ -49,6 +58,13 @@ function film({wavelength_nm:w, angle_deg:angle=0, polarization:pol,
   const rho = [], enter = [], returns = [];
   for (let i=count;i>=0;--i) {
     const a = modes[i].y, b = modes[i+1].y;
+    if(critical_exit && i===count){
+      // Zero TE admittance or zero TM impedance at the final face.
+      rho[i]=[pol==="s"?1:-1,0];
+      enter[i]=[pol==="s"?2:0,0];
+      returns[i]=[0,0];
+      continue;
+    }
     const r = div(sub(a,b),add(a,b));
     const back = i===count ? [0,0] : mul(mul(p[i],p[i]),rho[i+1]);
     const denom = add(one,mul(r,back));
@@ -70,10 +86,20 @@ function film({wavelength_nm:w, angle_deg:angle=0, polarization:pol,
       A:layerLoss(media[i+1],modes[i+1].q,kd,left,rightBack,sx,pol)/modes[0].y[0]};
   });
   const r = rho[0], t = mul(f,enter[count]);
-  const R = norm(r), T = norm(t)*modes.at(-1).y[0]/modes[0].y[0];
+  const R = norm(r), T = critical_exit ? 0 : norm(t)*modes.at(-1).y[0]/modes[0].y[0];
   const A = fields.reduce((sum,l)=>sum+l.A,0);
   check([R,T,A].every(Number.isFinite), "ill-conditioned stack");
   const extra={};
+  if (critical_exit) {
+    // A vanishing tangential p field can coexist with a finite
+    // longitudinal electric field. H is in vacuum impedance units.
+    const hy=pol==="p"?scale(mul(f,modes[count].y),2):[0,0];
+    const ez=scale(hy,-1/sx);
+    check([...hy,...ez,...t].every(Number.isFinite),"unresolved grazing field");
+    const lateral_flux_ratio=sx*(norm(t)+norm(ez))/modes[0].y[0];
+    check(Number.isFinite(lateral_flux_ratio),"unresolved grazing flux");
+    extra.grazing={kx_over_k0:sx,Ez:ez,Z0Hy:hy,lateral_flux_ratio};
+  }
   if(fresnel){
     // Adjoint of log transmission with respect to the local return.
     // All complex derivatives are analytic before taking real power.
