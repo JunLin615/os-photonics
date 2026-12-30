@@ -6543,3 +6543,43 @@ decisions and time limits stay unchanged, with 17 exclusions.
 权重一预计 2.7 W，权重一半可达更强的 2.75833 W，已按公式修正
 测试。13E 共 576 步有 16 步下界提高，最多约 8.515 mW，
 17 项排除及各时间上限不变。
+
+### Continuous neighbor weights / 连续邻门权重
+
+[Protocol 13I](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8235686271).
+Use `"signed":"continuous"` in settings. Run the 13G and 13H tests.
+Pipe the 13H example output into
+`python -I examples/guided_gate_pairs.py --continuous`.
+
+Use coordinates with the negative gate first. Let q be the clipped
+fraction of the positive gate before the target, w its width, L the
+positive slew limit and D the center separation plus both jitter radii.
+Write r for (D−Δ/(gL))/w clipped below at zero, where Δ is the lower
+positive-gate reading minus the upper negative-gate reading and g is
+the maximum gain. In units of Lw the improvement over the nominal single
+floor with additive jitter penalty is the supremum of the 13G saving
+minus ar. For a/(1+a) ≤ q this is a/(1+a)−a((1−q)²+r), otherwise
+q²−ar. The optimum is max(0,1−sqrt((1−q)²+r))², including the limit
+at infinite weight. Round the root upward to a multiple of 2⁻⁶⁴.
+
+The exact optimized floor is concave in target time. In the active
+part inside the positive gate, the quadratic in q cancels against
+the nominal gate distance, leaving an affine function minus a norm.
+The derivative joins the inactive part continuously and cannot increase
+at either gate edge. Evaluate both interval endpoints before rounding
+the result down. Always retain the earlier bounds. These are pairwise
+limits, with no claim of optimality for all shutters jointly.
+
+将 13G 节省项减去权重乘归一化代价 r，优化所有非负权重。最优增量
+为 Lw 乘 max(0,1−sqrt((1−q)²+r))²，根号向上舍入。与原单门
+距离合用时二次项抵消，时间下界为凹函数，故只需核对区间端点。
+保留旧界。此处仅对相邻门逐对优化，不声称所有门共同最优。
+
+The first replay used the wrong JSON path for precision and failed
+before producing results. With the corrected path 24/576 steps
+improve by up to .375 mW over 13H. All time limits stay unchanged.
+The 350 tent tests include held weights 3/5 and 7/3.
+
+首次复算读取位数的 JSON 路径有误，修复后比 13H 再提高
+24/576 步，最多约 .375 mW，时间上限均不变。350 个折线
+对照含留出权重 3/5 和 7/3。

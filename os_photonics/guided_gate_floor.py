@@ -43,13 +43,17 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
             if abs(y-d) > e+f+g*slew*separation:
                 return dict(report, conflict=[k, i])
     means = [(x, w, j, (y-e-upper_offset)/g) for x, w, j, y, e in rows]
-    if type(signed) is not bool:
-        raise ValueError("signed must be boolean")
-    pairs = []
+    if type(signed) is not bool and signed != "continuous":
+        raise ValueError("use boolean signed or continuous")
+    pairs, curves = [], []
     if signed:
         from .guided_gate_signed import candidates, signed_cost
         pairs = list(candidates(rows, g, upper_offset, slew))
         report["pair_candidates"] = len(pairs)
+        if signed == "continuous":
+            from .guided_gate_signed import envelopes, optimal
+            curves = list(envelopes(rows, g, upper_offset, slew))
+            report["envelopes"] = len(curves)
     width = step/subdivisions
 
     def piece(i):
@@ -61,6 +65,10 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
         for positive, negative, weight, floor in pairs:
             if floor > best:
                 best = max(best, floor-slew*signed_cost(positive, negative, (a, b), weight))
+        for curve in curves:
+            # The exact optimized floor is concave in time.
+            if curve[-1]+slew*curve[1] > best:
+                best = max(best, min(optimal(a, *curve, slew), optimal(b, *curve, slew)))
         return best
 
     floors = []

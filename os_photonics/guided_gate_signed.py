@@ -45,3 +45,34 @@ def candidates(rows, gain_max, offset_max, slew):
                     continue
                 floor = ((1+a)*(y-e)-a*(z+f)-offset_max)/gain_max
                 yield (x, w), (b, v), a, floor-slew*((1+a)*j+a*k)
+
+
+def envelopes(rows, gain_max, offset_max, slew):
+    """Parameters for nonnegative weight optimization on each adjacent pair."""
+    if not slew:
+        return
+    ordered = sorted(rows)
+    for left, right in zip(ordered, ordered[1:]):
+        if 2*(right[0]-left[0]) < left[1]+right[1]:
+            continue
+        for positive, negative in ((left, right), (right, left)):
+            x, w, j, y, e = positive
+            b, _, k, z, f = negative
+            penalty = (abs(x-b)+j+k-(y-e-z-f)/(gain_max*slew))/w
+            if penalty < 1:
+                yield x, w, 1 if x > b else -1, max(Fraction(0), penalty), (y-e-offset_max)/gain_max-slew*j
+
+
+def optimal(t, x, w, direction, penalty, floor, slew):
+    """Lower bound at t for the supremum over all nonnegative signed weights."""
+    from math import isqrt
+    q = max(0, min(1, direction*(t-x)/w+Fraction(1, 2)))
+    square = (1-q)**2+penalty
+    base = floor-slew*_distance(abs(t-x), w)
+    if square >= 1:
+        return base
+    # Round the square root up to a multiple of 2^-64.
+    scale = 1 << 64
+    n, d = square.numerator*scale**2, square.denominator
+    root = Fraction(1+isqrt((n-1)//d), scale) if n else 0
+    return base+slew*w*(1-root)**2
