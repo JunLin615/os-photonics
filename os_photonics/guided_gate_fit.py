@@ -1,6 +1,6 @@
 """Sufficient compatible optical histories for finite uniform shutters."""
 from fractions import Fraction
-from .guided_gate_floor import _readings
+from .guided_gate_floor import _readings, pair_conflict
 
 
 def _partition(rows, gain_slew):
@@ -127,6 +127,8 @@ def gate_fit(*, readings, gain, offset_W, slew_W_s, rounds, step_s, split, const
         raise ValueError("use positive integer subdivisions")
     slew = Fraction(slew_W_s)
     conflict = _partition(rows, Fraction(gain[1])*slew)
+    if conflict is None:
+        conflict = pair_conflict(rows, Fraction(gain[1])*slew)
     if conflict is not None:
         return dict(status="inconsistent", conflict=conflict)
     try:

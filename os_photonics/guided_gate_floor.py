@@ -23,6 +23,18 @@ def _readings(readings, gain, offset_W, slew_W_s, rounds, step_s):
     return rows
 
 
+def pair_conflict(rows, gain_slew):
+    """Necessary mean-distance test for arbitrary Lipschitz histories."""
+    for i, (x, w, j, y, e) in enumerate(rows):
+        for k, (a, b, c, d, f) in enumerate(rows[:i]):
+            # Couple equal quantiles. Mean absolute distance increases
+            # with center separation and covers unequal widths exactly.
+            separation = _distance(abs(x-a)+j+c, abs(w-b))
+            if abs(y-d) > e+f+gain_slew*separation:
+                return [k, i]
+    return None
+
+
 def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisions=1, signed=False):
     """All timestamps relative to the analysis start. No data compatibility guarantee."""
     from fractions import Fraction
@@ -37,11 +49,9 @@ def gate_bounds(*, readings, gain, offset_W, slew_W_s, rounds, step_s, subdivisi
     for i, (x, w, j, y, e) in enumerate(rows):
         if y+e < lower_offset:
             return dict(report, conflict=[i])
-        for k, (a, b, c, d, f) in enumerate(rows[:i]):
-            # Couple the same quantiles of both gates. The common offset cancels.
-            separation = abs(x-a)+j+c+abs(w-b)/4
-            if abs(y-d) > e+f+g*slew*separation:
-                return dict(report, conflict=[k, i])
+    conflict = pair_conflict(rows, g*slew)
+    if conflict is not None:
+        return dict(report, conflict=conflict)
     means = [(x, w, j, (y-e-upper_offset)/g) for x, w, j, y, e in rows]
     if type(signed) is not bool and signed not in ("continuous", "corners", "joint", "ordered"):
         raise ValueError("use boolean signed, continuous, corners, joint or ordered")

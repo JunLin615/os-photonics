@@ -6967,3 +6967,27 @@ witnesses. No conclusion follows for other waveforms from affine failure.
 精确核验。shifted_affine 的 jitter_s 依输入顺序给出有理秒数。
 正负 1000 W/s 例均需要 [−10,−5,10] 微秒，10 微秒许可再减
 1 纳秒即无仿射见证，不由此排除其他波形。
+
+### All-waveform shutter conflicts / 任意波形的门矛盾
+
+[Protocol 13X](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236237974).
+Run `python -I tests/guided_gate_distance.py`.
+For independent shifts let d be the largest possible center separation
+and v the absolute difference in widths. The distance between equal
+quantiles has mean absolute value d if 2d≥v, and v/4+d²/v otherwise,
+at that separation. This is nondecreasing in d. The common offset
+cancels. Reject a reading gap only if strictly larger than both
+errors plus this distance times maximum gain and slew.
+
+At 9999 ns for the two signed 13W examples, the outermost pair
+exceeds the upper limit by 2 µW even allowing arbitrary Lipschitz
+histories. The earlier bound d+v/4 missed the conflict for this pair.
+At 10000 ns exact witnesses remain. For nested intervals [−1,1]
+and [−.25,.75], |t−.5| attains a .3125 W gap at unit slew.
+Increasing the larger mean by one floating-point step is rejected.
+
+取最大中心间距 d 和宽度绝对差 v，等分位平均绝对距离在 2d≥v
+时为 d，否则为 v/4+d²/v。共用偏置抵消，严格超出才判矛盾。
+13W 正反两例的 9999 纳秒预算下，首尾门超 2 微瓦，任意满足
+斜率的波形都无法解释。旧 d+v/4 未排除该对。10000 纳秒仍有
+精确见证。嵌套门达界保留，较大均值提高一个浮点步即排除。
