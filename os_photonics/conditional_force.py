@@ -109,10 +109,21 @@ def calc(q, lam, axes, wide):
     # Bound every omitted mode with the largest allowed reverse amplitude.
     tail, _, amp = _tail(k*r,k,n,n,z*(1+amplitude),order,scatter)
     rad = arb.pi()/180
+    slope = None
+    if "_tilt" in q:
+        center, width = q["_tilt"]
+        shift = jet(arb(0, width) if wide else 0, width*velocity.get(6, 0))
+        slope = center+shift
+        angle -= shift*value(s["slit_half_deg"])/3
     weights = [jet(1)]
     for m in range(1, order+1):
         h = rad*m*value(s["slit_half_deg"])
-        weights.append((angle*(m*rad)).cos()*(h.sin()/h))
+        phase = angle*(m*rad)
+        sinc = h.sin()/h
+        kernel = phase.cos()*sinc
+        if slope is not None:
+            kernel += slope*phase.sin()*((h.cos()-sinc)/h)
+        weights.append(kernel)
     groups = {}
     readings = s["readings"]
     norm = sum(abs(pair(row["weight"])) for row in readings)
@@ -166,8 +177,8 @@ def _budget(q, lam):
 
 def require_uniform_slit(study):
     """Fail closed on any slope or slope uncertainty in this proof path."""
-    if any(value(study.get(key, 0)) != 0 for key in ("slit_slope", "slope_error")):
-        raise ValueError("only uniform slit weights with zero slope uncertainty are enclosed")
+    if any(value(study.get(key, 0)) != 0 for key in ("slit_slope", "slope_error", "slit_phase_rad")):
+        raise ValueError("expected uniform flat-phase slit weights")
 
 
 def upper(*, study, counter, irradiance_W_m2, multiplier_N, bits=192, common_phase_deg=0,
@@ -188,7 +199,8 @@ def upper(*, study, counter, irradiance_W_m2, multiplier_N, bits=192, common_pha
                      "index_radius", "source", "slit_half_deg", "offset_limit_deg",
                      "gain_error", "margin", "error", "readings", "observation_error",
                      "differential_gain", "differential_offset_deg", "gain_links",
-                     "offset_links", "correlated", "slit_slope", "slope_error", "shared_slope"}
+                     "offset_links", "correlated", "slit_slope", "slope_error", "shared_slope",
+                     "slit_phase_rad"}
         if set(s)-supported:
             raise ValueError("unknown study fields in uniform-slit enclosure")
         rows = s["readings"]

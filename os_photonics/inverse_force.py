@@ -10,7 +10,7 @@ from .conditional_force import calc, pair, value, upper
 
 def _dimensions(q):
     return [0, 1, 2, 3]+([4] if value(q["common_phase_deg"]) > 0 else [])+(
-        [5] if value(q["common_amplitude_error"]) > 0 else [])
+        [5] if value(q["common_amplitude_error"]) > 0 else [])+([6] if "_tilt" in q else [])
 
 
 def _support(q, nominal, spans, amp):
@@ -34,7 +34,7 @@ def _support(q, nominal, spans, amp):
 
 def _pointing(q):
     """Mirrored determinant contrast eliminates observed terms group by group."""
-    q = deepcopy(q)
+    q = dict(q, study=deepcopy(q["study"]))
     rows = q["study"]["readings"]
     for i, row in enumerate(rows):
         sign = -1 if i in (1, 2) else 1
@@ -70,15 +70,36 @@ def _quadratic(q, lam, spans):
     return cost+sum(cross.values())
 
 
-def bound(*, study, counter, irradiance_W_m2, multiplier_N, common_phase_deg=0,
-          common_amplitude_error=0, patch_level_N=None):
+def bound(**params):
     """Use ordered S1,S2 at +i then S1,S2 at −i in two independent gain groups.
 
     patch_level_N optionally refines the index disk for points reaching
     that level. upper_N always covers the full compatible family.
     """
+    return _bound(tilted=False, **params)
+
+
+def bound_linear(**params):
+    """As bound, with shared linear amplitude and flat phase across the slit.
+
+    effective_limit_deg constrains pointing plus the uncertain part of
+    the real slope times the slit half width divided by three.
+    """
+    return _bound(tilted=True, **params)
+
+
+def _bound(*, study, counter, irradiance_W_m2, multiplier_N, common_phase_deg=0,
+           common_amplitude_error=0, patch_level_N=None, tilted):
     q = dict(study=deepcopy(study), counter=counter, irradiance_W_m2=irradiance_W_m2,
              common_phase_deg=common_phase_deg, common_amplitude_error=common_amplitude_error)
+    if tilted:
+        s = q["study"]
+        with ctx.workprec(192):
+            center = value(s.pop("slit_slope", 0))
+            width = value(s.pop("slope_error", 0))
+            if not (s.pop("shared_slope", True) is True and width >= 0
+                    and abs(center)+width <= 1):
+                raise ValueError("expected a shared nonnegative linear weight")
     baseline = upper(**q, multiplier_N=multiplier_N)
     rows = study["readings"]
     with ctx.workprec(192):
@@ -89,11 +110,19 @@ def bound(*, study, counter, irradiance_W_m2, multiplier_N, common_phase_deg=0,
                         and pair(r["counter"]).imag == (1 if i < 2 else -1)
                         and abs(pair(r["observed"])) > 0 for i, r in enumerate(rows))):
             raise ValueError("expected two nonzero quadrature pairs and gain error below one")
+        if tilted:
+            if width > 0:
+                effective = value(s["offset_limit_deg"])+width*value(s["slit_half_deg"])/3
+                units = int((effective*10**9).upper().ceil().unique_fmpz())
+                s["offset_limit_deg"] = str(units)+"e-9"
+            if width > 0 or center != 0:
+                q["_tilt"] = center, width
+        initial = value(q["study"]["offset_limit_deg"])
         fraction = _pointing(q)
-        width = value(study["offset_limit_deg"])*fraction
+        width = initial*fraction
         # Round upward to the next multiple of 10^-9 degrees.
         units = max(1, int((width*10**9).upper().ceil().unique_fmpz()))
-        if arb(units)/10**9 < value(study["offset_limit_deg"]):
+        if arb(units)/10**9 < initial:
             q["study"]["offset_limit_deg"] = str(units)+"e-9"
         lam = value(multiplier_N)
         dims = _dimensions(q)
@@ -112,6 +141,10 @@ def bound(*, study, counter, irradiance_W_m2, multiplier_N, common_phase_deg=0,
         result = dict(upper_N=hi, negative=bool(hi < 0), prior_projection_N=baseline["upper_N"],
                     pointing_limit_deg=q["study"]["offset_limit_deg"],
                     curvature_N=curvature, receiver_N=receiver)
+
+        if tilted:
+            del result["prior_projection_N"]
+            result["effective_limit_deg"] = result.pop("pointing_limit_deg")
 
         if patch_level_N is not None:
             level = value(patch_level_N)

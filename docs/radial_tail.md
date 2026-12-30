@@ -594,3 +594,43 @@ This is a post-hoc synthetic bound under the same assumptions.
 半径约 0.1105744，二次项预算由 1.010 × 10⁻²⁴ N 降到 3.110 × 10⁻²⁵ N。
 局部上界约 −1.798 × 10⁻²⁵ N 仅适用于子区内，全体相容点采用向外舍入的 T，
 通过原先严格低于 −10⁻²⁸ N 的判据。此为同一模型下的事后合成复核。
+
+### Shared real slope across a flat-phase slit
+
+Run `python -I benchmarks/linear_force.py` with the installed package.
+`inverse_force.bound_linear` uses the same parameters as `bound` and permits
+a shared nonnegative electric field weight 1 + βx on −1 ≤ x ≤ 1 with
+β = `slit_slope` ± `slope_error`. For slit half width a and angular harmonic m,
+the cosine average about θ is
+
+    cos(mθ) sinc(ma) + β sin(mθ) sinc′(ma),    sinc(h) = sin(h)/h.
+
+Angles here are radians. For δβ relative to the slope center, express
+physical pointing t as p − δβ a/3. Widen the initial p range accordingly,
+then apply the paired determinant test to p. The exact cosine average
+keeps the slope dependence after this change of variables. The reported
+`effective_limit_deg` bounds p. Independent slopes and slit phase ramps
+are outside this model. The common counter-beam phase error remains separate.
+
+Using the same data and weights at β = 0 ± 0.01, reverse amplitude uncertainty
+10⁻⁴ and counter phase uncertainty 0.01°, the effective limit is 0.012719318°.
+The full projection +4.675 × 10⁻²⁵ N is unresolved. Restricting the index disk
+as above gives local −1.321 × 10⁻²⁵ N and global −2 × 10⁻²⁸ N (outward rounded).
+The compatible witness at zero slope remains in this family. Independent
+24-node integration at both slope endpoints differs by less than 6 × 10⁻¹⁶
+at the nominal homogeneous sphere. This comparison is synthetic.
+
+### 平相位狭缝内的共用实斜率
+
+运行 `python -I benchmarks/linear_force.py`。入口 `inverse_force.bound_linear`
+按上式对非负电场权重 1 + βx 取平均，斜率为 `slit_slope` ± `slope_error`。
+以 a 表示半宽，δβ 表示斜率相对中心值的偏差。将实际指向 t 写成
+p − δβ a/3，先扩大 p 的初始范围再用成对读数约束。余弦平均仍保留完整斜率
+依赖。`effective_limit_deg` 约束的是 p。本入口拒绝分通道独立斜率和狭缝相位
+斜坡，另计反向光的共用相位误差。
+
+沿用原合成数据与权重，β = 0 ± 0.01、反向光振幅误差 10⁻⁴、相位误差 0.01° 时，
+有效指向上限为 0.012719318°。全圆盘投影约 +4.675 × 10⁻²⁵ N，仍未决。限制折射率
+子区后局部上界约 −1.321 × 10⁻²⁵ N，全局上界为向外舍入的 −2 × 10⁻²⁸ N。
+零斜率相容候选仍在该族内。标称均匀球的两端斜率与独立 24 点积分均相差不到
+6 × 10⁻¹⁶。
