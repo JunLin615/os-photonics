@@ -33,3 +33,7 @@ args = dict(case["frame"], basis=prepare(**case["setup"]))
 timed = replay(**args, boundary_ranges_s=[[0, 0], [".89", ".91"], [1, 1]])
 weighted = replay(**args, weight_ranges=[[".89", ".91"], [".09", ".11"]])
 assert timed == weighted
+
+variable = replay(**args, nominal_window_s=[0, 1],
+                  boundary_ranges_s=[["-.005", ".005"], [".895", ".905"], [".995", "1.005"]])
+assert variable == weighted
