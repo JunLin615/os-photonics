@@ -28,3 +28,7 @@ assert a<=c<=exact<=d<=b and d-c<b-a
 assert solve(**dict(case,stationary=False))["status"]=="unresolved"
 assert solve(**dict(case,monitor=dict(case["monitor"],forward=frame(0))))["status"]=="unresolved"
 assert solve(**dict(case,axes=dict(case["axes"],imag=frame(1))))["status"]=="unresolved"
+response = dict(edges=[-1,1],weights=[[[1,0]]]*5,radius=1e-6)
+out = solve(**case,response=response)
+assert out["shared"]["conditional_N"][0]<=exact<=out["shared"]["conditional_N"][1]
+assert solve(**case,response=dict(response,radius=1))["status"]=="unresolved"

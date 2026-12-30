@@ -97,3 +97,34 @@ for target in (1,-1,0,1j,-1j,.8-.2j):
         assert lo<=direct["center_N"]<=hi
 for z in (-1,1,.96):
     assert retune(target=[0,1],counter_radius=.05,**dipole(z))["status"]=="unresolved"
+
+# Resolve angular response from coherent bin weights. A symmetric flat
+# response over nonuniform bins must give the same center as the DCT.
+n = len(rows)
+response = dict(edges=[-1,-.75,.125,1],weights=[[[.125,0],[.4375,0],[.4375,0]]]*n,radius=0)
+for half in (0,.5,5.):
+    scan = dict(request,half_deg=half)
+    flat = infer(**scan)
+    resolved = infer(**scan,response=response)
+    assert abs(flat["center_N"]-resolved["center_N"])<1e-31
+    assert resolved["response"]["inverse_defect"]<1e-12
+for bad in [dict(response,weights=[[[0,0]]*3]*n),dict(response,radius=1)]:
+    assert infer(**request,response=bad)["status"]=="unresolved"
+
+# Integrate a dipole through two unequal complex sub-slits analytically.
+for j in range(8):
+    scan = dipole(.2+.9j)
+    bins = []
+    for i,row in enumerate(scan["readings"]):
+        t = radians(row["angle_deg"])
+        h = radians(3.)
+        weights = [.3+.05j,.68-.04j]
+        bins.append([[w.real,w.imag] for w in weights])
+        u,v = [w+4e-6*exp(1j*(j+i+k)) for k,w in enumerate(weights)]
+        x = (u*(sin(t)-sin(t-h))+v*(sin(t+h)-sin(t)))/h
+        a,b = (.44+.28j)*(1.2+.9j),(.16-.03j)*(.8-.9j)
+        row.update(S1=disk(a*(u+v)+b*x),S2=disk(b*(u+v)+a*x))
+    resp = dict(edges=[-1,0,1],weights=bins,radius=8e-6)
+    out = retune(target=[0,-1],**dict(scan,half_deg=3,response=resp))
+    lo,hi = out["conditional_N"]
+    assert lo<=infer(**dipole(-1j))["center_N"]<=hi
