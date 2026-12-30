@@ -3959,3 +3959,22 @@ subprocess.run([sys.executable,"-I",str(script.with_name("standing.py"))],check=
 subprocess.run([sys.executable,"-I",str(script.with_name("alignment.py"))],check=True)
 subprocess.run([sys.executable,"-I",str(script.with_name("transported_pump.py"))],check=True)
 subprocess.run([sys.executable,"-I",str(script.with_name("partial_analyzer.py"))],check=True)
+
+# Selected Python-only utilities have independent JSON stdin contracts.
+from os_photonics.utilities import guide as utility_guide
+from importlib import import_module
+offline = [sys.executable,"-I","-m","os_photonics"]
+catalog = json.loads(subprocess.check_output(offline+["--python-guide"]))
+assert catalog==utility_guide() and "count_limits" in catalog
+for name,entry in catalog.items():
+    info = utility_guide(name)
+    assert info["markdown"].strip()
+    request = info["example"]
+    if name=="paired":
+        assert json.loads(subprocess.check_output(offline+["--python-example",name]))==request
+        assert json.loads(subprocess.check_output(offline+["--python-guide",name]))==info
+    actual = subprocess.check_output([sys.executable,"-I","-m",entry["module"]],
+                                     input=json.dumps(request),text=True)
+    result = getattr(import_module(entry["module"]),entry["function"])(**request)
+    assert json.loads(actual)==json.loads(json.dumps(result))
+    print("Utility",name,result["status"])
