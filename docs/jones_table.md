@@ -193,3 +193,28 @@ interval excludes zero. For affine cases 9/36 now exclude zero.
 分段线性 Peano 核绝对值积分传播曲率上界。二次漂移下预算缩小
 2.28 至 5.29 倍，保持原覆盖但侧带仍全部含零。仿射漂移下侧带
 排零增至 9/36。矩阵各项间的相依性仍未联合利用。
+
+### Interleaved low-power readings / 穿插低功率读数
+
+Use `jones_probe.segmented` with the arguments of timed(), supplying
+curvature and at least two strictly time-ordered anchors instead of
+the shared switch. At each main observation subtract the locally
+interpolated lower-power reading. Denote these differences by d.
+The corrected readings are dᵢ + r d₀/(1−r), where r is the lower
+power ratio. Shared coefficients and drift kernels use all anchor
+times. This assumes the same response and lower-power state throughout,
+instantaneous readings and known sampling times.
+
+Run `python benchmarks/jones_interleave.py` for the
+[registered synthetic study](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8235019271).
+For 1, 2, 4, 8 and 16 equal divisions of 17 seconds, the largest
+operator budgets in units of a reading error are 213.82, 133.85,
+53.15, 29.69 and 21.39, rounded. Each retains full matrix, held
+response and extremum coverage. Sideband zero exclusions are 0, 0,
+0, 6 and 6 out of 36. The one-division tables and results reproduce
+the original shared calculation.
+
+多锚点使用严格递增时刻，在每次高功率读数处减去两侧低功率读数
+的线性插值，再由首个差值恢复低功率参考量。所有读数共用相同
+偏置函数。17 秒分成 1、2、4、8、16 段，均保持全部覆盖，侧带排零
+依次为 0、0、0、6、6 项（各 36 项）。未模拟切换时间和曝光长度。

@@ -3,13 +3,13 @@ from itertools import product
 import json
 from jones_probe import setup
 import numpy as np
-from os_photonics.jones_probe import recover, timed, pilot
+from os_photonics.jones_probe import recover, timed, pilot, segmented
 from os_photonics.jones_split import interval
 from os_photonics.jones_table import KEYS, export, solve
 from voxel_jones import SHIFT
 
 
-def trial(r, w, data_set, scale, ratio, control, pilots=False, shared=False):
+def trial(r, w, data_set, scale, ratio, control, pilots=False, shared=False, segments=None):
     true, inputs, responses, exact = data_set
     fitted, bounds, checks = {}, {}, {}
     t = np.arange(18)
@@ -21,7 +21,14 @@ def trial(r, w, data_set, scale, ratio, control, pilots=False, shared=False):
         ideal = np.array([v[k] for v in exact])
         data = dict(squared_norm=2, readings=ideal+error*offsets[1:-1], errors=[error]*16)
         anchors = [[i, ratio*ideal[0]+error*offsets[i], error] for i in (0, 17)]
-        if control == "single":
+        if segments is not None:
+            for j in range(1, segments):
+                time = 17*j/segments
+                shift = 32+4*time+time**2+(.8 if j % 2 else -.8)
+                anchors.insert(j, [time, ratio*ideal[0]+error*shift, error])
+            result = segmented(**data, times_s=t[1:-1].tolist(), power_ratio=ratio,
+                               anchors=anchors, curvature=2*error)
+        elif control == "single":
             result = recover(**data, repeat=[ratio, *anchors[0][1:]])
         else:
             result = timed(**data, times_s=t[1:-1].tolist(), power_ratio=ratio, anchors=anchors,
