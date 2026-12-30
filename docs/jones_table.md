@@ -527,3 +527,36 @@ power schedules remain unresolved.
 未决的 32 个矩阵及各自两个查询均得到覆盖。末次置暗、首次
 半功率、首次置暗、全部置暗分别排零 16、24、42、55 项。原先
 全部同功率的 32 个矩阵仍未决。
+
+### What the unresolved denominator can hide / 分母未决的反例
+
+For a single Hermitian response with an unrestricted additive
+baseline, use `gain_witness` in jones_probe. Let y, z be primary and
+anchor readings, r the reference power ratio, F a proposed first
+signal and q a dimensionless product. Use constant offset −qF,
+primary gain q + y₀/F and anchor gains (q + zⱼ/F)/r. The required
+ideal signals are (yᵢ + qF)/(q + y₀/F). All sixteen signals can
+be represented by a Hermitian matrix. The returned signed_lower
+bounds its smallest eigenvalue after multiplication by sign(F)
+using diagonal dominance. Inputs are treated as exact rational
+values. A failed construction is unresolved.
+
+For gain half-width δ the strict common product interval
+1−δ < q < r(1+δ) is nonempty if δ > (1−r)/(1+r). For r=7/8 this
+threshold is 1/15. Inside it the construction works for sufficiently
+large |F|. It uses zero noise and zero curvature. An independent
+absolute baseline limit could rule it out.
+
+Run `python benchmarks/jones_gain_witness.py <shutter.jsonl`.
+At δ=0.07 and q=0.933 the 32 equal-power unresolved cases admit
+48 checked constructions. Force and torque each have both signs on
+both held states. Power uses only the positive branch. These separate
+witnesses impose neither a common gain across quantities nor optical
+realizability, energy constraints or any material model.
+
+单量 Hermitian 反演若允许任意常偏，将首信号设为 F，常偏取
+−qF，主增益与各锚点增益按上式即可复现读数。功率比 7/8、
+增益半宽大于 1/15 时存在严格内部的 q。原 32 个未决案例构造
+48 个解，轴力和转矩在两留出态均可反号，功率只取正分支。
+各量分开构造，未施加共同增益、能量约束或材料模型，不能据此
+声称存在对应的真实光学器件。
