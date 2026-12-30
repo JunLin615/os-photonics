@@ -8,24 +8,24 @@ from jones_fourfold_hybrid import (session, fields, material, BASE, reference, c
 VIEWS = [([0, 0, 1], [1, 0, 0], np.pi/2), ([2, -1, 3], [1, 2, 0], 2*np.pi)]
 
 
-def rotated(worker, axis, x, angle):
+def rotated(worker, axis, x, angle, field_fn=fields):
     """Return coordinates and both source differences in a common beam frame."""
     z = axis/np.linalg.norm(axis)
     u = x/np.linalg.norm(x)
     v = u*np.cos(angle)-np.cross(z, u)*np.sin(angle)
     frame = np.stack([v, np.cross(z, v), z])
-    full, bg = fields(worker, 6, z, v)
+    full, bg = field_fn(worker, 6, z, v)
     np.testing.assert_array_equal(full["points"], bg["points"])
     return (full["points"]@frame.T, (full["plus"]-bg["plus"])@frame.T,
             (full["minus"]-bg["minus"])@frame.T)
 
 
-def average(sources):
+def average(sources, wavelength=W):
     points, plus, minus = map(np.vstack, zip(*sources))
     data = dict(points=points, direction=[0, 0, 1],
                 plus=plus/len(sources), minus=minus/len(sources))
     zero = np.zeros_like(plus)
-    return sidebands(data, dict(data, plus=zero, minus=zero), W, winding=4)
+    return sidebands(data, dict(data, plus=zero, minus=zero), wavelength, winding=4)
 
 
 def trial(worker, centers, refs, gap):

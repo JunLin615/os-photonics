@@ -6,8 +6,8 @@ from jones_fourfold_grid import session, rotated, VIEWS, average, W, SHIFT
 from jones_cubic import mix
 
 
-def projected(grids):
-    return [forms(sources=sum(grids, []), direction=[0, 0, 1], wavelength_nm=W, winding=4,
+def projected(grids, wavelength=W):
+    return [forms(sources=sum(grids, []), direction=[0, 0, 1], wavelength_nm=wavelength, winding=4,
                   irradiance_W_m2=1000, nodes=n, cutoff=n) for n in (12, 20)]
 
 
