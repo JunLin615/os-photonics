@@ -332,3 +332,24 @@ either case. The remaining records have no feasibility guarantee.
 未测振幅本身假定为零。每 THz 变化上限 0.4 时，错误置零误排 19/48，
 两种有效处理均未误排。上限放大 25% 后，正交处理排除 26/48 反向记录，
 直接相加仅排除 21/48。未排除仍未决。
+
+For installed port_report and port_scan JSON, supply hidden_channels
+as a nonempty list of distinct input channel names shared by all records,
+and hidden_norms as an object keyed by every trial ID. Each value bounds
+the combined hidden input norm for that ID in √(W/m). Use [0,0] as the
+placeholder in incident and all incident calibration modes. Supply the
+outputs on these channels as usual. Retain a separate record of which
+measurements were unavailable. The report echoes both fields. Omitting
+both keeps the complete-input model.
+
+Run `python -I tests/port_hidden.py` for the installed
+[three-channel extension](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237048215).
+Adding an unseen input C with per-drive cap 0 or 0.01 preserves the
+joint exclusion at 0.4/THz. At cap 1 the result is unresolved. Separate
+holdouts remain unresolved throughout. The minimal install without NumPy
+returns missing_dependency.
+
+安装版 JSON 使用 hidden_channels 指定各次试验共同未测的输入通道名，
+hidden_norms 按每个试验 ID 给出未测输入合计范数上限。对应的入射波和
+入射标定模式用 [0,0] 占位，出射波仍须完整提供。例中上限增至 1 后
+联合排除转为未决，不能当作无源性已验证。
