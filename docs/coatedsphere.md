@@ -3205,3 +3205,56 @@ correspondence, without a random permutation prior.
 约 .73 设计三个门，2400 项均与六排列穷举一致。标签已知时 890 项
 可同分布，未知时 1669 项。仅固定未知映射，不含随机置换先验或跨门
 共享增益约束。
+
+### Calibration held across gates / 跨门共用标定
+
+Use `from os_photonics.shared_law import match` and
+`match(first=a, second=b, unknown_labels=True, **settings)` with the same
+settings as match_gates. Labels stay fixed by default. Each hypothesis
+holds both efficiencies, red gain and both light backgrounds fixed
+throughout the schedule. Only the split shift can change at each gate.
+An equal result supplies the order, paired actual red fractions in first
+schedule order and one calibration per arm per hypothesis. False excludes
+equality of independent Poisson laws for those schedules. It supplies
+neither a finite-count decision nor a minimum positive distance.
+
+Let x,y denote paired red fractions. Common red means require x=t y+c,
+where t is the second red scale divided by the first. Blue means impose
+a second affine relation. Either both fractions are constant over all
+pairs (test their interval intersections separately), or both relations
+coincide. Then t is also the ratio of blue efficiencies, hence in
+[(1−e)/(1+e),(1+e)/(1−e)] for relative error e. With this ratio held
+fixed, both first efficiencies can be reduced to (1−e)/min(1,t) and
+both red gains to 1−e, preserving any equality by scaling background
+differences toward zero. For each arm j=0,1, set H to its allowed
+light background interval width divided by n(1−e)^(2−j). We need
+
+    |c| ≤ H_red min(1,t)
+    |1−t−c| ≤ H_blue min(1,t)
+    x_low − t y_high ≤ c ≤ x_high − t y_low   for every pair.
+
+Compare every affine lower bound with every upper bound and intersect
+the resulting intervals for t using fractions. Unknown labels need only
+rank pairing. Actual splits can be sorted into nominal order since the
+split interval endpoints are nondecreasing (swap inverted values).
+Positive slopes preserve this rank across hypotheses, including ties.
+
+每个假设内增益、效率和亮时暗底固定，分光偏差逐门独立。
+两臂均值相同给出两条直线。若所有门的实际分光固定，先检验两组
+区间的交集和最近端点，否则直线必须重合。固定斜率后，缩小增益
+可同比缩小暗底差。把各门和双臂的截距上下限逐对比较，有理数
+求交得到斜率与见证。分光区间两端单调，正斜率保序，未知标签
+只需按名义分光排序配对。默认标签已知。排除同分布仍不能保证
+有限计数足以区分。
+
+Run `python -I benchmarks/line_triangle_shared.py <red.jsonl` with SciPy.
+On the [same synthetic design](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237756101)
+all 2400 decisions agreed with linear programming over six permutations.
+With shared calibration, known and unknown labels respectively admit
+480 and 648 equal laws, falling from 890 and 1669. At 10⁶ counts,
+1000 ppm and no dark drift the corresponding counts are 20 and 27
+out of 100. The old 242-frame bound is unchanged.
+
+同组 2400 项均与六排列线性规划一致。标签已知和未知时可同分布数
+分别从 890 和 1669 降至 480 和 648。10⁶ 档、1000 ppm、无暗漂
+为 20 和 27 对（各 100 对）。保留原 242 帧下界。
