@@ -692,4 +692,33 @@ Use irradiance perpendicular to propagation for heat and coherent receive.
 上述合成单体素在 56°、方位角零时，x、y 偏振的吸收截面分别约
 2.840625、1.271343 nm²。与等体积独立点偶极模型核对时，需换算中心
 相位。试样及接收参考点同时横向平移 Δ 时，复接收振幅仍应乘以
-exp(i k∥·Δ)。此处未验证有限光束、下侧入射或真实颗粒离散精度。
+exp(i k∥·Δ)。此处未验证有限光束或真实颗粒离散精度。
+
+## Excitation through glass / 玻璃侧全反射照明
+
+Add `incident_side="substrate"` to the Python request above. Default
+"upper" retains illumination from the host. For substrate incidence
+measure θ from +z in the glass, using the same incident_azimuth_deg.
+The incident p vector now has z component −sin θ. Let m be the ratio
+of substrate to host index, k the host wavenumber, Q=m sin θ, V=m cos θ.
+The outgoing W=√(1−Q²) has nonnegative real and imaginary parts. The
+host driving field at height z contains exp(i k W z) times the lateral
+phase with in-plane wave vector kQ(a,b). Its s and p factors are
+
+    ts = 2V/(V+W)
+    tp = 2mV/(V+m²W),   p_host=(W a,W b,−Q).
+
+Divide both by √m to keep the same incident irradiance as for unit host
+illumination. illumination.ts and tp are electric ratios before this
+factor. The returned direction is that of the incident wave in glass.
+For Q>1 the drive decays into the host. Cross sections still refer to
+beam-normal irradiance **in glass**. No division by evanescent normal
+flux. The specular beam is excluded. For substrate drive use
+feedback_rtol times the largest background drive norm at a site as
+the stopping threshold. The last iteration change is a diagnostic.
+
+合成单体素与上例相同，改从玻璃侧 56° 入射。x、y 偏振吸收截面
+约 4.127870、2.428951 nm²。取上侧独立点偶极的响应张量，另按
+切向电磁场连续求驱动，在正入射、30°、临界角及 56° 分别核对
+三个复偶极分量。临界角附近需检查角度与折射率误差。这里没有
+模拟真实棱镜、有限光斑或界面粗糙度。
