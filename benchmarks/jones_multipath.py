@@ -28,18 +28,18 @@ def models(base, i):
     yield "self", full
 
 
-def trial(base):
+def trial(base, *, material=index, candidates=models, methods=("full", "self")):
     refs, gaps = [], []
-    stress = {"full": [], "self": []}
+    stress = {name: [] for name in methods}
     for i in (0, 1):
         refs.append([])
         for phi in PHASE:
             waves = ([[0, 0, 1], [0, 0, -1]], [[1, 0, 0], [0, np.exp(1j*phi), 0]])
-            out = solve(**base, shell_index=index, waves=waves, order=13+2*i, radial=14+2*i,
+            out = solve(**base, shell_index=material, waves=waves, order=13+2*i, radial=14+2*i,
                         polar=22+4*i, azimuth=45+8*i)
             refs[-1].append(values(out))
             gaps.append(abs(out["heat_W"]-out["net_W"]))
-        for method, channels in models(base, i):
+        for method, channels in candidates(base, i):
             for radius, count in ((1.6, 24), (2.2, 28)):
                 rows = []
                 for phi in PHASE:
