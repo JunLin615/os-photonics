@@ -15,11 +15,19 @@ def run():
         assert isclose(single["lower_W"][0], 2.75-jitter)
         assert isclose(signed["lower_W"][0], expected)
         assert signed["pair_candidates"] > 0
+        best = gate_bounds(**case, signed="continuous")
+        assert isclose(best["lower_W"][0], 2.75-jitter+(1-(.25+2*jitter)**.5)**2)
+        assert best["lower_W"][0] >= signed["lower_W"][0]
         # Common gain and offset commute with the signed combination.
         case.update(gain=[2., 2.], offset_W=[.5, .5])
         for gate in case["readings"]:
             gate[3] = 2*gate[3]+.5
         assert gate_bounds(**case, signed=True)["lower_W"] == signed["lower_W"]
+    # A ramp with saturated slew has penalty zero. At the end
+    # of the second exposure the point can exceed its gate mean.
+    case = dict(readings=[[-1.375, 1., 0., 2.5, 0.], [-.375, 1., 0., 3.5, 0.]],
+                gain=[1., 1.], offset_W=[0., 0.], slew_W_s=1., rounds=1, step_s=.125)
+    assert gate_bounds(**case, signed="continuous")["lower_W"] == [3.875]
 
 
 if __name__ == "__main__":

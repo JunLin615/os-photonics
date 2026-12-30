@@ -1,17 +1,21 @@
 """Compare signed and single exposures for the independent layer replay."""
+import argparse
 import json
 import sys
 from os_photonics.guided_trace_report import assess
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--continuous", action="store_true")
+    continuous = parser.parse_args().continuous
     for text in sys.stdin:
         row = json.loads(text)
-        if row["input"]["bits"] != 96:
+        if row["result"]["input"]["settings"]["bits"] != 96:
             continue
         case = row["result"]["input"]
         old = row["result"]["conditional"]["lower_W"]
-        case["settings"]["signed"] = True
+        case["settings"]["signed"] = "continuous" if continuous else True
         report = assess(**case)
         new = report["conditional"]["lower_W"]
         gain = [a-b for a, b in zip(new, old, strict=True)]
