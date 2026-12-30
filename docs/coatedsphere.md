@@ -565,3 +565,33 @@ cover the three moments and force pairs under the declared phase law.
 两谱一二阶矩精确相同，四组均在 s=−1 时反号、s=1 时双负。新增
 (1+t³)/2 分光响应后，每套校准低档判定 64/128，高档 128/128，
 已决无误。512 项来自 64 帧合成计数，不能外推实际测量。
+
+### Extra spectral phase error / 附加相位偏差
+
+Run `python -I benchmarks/line_phase.py` for the
+[registered deviations](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8232111263).
+The Python helper `os_photonics.line_band.phase_cost` takes the nominal
+force polynomial and residual from averages, a uniform bound H on
+absolute nominal offset from i below π/2, and an additional absolute
+error limit d in radians. Expand each nominal mean force interval by
+the returned cost in N. No assumption of common phase across wavelengths
+is needed. The factor multiplying nominal force changes from 1 to
+cos(δ)−tan(φ) sin(δ), within d²/2+d tan(H) of 1. Bound the mean
+absolute nominal force by absolute coefficients and residual. Multiply
+the linear term by the normalized RMS limit since E|t| ≤ √E[t²].
+Only use this improvement when the moment bound applies to the same
+power distribution. The four endpoint deviations test actual two-line
+spectra and reuse the nominal radial polynomial.
+
+At d=0.005 rad the high-count setting with calibration uncertainty
+resolves 77/128 using only support for the phase cost, 128/128 with
+RMS. At the held 0.02 rad both approaches retain 64/128 high decisions
+per calibration. For low counts the RMS approach retains 62 and 29
+per 128 with exact and uncertain calibration, versus zero by support.
+All 3072 comparisons cover all four corner forces. No corner test
+changes the actual relation here. Unresolved bounds do not demonstrate
+a same-data ambiguity.
+
+相位附加偏差 0.005 rad 时，高计数且含校准误差一组按支撑界判定
+77/128，加入均方根界后 128/128。留出 0.02 rad 时两法高档各套仅
+64/128 已决。四角偏差均未改变真实符号关系，未决不等于已有反例。

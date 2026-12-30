@@ -64,7 +64,7 @@ def verify(args, basis, s, x, p):
     return dict(force_N=force, layers_N=levels, error_N=error, agreement=bool(error <= 1e-28))
 
 
-def rows():
+def rows(include_basis=False):
     path = Path(__file__).resolve().parents[1]/"examples/isopower.json"
     for i, pair in enumerate(json.loads(path.read_text())):
         for dispersion in (False, True):
@@ -84,7 +84,7 @@ def rows():
                     [limits["normalized_mean"], limits["second"], limits["third"]], row["moments"]))
                 check = controls[row["s"]]
                 truth = [r["force_N"] for r in check]
-                yield dict(row, pair=i, dispersion=dispersion, setup=setup, result=out,
+                yield dict(row, **({"basis": basis} if include_basis else {}), pair=i, dispersion=dispersion, setup=setup, result=out,
                            controls=check, truth=[1 if v > 0 else -1 for v in truth],
                            covered=bool(covered), force_covered=all(arb(v).contains(t)
                                for v, t in zip(out["force_N"], truth)))
