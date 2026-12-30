@@ -118,8 +118,10 @@ def depth_trap(*, pump, thermal, bath_K, incident_W, peak_W, frequency_Hz, segme
 
 
 def _depth(power_error, /, *, pump, thermal, bath_K, incident_W, peak_W, frequency_Hz, segments,
-           rounds, guard_K, expansion_K):
+           rounds, guard_K, expansion_K, history_pad_K=0.):
     import numpy as np
+    if not _finite(history_pad_K) or history_pad_K < 0:
+        raise ValueError("history allowance must be nonnegative")
     if (not all(_finite(v) for v in (bath_K, incident_W, peak_W, frequency_Hz, guard_K, expansion_K))
             or not 0 <= peak_W <= incident_W-power_error or frequency_Hz < 0 or (peak_W and frequency_Hz == 0)
             or type(rounds) is not int or rounds < 1 or not expansion_K > guard_K > 0
@@ -137,8 +139,9 @@ def _depth(power_error, /, *, pump, thermal, bath_K, incident_W, peak_W, frequen
         lower = _range(thermal, q[0], frequency_Hz, incident_W-power_error, peak_W)
         upper = _range(thermal, q[1], frequency_Hz, incident_W+power_error, peak_W)
         derivative = _range(thermal, q[2], frequency_Hz, incident_W+power_error, peak_W)
-        return dict(low_K=lower[0]+bath_K, high_K=upper[1]+bath_K,
-                    front_peak_K=[lower[2]+bath_K, upper[2]+bath_K], ratio=max(derivative[1]))
+        return dict(low_K=lower[0]+bath_K-history_pad_K, high_K=upper[1]+bath_K+history_pad_K,
+                    front_peak_K=[lower[2]+bath_K-history_pad_K, upper[2]+bath_K+history_pad_K],
+                    ratio=max(derivative[1]))
 
     for step in range(rounds+1):
         if step == rounds:
