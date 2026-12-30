@@ -189,6 +189,8 @@ function parents(leaves,sites,q) {
     const material_field=(q?restrict:sum)('material_field').map(v=>scale(v,1/8));
     return {ijk,center_nm,material_field,moment_nm3:sum('moment_nm3'),
       ...(q?{phase_coefficient_nm3:restrict('phase_coefficient_nm3')}:{}),
+      ...(children[0].principal_nm2?{principal_source:children[0].principal_source,
+        principal_nm2:children[0].principal_nm2.map((_,k)=>children.reduce((v,m)=>v+m.principal_nm2[k],0))}:{}),
       ...(children[0].oscillator_nm2?{oscillator_nm2:children[0].oscillator_nm2.map(
         (_,k)=>children.reduce((v,m)=>v+m.oscillator_nm2[k],0))}:{}),
       absorption_nm2:children.reduce((s,m)=>s+m.absorption_nm2,0),children};
@@ -438,7 +440,7 @@ module.exports=function cubewave({
   check(!targets.size||!spatial_check,'local refinement requires spatial_check off');
   const used=new Set(),rhs=[],leaves=[];
   let max_internal_kd=0;
-  const sites=cells.map(({ijk,n,n_octants,oriented_lorentz:L,fill=1,fill_fraction=1,point})=>{
+  const sites=cells.map(({ijk,n,n_octants,oriented_lorentz:L,principal,fill=1,fill_fraction=1,point})=>{
     check(fill===1&&fill_fraction===1&&point===undefined,"only unshifted full cubes supported");
     check(vector(ijk)&&ijk.every(Number.isSafeInteger)&&!used.has(ijk.join()),"distinct integer ijk required");
     used.add(ijk.join());
@@ -449,12 +451,21 @@ module.exports=function cubewave({
       check(split&&n===undefined&&Array.isArray(n_octants)&&n_octants.length===8,
         "Use either n or eight indices on a refined cube");
     let tensor,modes,bound;
-    if(L!==undefined) {
-      check(n===undefined&&n_octants===undefined,
-        "oriented_lorentz requires exclusive material");
-      modes=require('./materials.cjs').resonances(L,wavelength_nm);
+    if(L!==undefined||principal!==undefined) {
+      check(n===undefined&&n_octants===undefined&&(L===undefined||principal===undefined),
+        "oriented_lorentz or principal requires exclusive material");
+      if(principal!==undefined){
+        const {axes,indices,source,wavelength_nm:valid}=principal??{};
+        check(typeof source==='string'&&source.trim()&&valid===wavelength_nm&&
+          Array.isArray(axes)&&axes.length===3&&axes.every(vector)&&
+          axes.every((a,i)=>axes.every((b,j)=>Math.abs(dot(a,b)-Number(i===j))<=1e-12))&&
+          Array.isArray(indices)&&indices.length===3,
+          "principal requires source, matching wavelength, orthonormal axes and three indices");
+        modes=axes.map((a,j)=>({a,chi:epsilon(indices[j])}));
+      }else modes=require('./materials.cjs').resonances(L,wavelength_nm);
+      const background=principal===undefined?L.epsilon_inf:0;
       tensor=array(3,i=>array(3,j=>modes.reduce((z,{a,chi})=>
-        add(z,scale(chi,a[i]*a[j]/host**2)),[i===j?L.epsilon_inf/host**2-1:0,0])));
+        add(z,scale(chi,a[i]*a[j]/host**2)),[i===j?background/host**2-1:0,0])));
       bound=Math.max(...tensor.map((row,i)=>row.reduce((sum,z,j)=>
         sum+Math.hypot(...(i===j?add(z,one):z)),0)));
     }
@@ -473,7 +484,7 @@ module.exports=function cubewave({
         reverseRhs.push(b)
         rhs.push(add(f,b))
       });
-      leaves.push({ijk,center_nm:local,contrast,child,size,tensor,modes});
+      leaves.push({ijk,center_nm:local,contrast,child,size,tensor,modes,principal});
     }
     return {ijk,center_nm,split};
   });
@@ -494,7 +505,7 @@ module.exports=function cubewave({
   const field_change=Math.sqrt(weightedNorm(fine.field.map((z,i)=>sub(z,coarse.field[i])))/
     Math.max(weightedNorm(fine.field),Number.MIN_VALUE));
   let absorption_nm2=0,extinction_nm2=0,counterExt=0;
-  const resolved=leaves.map(({ijk,center_nm,contrast,child,size,tensor,modes},i)=>{
+  const resolved=leaves.map(({ijk,center_nm,contrast,child,size,tensor,modes,principal},i)=>{
     const volume=(size*d)**3;
     const material_field=fine.field.slice(3*i,3*i+3);
     const induced=tensor?tensor.map(row=>row.reduce((z,x,j)=>
@@ -507,7 +518,7 @@ module.exports=function cubewave({
     if(backward)coefficient.forEach((p,l)=>{counterExt+=4*pi*k*mul(conj(reverseRhs[3*i+l]),p)[1]});
     const moment_nm3=q?coefficient.map(v=>scale(v,form(t*size,direction))):coefficient;
     return {...(child?{octant:child}:{ijk}),center_nm,material_field,moment_nm3,absorption_nm2:loss,
-      ...(pieces?{oscillator_nm2:pieces}:{}),...(q?{phase_coefficient_nm3:coefficient}:{})};
+      ...(principal?{principal_nm2:pieces,principal_source:principal.source}:pieces?{oscillator_nm2:pieces}:{}),...(q?{phase_coefficient_nm3:coefficient}:{})};
   });
   function far(N) {
     let total=0,parallel=0;
