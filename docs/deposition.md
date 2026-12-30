@@ -1333,3 +1333,21 @@ the 10 nm samples remain unchecked here.
 原 12 个厚度和中间 10 个留出全部满足要求时，半径 .005 的额外网格
 仍有 3 项未达信号目标。功率份额均未超限。只对刚性传播模型及离散
 厚度成立，不能把加密前后的通过数当作连续公差证明。
+
+### Resolving thickness fringes / 分离厚度条纹
+
+`return_fringes.prepare` samples the DC and doubled complex correlations
+between transmitted return paths at first-kind Chebyshev roots.
+Remove round-trip carrier phase before interpolation. Restore its
+harmonics with evaluate. Keep the path count and geometry model fixed
+on the interpolation interval.
+
+Run `python benchmarks/escape_fringes.py`. At 8 and 16 roots with eight
+spatial panels the six single-spot responses agree with direct path
+integration within 1e−10 at 102 depths. On a .01 nm grid, radius .001
+gives a minimum mean signal about .70001525 at 500381.30 nm. Radius
+.005 gives .69925782 near that depth. The active left fractions are
+(r,.5,1−r). This sampling test supplies no between-node guarantee.
+
+先去除各次往返的载波相位，再插值慢变相关系数并恢复相位。细网格的
+.001 公差仅余约 .00001525 信号裕量。相邻深度之间尚需误差界。
