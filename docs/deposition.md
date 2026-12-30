@@ -623,3 +623,29 @@ electron per photon.
 低于 25%，而其光功率占比超过 25%。去掉 550 nm 标定后，有
 161.82–165.59 mW 未标定，无法再作相同判断。两条均缺时，总电子率
 下界为零，占比未定。输入监测的统计误差与输出端电子率的模型范围分开。
+
+### Receiver check after design / 设计后的接收端检查
+
+Run `python examples/robust_dichroic.py`. The existing discrete angular
+and spectral challenge retains D500 and D510. As an additional synthetic
+use case take equal uncut incident watts in 532 nm p at 50°, 650 nm s
+at 40° and 800 nm p at 45°. Two equally weighted Gaussian spots share
+1 mW before clipping. Association with rays is unknown. Each layer varies
+by ±1% at the strip ends, with slope capped at 0.01000001 times its
+nominal thickness per mm (slight slack for floating point). No back face.
+Full collection with primary QE 0.8, 0.4 and 0.2.
+
+| Candidate | 532 nm fraction of transmitted watts | Fraction of primary electrons |
+|---|---|---|
+| D500 | 4.37–6.14% | 9.15–12.63% |
+| D510 | 2.74–3.58% | 5.70–7.38% |
+
+Rounded 64-cell results. Both 16 and 64 cells give the same decision
+against an illustrative 8% ceiling. For one allowed linear thickness
+map a separate characteristic matrix and 512-point midpoint integration
+check each spot/ray coefficient. This does not prove interval tightness.
+
+原离散筛选保留两种候选。按上述三条光线的透射功率占比判断，两者
+都低于 8%。按激发光贡献的初级电子占比判断，仅 D510 满足此例上限。
+该结论只覆盖指定离散照明、合成材料、半无限基底和标定条件。
+没有覆盖连续波段、真实批次或探测器饱和。

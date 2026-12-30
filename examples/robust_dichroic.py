@@ -222,3 +222,66 @@ if __name__ == "__main__":
                               (u*left[j]+(1-u)*right[j])*local[1][j] for j in range(2))
         assert abs(reading-point["x"])<1e-12
         assert .20-1e-12 <= reading <= .21+1e-12
+
+
+def receiver_case(center, cells):
+    stack = candidate(center)["stack"]
+    rays = [dict(wavelength_nm=w,angle_deg=a,polarization=p,weight=1)
+            for w,a,p in [(532,50,"p"),(650,40,"s"),(800,45,"p")]]
+    spots = [dict(weight=1,center_x_mm=[x,x],center_y_mm=[0,0],radius_mm=[.3,.0005])
+             for x in [-.7,.7]]
+    detector = dict(source="synthetic primary QE",uniform_over_rays=True,
+                    lines=[dict(wavelength_nm=w,qe=eta) for w,eta in [(532,.8),(650,.4),(800,.2)]])
+    joint = dict(source="synthetic uncut marginals",quantity="T",share_nm=532,
+                 spots=spots,power_W=.001,detector=detector)
+    footprint = dict(source="synthetic strip",shape=[cells,1],x_mm=[-1,1],y_mm=[-.001,.001],
+                     slope_nm_per_mm=[.01000001*r["thickness_nm"] for r in stack["layers"]],
+                     error_nm=[0]*16,spot_marginals=joint)
+    points = [dict(x_mm=x,y_mm=0,relative=.01*x) for x in [-1,1]]
+    return dict(stack,task="tolerance",samples=rays,footprint=footprint,
+                scenarios=[dict(id="strip",points=points)])
+
+
+def integrated_power(center, ray, spot):
+    # A realizable map. Integrate a characteristic-matrix solution of
+    # eight identical pairs at a common linear thickness gradient.
+    from math import sin, cos, pi, radians, erf, exp
+    w = ray["wavelength_nm"]
+    transverse = sin(radians(ray["angle_deg"]))
+    def admittance(n):
+        z = sqrt(n*n-transverse**2)
+        return z if ray["polarization"]=="s" else n*n/z
+    front,back = admittance(1),admittance(1.52)
+    pair = []
+    for n in (2.15,1.45):
+        index = n+(.0001*(550-w) if w<550 else .02*(550-w)/350)
+        phase = pi/2*center/w*sqrt((index**2-transverse**2)/(n*n-.5))
+        pair.append((phase,admittance(index)))
+    def local(x):
+        e,h = 1,back
+        for phase,y in pair[::-1]*8:
+            angle = phase*(1+.01*x)
+            c,s = cos(angle),1j*sin(angle)
+            e,h = c*e+s*h/y,c*h+s*y*e
+        return 4*front*back/abs(front*e+h)**2
+    step = 2/512
+    integral = 0.
+    for tick in range(512):
+        x = -1+(tick+.5)*step
+        integral += exp(-2*((x-spot)/.3)**2)*local(x)
+    return step*sqrt(2/pi)/.3*erf(2*sqrt(2))*integral
+
+
+if __name__=="__main__":
+    for center in (500,510):
+        assert f"D{center}" in challenge["feasible"]
+        cases = [receiver_case(center,n) for n in (16,64)]
+        coarse,fine = [r["result"]["scenarios"][0]["footprint"]["coupling"] for r in solve(cases)]
+        for i,x in enumerate((-.7,.7)):
+            for ray,(a,b) in zip(cases[1]["samples"],fine["coefficients"][i]):
+                assert a<=integrated_power(center,ray,x)<=b
+        for box in (coarse,fine):
+            assert box["spectral_share"]["range"][1]<.08
+            low,high = box["detector"]["spectral_share"]["range"]
+            assert (low>.08 if center==500 else high<.08)
+        print("Strip detector",center,fine["spectral_share"]["range"],[low,high])
