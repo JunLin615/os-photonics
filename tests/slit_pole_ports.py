@@ -122,3 +122,27 @@ assert _basis(7,[15,64],1,disks,1.02) is None
 pilot2 = {key:frame(.2+.4j) for key in ("forward","backward")}
 out = solve(**finite,ramps=ramps,annular_power=strengths(energy),legendre=[pilot2])
 assert out["status"]=="bounded" and out["allocations"]==56
+
+# For fixed observed fields vary the incident extinction weight only.
+prior = solve(**dict(case,counter_radius=.03))
+lo,hi = prior["force"]["conditional_N"]
+for t in range(0,360,15):
+    from cmath import exp
+    shift = .03*exp(1j*radians(t))
+    assert lo<=truth-4*scale*(shift.conjugate()*(a-b)).real<=hi
+monitored = dict(case)
+del monitored["counter"]
+drive = dict(source="analytic drive",forward=frame(.8),reverse=frame(.8j),
+             transfer=1e-6,stationary=True,matched=True,ideal_steps=True,
+             independent_poisson=True)
+out = solve(**monitored,drive=drive)
+assert out["status"]=="bounded" and out["allocations"]==48
+assert abs(complex(*out["drive"]["center"])-1j)<=out["drive"]["radius"]
+assert out["force"]["cost_N"]["beam"]>0
+assert solve(**monitored,drive=dict(drive,forward=frame(0)))["status"]=="unresolved"
+try:
+    solve(**case,drive=drive)
+except ValueError:
+    pass
+else:
+    raise AssertionError("ambiguous drive input")

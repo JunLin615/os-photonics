@@ -2905,3 +2905,28 @@ to 3.034e−22 N. Higher unmeasured modes can still hide a bias.
 加二阶后合成偏差拒绝数由 24/48 增至 48/48，判号仍为 37/48。
 纯三阶扰动时二阶拒绝 0/24，加三阶后拒绝 24/24，判号均为 19/24，
 最大宽度略增。仍无法排除更高未测阶次的影响。
+
+### Incident ratio at the same acquisition / 同次采集的反向光比
+
+Instead of an exact `counter`, give a complex disk with `counter_radius`.
+For raw data, omit both and set `drive` to the arguments of
+`slit_counter.calibrate` except alpha and command. Use matched forward
+and reverse four-step monitor frames measuring the actual ratio in
+the scan phase convention. The visible and annular fields already
+contain this ratio. Its radius r contributes 4r times the upper
+backward S1 magnitude inside the extinction scale. The tail must
+apply to the actual illumination. This bounds the acquired force
+and cannot predict a different drive.
+
+Run `python benchmarks/slit_annular_drive.py` and
+`python -I tests/slit_pole_ports.py`.
+[Registered synthetic drive](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227368523)
+used i(1+0.0003 exp(0.61i)), with a tail from the actual synthetic
+drive. Assuming i covered only 36/48 forces. The 0.0004 prior and
+the monitor covered 48/48 ratios and forces. Signs increased from
+8 to 35 of 48 and maximum width fell from 7.87e−22 to 3.43e−22 N.
+
+同一批可见光场和环带场已含实际反向光，只在消光项额外传播入射比盘。
+可给定外部盘或独立正反向四相监控帧。合成标称值只覆盖 36/48 个力，
+外部盘和监控均覆盖 48/48，判号数由 8 增至 35。算例尾界取实际合成
+驱动，应用时需另行保证尾界有效，不能据此重定向驱动。
