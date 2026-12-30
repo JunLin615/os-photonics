@@ -2868,3 +2868,28 @@ limits and rational projection, without validating the acquisition model.
 检查浮点端点，3840 个端点中 76 个需要向外扩展，最大变化小于 0.98
 计数。96、160 位结果一致，全部覆盖真值，高计数档 64/64 判正。
 旧浮点计算未改动，计数分布及共同漂移假设仍需独立依据。
+
+### Smaller outward corrections / 小步外扩
+
+Use `os_photonics.count_decimal.interval(count, risk="1/2400")` for
+a standard-library alternative. The bounds are rational and ulps
+reports each movement in units of the original float's spacing.
+Use an exact fraction string to avoid rounding the risk allocation.
+A private decimal context rounds the threshold argument up, the mean
+and k/μ down. Decimal natural logarithms use nearest rounding, followed
+by the next decimal neighbor in the required direction. Accept only
+when the lower bound on the cost exceeds the upper threshold and the
+side is correct, or when the lower endpoint is zero. Otherwise double
+the outward step until verified or report arithmetic failure.
+
+Run `python -I tests/count_decimal.py` and
+`python benchmarks/count_decimal.py` for the
+[independent check](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8237328426).
+At 160 bits all 3840 count endpoints and 28 control endpoints verify.
+The same 76 count endpoints move by one original spacing each, at most
+1.87e−9 count. These changes concern the supplied fixtures. Prior count
+inversion paths still use their original floating-point evaluation.
+
+标准库入口以定向十进制运算检查浮点提议，用有理数返回端点。
+同一批 76 个端点各向外移动一个原浮点间距即可，最大不足 1.87e−9
+计数。160 位独立对照另含 28 个控制端点。原有接口保持原算法。
