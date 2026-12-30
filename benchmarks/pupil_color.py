@@ -52,17 +52,18 @@ def simulate(sign):
     return study,t[-1]/(t[-1]+c[-1]),.95*(flux-.04)
 
 
-profiles = []
-for sign in (1,-1):
-    study,share,value = simulate(sign)
-    r1 = solve(**args,spectrometer=study)
-    reversed_axes = [[-q,0,0] for q,_,_ in study["basis_stokes"]]
-    bad = solve(**args,spectrometer=dict(study,basis_stokes=reversed_axes))
-    assert r1["status"]==("below" if sign==1 else "above")
-    profiles.append(r1["spectrum"]["profile"])
-    predicted = r1["spectrum"]["holdout"][0]["share"]
-    print(sign,share,predicted,value,r1["residual_W"],r1["status"],bad["status"])
-    assert predicted[0] <= share <= predicted[1] and predicted[1]-predicted[0]<=.05
-    assert bad["status"]=="holdout_mismatch" and bad["spectrum"]["profile"]==profiles[-1]
-    assert r1["residual_W"][0] <= value <= r1["residual_W"][1]
-assert profiles[0]==profiles[1]
+if __name__ == "__main__":
+    profiles = []
+    for sign in (1,-1):
+        study,share,value = simulate(sign)
+        r1 = solve(**args,spectrometer=study)
+        reversed_axes = [[-q,0,0] for q,_,_ in study["basis_stokes"]]
+        bad = solve(**args,spectrometer=dict(study,basis_stokes=reversed_axes))
+        assert r1["status"]==("below" if sign==1 else "above")
+        profiles.append(r1["spectrum"]["profile"])
+        predicted = r1["spectrum"]["holdout"][0]["share"]
+        print(sign,share,predicted,value,r1["residual_W"],r1["status"],bad["status"])
+        assert predicted[0] <= share <= predicted[1] and predicted[1]-predicted[0]<=.05
+        assert bad["status"]=="holdout_mismatch" and bad["spectrum"]["profile"]==profiles[-1]
+        assert r1["residual_W"][0] <= value <= r1["residual_W"][1]
+    assert profiles[0]==profiles[1]
