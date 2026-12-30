@@ -1783,3 +1783,46 @@ With the false M=0 assumption, only 10/18 nonzero cases raised conflicts.
 每线 10¹² 时，16 格 0/4，128 和 256 格各 4/4 判正且宽度低于 0.1 mW。
 加线增加总计数。误设 M=0 仅发现 10/18 失配，不能由局部检查推出曲率界、
 联合可行性或真实仪器能力。
+
+### Fixed calibration counts / 固定标定总计数
+
+Run `python benchmarks/pupil_channel_budget.py` with mpmath 1.3.0
+and the preceding dependencies for the [registered study](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8229589833).
+Allocate each budget evenly over 2n+5 reference pairs including
+two held lines and the tail. This fixes expected net counts.
+Background and blocked frames cost extra. Keep science at 10¹²
+per frame. With M=1.25 and a=0,−0.5,+0.5, all 45 power intervals
+contain the nominal truth. Counts passing positive sign and width
+below 0.1 mW out of three per cell follow.
+
+| Expected counts / 期望计数 | n=16 | 32 | 64 | 128 | 256 |
+|---|---:|---:|---:|---:|---:|
+| 10¹⁰ | 0 | 0 | 0 | 0 | 0 |
+| 10¹² | 0 | 0 | 0 | 1 | 1 |
+| 10¹³ | 0 | 0 | 0 | 3 | 3 |
+
+At 10¹⁰ the nominal interval widens from 91.16 to 130.24 µW
+between 64 and 256 panels despite a sixteenfold drop in chord
+remainder. With the false M=0 for a=±0.5, local checks detect
+20/30 conflicts. Testing every line against the chord spanning
+the entire band detects 30/30. Both keep all 15 nominal controls.
+
+Now inject −0.002(1−q²)sin²(512πx) on each core state. This is
+passive by the same inequality as above and vanishes on every
+tested line including x=33/512. At zero the error curvature
+magnitude is 0.001(1−q(0)²)(1024π)², above the assumed 1.25.
+Integration by parts at 60 decimal digits and 16-node Gauss
+quadrature per period split at density knots agree within 1e−13
+per state. The contrast shift is −444.354 ppm. All calibration
+data match the control. Six of 15 power intervals miss and give
+a wrong negative sign (both higher budgets with n≥64). The rest
+span zero. Numerical synthetic tests only.
+
+总期望净计数均分给每态 n+1 个端点、各一条留出线和一条尾线。
+暗计数与遮光帧另计。科学帧固定 10¹²。满足曲率假设时 45 组都
+覆盖真值，表中是每三组过正号和宽度的数量。最低档从 64 加至 256
+格，插值余项降至 1/16，名义区间却从 91.16 增至 130.24 µW。
+误设零曲率，局部验出 20/30，全域弦验出 30/30，两法均保留
+15 项名义对照。另设周期偏差，在所有标定和留出线恰为零，却违反
+1.25 的曲率上界。两种积分核对偏移 −444.354 ppm，较高两档
+n≥64 时共 6/15 反号，其余跨零。合成反例，未证仪器曲率或曝光可行性。
