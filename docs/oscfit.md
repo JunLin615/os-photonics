@@ -174,3 +174,27 @@ retardance, depolarization or spectral blur is included.
 区分两种轴镜像。45° 留出预测分别约 15.159–15.347 µW 与
 2.963–3.151 µW。仅前者与给定读数相容。即使两次留出功率
 分别与校准区间有交集，也可能需要互斥的偏移角。
+
+### Elliptical polarization and finite spectra / 椭圆偏振与多谱线
+
+A reading may specify a known ideal retarder before the analyzer:
+`"retarder":{"axis_deg":0,"relative_phase_rad":1.5707963267948966}`.
+The first axis is (cos β,sin β) in the reflected power basis.
+The perpendicular (−sin β,cos β) receives exp(+iδ). Signed phase
+and the actual wavelength dependence must be supplied. No plate loss
+or extra reflections are included.
+
+For an incoherent mixture, move wavelength_nm, incidence_deg,
+incident_W, jones and any retarder into 1–32 components per reading.
+Each incident_W is an absolute modal power. Sum reflected I,Q,U in
+watts after the component's retarder and before comparing a single
+analyzer reading. The same analyzer and registration apply to all
+components. This assumes common transverse axes, coplanar rays and
+no intercomponent interference.
+
+以空气至 1.5 玻璃的单界面为例。法向入射 1 mW，反射 40 µW。
+两种相反圆偏振通过固定线检偏器均为 18.2 µW。加入上述相位片，
+45° 检偏得到 0.4 或 36 µW，±2° 零点误差时暗读数上界
+为 0.4 + 35.6 sin²(2°) µW。若两条谱线各占一半功率且旋向
+相反，每条线均给定理想 π/2 延迟，总读数又为 18.2 µW。
+安装回放使用这些解析值核对相位和非相干求和。
