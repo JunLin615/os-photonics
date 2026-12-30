@@ -295,3 +295,17 @@ within 1.20e−13. This isolates receiver integration only.
 按旋转矩形顶点横坐标分段，用竖弦直接积分矢量场，允许非等间距
 直积角谱。500 µm 玻璃、同一有限角谱下逐色逐窗均符合 1e−8 核对要求。
 两种方法共用入射场与膜系计算，不能消除原三网格未决。
+
+Run `python benchmarks/escape_rect_gauss.py` for the
+[nonuniform angle comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8238056214).
+Keep 192 transverse midpoint nodes at 500 µm glass. Compare 96, 128,
+160 panels of 16 Gauss nodes along u using chords with the 1664-node
+midpoint FFT. Renormalize each input using its own angular weights.
+All six windows remain unresolved. The largest pairwise differences
+per window span 2.55e−5 to 3.02e−5. The 160-panel 160×32 µm window
+has signal 0.70527 at zero rotation and 0.66679 at 15 degrees.
+Those samples alone do not classify the design.
+
+入射面方向另用三档非均匀高斯节点与竖弦积分，横向仍为 192 个
+中点。与 1664 个中点的 FFT 一起比较，六窗最大差均过大。即使
+最细样本在旋转前后跨越信号阈值，也保留未决。
