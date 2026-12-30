@@ -2,7 +2,9 @@
 import json
 import sys
 from cmath import exp
-from math import pi
+from math import pi,ulp,sqrt,nextafter,inf
+from itertools import product
+from . import solve as batch
 from .complex_gain import _real
 from .slit_counter import calibrate,cycle
 from .slit_common import _bound
@@ -129,9 +131,45 @@ def _annular(scan,report,directions,radius,error,mode,*,forward,backward,annuli_
     return planes,disks
 
 
+def _children(study):
+    """Cover radius halves and index quadrants. Return local-to-parent maps."""
+    radius,span = study["radius_nm"],study["radius_error_nm"]
+    n,width = complex(*study["n"]),study["index_radius"]
+    requests = []
+    for i,j,k in product(*[(-1,1) if r else (0,) for r in (span,width,width)]):
+        r = radius+i*span/2
+        m = n+complex(j,k)*width/2
+        # Cover center rounding and include the corners of each index square.
+        h = nextafter(span/2+2*ulp(r),inf) if span else 0.
+        w = nextafter(width/sqrt(2)+4*(ulp(m.real)+ulp(m.imag)),inf) if width else 0.
+        if r<=h or m.imag<w or m.real<=w:
+            return None
+        requests.append(dict(task="mie",radius_nm=r,n=[m.real,m.imag],
+                             wavelength_nm=study["wavelength_nm"],max_order=study["max_order"],
+                             counter=dict(amplitude=[0,1]),force_irradiance_W_m2=1,
+                             coefficient_range=dict(radius_error_nm=h,index_radius=w)))
+    return requests
+
+
+def _local(study,case,plane):
+    b,p,u,v = plane
+    q = complex(u,v)
+    span,width = study["radius_error_nm"],study["index_radius"]
+    sub = case["coefficient_range"]
+    if span:
+        b -= p*(case["radius_nm"]-study["radius_nm"])/span
+        p *= sub["radius_error_nm"]/span
+    if width:
+        b -= (q*(complex(*case["n"])-complex(*study["n"]))).real/width
+        q *= sub["index_radius"]/width
+    return b,p,q
+
+
 def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None,annular_radius=None,
-            annular_gain="transfer"):
+            annular_gain="transfer",refine=False):
     """One fixed specimen and gain across all scans. No force or pole data."""
+    if type(refine) is not bool:
+        raise ValueError("require boolean refine")
     if not isinstance(scans,list) or not scans or type(phases) is not int or phases<4:
         raise ValueError("require nonempty pixel scans and at least four phases")
     if (annuli is None)!=(annular_radius is None) or (annuli is not None and
@@ -177,6 +215,32 @@ def compare(*,family,scans,alpha,matched,error,gain_radius,phases=32,annuli=None
         scores.update(annular=_bound(ring,phases),detectors=_bound(one+two+ring,phases),
                       all=_bound(one+two+ring+[(b,p,complex(u,v))],phases))
     excluded = any(r["status"]=="excluded" for r in scores.values())
+    if refine:
+        requests = _children(study)
+        if requests is None:
+            base["refinement"] = dict(status="unresolved",reason="child disk outside passive domain")
+        else:
+            regions = []
+            for case,item in zip(requests,batch(requests)):
+                sub = item["result"]["standing"]["coefficient_range"]
+                details = dict(radius_nm=case["radius_nm"],n=case["n"],**case["coefficient_range"])
+                if sub["status"]!="bounded":
+                    regions.append(dict(details,status="unresolved",reason="coefficient_range"))
+                    continue
+                planes = [r for j in (0,1) for s in rows
+                          for r in _planes(s,sub,j,directions,gain_radius,error)]
+                if annuli is not None:
+                    for scan,entry in zip(rows,annuli):
+                        extra,_ = _annular(scan,sub,directions,annular_radius,error,annular_gain,**entry)
+                        planes.extend(extra)
+                detectors = _bound(planes,phases)
+                joint = _bound(planes+[_local(study,case,plane)],phases)
+                separated = any(s["status"]=="excluded" for s in (detectors,joint))
+                regions.append(dict(details,status="excluded" if separated else "unresolved",
+                                    detectors=detectors,all=joint))
+            complete = len(regions)==len(requests) and all(s["status"]=="excluded" for s in regions)
+            excluded |= complete
+            base["refinement"] = dict(status="excluded" if complete else "unresolved",regions=regions)
     return dict(base,status="excluded" if excluded else "unresolved",scores=scores)
 
 
