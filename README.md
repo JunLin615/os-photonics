@@ -359,6 +359,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+[Vector shell in Python](docs/vector_shell.md) · Angular material variations and coupled spherical modes / 球壳角向非均匀性与球模耦合
+
 - [subcylinder](docs/subcylinder.md) · Cylinder above a substrate / 基底上方圆柱多极解
 - [striplimit](docs/striplimit.md) · Finite-width TM field derivative / 有限宽度 TM 场导数
 - [subfocus](docs/subfocus.md) · Coherent focus above a substrate / 基底上方相干线聚焦

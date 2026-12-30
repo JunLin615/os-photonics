@@ -1,0 +1,182 @@
+"""Vector spherical harmonics for weakly inhomogeneous dielectric shells.
+
+Optional NumPy and SciPy >=1.15. Vacuum, exp(-i omega t), no permeability
+contrast. Lengths in nm. The inner sphere occupies half the outer radius.
+"""
+from math import pi
+
+import numpy as np
+from numpy.polynomial.legendre import leggauss, legvander, legint, legval
+from scipy.special import sph_harm_y, spherical_jn, spherical_yn
+
+
+def _angular(order, polar, azimuth):
+    mu, w = leggauss(polar)
+    phi = 2*pi*np.arange(azimuth)/azimuth
+    u, a = (v.ravel() for v in np.meshgrid(mu, phi, indexing="ij"))
+    weights = np.repeat(w, azimuth)*2*pi/azimuth
+    s = np.sqrt(1-u*u)
+    rays = np.column_stack([s*np.cos(a), s*np.sin(a), u])
+    l, m = np.array([(n, j) for n in range(1, order+1) for j in range(-n, n+1)]).T
+    y, grad = sph_harm_y(l[:, None], m[:, None], np.arccos(u), a, diff_n=1)
+    root = np.sqrt(l*(l+1))
+    theta, phi = grad[..., 0]/root[:, None], grad[..., 1]/(root[:, None]*s)
+    # Tangential basis U = angular gradient / sqrt(l(l+1)), V = r cross U.
+    tangent = np.block([[theta, phi], [-phi, theta]])
+    return rays, weights, l, m, root, y, tangent, a
+
+
+def _regular(l, t, n):
+    z = n*t
+    j = spherical_jn(l, z)
+    return t*j, j+z*spherical_jn(l, z, True)
+
+
+def _propagator(degree, t, Q, end, inner, outer, n):
+    """Map stage sources and outgoing-boundary data to stages and endpoints."""
+    # Unknowns are initial state and all Gauss-stage derivatives, not
+    # coefficients of growing and decaying solutions at the outer radius.
+    size = len(t)
+    eye = np.eye(4)
+    sample = np.kron(np.column_stack([np.ones(size), Q]), eye)
+    start = np.zeros((4, 4*(size+1)))
+    start[:, :4] = eye
+    stop = np.kron(np.r_[1., end], eye)
+    A = np.zeros((size, 4, 4), complex)
+    ratio = degree*(degree+1)/t**2
+    eps = n*n
+    # State is t times (E_U,E_V,H_U,H_V), H in vacuum impedance units.
+    A[:, 0, 3] = 1j*(1-ratio/eps)
+    A[:, 1, 2] = -1j
+    A[:, 2, 1] = 1j*(ratio-eps)
+    A[:, 3, 0] = 1j*eps
+    matrix = -(A@sample.reshape(size, 4, -1)).reshape(4*size, -1)
+    matrix[:, 4:] += np.eye(4*size)
+    f, df = _regular(degree, inner, n)
+    j, dj = _regular(degree, outer, 1.)
+    y = spherical_yn(degree, outer)
+    h = j+1j*outer*y
+    dh = dj+1j*(y+outer*spherical_yn(degree, outer, True))
+
+    def boundary(log_derivative, perm):
+        return np.array([[1, 0, 0, 1j*log_derivative/perm],
+                         [0, -1j*log_derivative, 1, 0]])
+
+    out = boundary(dh/h, 1.)
+    matrix = np.vstack([matrix, boundary(df/f, eps)@start, out@stop])
+    evaluate = np.vstack([sample, start, stop])
+    return evaluate@np.linalg.inv(matrix), out, (-1j)**(degree+1)/h
+
+
+def solve(*, wavelength_nm, radius_nm, core, shell_index, counter, spin,
+          irradiance_W_m2, order, radial, polar, azimuth, tolerance=1e-12,
+          max_iterations=30):
+    """Solve a scalar-index shell under a common circular Jones pair.
+
+    shell_index receives (radial, polar*azimuth, 3) coordinates divided by
+    radius and must return one complex index per point. The returned complex
+    far field in nm is in the local theta,phi basis at polar Gauss nodes and
+    equidistant azimuths from zero. Inspect refinement separately.
+    """
+    if (not all(np.isfinite(v) for v in (wavelength_nm, radius_nm, core, counter,
+                                        irradiance_W_m2, tolerance))
+            or min(wavelength_nm, radius_nm, irradiance_W_m2, tolerance) <= 0
+            or core.real <= 0 or core.imag < 0 or spin not in (-1, 1)
+            or not all(type(v) is int for v in (order, radial, polar, azimuth, max_iterations))
+            or not (1 <= order <= 24 and radial >= 2 and polar > order
+                    and azimuth > 2*order and max_iterations >= 1)):
+        raise ValueError("expected passive core, circular drive and resolved angular grid")
+    k = 2*pi/wavelength_nm
+    outer = k*radius_nm
+    inner = outer/2
+    rays, w, l, m, root, Y, T, phi = _angular(order, polar, azimuth)
+    u = rays[:, 2]
+    w2 = np.tile(w, 2)
+    z, b = leggauss(radial)
+    t = inner*(3+z)/2
+    # Integrate cardinal polynomials through each Gauss node.
+    V = legvander(z, radial-1)
+    primitive = legint(np.linalg.inv(V), lbnd=-1)
+    Q = legval(z, primitive).T*inner/2
+    end = b*inner/2
+    n = np.asarray(shell_index(t[:, None, None]*rays/outer), complex)
+    if (n.shape != (radial, len(w)) or not np.isfinite(n).all()
+            or np.any(n.real <= 0) or np.any(n.imag < 0)):
+        raise ValueError("expected one passive positive index per shell node")
+    eps = n*n
+    contrast = np.tile(eps-core**2, (1, 2))
+    inverse = 1/eps-1/core**2
+    project_t = (T.conj()*w2).T
+    project_r = (Y.conj()*w).T
+
+    def incident(sign):
+        e = outer*np.exp(1j*(sign*outer*u+spin*phi))/np.sqrt(2)
+        tang = np.r_[e*u, e*1j*spin]@project_t
+        return np.column_stack(np.split(tang, 2)+np.split(-1j*spin*sign*tang, 2))
+
+    plus, minus = incident(1), counter*incident(-1)
+    drive = plus+minus
+    rhs = np.zeros((len(l), 4*(radial+1)), complex)
+    maps = []
+    far = np.empty(len(l), complex)
+    for degree in range(1, order+1):
+        idx = slice(degree**2-1, (degree+1)**2-1)
+        matrix, boundary, factor = _propagator(degree, t, Q, end, inner, outer, core)
+        maps.append((idx, matrix))
+        far[idx] = factor/k
+        rhs[idx, -2:] = drive[idx]@boundary.T
+
+    def propagate():
+        out = np.empty((len(l), 4*(radial+2)), complex)
+        for idx, matrix in maps:
+            out[idx] = rhs[idx]@matrix.T
+        return out.reshape(len(l), radial+2, 4).transpose(1, 2, 0)
+
+    state = propagate()
+    for iteration in range(1, max_iterations+1):
+        eu, ev, hu, hv = state[:radial].transpose(1, 0, 2)
+        change = (np.column_stack([eu, ev])@T*contrast)@project_t
+        du, dv = np.split(change, 2, axis=1)
+        dr = (((hv*root)@Y*inverse)@project_r)*root/t[:, None]**2
+        source = np.stack([-1j*dr, np.zeros_like(dr), -1j*dv, 1j*du], axis=-1)
+        rhs[:, :4*radial] = source.transpose(1, 0, 2).reshape(len(l), -1)
+        updated = propagate()
+        diff = np.linalg.norm(updated-state)/np.linalg.norm(updated)
+        state = updated
+        if diff <= tolerance:
+            break
+    else:
+        raise ArithmeticError("shell iteration did not converge")
+
+    eu, ev, _, hv = state[:radial].transpose(1, 0, 2)
+    et = np.column_stack([eu, ev])@T
+    er = -1j*((hv*root)@Y)/(t[:, None]*eps)
+    shell_heat = end@(np.tile(eps.imag, (1, 2))*abs(et)**2@w2+eps.imag*abs(er)**2@w)
+    # Integrate core loss independently using regular Riccati-Bessel waves.
+    tc = inner*(1+z[:, None])/2
+    f, df = _regular(l, tc, core)
+    factor = _regular(l, inner, core)[0]
+    e, h = state[-2, [1, 3]]/factor
+    density = abs(f*e)**2+(abs(df*h)**2+abs(root*f*h/tc)**2)/abs(core)**4
+    core_heat = (core**2).imag*(end@density.sum(axis=1))
+    scattered = state[-1].T-drive
+
+    def cross(a, b):
+        return np.sum(a[:, 0]*b[:, 3].conj()-a[:, 1]*b[:, 2].conj()).real
+
+    scale = irradiance_W_m2*1e-18
+    ext = -scale/k**2*np.array([cross(a, scattered)+cross(scattered, a) for a in (plus, minus)])
+    # Outgoing H_V tends to E_U. Both V components use t h_l^(1)(t).
+    a, b = scattered[:, 3]*far, scattered[:, 1]*far
+    F = np.column_stack(np.split(np.r_[a, b]@T, 2))
+    first = scale*((w*u)@np.sum(abs(F)**2, axis=1))
+    orders = np.arange(-order, order+1)
+    power = scale*np.bincount(m+order, weights=abs(a)**2+abs(b)**2, minlength=len(orders))
+    values = np.array([(ext[0]-ext[1]-first)/299792458,
+                       (spin*ext.sum()-orders@power)/(299792458*k*1e9),
+                       ext.sum()-power.sum(), scale*(core_heat+shell_heat)/k**2])
+    if not np.isfinite(values).all() or not np.isfinite(F).all():
+        raise ArithmeticError("nonfinite shell solution")
+    return dict(axial_N=values[0], torque_Nm=values[1], net_W=values[2], heat_W=values[3],
+                m=orders, power_W=power, far_nm=F.reshape(polar, azimuth, 2),
+                iterations=iteration, relative_change=diff)
