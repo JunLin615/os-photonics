@@ -31,5 +31,26 @@ def check():
         raise AssertionError("bare thermal tail applied to coating")
 
 
+def buried():
+    spec = dict(support_argument=0., support_resistance=.5, lateral_per_m2=0.,
+                omega=0., thickness_m=.1, conductivity_W_mK=2., capacity_J_m3K=1.,
+                contact_m2K_W=.25, slices=3)
+    contact = cap_response(**spec, source_depth_m=.1)
+    np.testing.assert_allclose(list(contact["slices_m2K_W"]), .75)
+    for depth in (-1., .11):
+        try:
+            cap_response(**spec, source_depth_m=depth)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid source depth")
+    # A deep internal source in an optically thick thermal mode stays finite.
+    with np.errstate(over="raise", invalid="raise"):
+        deep = cap_response(**dict(spec, support_argument=1e6, lateral_per_m2=1e12),
+                            source_depth_m=.05)
+        np.testing.assert_allclose(list(deep["slices_m2K_W"]), [0., 1.5e-11, 0.], atol=1e-22)
+
+
 if __name__ == "__main__":
     check()
+    buried()

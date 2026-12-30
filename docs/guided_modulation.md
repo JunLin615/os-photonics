@@ -1183,3 +1183,40 @@ proof nor an experimental validation follows from them.
 上方命令核对独立积分与双层光学差分。以 32 层为参考，64 层与横向加密均
 通过 0.5% 加 1e−9 的预算。上表为各档在 1% 加 1e−9 预算下的通过次数。
 仅为合成加密对照。
+
+### Buried absorption sheet / 膜内面热源
+
+Set `source_depth_m` in `thermal_cap` to the prescribed sheet depth
+from the exposed face. Zero retains the original surface load. At
+full thickness the source lies on the coating side of the contact.
+The exposed face is insulated above an internal source. Thermal inputs
+remain total absorbed watts over the pump rectangle. Pressure is
+independent. Multiple sheets can be superposed at the temperature and
+support-path level with mechanical force included only once.
+
+With s=1−source_depth_m/d, define L(t)=Z cosh(bt)+d sinh(bt)/(Kb)
+and R(t)=cosh(b(1−t)). For an inward unit heat flux jump the thermal
+profile is L(min(t,s)) R(max(t,s))/(D cosh b) in the notation above.
+The transmitted flux is R(s)/(D cosh b). Split a slice at s before
+integrating and scale out the increasing exponentials on both sides.
+
+[Trial](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8225399364).
+Run `python -I tests/guided_cap.py` and `python examples/guided_buried.py`.
+A separate transfer matrix with a flux discontinuity and numerical
+depth quadrature checks seven slices, including the crossing slice,
+at three lateral orders and seven frequencies including DC. The
+37%-depth synthetic sheet with 16 optical slices, 16² probe samples
+and 256 lateral orders agrees with 32 slices, 24² samples and 384
+orders in 6/6 cases per side at 1% plus 1e−9. Moving all heat to the
+exposed face passes 0/6 per side. The prescribed sheet does not infer
+absorption depth from an external measurement.
+
+在热覆盖层参数中用 `source_depth_m` 指定距外露面的吸收深度。零为外表面，
+等于膜厚时位于接触热阻的膜侧。内部面热源上方外表面绝热。仍按泵浦矩形
+输入吸收总功率，机械力另给。多面热源在线性温度和支承光程层面相加，
+机械力只计一次。上式以热源处的热流跃变连接两侧齐次解，跨热源的分层
+须分段积分。
+
+按上述命令运行，独立传递矩阵和深度积分核对三种横向谐波、含直流的七个
+频率及七个厚度区间。热源位于膜厚 37% 的合成算例，双侧加密均为 6/6，
+相同总功率改放外表面时各为 0/6。未从外部观测反推吸收深度。
