@@ -53,3 +53,42 @@ The dark point limit does not hold throughout a finite particle.
 积分叠加所有入射方向的矢量场后一次求解。向前收集功率包含入射和
 散射的相干项。径向偏振具有轴向焦场，方位偏振的轴心场相消。应分别
 加密角谱、体素和散射积分，不能用线性残差代替焦场采样检查。
+
+## Coherent collection / 相干模式接收
+
+```python
+from os_photonics import solve
+q = solve({"task":"examples"})["voxfocus"]
+for charge in (0,1):
+    r = solve(dict(q,basis="radial",charge=charge,matched=True))["result"]
+    print(r["reflected_W"],r["matched"]["reverse"])
+```
+
+The forward mode is the normalized incident angular amplitude A(u).
+The reverse mode is its time reverse, with field conj(A(u)) at −u.
+Amplitudes refer to the input phase and origin of the angular spectrum.
+Multiply squared magnitude by power_W for watts. The incident beam adds
+one in the forward mode. Use scattered_amplitude to inspect weak fields.
+The free-space projection assumes an ideal matched receiver without loading.
+
+For each electric moment pⱼ use the incident focal field Eⱼ evaluated
+at its center. Projection of the far field gives i k²/λ times the sum
+of conj(Eⱼ)·pⱼ for forward scattering and Eⱼ·pⱼ for reverse reception.
+The missing conjugation in the latter follows from reversing the receive
+basis. Report the forward extinction identity as a consistency check.
+The incident field quadrature enters both observables.
+
+At 1 mW radial illumination a single synthetic 30 nm cell returns
+0.8144 nW across the rear hemisphere but only 0.1528 nW in this mode.
+At charge one the centered electric field is circular, so E·E vanishes
+for the isotropic point model. Rear scattering still exceeds 0.8 nW.
+The cancellation is specific to this input and geometry.
+
+For a centered equal-volume [Mie sphere](miefocus.md), n=1.5+0.02i
+and λ=532 nm, the complex radial reverse amplitude differs by about
+0.64% at 30 nm pitch and 0.025% at 6 nm. This checks the electric
+dipole limit. It does not establish accuracy at larger sizes.
+
+反向匹配模式取入射角谱的时间反演，单点圆偏振偶极子可以有明显后向
+散射却不耦入该模式。半球功率不能代替相干单模读数。等体积球对照
+检查小粒子极限，未模拟接收器对散射体的反作用。
