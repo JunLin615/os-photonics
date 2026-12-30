@@ -48,3 +48,27 @@ def project(*, sites_nm, volumes_nm3, samples, points_nm, weights_nm3, values,
     return dict(effective=projected, powers=powers, target=desired, achieved=achieved,
                 condition=float(singular[0]/singular[-1]),
                 rms_change=float(np.linalg.norm(y)/np.sqrt(w.sum())))
+
+
+def passive_sites(*, sites_nm, volumes_nm3, sampled_index, points_nm, weights_nm3,
+                  index, host_index, degree, center_nm, radius_nm):
+    """Project permittivity contrast and take the passive square root.
+
+    Returns numerical site indices. No constraint on the fitted real-index
+    range is imposed. Extrapolation is relative to supplied quadrature data.
+    """
+    n, g = np.asarray(index, complex), np.asarray(sampled_index, complex)
+    if (np.ndim(host_index) or not np.isfinite(host_index)
+            or host_index.real <= 0 or host_index.imag < 0
+            or any(not np.all((v.real > 0) & (v.imag >= 0)) for v in (n, g))):
+        raise ValueError("expected passive positive-index materials")
+    ref = complex(host_index)**2
+    fit = project(sites_nm=sites_nm, volumes_nm3=volumes_nm3, samples=g*g-ref,
+                  points_nm=points_nm, weights_nm3=weights_nm3, values=n*n-ref,
+                  degree=degree, center_nm=center_nm, radius_nm=radius_nm)
+    result = np.sqrt(ref+fit["effective"])
+    if not np.all((result.real > 0) & (result.imag >= 0) & np.isfinite(result)):
+        raise ArithmeticError("projected indices outside passive positive branch")
+    outside = np.maximum(0., np.maximum(n.real.min()-result.real, result.real-n.real.max()))
+    return dict(indices=result, real_extrapolation=outside,
+                condition=fit["condition"], rms_epsilon_change=fit["rms_change"])
