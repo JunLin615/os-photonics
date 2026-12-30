@@ -284,3 +284,62 @@ const exactLink=circuit(spliceTable);
 near(exactLink.link_uncertainty.feedback_factor,0);
 near(exactLink.link_uncertainty.entry_bounds[1][0],.01);
 check(!exactLink.link_uncertainty.passivity_bound_met&&exactLink.passive);
+
+// The independently summed circulating field is 0.6i/(1-0.8z).
+// Check held-out internal and returning powers, including reverse drive.
+function contains(interval,x) {
+  check(interval[0]<=x+1e-11&&x<=interval[1]+1e-11);
+}
+for (const f of [300,300.017,299.971]) {
+  const [x,y]=delayed(f);
+  const build=.36/((1-.8*x)**2+(.8*y)**2);
+  for (const direction of [0,1]) {
+    const incident=direction?[z,o]:[o,z];
+    const q=circuit({...spectral(.05,f),incident});
+    const ranges=q.link_uncertainty.power_ranges;
+    contains(ranges.internal[1-direction].outgoing_W_m,build);
+    contains(ranges.internal[direction].incident_W_m,.64*build);
+    contains(ranges.link_losses_W_m[0],.36*build);
+    check(ranges.internal[direction].outgoing_W_m[1]<1e-20);
+  }
+}
+const coarsePower=nominal.link_uncertainty.power_ranges.internal[1].outgoing_W_m;
+const finePower=fine.link_uncertainty.power_ranges.internal[1].outgoing_W_m;
+check(nominal.internal[1].outgoing_W_m<2.5&&coarsePower[0]<2.5&&coarsePower[1]>2.5);
+check(finePower[0]>2.5&&finePower[1]-finePower[0]<.04);
+contains(finePower,25/9);
+check(!hidden.link_uncertainty.power_ranges);
+compare(exactLink.link_uncertainty.power_ranges.internal[1].incident_W_m,[.98**2,1]);
+compare(exactLink.link_uncertainty.power_ranges.link_losses_W_m[0],[0,1-.98**2]);
+
+// Two uncorrelated counterpropagating drives with bounded powers.
+// Swapping channel order or confusing incoming and outgoing fails.
+const ensembleRing=circuit({...spectral(.01),incident_coherence:{
+  ...evidence(0,0),channels:['L','R'],wavelength_nm:nm(300),
+  C_W_m:[[[.75,0],z],[z,[.25,0]]],absolute_error_W_m:[[.01,0],[0,.02]]}});
+const arms=ensembleRing.link_uncertainty.power_ranges;
+check(arms.mode==='ensemble');
+for (const P of [.74,.76]) for (const Q of [.23,.27]) {
+  contains(arms.internal[1].outgoing_W_m,P*25/9);
+  contains(arms.internal[0].outgoing_W_m,Q*25/9);
+  contains(arms.internal[1].incident_W_m,Q*16/9);
+  contains(arms.link_losses_W_m[0],P+Q);
+}
+
+// Two different link radii in a reflective cascade. Evaluate an
+// independent point on each calibration disk simultaneously.
+const pair=joined.links.map(({channels,source,through},i)=>({channels,source,through_table:{
+  kind:'synthetic',curvature_per_THz2:0,bound_source:'constant',
+  samples:[950,1050].map(w=>({wavelength_nm:w,through:through.map(v=>v*.92),
+    absolute_error:i ? .045 : .012}))}}));
+const requestPair={...input,components:sections,incident};
+const ranges=circuit({...requestPair,links:pair}).link_uncertainty.power_ranges;
+const shifted=circuit({...requestPair,links:pair.map(({channels,source,through_table},i)=>{
+  const {through:[x,y],absolute_error:e}=through_table.samples[0];
+  return {channels,source,through:i?[x,y-e]:[x+e,y]};
+})});
+shifted.internal.forEach((v,i)=>{
+  contains(ranges.internal[i].incident_W_m,v.incident_W_m);
+  contains(ranges.internal[i].outgoing_W_m,v.outgoing_W_m);
+});
+shifted.link_losses_W_m.forEach((x,i)=>contains(ranges.link_losses_W_m[i],x));
