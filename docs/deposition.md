@@ -297,6 +297,30 @@ is at most 80.514 mW. At 290–300 mW it is at least 86.271 mW.
 incompatible. Inspect status before using a range. An unresolved
 transport optimization gives no conclusion.
 
+### Pickup leakage can undo that distinction
+
+For exactly two spots, each response may be a hard [low,high] interval.
+Optional background_response gives a second such pair of entries, one
+per spot, common to the remaining wavelengths. The four coefficients
+vary independently within their ranges. Use a conservative outer box
+if the calibration is correlated. All fractions refer to equivalent
+monitored power with the same scaling as the beam.
+
+Let p₀,p₁ be the two spot fractions and Q the monitored line fraction.
+The grouped incident fractions for monitored and other wavelengths,
+by spot, are t, p₀−t, Q−t and p₁−Q+t. Their dot product with the four
+responses is linear in t. Intersect bounds from the lowest and highest
+possible readings before optimizing transport. A numerical pad of 1e−13
+in incident fraction is used for those two inequalities.
+
+For 290–300 mW and response [[0.89,0.91],[0.09,0.11]], set
+background_response to [[0,0.005],[0,0.005]]. At least 31.25% of
+incident power must then be 600 nm on the first spot and the selected
+layer exceeds 86.11 mW. Raising both background ceilings to 0.4
+permits both original assignments. At nominal responses 0.9 and 0.1,
+one gives 300 mW with a common background response of 0.4 and the other
+with zero. These are different admissible calibrations for one observation.
+
 ### Surface loads / 表面节点载荷
 
 With both packages installed (Physics
