@@ -16,7 +16,7 @@ module.exports=function growth(q){
   const budget=stages.map(s=>{
     let samples=0,transitions=0
     for(const frame of s.frames)if(frame.observations.some(o=>o.split==="fit"&&o.window_s!==undefined))
-      transitions+=(s.max_tick+1)**2*frame.observations.length
+      transitions+=(s.max_tick+1)*(frame===s.frames[0]?1:s.max_tick+1)*(frame.observations.length+(s.rate_model==="tickwise"?s.max_tick:0))
     for(const frame of s.frames) for(const o of frame.observations){
       identify(o);samples+=o.samples.length
     }
@@ -24,7 +24,7 @@ module.exports=function growth(q){
   })
   function request(i,stack){
     const {layer,rate_nm_s,frames,max_tick,quantum_nm}=stages[i]
-    return {source,kind,instrument,specimen,base:stack,delta_chi2,layer,rate_nm_s,frames,max_tick,quantum_nm}
+    return {source,kind,instrument,specimen,base:stack,delta_chi2,layer,rate_nm_s,rate_model:stages[i].rate_model,frames,max_tick,quantum_nm}
   }
   let remaining=1e6
   function spend(n){

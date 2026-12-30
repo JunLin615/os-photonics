@@ -70,3 +70,32 @@ gated.path.forEach((row,l)=>{
 for(const frame of monitor.frames)delete frame.observations[0].window_s
 const wrong=solve({...monitor,max_tick:300,quantum_nm:.25})
 check(wrong.path.at(-1).thickness_nm===49.25&&wrong.holdout_chi2>1900)
+
+const variable={"task":"deposition","source":"synthetic monitor","kind":"synthetic","instrument":"ideal","specimen":"air witness","base":{"substrate_n":1,"layers":[]},"layer":{"n":2},"quantum_nm":1,"max_tick":75,"rate_nm_s":[0.5,1.5],"delta_chi2":1,"frames":[{"time_s":60,"observations":[{"id":"1","split":"fit","quantity":"R","value":0.16189742623011072,"sigma":0.0005,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}],"window_s":[0,60]},{"id":"end","split":"holdout","quantity":"R","value":0.33721549620917757,"sigma":0.001,"samples":[{"angle_deg":0,"wavelength_nm":600,"polarization":"s","weight":1}]}]}],"rate_model":"tickwise"}
+for(const h of [1,.5,.25]) {
+  const data={...variable,quantum_nm:h,max_tick:75/h}
+  const result=solve(data),row=result.path[0],times=row.profile.seconds_per_tick
+  check(Math.abs(times.reduce((x,y)=>x+y,0)-60)<1e-10)
+  check(times.every(t=>h/t>=.5-1e-10&&h/t<=1.5+1e-10))
+  const R=i=>1-16/(16+9*Math.sin(Math.PI*i*h/150)**2)
+  const value=times.reduce((y,t,i)=>y+t*(R(i)+R(i+1))/120,0)
+  check(Math.abs(value-variable.frames[0].observations[0].value)<1e-11)
+  eq(row.possible_ticks_nm,[[47,h===1?73:73.5]])
+  check(result.holdout_chi2>3000&&row.readings[1].supported.closest_abs_z<1e-9)
+  eq(solve({...data,rate_model:"constant"}).path[0].possible_ticks_nm,[[60,60]])
+}
+// Six crossed ticks, exactly three at the slowest rate for an extremum.
+// Count every vertex independently, including nonmonotone fringe powers.
+const obs=variable.frames[0].observations[0]
+const small={...variable,max_tick:6,quantum_nm:30,rate_nm_s:[15,30],delta_chi2:0,
+  frames:[{time_s:9,observations:[{...obs,window_s:[0,9],value:.2}]}]}
+const conditioned=solve.terminal(small,6)
+const vertex=[]
+for(let mask=0;mask<64;mask++){
+  const t=Array.from({length:6},(_,i)=>1+((mask>>i)&1))
+  if(t.reduce((s,x)=>s+x,0)!==9)continue
+  const R=i=>1-16/(16+9*Math.sin(Math.PI*i/5)**2)
+  vertex.push(t.reduce((s,x,i)=>s+x*(R(i)+R(i+1))/18,0))
+}
+conditioned.path[0].profile.range.forEach((x,i)=>check(
+  Math.abs(x-(i?Math.max(...vertex):Math.min(...vertex)))<1e-12))
