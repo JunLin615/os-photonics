@@ -52,7 +52,7 @@ def _energy(port,power,risk,source,moments):
 
 def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bins,
           ideal_steps,stationary,independent_poisson,shared_blank=True,field_margin=0.,
-          annuli_deg=None,ramps=None,annular_power=None,legendre=(),drive=None,**scan):
+          annuli_deg=None,ramps=None,annular_power=None,legendre=(),drive=None,radial_envelope=None,**scan):
     """All counts use ideal balanced quadratures and calibrated dimensionless units."""
     if type(shared_blank) is not bool or _real(field_margin)<0:
         raise ValueError("expected shared_blank boolean and nonnegative field margin")
@@ -90,6 +90,16 @@ def solve(*,source,readings,forward,backward,pilots,edges,alpha,matched,flat_bin
         if beam["status"]!="bounded":
             return dict(base,status=beam["status"],reason=beam["reason"])
         scan.update(counter=beam["center"],counter_radius=beam["radius"])
+    if radial_envelope is not None:
+        if "amplitude_tail" in scan:
+            raise ValueError("choose a radial envelope or external amplitude tail")
+        from .slit_tail import bound
+        tail = bound(**radial_envelope,wavelength_nm=scan["wavelength_nm"],order=scan["order"],
+                     counter=scan["counter"],counter_radius=scan.get("counter_radius",0.))
+        base["tail"] = tail
+        if tail["status"]!="bounded":
+            return dict(base,status=tail["status"],reason=tail["reason"])
+        scan["amplitude_tail"] = tail["amplitude"]
     moments = []
     for key,port in (("forward",forward),("backward",backward)):
         disk = _pole(port,risk,source,shared_blank)

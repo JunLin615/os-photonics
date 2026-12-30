@@ -2930,3 +2930,44 @@ the monitor covered 48/48 ratios and forces. Signs increased from
 可给定外部盘或独立正反向四相监控帧。合成标称值只覆盖 36/48 个力，
 外部盘和监控均覆盖 48/48，判号数由 8 增至 35。算例尾界取实际合成
 驱动，应用时需另行保证尾界有效，不能据此重定向驱动。
+
+### A radial prior for the driven tail / 径向先验与驱动尾界
+
+```sh
+python -I tests/slit_tail.py
+python benchmarks/slit_annular_drive.py --envelope
+```
+
+In the installed `slit_pole_ports` example remove `amplitude_tail`
+and pass `radial_envelope=dict(source="synthetic",radius_max_nm=145,
+real_min=1.1,imag_max=.2,abs_max=2)`. Or call `slit_tail.bound`
+with these fields plus wavelength_nm, order, counter and optionally
+counter_radius. Require a passive nonmagnetic isotropic sphere in vacuum,
+with piecewise smooth radial n throughout, Re n ≥ real_min > 0,
+0 ≤ Im n ≤ imag_max, |n| ≤ abs_max. The bounds are external assumptions.
+An unresolved result gives the failed sufficient condition. No inference
+of a radial profile from raw counts is made.
+
+Use the [interior and exterior inequalities](radial_tail.md) with
+b = maximum radius throughout, M = abs_max², e = real_min²−imag_max².
+The same integration by parts holds across the smooth pieces and
+interfaces. Use upper bounds for x and the monitored drive magnitude
+since the exterior majorants increase with both. The implementation
+uses rational arithmetic for supplied binary inputs, π < 355/113,
+1/√2 > 0.7071067811865475 and exp(t) ≤ 1+t+t²/[2(1−t/3)] for
+0≤t<3. Round the amplitude up. This covers omitted fields in both
+channels, without controlling arithmetic elsewhere in the scan.
+
+[Registered synthetic envelope](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8227413666)
+at order 8 kept the same raw frames and withheld the true profile from
+the estimator. At radius ceilings 145, 170 and 205 nm, all 48 forces
+per group were covered. Signs numbered 35, 35 and 32. Maximum
+amplitude bounds were 2.45e−10, 7.14e−9 and 1.37e−6. Independent
+order 8 versus 16 changes at 257 angles fit each bound plus 1e−12.
+At 245 nm all 48 failed the interior sufficient test.
+
+可用径向先验替代外部振幅尾界。真空中无源非磁各向同性球的分段光滑
+径向折射率须在全域满足给定范围。用半径上限和实部、虚部、模长范围
+检验内场条件，以驱动盘最大模和有理外界求两通道尾项，未涵盖读出过程
+其他浮点误差。八阶合成盲算中半径上限 145、170、205 nm 各覆盖 48/48，
+判号 35、35、32 例。245 nm 全部未决，不能由此判定物理失效。
