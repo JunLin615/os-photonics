@@ -290,3 +290,43 @@ No absolute detector errors were measured.
 共同诊断，假设半宽 0.000005 时，全域凹与全域凸都不成立。
 局部凹二次函数可覆盖读数窗，与全域约束不矛盾。若确有满足小误差
 条件的全域二阶连续响应，其曲率须有正有负。未确定偏差来自何处。
+
+## Full-span slope variation / 全域斜率变化
+
+Run `python examples/filter_global.py` and `python -I tests/paired_global.py`
+after installation. paired_global.solve accepts the same three rows
+in ascending A order. The class is nondecreasing passive functions
+on [0,1] with Lipschitz derivative. Minimize the Lipschitz constant,
+equivalently an almost-everywhere bound on absolute curvature.
+
+Use abscissas 0,a,b,c at zero, left edge of window one, right of
+two, and left of three. Use ordinates zero, upper, lower, upper.
+Call the three consecutive chord slopes m₀,m₁,m₂. For any admissible
+function the differences m₁−m₀ and m₁−m₂ can only increase from
+these corner values. They integrate the second derivative against
+a positive unit-height tent on [0,b] peaking at a, and a negative
+tent on [a,c] dipping at b. Add the latter with positive weight
+(b−t)/(t−a) to place the zero at t. Dividing the combined difference
+by the integral of the absolute combined tent gives a lower bound.
+
+Seek a switch with equal opposite curvature by bisection. At the
+rational approximation solve for two separate curvatures exactly
+and check the derivative, passive endpoints and all reading boxes.
+The two quadratic arcs meet with continuous slope. An affine witness
+has zero cost. If this construction fails, unresolved gives no
+upper guarantee. It is not a general spline optimizer.
+
+| Assumed half width | Full-span minimum, approximate | Switch A |
+|---|---:|---:|
+| 0 | .04671512 | .256881 |
+| .000005 | .04538453 | .256767 |
+| .0005 | 0 | linear |
+
+For these three historical cases exact upper and lower bounds differ
+by less than 10⁻¹⁰. The displayed numbers are rounded. This measures
+the cost of the assumed transfer class, not a detector property.
+
+全域采用一阶导连续且斜率变化有界的传递曲线。用两个三角核的
+组合求下界，再构造两段二次函数，以端点斜率梯形积分独立复核。
+误差半宽 0.000005 下，局部约 0.02458，全域约 0.04538。
+切换点处二阶导可跳变。该诊断没有修改原来的留出预测。
