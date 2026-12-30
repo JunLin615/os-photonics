@@ -212,3 +212,55 @@ select 按调用方给定的训练读数比较各次独立补测，取排除全�
 泄漏上界降至 3.39229%。留出遮挡固定用这一切口，三项均未能判定 4%
 门槛，成功 0/3。已知遮挡和位移的独立数值回放均落在区间内。不能用训练
 结果声称未知遮挡下能排除高泄漏，也不能从外界跨线断言两种情况均可达。
+
+### Numerical slack or indistinguishable masks? / 数值余量还是读数无法区分？
+
+Run `python benchmarks/pupil_witness.py`. This is a **post-study
+diagnostic**. The original registered procedure still resolved 0/3.
+Keep the same u=0.70 cut, calibration and shift boxes, observations,
+4% decision, 16 angular panels and four translation panels. Add the
+[shared-edge allowance](pupil_shift.md#shared-edges--公共边界),
+then refine the target from eight to 24 equal strips in u.
+
+| Observation | Shared edges, 8 strips | Shared edges, 24 strips |
+|---|---:|---:|
+| soft | 1.73520–4.14618% | 2.09094–3.91134% |
+| interrupted | 2.04235–5.98407% | 2.44566–5.51413% |
+| opposite | 3.70625–7.47200% | 4.37347–6.81262% |
+
+With 24 strips the soft and opposite intervals lie on different
+sides of 4%. The previous uncertainty in those decisions included
+numerical slack. The interrupted case has a stronger obstruction.
+Consider two **alternative** binary achromatic masks, perfectly
+aligned, unit gain, zero offset. All these conditions are inside
+the original uncertainty ranges. Across the whole v span open only
+
+* A at u in [0.620,0.670] or [0.700,0.730].
+* B at u in [0.650,0.700] or [0.750,0.780].
+
+Each passes 0.080 of the 0.160 full width and 0.030 of the 0.080
+right width. They give exactly the same 50% and 37.5% normalized
+readings, including with error-free electronics. To check each
+hypothesis separately, encode its known open and closed intervals
+as exact regions for the solver. These regions are **not** added
+to the observations. At 32 target strips the continuous-angle
+estimates for A and B are 2.69208–3.01618% and 4.49575–5.06124%.
+Independent 16-layer characteristic-matrix midpoint integrals give
+
+| Mask | 160 × 80 | 320 × 160 |
+|---|---:|---:|
+| A | 2.91226% | 2.91228% |
+| B | 4.84135% | 4.84139% |
+
+Thus the two readings cannot decide the threshold under this model.
+Neither constructed mask is asserted to be the hidden holdout.
+The angle estimates share the ordinary floating-point limitations
+above. These calculations contain no measured evidence.
+
+本节是事后数值诊断，原预登记仍为 0/3。保留切口、读数、校准和配准
+区间及 4% 判据，合并公共边后的 8 条分区仍全未决。增加到 24 条时，
+soft 的上界低于 4%，opposite 的下界高于 4%。对于 interrupted，
+另构造两种无色差、零错位、理想校准的二值遮挡。整窗及右半窗保留
+比例都精确为 50% 和 37.5%，但连续角度界与独立特征矩阵积分均使两者
+分处门槛两侧。用已知开口单独核对假设时没有把开口信息加入原观测。
+这说明即使消除电子读数误差，这两个读数仍不足以支持该项判定。

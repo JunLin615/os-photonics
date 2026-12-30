@@ -73,16 +73,17 @@ def _prepare(stack, target, target_nm, tiles, angle_panels):
 
 
 def bounds(*, source, target_nm, pilot_nm, stack, target, pilot, shift_u, shift_v,
-           chromatic_error, panels=4, tiles=(1, 1), angle_panels=16, followup=None):
+           chromatic_error, panels=4, tiles=(1, 1), angle_panels=16, followup=None, combine_edges=False):
     """Bound the power ratio across angle, within-pixel shading and shared shift."""
     prepared = _prepare(stack, target, target_nm, tiles, angle_panels)
     return _evaluate(prepared, source=source, target_nm=target_nm, pilot_nm=pilot_nm, pilot=pilot,
                      shift_u=shift_u, shift_v=shift_v, chromatic_error=chromatic_error,
-                     panels=panels, tiles=tiles, angle_panels=angle_panels, followup=followup)
+                     panels=panels, tiles=tiles, angle_panels=angle_panels, followup=followup,
+                     combine_edges=combine_edges)
 
 
 def _evaluate(prepared, *, source, target_nm, pilot_nm, pilot, shift_u, shift_v,
-              chromatic_error, panels, tiles, angle_panels, followup):
+              chromatic_error, panels, tiles, angle_panels, followup, combine_edges):
     cells, weights, pair, rows = prepared
     total = None
     if followup is not None:
@@ -103,7 +104,8 @@ def _evaluate(prepared, *, source, target_nm, pilot_nm, pilot, shift_u, shift_v,
         _solve(targets=cells, watts=weights, trans=t, source=source,
                target_nm=target_nm, pilot_nm=pilot_nm, pilot=pilot,
                shift_u=shift_u, shift_v=shift_v, chromatic_error=chromatic_error,
-               panels=panels, response_bounds=pair, total=total) for t in pair]
+               panels=panels, response_bounds=pair, total=total, combine_edges=combine_edges)
+        for t in pair]
     report = dict(low, tiles=tiles, angle_panels=angle_panels, rows=rows)
     if total is not None:
         report["followup"] = followup
@@ -116,14 +118,15 @@ def _evaluate(prepared, *, source, target_nm, pilot_nm, pilot, shift_u, shift_v,
 
 
 def select(*, candidates, source, target_nm, pilot_nm, stack, target, pilot, shift_u, shift_v,
-           chromatic_error, panels=4, tiles=(1, 1), angle_panels=16):
+           chromatic_error, panels=4, tiles=(1, 1), angle_panels=16, combine_edges=False):
     """Rank predicted extra readings by the smallest outer upper bound."""
     if not isinstance(candidates, list) or not candidates or not all(isinstance(c, dict) for c in candidates):
         raise ValueError("supply candidate cuts with predicted reading intervals")
     prepared = _prepare(stack, target, target_nm, tiles, angle_panels)
     reports = [_evaluate(prepared, source=source, target_nm=target_nm, pilot_nm=pilot_nm,
                          pilot=pilot, shift_u=shift_u, shift_v=shift_v, chromatic_error=chromatic_error,
-                         panels=panels, tiles=tiles, angle_panels=angle_panels, followup=row)
+                         panels=panels, tiles=tiles, angle_panels=angle_panels, followup=row,
+                         combine_edges=combine_edges)
                for row in candidates]
     eligible = [i for i, r in enumerate(reports)
                 if r["status"] == "bounded" and not r["dark_not_excluded"]]
