@@ -97,3 +97,39 @@ At D=4, rtol 1e−12 and angular nodes 12×24 shift O scattering by less than
 1e−7 nm². The mixing difference is nonmonotone. No universal convergence rate follows.
 D=4 时收紧迭代相对容差至 1e−12 且角积分改为 12×24，O 散射变化小于 1e−7 nm²。
 混合差异并非单调，无法据此推断普适收敛阶。
+
+## Geometry-only control / 单独输出几何
+
+```json
+{"task":"shellgrid","radius_nm":150,"core_radius_nm":75,"diameter_cells":4,"geometry_only":true}
+```
+
+Return status geometry_only with geometry and cells. No material
+or illumination is required. Only positive nested radii and the grid
+are used. core_fraction + shell_fraction gives the occupied fraction
+of a homogeneous sphere. Use `python examples/sphere_momentum.py`
+for a force sensitivity experiment with the exact same overlaps.
+
+At 532 nm, n=1.5+0.01i and counter amplitude i, [the sphere](mie.md)
+gives −7.9965×10⁻²⁰ N. Compare three independent changes.
+
+* Keep the same homogeneous outer cube with the sphere's volume.
+  Splitting it into 8, 27 and 64 cells gives −1.235, −1.506 and
+  −1.628 ×10⁻¹⁹ N. The internal discretization matters even at fixed
+  shape. A cube has no obligation to reproduce the sphere.
+* Select centers and rescale pitch to the same volume. At 32 cells
+  the stepped shape gives +4.612×10⁻²⁰ N.
+* Hold the 64 spherical overlap cells and 75 nm pitch fixed. For fill f
+  and χ=n²−1, compare ε=1+fχ and ε=1+3fχ/[3+(1−f)χ].
+  The pressure area is signed extinction difference minus the first
+  moment. The linear rule gives −29969.23 − (−15751.48) nm², the
+  dipole rule −16135.06 − (−15448.46) nm². The latter nearly cancels.
+
+No local mixing rule is validated here. Check [the open discrepancy](https://github.com/JunLin615/os-photonics/issues/903).
+Only the fixed-cube series isolates field discretization at one shape.
+The synthetic models have different boundary approximations.
+
+只取几何时不需要折射率或波长。两个分区使用相同材料，分数相加恢复
+整球占比。固定体积且改变外形不等于同一几何加密。即使精确知道
+每格占比，不同局部介电混合规律得到的力也相差约二十倍。该合成
+对照不支持根据单一粗网格判断受力方向。
