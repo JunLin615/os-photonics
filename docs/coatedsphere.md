@@ -2866,3 +2866,25 @@ uncertainty, 685,642,609 of 1600 assignments were unique and 1455,1434,
 对每对物理门，在其他门固定且本对计数无序的条件下检验倒序，
 各对均分风险，标定均值区间重叠时不排除。三档均保留 1600 真序，
 严格判定 1455、1434、1405。该方法单独评估，未与子集法择优拼接。
+
+### Unknown phase-monitor scale / 相位监视器倍率未知
+
+Set `direction_only=true` inside each synchronous phase record to
+recover a unit phasor from count-difference directions. Each group of
+four balanced arms requires one positive common scale and equal
+additive dark means in each opposed pair. Signal and pilot scales
+may differ. The positive photon fields are nominal metadata.
+A disk containing zero gives unresolved. Integrated motion, shuttered
+dark corrections and drifting quadrature gains are outside this option.
+Existing count intervals and angle computations use floating point.
+
+Run `python -I benchmarks/line_phase_direction.py <segments.jsonl`.
+[Nominal metadata scaled](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8236188705)
+by .5,1,2 gave identical results. All 640 phase and force truths
+were covered per scale and 232 decisions were strict. Locking either
+wrong nominal dose produced 640 incompatible results each.
+
+同步单位相位可在每门指定仅用方向。四臂需同一正倍率，每对暗底相等，
+信号和导频可不同。计数差圆盘含原点则未决。三种标称剂量倍率
+结果完全相同，每档 640 组相位和力均覆盖、232 严格。强行锁定
+错误剂量的两档各 640 项不相容。计数与角度部分未包浮点舍入。
