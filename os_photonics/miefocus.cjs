@@ -183,18 +183,7 @@ const add=([a,b],[c,d])=>[a+c,b+d]
 const mul=([a,b],[c,d])=>[a*c-b*d,b*c+a*d]
 const scale=([a,b],s)=>[a*s,b*s]
 const norm2=([a,b])=>a*a+b*b
-function regular(z,l) {
-  let term=[1/3,0]
-  for(let j=2;j<=l;j++) term=scale(mul(term,z),1/(2*j+1))
-  let ratio=term,tangent=scale(term,l+1)
-  const z2=mul(z,z)
-  for(let j=1;j<=40;j++) {
-    term=scale(mul(z2,term),-1/(2*j*(2*l+2*j+1)))
-    ratio=add(ratio,term)
-    tangent=add(tangent,scale(term,l+1+2*j))
-  }
-  return {ratio,tangent,j:mul(ratio,z)}
-}
+const regular=mie.regular
 function interior({wavelength_nm,radius_nm:R,n,background_n:bg,power_W,basis,modes,count}) {
   const lambda=wavelength_nm/bg,x=tau*R/lambda
   const m=scale(Array.isArray(n)?n:[n,0],1/bg)
@@ -202,13 +191,8 @@ function interior({wavelength_nm,radius_nm:R,n,background_n:bg,power_W,basis,mod
   if(!(x<=8&&Math.hypot(...z)<=8&&Number.isInteger(count)&&count>=2&&count<=64))
     throw Error('Interior requires size parameters <=8, interior_nodes 2..64')
   const {psi,chi}=mie.external(x,modes.length)
-  const xi=l=>[psi[l],-chi[l]]
   const weights=modes.map(({coefficient,l})=>{
-    const {j,tangent}=regular(z,l)
-    const P=mul(z,j),D=mul(z,tangent)
-    const dxi=add(xi(l-1),scale(xi(l),-l/x))
-    const den=add(mul(electric?mul(m,P):P,dxi),scale(mul(electric?D:mul(m,D),xi(l)),-1))
-    const c=scale(mul(m,[den[1],den[0]]),1/norm2(den))
+    const c=mie.internalCoefficient(l,electric,x,z,m,psi,chi)
     const phase=[[1,0],[0,1],[-1,0],[0,-1]][(electric?l-1:l)%4]
     const basisWeight=mul(phase,c)
     return Array.isArray(coefficient)?scale(mul(basisWeight,coefficient),2*tau):

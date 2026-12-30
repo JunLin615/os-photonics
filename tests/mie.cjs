@@ -97,3 +97,36 @@ for (const bad of [{radius_nm:0},{n:[1,-0.1]},{max_order:0},{angles_deg:[181]},
   const rayleigh=8*pi*(2*pi/532)*2**3*((re-1)*(re+2)+im**2)/((re+2)**2+im**2)
   near(tiny.longitudinal_N*299792458/(rayleigh*1e-15),1,.001)
 }
+
+{
+  const k=2*pi/532
+  const points=[[0,0,0],[0,0,-150],[30,-60,120],[0,0,78]]
+  const empty=run({n:1,max_order:18,interior_nm:points})
+  for(const {E,point_nm} of empty.interior){
+    near(E[0][0],Math.cos(k*point_nm[2]),1e-13)
+    near(E[0][1],Math.sin(k*point_nm[2]),1e-13)
+    near(Math.hypot(...E.slice(1).flat()),0,1e-13)
+  }
+  const grid=require('../os_photonics/voxeliter.cjs').quadrature(12)
+  const interior_nm=[],weights=[]
+  for(const a of grid)for(const b of grid){
+    const r=75*(1+a.mu),h=r*Math.sqrt(1-b.mu*b.mu)
+    for(const xy of [[h,0],[0,h]]){
+      interior_nm.push([...xy,r*b.mu])
+      weights.push(pi*75*a.weight*b.weight*r*r)
+    }
+  }
+  for(const amplitude of [[0,0],[0,1],[.4,-.3]]){
+    const o=run({n:[1.5,.01],interior_nm,counter:{amplitude},force_irradiance_W_m2:1000})
+    let loss=0,ext=[0,0]
+    o.interior.forEach(({E,point_nm,absorption_per_nm},i)=>{
+      loss+=weights[i]*absorption_per_nm
+      const [x,y]=E[0],t=k*point_nm[2],c=Math.cos(t),s=Math.sin(t)
+      const u=1.2499*x-.03*y,v=.03*x+1.2499*y
+      ext[0]+=k*weights[i]*(c*v-s*u)
+      ext[1]+=k*weights[i]*(amplitude[0]*(c*v+s*u)-amplitude[1]*(c*u-s*v))
+    })
+    near(loss,o.standing.absorption_nm2,1e-7)
+    ext.forEach((v,i)=>near(v,o.standing.extinction_by_wave_nm2[i],1e-7))
+  }
+}

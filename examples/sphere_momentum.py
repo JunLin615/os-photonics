@@ -212,3 +212,24 @@ with session() as run:
                 out["absorption_nm2"]-exact["absorption_nm2"])
             print("Linear correction",count,base,trial,(e,j),other["absorption_nm2"],
                   other["momentum"]["longitudinal_N"])
+
+    # Sample the analytic internal field on the same shifted integration
+    # sites. Compare volume quadrature alone with the self-consistent solve.
+    import cmath
+    moments = out["moments"]
+    data = dict(beams,task="mie",radius_nm=150,n=[1.5,.01],
+                interior_nm=[m["center_nm"] for m in moments])
+    calc = run([data])[0]["result"]
+    heat = work = 0.
+    for field,moment in zip(calc["interior"],moments):
+        volume = moment["material_volume_nm3"]
+        heat += field["absorption_per_nm"]*volume
+        phase = cmath.exp(1j*k*field["point_nm"][2])
+        delta = phase-1j*phase.conjugate()
+        current = ((1.5+.01j)**2-1)*complex(*field["E"][0])
+        work += k*volume*(delta.conjugate()*current).imag
+    target_work = split(exact)[0]
+    assert abs(heat/exact["absorption_nm2"]-1)<.003
+    assert .094<work/target_work-1<.096
+    assert abs(work-target_work)>abs(split(out["momentum"])[0]-target_work)
+    print("Internal field quadrature",len(moments),heat,work,target_work)
