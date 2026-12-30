@@ -22,3 +22,8 @@ except ValueError:
 else:
     raise AssertionError
 assert solve(**dict(args, measurement=dict(case, stationary=False)))["status"] == "unresolved"
+
+from os_photonics.gain_guard import select
+
+assert select(model=model, frames=frames, count=1) == ["0"]
+assert select(model=dict(model, multipliers_W=[1, "-3/2"]), frames=frames, count=1) == ["1"]
