@@ -813,3 +813,10 @@ can break the 5% criterion when training also carries ±3% uncertainty.
 
 [分组增益](patch_gain.md)允许多次观测共用未知正功率乘数。
 训练与预测各有 ±3% 增益误差时，独立漂移可以突破 5% 目标。
+
+For a sinusoidally modulated pump use
+[guided_modulation](guided_modulation.md). Complex thermal response
+can change cancellation with a quasistatic pressure load.
+
+调制泵浦可用[导向时谐读出](guided_modulation.md)。热响应的相位
+会改变它与准静态压力响应的抵消。

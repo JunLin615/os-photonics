@@ -14,6 +14,45 @@ def guided_adjoint(*, source, structure, triangles, conductivity_W_mK, bath_node
     Supply the same fixed constraints and heat bath as the forward model.
     Only the loaded triangles carry variable forces and absorbed powers.
     """
+    return _adjoint(source=source, structure=structure, triangles=triangles,
+                    conductivity_W_mK=conductivity_W_mK, bath_nodes=bath_nodes,
+                    observe=observe, opd_weights=opd_weights)
+
+
+def guided_modulation(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
+                      observe, opd_weights, capacity_J_m3K, frequencies_Hz, capacity,
+                      steps_per_cycle=None):
+    """Return complex reflected OPD sensitivities for exp(+i Omega t).
+
+    Real and imaginary parts are separate signed sensitivity meshes.
+    Mechanics remains quasistatic. steps_per_cycle selects the end-step
+    backward Euler response instead of continuous-time thermal storage.
+    """
+    from math import pi, sin
+
+    if (not _vector(capacity_J_m3K, len(structure["materials"])) or not capacity_J_m3K
+            or min(capacity_J_m3K) <= 0 or capacity not in ("lumped", "consistent")
+            or not isinstance(frequencies_Hz, (list, tuple)) or not frequencies_Hz
+            or any(not _finite(f) or f < 0 for f in frequencies_Hz)
+            or (steps_per_cycle is not None and
+                (type(steps_per_cycle) is not int or steps_per_cycle < 3))):
+        raise ValueError("need positive capacities, storage rule and nonnegative frequencies")
+    def shift(f):
+        if steps_per_cycle is None:
+            return 2j*pi*f
+        theta = 2*pi/steps_per_cycle
+        return f*steps_per_cycle*complex(2*sin(theta/2)**2, sin(theta))
+
+    dynamic = capacity_J_m3K, capacity, [(f, shift(f)) for f in frequencies_Hz]
+    rows = _adjoint(source=source, structure=structure, triangles=triangles,
+                    conductivity_W_mK=conductivity_W_mK, bath_nodes=bath_nodes,
+                    observe=observe, opd_weights=opd_weights, dynamic=dynamic)
+    return dict(capacity=capacity, steps_per_cycle=steps_per_cycle,
+                convention="exp(+i Omega t)", rows=rows)
+
+
+def _adjoint(*, source, structure, triangles, conductivity_W_mK, bath_nodes,
+             observe, opd_weights, dynamic=None):
     import numpy as np
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
@@ -78,7 +117,7 @@ def guided_adjoint(*, source, structure, triangles, conductivity_W_mK, bath_node
     graph = coo_matrix((np.ones(len(rows)), (rows, columns)), shape=(n, n))
     count, labels = connected_components(graph, directed=False)
 
-    def solve(components, constrained, rhs):
+    def operator(components, constrained):
         if len(set(labels[constrained])) != count:
             raise ValueError("each body needs axial and thermal anchoring")
         free = np.ones(n, bool)
@@ -86,7 +125,10 @@ def guided_adjoint(*, source, structure, triangles, conductivity_W_mK, bath_node
         blocks = (grad*components[:, None, :]) @ grad.transpose(0, 2, 1)
         data = (blocks*volume[:, None, None]).ravel()
         matrix = coo_matrix((data, (rows, columns)), shape=(n, n)).tocsr()
-        solution = np.zeros(n)
+        return matrix, free
+
+    def solve(matrix, free, rhs):
+        solution = np.zeros(n, dtype=matrix.dtype)
         if free.any():
             solution[free] = spsolve(matrix[free][:, free], rhs[free])
         if not np.isfinite(solution).all():
@@ -96,12 +138,29 @@ def guided_adjoint(*, source, structure, triangles, conductivity_W_mK, bath_node
     probe = np.zeros(n)
     probe[list(observe)] = 2*np.asarray(opd_weights, float)
     axial = [i//3 for i in fixed if i % 3 == 2]
-    force = solve(np.asarray(stiffness)[list(ids)], axial, probe)
+    force = solve(*operator(np.asarray(stiffness)[list(ids)], axial), probe)
     # Transpose of thermal virtual work. Linear temperature averages
     # exactly over each cell, with one quarter at each vertex.
     strain = np.sum(force[conn]*grad[:, :, 2], axis=1)
     coupling = strain*np.asarray(expansion)[list(ids)]*volume/4
     rhs = np.bincount(conn.ravel(), np.repeat(coupling, 4), minlength=n)
-    heat = solve(np.asarray(conductivity_W_mK)[ids, None], list(bath_nodes), rhs)
-    return dict(sensor, heat_per_W=heat[list(observe)].tolist(),
-                force_per_N=[[0, 0, float(force[i])] for i in observe])
+    H, free = operator(np.asarray(conductivity_W_mK)[ids, None], list(bath_nodes))
+
+    def grid(h, f):
+        return dict(sensor, heat_per_W=h[list(observe)].tolist(),
+                    force_per_N=[[0, 0, float(f[i])] for i in observe])
+    if dynamic is None:
+        return grid(solve(H, free, rhs), force)
+
+    capacities, rule, frequencies = dynamic
+    base = np.eye(4)/4 if rule == "lumped" else (np.eye(4)+1)/20
+    data = ((volume*np.asarray(capacities)[list(ids)])[:, None, None]*base).ravel()
+    C = coo_matrix((data, (rows, columns)), shape=(n, n)).tocsr()
+    results = []
+    for frequency, shift in frequencies:
+        # Use the ordinary transpose for this bilinear transfer.
+        # The force response has no inertial phase here.
+        heat = solve(H+shift*C, free, rhs)
+        results.append(dict(frequency_Hz=frequency, shift_per_s=[shift.real, shift.imag],
+                            real=grid(heat.real, force), imag=grid(heat.imag, np.zeros(n))))
+    return results
