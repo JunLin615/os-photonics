@@ -164,3 +164,42 @@ model discrepancy. It cannot establish a physical noise floor.
 4.9608 至 4.9660 之间，因子 5 下可用共用倍率约 0.93697333。
 共用对照在 0.0572 至 0.0648 之间，含模型偏差。四组阶数组合
 均代回二阶场复核。无舍入包络，不能据此确定实物噪声下限。
+
+## Finite frames / 有限相位读出
+
+`fit_frames(samples, phases, target, scale, offset_rad=[-.04,.04],
+tolerance=.02, max_splits=384)` fits a single material fraction and
+a shared offset added to each nominal phase in radians. Target has
+one row per frame. On each parameter rectangle, bound every Bernstein
+coefficient over each shifted arc. Distances to those intervals bound
+the minimax error from below. The midpoint gives an upper bound.
+Split the rectangle with the smallest lower bound along the direction
+with larger estimated scaled variation. The split heuristic affects
+effort. Coverage follows from keeping both halves.
+
+[Registered check](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238034558).
+Run `python benchmarks/jones_frames.py`. Use the first 1, 2 or 4
+quadratures with a common +0.013 rad offset. Compare known offset
+and unknown offset within ±0.04 rad. The preceding independent pair
+gives the following ranges in scale units across both orders of each
+solver. Upper limits use a direct field recomputation.
+
+| Frames / 帧 | Known / 已知 | Unknown / 未知 |
+|---|---|---|
+| 1 | 4.8370–4.8440 | 4.8232–4.8440 unresolved / 未决 |
+| 2 | 4.9084–4.9098 | 4.9084–4.9098 |
+| 4 | 4.9536–4.9676 | 4.9536–4.9676 |
+
+All readings fit at their generating parameters within 0.075 units.
+The common control fits within 0.065 units. Four independent single
+frames with unknown phase zero exhaust the split budget before the
+0.02 gap target. The other 44 checks pass. No claim of unique phase
+recovery or of continuous-model accuracy follows.
+
+各帧标称相位加同一零偏，读数目标每帧一行。参数矩形内逐个
+Bernstein 系数对相位弧求界，再以归一距离给出目标下界。中点
+给上界。优先二分下界最小的矩形，按归一变化较大方向切分。
+合成零偏 +0.013 rad，依次取前 1、2、4 帧。真值点误差小于
+0.075 单位，共用对照拟合小于 0.065。未知相位的独立倍率
+单帧四组阶数组合用尽预算，未达 0.02 间隙，另 44 项通过。
+未证明相位唯一或完整模型精度。
