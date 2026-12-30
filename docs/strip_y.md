@@ -140,9 +140,9 @@ on a transverse unit vector e is
 For either central p or s, the fraction going into the opposite local
 component is v²(h+w)² / [(u²+v²)(1+u²+hw)²]. At 45° and v=0.25
 this is 0.05374703. Check transversality and the two cross projections.
-Local s,p are orthogonal on output, and the receiver sums both. Combine
-their power correlations separately at each angular node before the
-lag interpolation. At fixed v, different glass returns in the same
+Local s,p are orthogonal on output, and the receiver sums both. Interpolate
+their power correlations separately and combine them at each angular
+quadrature point. At fixed v, different glass returns in the same
 component still add as amplitudes. Keep the original local basis model
 for comparison.
 
@@ -150,3 +150,34 @@ for comparison.
 逐角度指定局部 s 或 p 不同，中心偏振与角谱功率均相同。只适用于
 各向同性膜、全 y 收集与无偏振选择的接收端。狭缝会耦合不同横向
 频率，需要保留跨角度的矢量相干项。没有实测瞳面时两种照明均为假设。
+
+### Which polarization measurements suffice? / 瞳面监测是否足够
+
+With the local assignment and all returns, 16 angular panels give
+15.41885% and 15.42387% primary shares at the two thicknesses.
+The 8-panel changes are below 0.00016 percentage points.
+Compare [installed output](https://github.com/JunLin615/os-photonics/actions/runs/52718504515).
+
+Pupil monitor assumes a calibrated angular polarimeter that reports
+only total power in the opposite **local** polarization for each line.
+Use the shortest-rotation pupil to synthesize these exact readings.
+The sum of both incident polarization powers at each angle stays fixed.
+At node i let wᵢ be incident weight and gᵢ be the difference between
+opposite and nominal polarization transmissions after all returns.
+Assign a mass mᵢ in [0,wᵢ] to opposite polarization, with sum fixed
+by the reading. Transmission changes by Σ mᵢ gᵢ. Fill in increasing
+gain order for the minimum and decreasing order for the maximum.
+Exchanging equal masses between two nodes proves optimality. For
+independent lines take opposite extremes for pump and signal.
+
+This is an exact discrete calculation conditional on the interpolated
+transmissions. No angular smoothness, shared pupil between lines or
+instrument error is imposed. The 8/16 panel comparison is a sensitivity
+check only. A fixed laboratory analyzer cannot generally measure this
+quantity without angular separation.
+
+以最短旋转入瞳产生每条谱线的合成交叉偏振总量。即使精确知道该总量，
+仍需考虑它分布在哪些角度。两角度对照的权重为 0.25、0.75，改换偏振
+的透射率增量为 +0.4、−0.2。总交叉占比 0.5，基准透射 0.4 时，平均
+分配得到 0.375，但实际允许 0.30 到 0.45。按谱线独立分配，保持每个
+角度的总入射功率。输出区间未包含模型偏差或校准误差。

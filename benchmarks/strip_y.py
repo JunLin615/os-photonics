@@ -111,17 +111,17 @@ def angular_returns(line, depth, waist, panels=16, refinement=1, rotate=False):
     # Four interior interpolation points avoid the grazing endpoint.
     nodes = (.125,.375,.625,.875)
     total = diagonal = 0.
+    readings = []
     for j in range(panels):
         width = end/panels
-        rows = []
+        rows,alternatives = [],[]
         for x in nodes:
             v = limit*sin(width*(j+x))
             row = paths(line,depth,v,3*refinement,demodulate=True)
             if rotate:
                 opposite = (*line[:2],"s" if line[2]=="p" else "p",*line[3:])
                 other = paths(opposite,depth,v,3*refinement,demodulate=True)
-                mix = transport_mix(angle,v)
-                row = [p+mix*(q-p) for p,q in zip(row,other)]
+                alternatives.append(other+[0j]*(n-len(other)))
             rows.append(row+[0j]*(n-len(row)))
         # Bound phase advance of the highest lag across each subpanel.
         cap = limit*sin(width*(j+1))
@@ -135,13 +135,45 @@ def angular_returns(line, depth, waist, panels=16, refinement=1, rotate=False):
             a = 4*x-.5
             basis = [-(a-1)*(a-2)*(a-3)/6,a*(a-2)*(a-3)/2,
                      -a*(a-1)*(a-3)/2,a*(a-1)*(a-2)/6]
-            for factor,row in zip(basis,rows):
-                value = 0j
-                for c in reversed(row):
-                    value = z*value+c
-                total += weight*factor*value.real
-                diagonal += weight*factor*row[0].real
+            def intensity(table):
+                result = 0.
+                for factor,row in zip(basis,table):
+                    value = 0j
+                    for c in reversed(row):
+                        value = z*value+c
+                    result += factor*value.real
+                return result
+            t = intensity(rows)
+            total += weight*t
+            if rotate:
+                op = intensity(alternatives)
+                mix = transport_mix(angle,v)
+                readings.append((weight,op-t,mix))
+            else:
+                diagonal += weight*sum(a*r[0].real for a,r in zip(basis,rows))
+    if rotate:
+        return monitor_interval(total,readings)
     return total,diagonal
+
+
+def monitor_interval(base,readings):
+    """Each row carries normalized incident mass, conversion gain, cross fraction."""
+    observed = sum(w*x for w,_,x in readings)
+    transported = base+sum(w*x*g for w,g,x in readings)
+    def endpoint(reverse):
+        left = observed
+        result = base
+        for w,g,_ in sorted(readings,key=lambda r:r[1],reverse=reverse):
+            take = min(left,w)
+            result += take*g
+            left -= take
+            if left<=0:
+                break
+        assert left<1e-12
+        return result
+    low,high = endpoint(False),endpoint(True)
+    assert low-1e-11<=transported<=high+1e-11
+    return transported,low,high,observed
 
 
 def line_result(line, depth, waist, refinement):
@@ -200,6 +232,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--refine", action="store_true")
     args = parser.parse_args()
+    control = monitor_interval(.4,[(.25,.4,.5),(.75,-.2,.5)])
+    assert max(abs(x-y) for x,y in zip(control,(.375,.3,.45,.5)))<1e-12
     for depth, waist, expected in ((500000, 500, .1035350174),
                                    (500100, 500, .1036086374),
                                    (500000, 10000, .1017644349)):
@@ -231,15 +265,23 @@ if __name__ == "__main__":
             assert abs(transport_mix(45,.25)-.053747029827811)<1e-13
             assert abs(transport_mix(45,.25)-transport_mix(45,-.25))<1e-14
             for panels in (8,16):
-                rotated = [angular_returns(line,depth,waist,panels,rotate=True)[0]
-                           for line in LINES]
+                data = [angular_returns(line,depth,waist,panels,rotate=True)
+                        for line in LINES]
+                rotated = [r[0] for r in data]
                 rates = [line[0]*line[-1]*t for line,t in zip(LINES,rotated)]
+                def bound(top):
+                    counts = [line[0]*line[-1]*r[2 if (i==0)==top else 1]
+                              for i,(line,r) in enumerate(zip(LINES,data))]
+                    return counts[0]/sum(counts)
+                interval = [bound(False),bound(True)]
+                print("Pupil monitor",depth,panels,[r[3] for r in data],interval)
                 fraction = rates[0]/sum(rates)
                 print("Transported pupil",depth,panels,rotated,fraction)
                 if panels==16:
                     assert abs(fraction-prev)<1e-3
+                    assert max(abs(a-b) for a,b in zip(interval,last))<1e-3
                     assert abs(fraction-ratio)>1e-6
-                prev = fraction
+                prev,last = fraction,interval
             if args.refine:
                 resolved = [angular_returns(line,depth,waist,32,2) for line in LINES]
                 print("Angle refinement",depth,resolved)
