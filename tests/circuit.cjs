@@ -125,3 +125,60 @@ const feedback=joined.power_operators;
 near(feedback.balance_error_inf,0);
 near(contract(feedback.link_losses[1],incident),cascade.missing_W_m);
 near(contract(feedback.external_deficit,incident),cascade.missing_W_m);
+
+// Known equal-power mixture. 80% y=i*x and 20% y=-i*x gives
+// C_xy=-0.30i. Both uncertain endpoints are physically attainable.
+function evidence(im=-.3,error=.01) {
+  return {source:'synthetic quadrature mixture',kind:'synthetic',
+    wavelength_nm:1000,channels:['x','y'],reference_planes_nm:[0,0],
+    C_W_m:[[[.5,0],[0,im]],[[0,-im],[.5,0]]],
+    absolute_error_W_m:[[0,error],[error,0]]};
+}
+function mixture(im,error) {
+  return circuit({...hybrid,incident_coherence:evidence(im,error),power_operators:false});
+}
+const mixed=mixture(-.3,.01);
+check(!('incident' in mixed)&&!('internal' in mixed)&&mixed.ensemble.numerical_rank===2);
+const avg=mixed.ensemble;
+near(avg.incident.value_W_m,1);
+near(avg.external_deficit.value_W_m,1);
+near(avg.balance_error_W_m,0);
+compare(avg.component_deficits.map(r=>r.value_W_m),[0,.1,.8]);
+compare(avg.link_losses.map(r=>r.value_W_m),[.1,0]);
+compare(avg.component_deficits[2].range_W_m,[.79,.81]);
+check(avg.component_deficits[2].range_W_m[1]<.85&&avg.evidence.kind==='synthetic');
+const broad=mixture(-.3,.1).ensemble.component_deficits[2];
+compare(broad.range_W_m,[.7,.9]);
+check(broad.range_W_m[1]>.85);
+near(mixture(.3,0).ensemble.component_deficits[2].value_W_m,.2);
+check(mixture(-.5,0).ensemble.numerical_rank===1);
+compare(mixture(-.5,.2).ensemble.component_deficits[2].range_W_m,[.8,1]);
+
+// A rank-one coherence must reproduce an independent coherent cascade
+// including both outgoing ports and feedback losses.
+const rankOne={...evidence(),channels:joined.channels,reference_planes_nm:joined.reference_planes_nm,
+  C_W_m:incident.map(([a,b])=>incident.map(([x,y])=>[a*x+b*y,b*x-a*y])),
+  absolute_error_W_m:[[0,0],[0,0]]};
+const stats=circuit({...input,components:sections,links:joined.links,incident_coherence:rankOne}).ensemble;
+near(stats.link_losses[1].value_W_m,cascade.missing_W_m);
+compare(stats.outgoing.map(r=>r.value_W_m),cascade.outgoing.map(([x,y])=>x*x+y*y));
+near(stats.balance_error_W_m,0);
+function reject(request) {
+  let failed=false;
+  try { circuit(request); } catch { failed=true; }
+  check(failed);
+}
+for (const bad of [{channels:['y','x']},{reference_planes_nm:[0,1]},{wavelength_nm:999},
+    {source:''},{kind:'unknown'},{absolute_error_W_m:[[0,.01],[0,0]]},
+    {absolute_error_W_m:[[0,0],[0,-1]]},{C_W_m:[[o,z],[o,o]]},
+    {C_W_m:[[o,z],[z,[-1,0]]]},{C_W_m:[[o,o],[o,z]]},evidence(.5001,.2)]) {
+  reject({...hybrid,incident_coherence:{...evidence(),...bad}});
+}
+reject({...hybrid,incident:[o,o],incident_coherence:evidence()});
+// Three 2x2 principal minors are positive, yet one eigenvalue is -0.5.
+const neg=[-.75,0];
+reject({...hybrid,components:[
+  {source:'junction',channels:['u','v','w','a'],reference_planes_nm:[0,0,0,0],S:junction},
+  {source:'load',channels:['b'],reference_planes_nm:[0],S:[[z]]}],links:input.links,
+  incident_coherence:{...evidence(),channels:['u','v','w'],reference_planes_nm:[0,0,0],
+    C_W_m:[[o,neg,neg],[neg,o,neg],[neg,neg,o]],absolute_error_W_m:Array(3).fill([0,0,0])}});

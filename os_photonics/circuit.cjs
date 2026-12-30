@@ -37,6 +37,85 @@ function eliminate(A,B,floor) {
   return {response:rows.map(row => row.slice(n,n+m)),inverse:rows.map(row => row.slice(n+m))};
 }
 
+
+// C_ij = E[a_i conj(a_j)]. Normalize by each nonzero diagonal before
+// pivoting so a weak channel cannot hide behind a much stronger one.
+function checkCoherence(c,channels,planes,w) {
+  const n=channels.length, C=c?.C_W_m, E=c?.absolute_error_W_m;
+  if (!named(c?.source)||!['synthetic','calculated','measured'].includes(c.kind)||
+      c.wavelength_nm!==w||!vector(c.channels,n,(v,i)=>v===channels[i])||
+      !vector(c.reference_planes_nm,n,(v,i)=>v===planes[i])||
+      !vector(C,n,row=>vector(row,n,complex))||
+      !vector(E,n,row=>vector(row,n,x=>Number.isFinite(x)&&x>=0)))
+    throw new TypeError('need coherence provenance, matched wavelength, channels and planes, C and error bounds');
+  const scale=C.map((row,i)=>Math.sqrt(row[i][0]));
+  const tol=64*n*Number.EPSILON;
+  const A=C.map((row,i)=>row.map(([x,y],j)=>{
+    const [u,v]=C[j][i];
+    if (x!==u||y!==-v||E[i][j]!==E[j][i]||C[i][i][0]<0)
+      throw new RangeError('require Hermitian coherence, nonnegative diagonal and symmetric errors');
+    if (scale[i]===0||scale[j]===0) {
+      if (x!==0||y!==0) throw new RangeError('zero power requires zero coherence');
+      return zero;
+    }
+    const a=Math.min(scale[i],scale[j]),b=Math.max(scale[i],scale[j]);
+    const z=[x/a/b,y/a/b];
+    if (!(abs(z)<=1+tol)) throw new RangeError('coherence exceeds pairwise power bound');
+    return z;
+  }));
+  const active=array(n,i=>i);
+  while (active.length) {
+    const k=active.reduce((i,j)=>A[i][i][0]>=A[j][j][0]?i:j);
+    const pivot=A[k][k][0];
+    if (pivot<=tol) {
+      if (active.some(i=>active.some(j=>abs(A[i][j])>tol)))
+        throw new RangeError('coherence is not positive semidefinite');
+      break;
+    }
+    active.splice(active.indexOf(k),1);
+    for (const i of active) for (const j of active) {
+      const [x,y]=mul(A[i][k],A[k][j]);
+      A[i][j]=sub(A[i][j],[x/pivot,y/pivot]);
+    }
+  }
+  return {normalized_psd_tolerance:tol,numerical_rank:n-active.length};
+}
+
+function ensemble(c,diagnostics,ops,S) {
+  const {C_W_m:C,absolute_error_W_m:E}=c;
+  const n=C.length;
+  const maxAmp=C.map((row,i)=>Math.sqrt(row[i][0]+E[i][i]));
+  function estimate(M) {
+    let value=0,low=0,high=0;
+    for (let i=0;i<n;i++) for (let j=0;j<=i;j++) {
+      const m=M[i][j], center=mul(m,C[j][i])[0];
+      const r=abs(m)*E[i][j];
+      if (i===j) {
+        const a=m[0]*Math.max(0,C[i][i][0]-E[i][i]);
+        const b=m[0]*(C[i][i][0]+E[i][i]);
+        value+=center; low+=Math.min(a,b); high+=Math.max(a,b);
+      } else {
+        // Intersect projected disk bounds with Cauchy-Schwarz. Do not
+        // assume every pair can attain its extremum simultaneously.
+        const cap=abs(m)*maxAmp[i]*maxAmp[j];
+        value+=2*center;
+        low+=2*Math.max(center-r,Math.min(center,-cap));
+        high+=2*Math.min(center+r,Math.max(center,cap));
+      }
+    }
+    if (![value,low,high].every(Number.isFinite)) throw new RangeError('unresolved ensemble scale');
+    return {value_W_m:value,range_W_m:[low,high]};
+  }
+  const incident=estimate(array(n,i=>array(n,j=>unit(i,j))));
+  const outgoing=S.map(row=>estimate(row.map(([x,y])=>row.map(z=>mul([x,-y],z)))));
+  const component_deficits=ops.component_deficits.map(estimate),link_losses=ops.link_losses.map(estimate);
+  const balance_error_W_m=outgoing.concat(component_deficits,link_losses)
+    .reduce((s,t)=>s-t.value_W_m,incident.value_W_m);
+  if (!Number.isFinite(balance_error_W_m)) throw new RangeError('unresolved mean power balance');
+  return {evidence:c,...diagnostics,incident,outgoing,component_deficits,link_losses,
+    external_deficit:estimate(ops.external_deficit),balance_error_W_m};
+}
+
 module.exports = function circuit(input) {
   const {components,links,wavelength_nm,tolerance=1e-10}=input;
   if (!Number.isFinite(wavelength_nm) || wavelength_nm<=0 || !Array.isArray(components) ||
@@ -77,6 +156,8 @@ module.exports = function circuit(input) {
   }
   const outside=array(N,i => i).filter(i => !inside.includes(i));
   const m=outside.length, n=inside.length;
+  const mixed=input.incident_coherence!==undefined;
+  if (mixed&&input.incident!==undefined) throw new TypeError('choose incident or incident_coherence');
   const incident=input.incident ?? array(m,i => unit(i,0));
   if (!m || m>32 || !vector(incident,m,complex) || !Number.isFinite(power(incident)))
     throw new RangeError('need 1..32 exposed channels and finite incident waves');
@@ -89,9 +170,11 @@ module.exports = function circuit(input) {
     reference_planes_nm:outside.map(i => planes[i]),internal_channels:inside.map(i => labels[i]),
     internal_planes_nm:inside.map(i => planes[i]),sources:components.map(c => c.source),links,
     resolution_floor:floor};
+  const diagnostics=mixed?checkCoherence(input.incident_coherence,channels,info.reference_planes_nm,wavelength_nm):null;
   const solved=eliminate(A,B,floor);
   if (!solved || !(floor*inf(solved.inverse)<1))
-    return {...info,status:'unresolved',S:null,condition_inf:null,internal:null};
+    return {...info,status:'unresolved',S:null,condition_inf:null,internal:null,
+      ...(mixed?{ensemble:{evidence:input.incident_coherence,...diagnostics}}:{})};
   const {response,inverse}=solved;
   const inverse_gain_inf=inf(inverse), condition_inf=inf(A)*inverse_gain_inf;
   const S=outside.map(i => outside.map((j,l) =>
@@ -112,15 +195,21 @@ module.exports = function circuit(input) {
     const denominator=norm(inside.map(j => a[j]))+norm(returned);
     return {a,b,error,relative:denominator===0 ? 0 : error/denominator};
   }
-  const {a,b,error,relative}=evaluate(incident);
-  const outgoing=outside.map(j => b[j]);
-  const internal=inside.map(j => ({channel:labels[j],incident:a[j],outgoing:b[j],
-    incident_W_m:power([a[j]]),outgoing_W_m:power([b[j]])}));
-  const component_deficits_W_m=blocks.map(ids => power(ids.map(i => a[i]))-power(ids.map(i => b[i])));
-  const link_losses_W_m=links.map((link,i) =>
-    (1-power([link.through]))*power([b[inside[2*i]],b[inside[2*i+1]]]));
-  const balance_error_W_m=power(incident)-power(outgoing)-
-    component_deficits_W_m.concat(link_losses_W_m).reduce((s,x) => s+x,0);
+  function driven() {
+    const {a,b,error,relative}=evaluate(incident);
+    const outgoing=outside.map(j => b[j]);
+    const internal=inside.map(j => ({channel:labels[j],incident:a[j],outgoing:b[j],
+      incident_W_m:power([a[j]]),outgoing_W_m:power([b[j]])}));
+    const component_deficits_W_m=blocks.map(ids => power(ids.map(i => a[i]))-power(ids.map(i => b[i])));
+    const link_losses_W_m=links.map((link,i) =>
+      (1-power([link.through]))*power([b[inside[2*i]],b[inside[2*i+1]]]));
+    const balance_error_W_m=power(incident)-power(outgoing)-
+      component_deficits_W_m.concat(link_losses_W_m).reduce((s,x) => s+x,0);
+    if (![balance_error_W_m,error,relative].every(Number.isFinite))
+      throw new RangeError('unresolved power or feedback residual');
+    return {incident,outgoing,internal,component_deficits_W_m,link_losses_W_m,balance_error_W_m,
+      feedback_residual:error,relative_residual:relative};
+  }
   const basis=trials.map(t => evaluate(t.incident));
   const basis_residuals=basis.map(t => t.error);
   // For each location, pull its directional power difference back to
@@ -147,11 +236,11 @@ module.exports = function circuit(input) {
     if (!Number.isFinite(balance_error_inf)) throw new RangeError('nonfinite power operators');
     return {component_deficits,link_losses,external_deficit,balance_error_inf};
   }
-  if (![balance_error_W_m,condition_inf,error,relative,...basis_residuals].every(Number.isFinite))
+  const ops=(mixed||input.power_operators)?operators():null;
+  if (![condition_inf,...basis_residuals].every(Number.isFinite))
     throw new RangeError('unresolved power or feedback residual');
   return {...info,status:'solved',S,passive,reciprocal,unitary,max_power_gain,tolerance,
     unitarity_error,reciprocity_error,inverse_gain_inf,condition_inf,
-    incident,outgoing,internal,component_deficits_W_m,link_losses_W_m,balance_error_W_m,
-    ...(input.power_operators ? {power_operators:operators()} : {}),
-    basis_residuals,feedback_residual:error,relative_residual:relative};
+    ...(mixed?{ensemble:ensemble(input.incident_coherence,diagnostics,ops,S)}:driven()),
+    ...(input.power_operators ? {power_operators:ops} : {}),basis_residuals};
 };
