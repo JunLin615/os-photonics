@@ -161,3 +161,26 @@ at n=1.5+0.01i or validate a mixing law at that index.
 阶梯形状的解析积分已异号，因此本例仅边界形状就足以改变方向。
 再把单元内真实入射相位改为两次平均，得到常量基函数极限。
 另检查两档实际小反差。此结论只限本例，不能外推到强散射案例。
+
+## Cut-surface direction / 切割球面法向
+
+In geometry-only output, `outer_vector_area_nm2` integrates the outward
+unit normal over the outer sphere patch in each cell. Each component
+equals the occupied area on the low cube face minus that on the high
+face, from zero vector area of the closed cut volume. Its magnitude can
+be smaller than patch area. Interior cells have no preferred normal.
+For the 4³ mesh the six signed hemisphere projections recover ±πR².
+
+Run `python examples/sphere_momentum.py` for the 150 nm example above.
+For a synthetic local plane interface of occupied fraction f in vacuum,
+continuity of tangential E and normal D motivates εt=1+f(ε−1) and
+εn=1/(1−f+f/ε). Use passive square roots in [principal cells](cubewave.md).
+Using center radii for normals gives −4.10435 × 10⁻²⁰ N. Using the
+normalized area vectors gives −4.16821 × 10⁻²⁰ N. Both remain far
+from the sphere reference −7.99650 × 10⁻²⁰ N. The two prescriptions
+share their field basis and local mixing approximation. Agreement
+between them cannot bound either error.
+
+有向面积由相对两面的圆盘截面积之差求出。仅在部分填充格内采用
+平面层状介质近似。两种法向定义得到接近的力，球体参考值与面积
+法向方案仍相差约 48%（以球体为分母）。这不能证明局域近似已收敛。

@@ -114,6 +114,35 @@ with session() as run:
         values.append(check_grid(mixing,4,pitch,cells))
     assert values[0]<-4e-20 and -3e-21<values[1]<0
 
+    # Integrating the outward normal on a hemisphere gives its projected disk.
+    from math import hypot
+    for i in range(3):
+        for sign in (-1,1):
+            area = sum(c["outer_vector_area_nm2"][i] for c in grid["cells"]
+                       if (c["ijk"][i]-1.5)*sign>0)
+            assert abs(area/(pi*150**2)-sign)<1e-11
+
+    for mode in ("radial","surface"):
+        cells = []
+        for c in grid["cells"]:
+            f = 1-c["background_fraction"]
+            if f>1-1e-10:
+                cells.append(dict(ijk=c["ijk"],n=[1.5,.01]))
+                continue
+            vec = ([i-1.5 for i in c["ijk"]] if mode=="radial"
+                   else c["outer_vector_area_nm2"])
+            x,y,z = (v/hypot(*vec) for v in vec)
+            h = hypot(x,y)  # even mesh, no polar centers
+            axes = [[-y/h,x/h,0],[-z*x/h,-z*y/h,h],[x,y,z]]
+            t = root(1+f*chi)
+            normal = root(1/(1-f+f/(1+chi)))
+            indices = [[v.real,v.imag] for v in (t,t,normal)]
+            cells.append(dict(ijk=c["ijk"],principal=dict(
+                source="synthetic planar mixture "+mode,wavelength_nm=532,
+                axes=axes,indices=indices)))
+        values.append(check_grid(mode,4,pitch,cells))
+    assert -4.18e-20<values[3]<-4.16e-20 and -4.11e-20<values[2]<-4.10e-20
+
     # Counter amplitude i. At vanishing real susceptibility the signed
     # force divided by 2 k V chi I/c is the mean of cos(2 k z).
     from math import cos, sin

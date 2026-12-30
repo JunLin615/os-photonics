@@ -16,6 +16,31 @@ const difference=(a,b)=>Object.fromEntries(keys.map(k=>[k,a[k]-b[k]]));
 const product = a=>a[0]*a[1]*a[2]
 function check(ok,message) { if (!ok) throw new RangeError(message) }
 
+// Area of a quadrant rectangle intersected with the disk on plane x.
+function face(x,y,z) {
+  const R2=1-x*x, R=Math.sqrt(R2)
+  if (R2<=0) return 0
+  if (y*y+z*z<=R2) return y*z
+  const u=Math.min(y,R), v=Math.min(z,R)
+  const du=Math.sqrt(Math.max(0,(R-u)*(R+u)))
+  const dv=Math.sqrt(Math.max(0,(R-v)*(R+v)))
+  return (u*du+v*dv+R2*(Math.atan2(u,du)-Math.atan2(dv,v)))/2
+}
+
+// Closed cut volume has zero vector area. Negate its planar contributions.
+function surfaceVector(ijk,d,R) {
+  const lo=ijk.map(i=>2*i/d-1),hi=ijk.map(i=>2*(i+1)/d-1)
+  return ijk.map((_,i)=>{
+    const j=(i+1)%3,k=(i+2)%3
+    let area=0
+    for(const y of [-lo[j],hi[j]]) for(const z of [-lo[k],hi[k]]){
+      const at=x=>face(x,Math.abs(y),Math.abs(z))
+      area+=Math.sign(y*z)*(at(lo[i])-at(hi[i]))
+    }
+    return area*R*R
+  })
+}
+
 // Volume of a unit ball cut by an axis-aligned box. All coordinates
 // are relative to the sphere center and scaled by the physical radius.
 function ballBox(lo,hi) {
@@ -25,16 +50,6 @@ function ballBox(lo,hi) {
   const full=product(b.map((v,i)=>v-a[i]))
   if (Math.hypot(...a.map((v,i)=>Math.max(-v,b[i])))<=1) return full
 
-  // Area of a quadrant rectangle intersected with the disk on plane x.
-  function face(x,y,z) {
-    const R2=1-x*x, R=Math.sqrt(R2)
-    if (!R) return 0
-    if (y*y+z*z<=R2) return y*z
-    const u=Math.min(y,R), v=Math.min(z,R)
-    const du=Math.sqrt(Math.max(0,(R-u)*(R+u)))
-    const dv=Math.sqrt(Math.max(0,(R-v)*(R+v)))
-    return (u*du+v*dv+R2*(Math.atan2(u,du)-Math.atan2(dv,v)))/2
-  }
   // Solid angle in one octant satisfying X>x and Y>y on the unit sphere.
   function pair(x,y) {
     const h2=1-x*x-y*y
@@ -120,7 +135,8 @@ module.exports=function shellgrid({wavelength_nm,radius_nm:R,core_radius_nm:r,
     const fc=Math.min(1,total,raw),fs=Math.min(1,total)-fc;
     coreVolume+=fc*volume;
     shellVolume+=fs*volume;
-    cells.push({ijk,core_fraction:fc,shell_fraction:fs,background_fraction:Math.max(0,1-fc-fs)});
+    cells.push({ijk,...(geometry_only?{outer_vector_area_nm2:surfaceVector(ijk,d,R)}:{}),
+      core_fraction:fc,shell_fraction:fs,background_fraction:Math.max(0,1-fc-fs)});
   }
   const coreExact=4*pi*r**3/3,fullExact=4*pi*R**3/3;
   const whole=coreVolume+shellVolume;
