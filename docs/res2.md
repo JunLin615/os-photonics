@@ -172,10 +172,31 @@ isometry between ordered bases. Thus the maximum norm is
     2 sqrt(x(1−x) + c d).
 
 Scale K down to realize all smaller values. Choose x closest to 1/2
-in its interval. With a nonzero error budget r we return an outer range:
-use the feasible x interval and increase each length by r/√2,
-capping their product by x(1−x). The common budget need not permit
-both increases simultaneously. This completion assumes unrestricted
+in its interval. With a nonzero error budget r the numerical
+outer range now optimizes both lengths under one shared budget.
+For observed S=c+d, D=|c−d| write s,y for their corrected values.
+The least six-entry squared correction is (s−S)²+(y−D)² by radial
+projection and preserving length order. Feasibility requires 0≤y≤s≤1.
+After optimizing x the squared norm is
+
+    1 + s² − y² − max(0,s+y−1)².
+
+It increases with s and decreases with y. Thus y≤D suffices and
+s=min(1,S+sqrt(r²−(D−y)²)). Start y at
+max(0,D−sqrt(r²−max(0,S−1)²)) and stop at min(1,D).
+On s+y≤1 the objective is concave since the uncapped s² expands
+to a constant plus a concave square root minus (D−y)².
+On s+y≥1 it becomes 2(s+y)(1−y), also concave since s is
+nondecreasing and concave. Slopes agree at the join and drop at the cap.
+Bisect the derivative, taking s from the upper endpoint and y from the
+lower for a numerical outer estimate. Floating point, no directed rounding.
+For six zeros and r=0.1, s=0.1, y=0 gives √1.01, excluding the larger
+√1.02 that would use the full adjustment twice.
+
+六项共用一个绝对二范数误差预算。全零合成观测在半径 0.1 下的范数
+上限约 1.004988。不能把这个假设半径套用到缺少仪器误差的公开样品。
+
+This completion assumes unrestricted
 Jones mixtures with unknown overall intensity, without a sample model.
 
 For the 25% conversion example the exact norm range is [0,√1.5].
