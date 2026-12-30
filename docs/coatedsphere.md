@@ -3430,3 +3430,52 @@ signs. These are repeated analyses of twelve draws.
 0、.0001、.001 处理，36 项均覆盖真矩和红端份额。各剂量下能定号
 的数量依次为 (0,0,0)、(2,2,2)、(3,2,2)，每档四项。十三项与直接
 计算一致。仅合成抽样，真实标定无偏，未决不作反号。
+
+### Excluding opposite signs at every reading / 任意读数下排除反号
+
+Use `line_monitor_span.half_gap` for two normalized input probability
+laws at the same phase. Pass the two polynomial pairs from
+`line_uniform.response` for cosine and sine, a common absolute remainder
+per quadrature, raw_degree m and signed_degree k. The monitored values
+are E[xʲ] for j=1..m and E[ρ(x)xʲ] for j=0..k. Both hypotheses must use
+the same known function |ρ|≤1. Supply radius_rad and half_error as
+decimal strings. Each monitored value can differ between laws by at
+most twice half_error. For a complementary splitter with response
+(1+ρ(x)xʲ)/2, the error in normalized signed moment units is twice
+the error in red fraction.
+
+Expand each polynomial in Chebyshev functions and truncate at the
+monitored degree. Bound each discarded coefficient over the common
+phase range, using |Tⱼ(x)|≤1. Expand retained terms back in powers.
+The raw constant cancels since the masses agree. The other coefficients
+give the sensitivity to moment error, including the signed constant.
+Add the two quadrature remainders with absolute phase factors.
+If the resulting upper bound on half the force difference does not
+exceed the near-zero floor, strict opposite signs are impossible.
+This allows both solutions to remain near zero. It gives no sign for
+a particular record or for unrelated material or phase choices.
+
+同一相位、同一材料及同一有界函数 ρ 下，比较两个归一入射谱。监测
+一至 m 阶原始矩和零至 k 阶乘 ρ 的矩。对每个归一量，允许两解相差
+至多两倍 half_error。按切比雪夫基截断，逐项包住舍去项及共同相位
+偏差。保留部分转回幂基，消去相同的总质量，带 ρ 的零阶项仍需计入。
+若力差一半不超过原近零阈值，即可排除严格反号。两解均近零也可能
+满足条件，不能由此给某条读数定号。
+
+Run `python -I benchmarks/line_monitor_span.py` for the two synthetic
+profiles, fixed mixing and bias, common phase radius .001 or .01 rad.
+The [initial grid](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238121652)
+(m=3..6, k=0..3) excluded strict reversal in 0/256 cases, including
+exact readings. At m=6, k=3 and .001 rad, material one still gave
+1.06650 × 10⁻²⁸ N for zero error. The
+[extension](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8238155339)
+to m=7 and k=5 added 224 cases. Forty-eight passed, exactly m≥5,
+k≥4 and error 0 or 10⁻⁸. None passed at 10⁻⁶ or 10⁻⁴. Thus adding
+the fourth signed power to m=6, k=3 suffices at the two lowest
+errors in these tests. This sufficient condition does not establish
+minimality or realistic instrument precision.
+
+原 m=3..6、k=0..3 共 256 项无一排除反号。扩大至 m=7、k=5 后
+新增 224 项，其中 48 项过线，均为 m≥5、k≥4 且误差 0 或 10⁻⁸。
+因此在 m=6、k=3 上增加一项 E[ρx⁴] 即可在两档低误差下过线。
+10⁻⁶ 和 10⁻⁴ 两档均未决。未证明通道最少或实际可达精度。
