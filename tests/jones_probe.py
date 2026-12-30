@@ -25,3 +25,15 @@ for ratio in (0, .25, .5, .875):
 for repeat in ([1, 3, 0], [-1, 3, 0], [.25, 3, -1]):
     with np.testing.assert_raises(ValueError):
         recover(squared_norm=2, readings=[34]*16, errors=[0]*16, repeat=repeat)
+
+from os_photonics.jones_probe import timed
+
+settings = dict(squared_norm=2, readings=[34+4*t for t in range(1, 17)],
+                errors=[0]*16, times_s=list(range(1, 17)), power_ratio=.5)
+anchors = [[0, 33, 0], [17, 101, 0]]
+out = timed(**settings, anchors=anchors)
+np.testing.assert_array_equal(out["matrix"], np.eye(4))
+assert out["operator_error"] == 0 and out["initial"] == "32" and out["slope_per_s"] == "4"
+for bad in (anchors[::-1], [[0, 33, 0], [2, 41, 0]]):
+    with np.testing.assert_raises(ValueError):
+        timed(**settings, anchors=bad)

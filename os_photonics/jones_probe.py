@@ -60,3 +60,33 @@ def recover(*, squared_norm, readings, errors, repeat=None):
     if repeat is not None:
         result["bias_interval"] = [str(bias-radius), str(bias+radius)]
     return result
+
+
+def timed(*, squared_norm, readings, errors, times_s, power_ratio, anchors):
+    """Remove an affine additive drift via two repeat measurements of probe zero.
+
+    anchors contains two [time_s, reading, absolute_error] triples acquired
+    at the same known power_ratio relative to the sixteen main probes.
+    """
+    if len(times_s) != 16 or len(readings) != 16 or len(errors) != 16:
+        raise ValueError("expected 16 timed readings and errors")
+    (start, left, low), (end, right, high) = [tuple(map(Fraction, row)) for row in anchors]
+    times = [Fraction(t)-start for t in times_s]
+    duration = end-start
+    ratio = Fraction(power_ratio)
+    if (duration <= 0 or not 0 <= ratio < 1 or min(low, high, *errors) < 0
+            or min(times) < 0 or max(times) > duration):
+        raise ValueError("invalid anchor interval, ratio or error")
+    slope = (right-left)/duration
+    initial = (left-ratio*(Fraction(readings[0])-times[0]*slope))/(1-ratio)
+    corrected, uncertainty = [], []
+    for t, y, e in zip(times, readings, errors):
+        corrected.append(Fraction(y)-initial-t*slope)
+        # Collect coefficients of the same noisy input before taking
+        # absolute values. The first reading is reused in every estimate.
+        c = (t+ratio*times[0]/(1-ratio))/duration
+        uncertainty.append(Fraction(e)+ratio*Fraction(errors[0])/(1-ratio)
+                           +abs(1/(1-ratio)-c)*low+abs(c)*high)
+    result = recover(squared_norm=squared_norm, readings=corrected, errors=uncertainty)
+    result.update(initial=str(initial), slope_per_s=str(slope), slope_error_per_s=str((low+high)/duration))
+    return result

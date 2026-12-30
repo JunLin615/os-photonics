@@ -9,7 +9,7 @@ from jones_imbalance import N, GAIN, profile, nested_basis, nested_weights, axia
 from os_photonics.jones_split import interval
 
 
-def trial(r, w, repeats=False):
+def setup(r, w):
     saved = nested_basis(radius_nm=r, wavelength_nm=w, core=N, irradiance_W_m2=1000,
                          harmonics={j: profile(j, 1) for j in GAIN}, order=15, radial=28, polar=26)
     channels = nested_weights(expansion=saved, weights=GAIN)
@@ -24,6 +24,11 @@ def trial(r, w, repeats=False):
 
     test = list(map(read, held))
     exact = list(map(read, probes))
+    return true, held, test, exact
+
+
+def trial(r, w, repeats=False):
+    true, held, test, exact = setup(r, w)
     ratios = (.25, .5, .875) if repeats else (None,)
     labels = ("offset", "noise", "drift") if repeats else ("zero", "alternating", "common", "outside")
     for scale, label, ratio in product((1, 10), labels, ratios):
