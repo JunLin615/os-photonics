@@ -52,6 +52,27 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
       return {row,accumulator,evaluate}
     })
   }
+  const joint=input.footprint.spot_marginals
+  let channels,key
+  if(joint!==undefined){
+    const names={R:'reflected_W',T:'transmitted_W',A:'absorbed_W',selected_A:'selected_absorbed_W'}
+    check(!beam&&!profiles&&joint&&Object.hasOwn(names,joint.quantity)&&
+      (joint.quantity!=='selected_A'||span)&&Number.isFinite(joint.power_W)&&joint.power_W>0&&
+      Array.isArray(joint.spots)&&joint.spots.length&&joint.spots.length+rows.length<=64&&
+      joint.spots.length*rows.length*count<=200000&&joint.monitor===undefined,
+      'Supply bounded spot marginals and a supported quantity')
+    key=names[joint.quantity]
+    channels=joint.spots.map(g=>{
+      check(g&&Number.isFinite(g.weight)&&g.weight>0&&Object.keys(g).every(k=>
+        ['weight','center_x_mm','center_y_mm','radius_mm'].includes(k)),
+        'Expected weighted Gaussian templates independent of optical samples')
+      return rows.map(()=>require('./batchbeam.cjs')({...input.footprint,gaussian:{...g,power_W:1}},X,Y))
+    })
+    profiles=rows.map((row,k)=>({
+      evaluate:direct?require('./batchloss.cjs')(input,[row],row.weight,span):null,
+      accumulator:{add(...args){for(const spot of channels)spot[k].add(...args)}}
+    }))
+  }
   let pass=0,fail=0
   const mean={R:[0,0],T:[0,0],A:[0,0]}
   if(span) mean.selected_A=[0,0]
@@ -105,7 +126,7 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
     }
   }
   let ray_beams
-  if(profiles){
+  if(profiles&&!channels){
     const samples=profiles.map(({row,accumulator})=>{
       const {on_passing_area_W,...values}=accumulator.result()
       return {...row,...values}
@@ -115,6 +136,8 @@ module.exports=function footprint(input,layers,rows,totalWeight,sites,atol) {
                       ...(span?['selected_absorbed_W']:[])])
       ray_beams[key]=[0,1].map(i=>samples.reduce((s,r)=>s+r[key][i],0))
   }
-  return {source,shape,...(profiles?{ray_beams}:{}),...(beam?{gaussian:beam.result()}:{}),method,mean,
+  const coupling=channels?require('./batchcoupling.cjs')(joint,rows,totalWeight,
+    channels.map(row=>row.map(m=>m.result()[key]))):undefined
+  return {source,shape,...(coupling?{coupling}:{}),...(ray_beams?{ray_beams}:{}),...(beam?{gaussian:beam.result()}:{}),method,mean,
     pass_fraction:[pass/count,(count-fail)/count],unresolved_fraction:(count-pass-fail)/count}
 }
