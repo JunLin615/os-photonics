@@ -79,6 +79,7 @@ def _records():
             rings=[dict(angle_deg=45,target=[dict(end_deg=180,incident_W=.5,T=.005),
                                            dict(end_deg=360,incident_W=.5,T=.085)],
                         pilot=[dict(pilot(1),end_deg=180),dict(pilot(.7),end_deg=360)])])),
+        "pupil_channel_pair": ("solve","pupil_moments",None),
         "pupil_standard": ("solve","pupil_moments",_meter_example()),
         "pupil_moments": ("enclose","pupil_moments",dict(
             source="synthetic signed differential power",offsets_nm=[-24,-8,8,24],
@@ -183,7 +184,7 @@ def guide(name=None):
     except ModuleNotFoundError:
         page = Path(__file__).resolve().parents[1]/"docs"/filename
     example = records[name][2]
-    if name in ("slit_counter","slit_polar","slit_polar_counts","slit_pole_ports","slit_pair_force"):
+    if name in ("pupil_channel_pair","slit_counter","slit_polar","slit_polar_counts","slit_pole_ports","slit_pair_force"):
         # Keep all raw event counts out of unrelated guide lookups.
         example = json.loads(resources.files("os_photonics").joinpath(
             name+"_example.json").read_text(encoding="utf8"))

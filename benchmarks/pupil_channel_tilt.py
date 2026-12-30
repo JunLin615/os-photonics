@@ -1,6 +1,7 @@
 """Normalized common spectral tilt of broad standards, #7 comment 8229854650."""
 from fractions import Fraction as F
 import json
+import sys
 import mpmath as mp
 import numpy as np
 
@@ -48,6 +49,15 @@ def main():
             slope = [-abs(tilt),abs(tilt)]
             for budget in (10**8,10**12):
                 frames = [dict(r,state=j,hat=i) for r,(j,i,_) in zip(counts(rows,budget,truth),rows)]
+                if "--paired" in sys.argv:
+                    if truth and tilt==.05:
+                        response = dict(id="synthetic low shutter analyzer",anchor_nm=532,scale_nm=24,
+                                        tail_nm=690,states=["+Q","-Q"],maximum=.05)
+                        cal = dict(base,frames=frames,slope=slope,shared_slope=True,panels=256)
+                        print(json.dumps(dict(calibration=dict(cal,response=response),
+                                              science=dict(science,response=response),
+                                              stable_transfer=True,frame_risk=.005,risk=.015)))
+                    continue
                 for method,config in (("omit",{}),("independent",dict(slope=slope)),
                                       ("common128",dict(slope=slope,shared_slope=True)),
                                       ("common256",dict(slope=slope,shared_slope=True,panels=256))):
