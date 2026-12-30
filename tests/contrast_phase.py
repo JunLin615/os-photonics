@@ -1,6 +1,6 @@
 """Extrema and off-node tests for a shared contrast and coherent phase."""
 import numpy as np
-from os_photonics.contrast_phase import bounds, evaluate, paired_bounds
+from os_photonics.contrast_phase import bounds, evaluate, paired_bounds, endpoint_boxes
 
 
 def sample(t, phi):
@@ -48,3 +48,14 @@ for arr in (table, table.swapaxes(0, 1)):
     paired = paired_bounds(arr, 0, .5, depth=2)
     for key in ("inner", "outer"):
         np.testing.assert_allclose(paired[key], result[key]*[[1, 4], [4, 1]], atol=1e-14)
+
+# With material = t this sinusoid has extrema t ± (1+t) on the full circle.
+q = s[:, None]+(1+s[:, None])*np.array([1, 0, -1, 0])
+for depth in (0, 1, 2, 5):
+    boxes = endpoint_boxes(q, 0, np.pi, depth=depth)
+    u, v = boxes["fractions"].T
+    np.testing.assert_allclose(u, np.arange(2**depth)/2**depth)
+    np.testing.assert_allclose(boxes["lower"][:, 0], -1, atol=1e-14)
+    np.testing.assert_allclose(boxes["upper"][:, 1], 1+2*v, atol=1e-14)
+    assert np.all(-1 <= boxes["upper"][:, 0]+1e-14)
+    assert np.all(1+2*u >= boxes["lower"][:, 1]-1e-14)

@@ -95,3 +95,43 @@ does not distinguish the two assumptions.
 包络均在漂移容差内包含共用倍率内界，轴向力及净功率端点最大
 变化约 1.10e−27 N、2.17e−18 W，侧带端点数值不变。独立迭代
 留出 (0.937, 1.083) 六窗均达标且落入两包络，无法区分两种假设。
+
+## Testing a common parameter / 检验共用参数
+
+Use `endpoint_boxes(samples, center_rad, half_width_rad, depth=10)`
+with the single-coordinate table. Each normalized interval in
+`fractions` has a separate lower and upper bound on each of the
+two phase extrema. Subtract the left control from every control
+at the same phase. The smallest and largest values of those
+differences bracket the pointwise change throughout the interval.
+Adding those two limits to either extremum at the left endpoint
+bounds that extremum even if the maximizing phase moves.
+As above, this argument assumes exact arithmetic.
+
+[Registered example](https://github.com/JunLin615/os-photonics/issues/1110#issuecomment-8237960129).
+Run `python benchmarks/jones_compatibility.py`. Assume all extrema
+can be observed with hypothetical absolute half errors of 1e−28 N,
+1e−33 N m, 1e−18 W net and 1e−20 W sidebands times a common factor.
+These are extra synthetic readings. A single exposure need not
+provide an extremum. A piece survives if each error interval intersects
+its corresponding prediction box. Surviving pieces need further work
+to find a common parameter value. A true flag in single_key or
+single_window means some piece survives the indicated subset.
+
+At factor 1, neither 32 nor 1024 pieces leave a common multiplier
+for (0.937, 1.083), even though each observable tested alone over
+all six windows retains candidates. Either window centered at zero
+or π already excludes the shared scale when all quantities are
+tested together. At factors 10, 100 and 1000 the result is unresolved.
+No test excludes the control (0.937, 0.937). Both Green and reference
+orders give these classifications. These exclusions apply to the
+truncated Green prediction within the specified errors.
+
+同一参数片上各控制系数与左端系数逐相位相减，差值极限分别加到
+左端两个相位极值上，给出每个极值的上下界，允许极值相位移动。
+假定能读取各窗极值，四量半宽按上述数值乘共同因子。单次曝光
+不保证取得极值。保留参数片仅表示未排除。因子 1 时，六窗逐量
+检查均有保留片，联合却排除 (0.937, 1.083) 对应的共用模型。
+仅用中心 0 或 π 任一窗的四量也可排除。放宽 10、100、1000 倍
+均未决。两组阶数和两档细分分类一致，共用对照均未排除。结论限
+规定误差和截断模型。
