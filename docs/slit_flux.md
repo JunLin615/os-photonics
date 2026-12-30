@@ -97,3 +97,32 @@ roundoff. No claim applies to continuous angular discretization error.
 两档网格均覆盖 ±3767.08984375 nm，直接积分在 −3767.7001953125 nm
 低于信号门槛。32 µm 留出覆盖整个 ±5 µm 区间。未计浮点舍入和
 角谱离散误差。
+
+## Omitted angular tails / 截断角谱尾项
+
+Use `os_photonics.angular_cutoff.bound` with wavelength_nm, waist_nm,
+width_nm, u=kx/k₀ and sigma=m. Retain |v| ≤ m/(k₀ waist) within
+|v| < h = √(1−u²). Keep the original propagating normalization.
+Assume a passive transmission acting separately at each direction.
+
+The Gaussian incident flux outside the cutoff c is at most
+P = erfc(m/√2)/erf(h k₀ waist/√2), or zero for c ≥ h.
+For either tangential field, Cauchy–Schwarz bounds the omitted amplitude
+times √λ by M = √(2P acos(c/h)). This uses the integral of
+1/√(h²−v²) on the two omitted intervals. A retained field has the
+corresponding bound √π. Expanding the Poynting product therefore
+bounds the absolute error by W M (2√π + M)/λ at any window center.
+Dropping the cross terms could badly understate this error.
+
+Run `python benchmarks/escape_cutoff.py` for the
+[registered comparison](https://github.com/JunLin615/os-photonics/issues/7#issuecomment-8236890991).
+At W=32 µm and m=4,6,8,10 the bounds reach 1e−5 on 3,3,5,9 of nine
+line/waist pairs. The 500 nm waist already includes every propagating
+wave at m=4. At m=8 the sampled change is below 2.5e−9 despite four
+inconclusive bounds. At m=10 the largest bound is below 1.47e−9.
+These continuous tail estimates exclude quadrature and rounding errors.
+
+高斯谱按原全传播区通量归一，截断后不再分配尾功率。利用逐方向无源
+假定与柯西不等式保留干涉项。32 µm 窗口在十倍谱标准差下九组截断
+误差界均小于 1.47e−9。八倍时数值变化虽小，仍有四组界未达标。
+未包含保留角域积分误差或浮点舍入。
