@@ -475,3 +475,38 @@ for these inputs. This checks a single candidate.
 每个复分量以模差比较，力沿 +z，单位 N，独立于接收增益。通过数按原始
 闭阈值统计，另用调用者指定的数值余量判断稳定性。上述合成例五项力均通过，
 四个留出波长的振幅均有超限，不能据此排除其他均匀球或断定梯度唯一。
+
+### Fit a shared receiver / 共用接收标定
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.slit_fit import fit
+from os_photonics.slit_replay import replay
+result = fit(**guide("slit_fit")["example"])
+if "witness" in result:
+    print(replay(**result["witness"]))
+```
+
+Or pipe `python -m os_photonics --python-example slit_fit` to
+`python -m os_photonics.slit_fit`. Supply 1–16 S1/S2 pairs total.
+Only fit rows with zero drift and no force are accepted. All wavelengths
+share one receiver and radial profile. The full pointing interval must
+keep every slit inside [0°,180°]. The search described above uses the
+raw amplitude budget. Exclusion concerns this finite series at that
+budget. A witness must also pass direct replay including amplitude_margin.
+If that first point is marginal, or budget (default 512 boxes) is exhausted,
+status is unresolved. Save the returned witness before adding new exposures.
+Set force budgets explicitly if later testing forces.
+
+[Registered synthetic comparison](https://github.com/JunLin615/os-photonics/issues/903#issuecomment-8222693189)
+with `OPENBLAS_NUM_THREADS=1 python benchmarks/slit_transfer.py` uses
+only 532 nm +i calibration on a fixed 142.10 nm uniform sphere.
+At −0.0015625° common offset, 7/10, 2/10 and 1/10 amplitudes pass at
+532, 488 and 405 nm. Reversing the offset for −i gives 10/10, 2/10
+and 2/10. Independent field discrepancies stay below 2.19e−10.
+The six calibration amplitudes count toward the first ten.
+
+仅以 1–16 对复振幅拟合，拒绝混入留出、力或漂移。各波长共用增益和指向。
+搜索用原始误差，首个见证再按余量复核，边界不稳或耗尽预算时报告未决。
+先保存见证，再加入新观测。合成例的反向偏移能解释原波长，却不能通过
+另外两波长的全部留出。尚未排除其他指向、增益或材料。

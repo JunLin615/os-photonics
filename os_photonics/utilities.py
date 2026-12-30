@@ -14,6 +14,7 @@ def _records():
         return dict(reading=[value,value],gain=[1,1],offset=[0,0])
     left,right = [dict(u=u,v=[-.04,.04]) for u in ([.62,.70],[.70,.78])]
     return {
+        "slit_fit": ("fit","radialsphere",_fit_example()),
         "slit_replay": ("replay","radialsphere",_slit_example()),
         "complex_gain": ("compare","radialsphere",dict(
             source="synthetic receiver",gain_center=[1,0],gain_error=.01,
@@ -85,7 +86,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("standing","slit_replay")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("standing","slit_replay","slit_fit")) for key,(fn,file,_) in records.items()}
     if name is None:
         return catalog
     if not isinstance(name,str) or name not in catalog:
@@ -141,3 +142,13 @@ def _slit_example():
                      {'angle_deg': 135, 'S1': [-1.4236063332259925, -0.9484031758434014], 'S2': [1.4042307478744787, 0.8266531285769286]},
                  ]),
         ])
+
+
+def _fit_example():
+    q = _slit_example()
+    for key in ("gain","offset_deg","drift_limit_deg","force_error_N","force_margin_N"):
+        del q[key]
+    q["layers"] = [dict(outer_nm=142.10,n=[1.5,.01])]
+    q["exposures"] = q["exposures"][:1]
+    del q["exposures"][0]["force_N"]
+    return q

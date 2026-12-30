@@ -21,11 +21,10 @@ def _summary(scores):
                              if any(s["status"] == k for s in scores)), "within"))
 
 
-def replay(*, source, layers, steps, max_order, force_irradiance_W_m2,
+def _jobs(*, source, layers, steps, max_order, force_irradiance_W_m2,
            slit_half_deg, gain, gain_center, gain_error, offset_deg, offset_limit_deg,
            drift_limit_deg, amplitude_error, force_error_N, amplitude_margin,
            force_margin_N, exposures):
-    """No optimization. Margins apply once to each final absolute difference."""
     u,v = _pair(gain)
     a,b = _pair(gain_center)
     radius = _real(gain_error)
@@ -41,10 +40,9 @@ def replay(*, source, layers, steps, max_order, force_irradiance_W_m2,
     jobs = []
     shifts = [base]
     ids = set()
-    splits = {"fit": [], "holdout": []}
     for row in exposures:
         keys = {"id","split","wavelength_nm","counter","drift_deg","samples"}
-        if set(row) not in (keys,keys|{"force_N"}) or row["split"] not in splits:
+        if set(row) not in (keys,keys|{"force_N"}) or row["split"] not in ("fit","holdout"):
             raise ValueError("unknown exposure format or split")
         key = row["id"]
         if not isinstance(key,str) or not key.strip() or key in ids:
@@ -71,6 +69,21 @@ def replay(*, source, layers, steps, max_order, force_irradiance_W_m2,
     if not jobs or max(shifts)-min(shifts) > drift_limit:
         raise ValueError("empty study or pairwise drift exceeds budget")
 
+    return jobs
+
+
+def replay(*, source, layers, steps, max_order, force_irradiance_W_m2,
+           slit_half_deg, gain, gain_center, gain_error, offset_deg, offset_limit_deg,
+           drift_limit_deg, amplitude_error, force_error_N, amplitude_margin,
+           force_margin_N, exposures):
+    """No optimization. Margins apply once to each final absolute difference."""
+    jobs = _jobs(source=source,layers=layers,steps=steps,max_order=max_order,
+                 force_irradiance_W_m2=force_irradiance_W_m2,slit_half_deg=slit_half_deg,
+                 gain=gain,gain_center=gain_center,gain_error=gain_error,offset_deg=offset_deg,
+                 offset_limit_deg=offset_limit_deg,drift_limit_deg=drift_limit_deg,
+                 amplitude_error=amplitude_error,force_error_N=force_error_N,
+                 amplitude_margin=amplitude_margin,force_margin_N=force_margin_N,exposures=exposures)
+    splits = {"fit": [], "holdout": []}
     reports = []
     for row, out in zip(exposures, solve(jobs)):
         standing = out["result"]["standing"]
