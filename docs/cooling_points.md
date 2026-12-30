@@ -601,3 +601,32 @@ absolute precision.
 仅改变八个新增读数的假设精度，不改变原始训练和预测门槛。
 新增半宽为 2.5e−13 K 时，64 分段全数达标，8 分段仍有
 264 项未决。分段只影响外界，不代表实物仪器性能提升。
+
+### Common clock with independent detector time constant
+
+Run `python -I benchmarks/reset_clock.py` after installation. The clock
+factor f multiplies pulse ages, offsets, gate starts and widths together.
+At fixed detector lifetime τ and nominal width w, put β = w/τ. With
+normalized time u in [0,1], the reset readout averages the finite modal
+sum T under density proportional to exp(fβu). Its second f derivative is
+
+    E[T_ff] + 2β Cov(T_f,u) + β² Cov(T,(u−E[u])²).
+
+For each pulse endpoint bound the exponential at the earliest age and
+smallest f, and the derivative factors at the latest nominal age. Summing
+absolute contributions gives H0, H1, H2 for T and its two derivatives.
+The covariance bound by a quarter of the product of ranges gives curvature
+at most H2 + β H1 + β² H0/2. Multiply by the squared f step divided by
+eight, in addition to the inner detector interpolation and shell tail
+(the earliest f covers the tail). Floating point rounding is unverified.
+
+Under #7 registration 8235166449 all 96 order-32 intervals at each
+resolution overlap their order-40 checks on a 5 by 5 grid with tails
+and 1e−18 K padding. Corners miss no sampled extrema beyond uncertainty,
+which cannot establish a bound between samples. One panel per axis gives
+36 within radius 1e−12 K, 58 separated by more than twice that and two
+unresolved. Sixteen per axis gives 38 within and 58 separated.
+
+合成重置探测器的独立时间常数与共钟因子联合变化。时钟相对半宽
+1e−4 的 48 项均有超差见证，1e−6 时细分后 38 项达标、10 项超差。
+四角未漏掉网格极值不保证覆盖连续域。未计跨门记忆，未严格控制舍入。

@@ -46,3 +46,47 @@ def enclose(*, prepared, history, gates, offsets_s, tau_s, panels, padding_K=0.)
         raise ArithmeticError("unresolved detector interval")
     return dict(lower_K=np.array(lower), upper_K=np.array(upper),
                 interpolation_K=np.array(interpolation), tail_K=np.array(tails))
+
+
+def clock_band(*, prepared, history, gates, offsets_s, tau_s, panels, clock, clock_panels,
+               padding_K=0.):
+    """Scale pulse, gate and delay times together, keeping detector tau independent."""
+    start, end = map(float, clock)
+    if not 0 < start <= end < np.inf or type(clock_panels) is not int or clock_panels < 1:
+        raise ValueError("expected positive clock interval and subdivision count")
+    f = np.linspace(start, end, clock_panels+1)
+    pulses, windows, delays = [np.asarray(x, float) for x in (history, gates, offsets_s)]
+    if pulses.ndim != 2 or pulses.shape[1] != 3:
+        raise ValueError("expected pulse triples")
+    low, high = np.inf, -np.inf
+    tau_error, tail_error = 0., 0.
+    for factor in f:
+        v = enclose(prepared=prepared, history=pulses*[factor, factor, 1.],
+                    gates=windows*factor, offsets_s=delays*factor,
+                    tau_s=tau_s, panels=panels, padding_K=padding_K)
+        low = np.minimum(low, v["lower_K"])
+        high = np.maximum(high, v["upper_K"])
+        tau_error = np.maximum(tau_error, v["interpolation_K"])
+        tail_error = np.maximum(tail_error, v["tail_K"])
+    rates = prepared["rates"]
+    amp = abs(prepared["rows"])
+    errors = []
+    for t, w in windows:
+        # Bound derivatives of the finite sum T at fixed normalized time.
+        h0, h1, h2 = 0., 0., 0.
+        for a, b, g in pulses:
+            for edge in (a, b):
+                q = (t+delays[:, None]+edge)*rates
+                weight = g*amp*np.exp(-start*q)
+                upper = q+w*rates
+                h0 += weight.sum(axis=1)
+                h1 += (weight*upper).sum(axis=1)
+                h2 += (weight*upper**2).sum(axis=1)
+        beta = w/tau_s[0]
+        curvature = h2+beta*h1+beta**2*h0/2
+        errors.append(curvature*np.max(np.diff(f))**2/8)
+    clock_error = np.array(errors)
+    if not np.isfinite(clock_error).all():
+        raise ArithmeticError("unresolved time derivative")
+    return dict(lower_K=low-clock_error, upper_K=high+clock_error,
+                clock_error_K=clock_error, detector_error_K=tau_error, tail_K=tail_error)
