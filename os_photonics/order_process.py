@@ -351,6 +351,89 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
     return dict(status="computed",job=job,solves=solves,designs=designs)
 
 
+def _dark_fit(waves,*,standards_csv,limit_A,window_A,tolerance_A):
+    """Eliminate independent monochromatic powers and project onto common dark."""
+    from fractions import Fraction as F
+    from itertools import combinations
+    limit = F(str(_real(limit_A)))
+    lo,hi = (_real(v,False) for v in window_A)
+    if not 0<=lo<=hi<=limit_A or _real(tolerance_A,False)<0:
+        raise ValueError("require window within detector range and nonnegative mesh tolerance")
+    forms = {w:([(F(0),F(0))],[]) for w in waves}
+    left,right = F(0),limit
+    cols = "wavelength_nm power_W power_error_W current_A current_error_A".split()
+    for r in _csv_rows(standards_csv,cols):
+        wave,p,e,i,h = (F(r[k]) for k in cols)
+        if float(wave) not in forms or min(p,e,h)<0:
+            raise ValueError("match wavelength and give nonnegative power and error radii")
+        if i+h>limit:
+            return dict(reason="possible_reference_overload")
+        lower,upper = forms[float(wave)]
+        right = min(right,i+h)
+        if p+e:
+            lower.append(((i-h)/(p+e),-1/(p+e)))
+        else:
+            left = max(left,i-h)
+        if p>e:
+            upper.append(((i+h)/(p-e),-1/(p-e)))
+    knots = set()
+    for lower,upper in forms.values():
+        if not upper:
+            return dict(reason="missing_gain_standard")
+        for a,b in lower:
+            for c,d in upper:
+                if b>d:
+                    right = min(right,(c-a)/(b-d))
+                elif b<d:
+                    left = max(left,(c-a)/(b-d))
+                elif a>c:
+                    return dict(reason="inconsistent_standards")
+        for family in (lower,upper):
+            for (a,b),(c,d) in combinations(family,2):
+                if b!=d:
+                    knots.add((c-a)/(b-d))
+    if left>right:
+        return dict(reason="inconsistent_standards")
+    # All readout coefficients are nonnegative. At fixed dark only the
+    # simultaneous minima and simultaneous maxima of gains are needed.
+    points = []
+    for dark in sorted(knots|{left,right}):
+        if left<=dark<=right:
+            gains = [[fn(a+b*dark for a,b in family) for fn,family in zip((max,min),pair)]
+                     for pair in forms.values()]
+            points.append(dict(dark_A=float(dark),gain_ranges_A_per_W=[
+                [float(low),float(high)] for low,high in gains]))
+    return dict(wavelengths_nm=list(forms),points=points)
+
+
+def _dark_read(fit,row,name,waves,*,limit_A,window_A,tolerance_A,standards_csv):
+    if "reason" in fit or row["status"]!="within_tolerance":
+        return dict(status="unresolved",reason=fit.get("reason","patch"))
+    pairs = [line["selected_W"][name] for line in row["lines"]]
+    currents = [[],[]]
+    changes = []
+    for point in fit["points"]:
+        by_wave = dict(zip(fit["wavelengths_nm"],point["gain_ranges_A_per_W"]))
+        for end in (0,1):
+            gains = [by_wave[w][end] for w in waves]
+            for samples,result in zip(zip(*pairs),currents):
+                result.append(point["dark_A"]+math.fsum(g*p for g,p in zip(gains,samples)))
+            changes.append(math.fsum(g*abs(a-b) for g,(a,b) in zip(gains,pairs)))
+    bounds = [[min(c),max(c)] for c in currents]
+    low,high = min(map(min,bounds)),max(map(max,bounds))
+    lo,hi = window_A
+    result = dict(status="unresolved",current_ranges_A=bounds,mesh_change_max_A=max(changes))
+    if high>limit_A:
+        result.update(reason="possible_overload")
+    elif max(changes)>tolerance_A:
+        result.update(reason="mesh")
+    elif lo<=low and high<=hi:
+        result.update(status="pass")
+    elif low>hi or high<lo:
+        result.update(status="fail")
+    return result
+
+
 def photocurrent(report,*,channels,source,kind):
     """Read independent objective currents from a two-pitch finite patch archive."""
     if (report["status"]!="computed" or not channels or not source.strip()
@@ -360,6 +443,7 @@ def photocurrent(report,*,channels,source,kind):
     if not job.get("objectives") or set(channels)-set(job["objectives"]):
         raise ValueError("unregistered objective")
     waves = [line["wavelength_nm"] for line in job["lines"]]
+    fits = {name:_dark_fit(waves,**spec) for name,spec in channels.items() if "standards_csv" in spec}
     def read(row,name,*,dark_A,response,window_A,tolerance_A):
         lo,hi = (_real(v,False) for v in window_A)
         if (not 0<=lo<=hi or _real(dark_A,False)<0 or _real(tolerance_A,False)<0
@@ -384,11 +468,12 @@ def photocurrent(report,*,channels,source,kind):
     for design,scenarios in report["designs"].items():
         rows = {}
         for label,row in scenarios.items():
-            values = {k:read(row,k,**c) for k,c in channels.items()}
+            values = {k:(_dark_read(fits[k],row,k,waves,**c) if k in fits else read(row,k,**c))
+                      for k,c in channels.items()}
             rows[label] = dict(status=_decision([v["status"] for v in values.values()]),channels=values)
         designs[design] = dict(status=_decision([v["status"] for v in rows.values()]),scenarios=rows)
     return dict(status="computed",designs=designs,channels=channels,source=source,kind=kind,
-                objectives=job["objectives"],lines=job["lines"])
+                objectives=job["objectives"],lines=job["lines"],fits=fits)
 
 
 def _decision(states):
