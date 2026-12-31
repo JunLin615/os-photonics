@@ -78,3 +78,56 @@ except ValueError:
     pass
 else:
     raise AssertionError("changed cells")
+
+# Enclose all independent manufacturing corners, including complex-index
+# shifts. Check that both partner errors reach the standalone absorption.
+from itertools import product
+bundle = process_film.bind(**args,enclose=True)
+out = json.loads(subprocess.check_output([sys.executable,"-IS",process_table.__file__],
+                 text=True,input=json.dumps(dict(bundle=bundle,rows=rows))))
+assert out["scope"]=="continuous" and out["acceptance"]=="pass"
+for exported,cell,box in zip(bundle["data"]["cells"],out["cells"],model["process_boxes"]):
+    lo,hi = cell["channels"][0]["predicted_A"]
+    film, = exported["films"]
+    for f,u,z,e in product(*box):
+        n = (2+.04*z)+1j*(.05+.02*z)
+        phase = exp(2j*pi*n*(75*f+u+e)/600)
+        a = (1-n)/(1+n)
+        r = a*(1-phase**2)/(1-a*a*phase**2)
+        t = (1-a*a)*phase/(1-a*a*phase**2)
+        for c,v,err in zip(film["converters"],(r,t,r,t),film["process_radii"][0]):
+            assert abs(complex(*c["samples"][0]["matrix"][0][0])-v)<=err
+        assert lo<=.0007*(1-abs(r+t)**2)<=hi
+print("last cell",lo,hi)
+assert process_table.replay(bundle=bundle,rows=[dict(rows[0],limits_A=[0,.0001])])["acceptance"]=="unresolved"
+
+# Unequal exterior media, oblique s/p. Independent characteristic matrix
+# on the corners of the two independent thickness intervals.
+import cmath
+from math import sin,radians
+system.update(scale_range=[1,1],layer_radius_nm=[.05],error_axes=[])
+device.pop("index_errors")
+device.update(axes=[0,None],layer_errors_nm=[[0,0],[-.05,.05]])
+stack.update(substrate_n=1.5)
+stack["layers"].append(dict(n=1.4,thickness_nm=110,bounds_nm=[109,111]))
+args["films"][0]["samples"] = [dict(sample,angle_deg=39)]
+bundle = process_film.bind(**args,enclose=True)
+film, = bundle["data"]["cells"][0]["films"]
+print("oblique",film["process_radii"])
+for s,d,p,side in product((-.05,.05),(-.05,.05),(0,1),(0,1)):
+    h = sin(radians(39))
+    def admittance(n):
+        q = cmath.sqrt(n*n-h*h)
+        return n*n/q if p else q
+    a,b = [admittance(n) for n in ((1.5,1) if side else (1,1.5))]
+    layers = [(2+.05j,75+s),(1.4,110+d)]
+    E,H = 1,b
+    for n,t in layers if side else layers[::-1]:
+        y = admittance(n)
+        delta = 2*pi*t*cmath.sqrt(n*n-h*h)/600
+        c,v = cmath.cos(delta),-1j*cmath.sin(delta)
+        E,H = c*E+v*H/y,c*H+v*y*E
+    for j,value in enumerate(((-1)**p*(E-H/a)/(E+H/a),2*cmath.sqrt(b/a)/(E+H/a))):
+        k = 2*side+j
+        nominal = complex(*film["converters"][k]["samples"][0]["matrix"][p][p])
+        assert abs(value-nominal)<=film["process_radii"][0][k]<.01

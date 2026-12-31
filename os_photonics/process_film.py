@@ -11,7 +11,7 @@ def solve(*, device, source, stack, samples, distance_nm=(0,0)):
     return _solve(kernel,device,source,stack,samples,distance_nm)
 
 
-def _solve(run,device,source,stack,samples,distance_nm):
+def _solve(run,device,source,stack,samples,distance_nm,widths=None):
     if (not samples or len(distance_nm)!=2 or set(stack)-{"incident_n","substrate_n","layers"}
             or any(set(layer)-{"n","thickness_nm"} for layer in stack.get("layers",[]))):
         raise ValueError("give bare film parameters, two plane distances and front samples")
@@ -27,6 +27,7 @@ def _solve(run,device,source,stack,samples,distance_nm):
                        quantity=q,side=side,kind="simulated",planes="film faces",samples=[])
                   for side in ("front","rear") for q in "RT"]
     drivers = []
+    errors = []
     for sample in samples:
         film,s,p = (next(results)["result"] for _ in range(3))
         indices = film["indices"][0],film["indices"][-1]
@@ -40,6 +41,10 @@ def _solve(run,device,source,stack,samples,distance_nm):
             angle = s["rear_angle_deg"] if i else sample["angle_deg"]
             channel["samples"].append(dict(wavelength_nm=sample["wavelength_nm"],angle_deg=angle,
                 reference=ref,matrix=[[s["S"][j][i],[0,0]],[[0,0],pp]]))
+        if widths is not None:
+            from ._film_box import radii
+            errors.append(radii(film["indices"],h,sample["wavelength_nm"],stack["layers"],
+                                widths,[c["samples"][-1] for c in converters]))
         if "launch" in sample:
             if not {"jones","power_W"}<=set(sample["launch"])<={
                     "jones","power_W","counter_jones","coherence"}:
@@ -72,7 +77,7 @@ def _solve(run,device,source,stack,samples,distance_nm):
             loads.append(dict(sample_index=i,layer_W=layers,absorbed_W=fsum(layers),offline_W=span,
                               balance_W=[x-fsum(layers) for x in span]))
     return dict(status="computed",source=source,kind="simulated",stack=stack,samples=samples,
-                converters=converters,loads=loads)
+                converters=converters,loads=loads,**(dict(process_radii=errors) if errors else {}))
 
 
 def _illumination(stack,path,refs):
@@ -108,9 +113,11 @@ def _shift(n,error,axes):
     return [a+dn,b+dk]
 
 
-def _stacks(system,indices,point,selected):
+def _stacks(system,indices,point,selected,box):
+    radius = [max(x-a,b-x) for x,(a,b) in zip(point,box)]
     start = 1+len(system["layer_radius_nm"])
     axes = {a["id"]:point[start+i] for i,a in enumerate(system.get("error_axes",[]))}
+    axis_radius = {k:radius[start+i] for i,k in enumerate(axes)}
     start += len(axes)
     for d in system["stacks"]:
         offset = start
@@ -121,26 +128,33 @@ def _stacks(system,indices,point,selected):
         if set(stack)-{"layers","incident_n","substrate_n"}:
             raise ValueError("use front coatings between two transparent half spaces")
         layers = []
+        widths = []
         for i,layer in enumerate(stack["layers"]):
             axis = d["axes"][i]
+            dd = layer["thickness_nm"]*radius[0]
             thickness = layer["thickness_nm"]*point[0]
             if axis is not None:
+                dd += radius[axis+1]
                 thickness += point[axis+1]
             if "layer_errors_nm" in d:
+                dd += radius[offset+i]
                 thickness += point[offset+i]
             n = indices.get(layer.get("material_id"),layer.get("n"))
             error = d["index_errors"][i] if "index_errors" in d else None
+            dn = (axis_radius[error["axis"]]*complex(error.get("delta_n",0),error.get("delta_k",0))
+                  if error else 0)
+            widths.append((dd,dn))
             layers.append(dict(thickness_nm=thickness,n=_shift(n,error,axes)))
-        yield d["id"],dict(stack,layers=layers)
+        yield d["id"],dict(stack,layers=layers),widths
 
 
-def bind(*,study,system_id,films,max_samples=4096):
+def bind(*,study,system_id,films,max_samples=4096,enclose=False):
     """Bind calibration evidence and simulated two-port films to fresh process cells."""
     from . import process_lots, session
     systems = {s["id"]:s for s in study["systems"]}
     system = systems[system_id]
     selected = {f["device"]:f for f in films}
-    if (not system.get("export_process_boxes") or not films or len(selected)!=len(films)
+    if (type(enclose) is not bool or not system.get("export_process_boxes") or not films or len(selected)!=len(films)
             or not selected.keys()<={d["id"] for d in system["stacks"]}
             or any(set(f)-{"distance_nm"}!={"device","samples"} or not f["samples"] for f in films)
             or type(max_samples) is not int or max_samples<1):
@@ -155,7 +169,8 @@ def bind(*,study,system_id,films,max_samples=4096):
     models = {m["id"]:m for m in study["models"]}
     evidence = {k:v for k,v in result.items() if k in (
         "raw_csv","meter_domains","protocol_sha256","models","transfer_standards")}
-    data = dict(format="process-films-1",kind="simulated",system=system,base=base,
+    data = dict(format="process-films-2" if enclose else "process-films-1",
+                kind="simulated",system=system,base=base,
                 study_sha256=pt._digest(study),evidence=evidence,materials=models,cells=[],
                 shared_instruments=study.get("shared_instruments",[]))
     with session() as run:
@@ -163,10 +178,10 @@ def bind(*,study,system_id,films,max_samples=4096):
             for i,box in enumerate(m["process_boxes"]):
                 point = [a+(b-a)/2 for a,b in box]
                 outputs = []
-                for name,stack in _stacks(system,models[m["id"]]["indices"],point,selected):
+                for name,stack,widths in _stacks(system,models[m["id"]]["indices"],point,selected,box):
                     f = selected[name]
                     outputs.append(_solve(run,name,system["source"],stack,f["samples"],
-                                          f.get("distance_nm",(0,0))))
+                                          f.get("distance_nm",(0,0)),widths if enclose else None))
                 data["cells"].append(dict(model=m["id"],index=i,point=point,films=outputs))
     return dict(data=data,sha256=pt._digest(data))
 

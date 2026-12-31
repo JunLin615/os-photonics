@@ -69,3 +69,47 @@ Independent Airy amplitudes on both sides yield heat fraction
 1 − |r+t|² under equal in-phase illumination. Across 16 cell centers
 the standalone readout gives 55.58–79.81 µA at 0.7 A/W under 1 mW.
 合成原始计数，独立 Airy 复幅核对同相双侧吸收及离线电流，非实测。
+
+## Continuous manufacturing cells / 连续制程盒
+
+For optical decisions across **every** thickness and complex-index value in
+each cell, use `process_film.bind(..., enclose=True)` and the same replay
+call. Check `scope == "continuous"` and per-cell decision. The default
+center-only interface above remains available. The new process-films-2
+format stores process_radii per sample in converter order (front R,T
+then rear R,T). These are absolute complex operator-norm errors. Use
+the complete bundle for replay. Copying the matrices alone discards
+the radii. Calibration-budget diagnostics require midpoint mode.
+
+Thickness radii add scale, shared and independent contributions.
+A complex index disk gives a permittivity disk of radius e. For axial
+index q, sum the absolute square-root series to bound its shift by
+e / (|q| + sqrt(|q|² − e)). Require positive real index and nonnegative
+extinction at the requested wavelengths across the cell. Passive
+propagation bounds the change in exp(i phase) by the complex phase
+change. Propagate disks through interface admittances and the round-trip
+reflection and transmission recursion in both directions. Take the larger
+of s,p deviations per block, including the nominal discrepancy with the
+stored amplitudes. A disk reaching cutoff or an unresolved denominator
+falls back to radius 2 from passivity. The physical stack is passive for
+every parameter combination. Arbitrary independent perturbations inside
+the disks need not be passive. The reader bounds the physical subset.
+This calculation uses ordinary floating point. It can overestimate
+correlated errors and excludes model discrepancy and rounding error.
+Stored layer loads still describe the center launch only.
+
+调用 bind 时加 enclose=True，离线按原方式读出。检查 scope 为 continuous
+和逐盒 decision。每一谱角样本按正面 R、T、背面 R、T 顺序保存复幅
+算子范数误差，单独复制中心矩阵会丢失误差。厚度汇总比例、公差轴和
+独立偏差，复折射率以圆盘经轴向波数、导纳、传播和双向递推传递。
+要求采样处整盒 n 正、k 非负，利用无源性在截止或分母无法界定时退回
+半径 2。只考虑实际无源膜系，圆盘内任意独立扰动未必无源。
+普通浮点，相关项可能放宽结果，未计舍入和模型误差。逐层热量仍限
+中心入射。标定预算诊断请使用默认中心模式。
+
+The same installed test checks 256 cell-corner combinations by Airy
+summation. A 100 µA ceiling remains unresolved. Independent oblique
+two-film characteristic matrices check s,p from both sides at 39°
+front incidence with ±0.05 nm offsets, giving block radii below 0.00161.
+同一安装测试核对 256 个盒角组合和异介质双层膜斜入射双侧特征矩阵。
+100 µA 上限未决，±0.05 nm 的斜入射算例四块半径均小于 0.00161。
