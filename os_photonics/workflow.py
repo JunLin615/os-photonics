@@ -37,6 +37,7 @@ _OPERATIONS = {
     "stack_store": ("expose", "project", "summary", "detect", "external", "heat"),
     "stack_experiment": ("network",),
     "space_feedback": ("solve",),
+    "film_clocks": ("ingest","replay"),
     "film_lots": ("solve","joint_jitter"),
     "film_grid": ("solve","recipes"),
     "film_batch": ("solve","select","validate"),
@@ -658,6 +659,23 @@ def example(operation):
         from .film_grid import recipe_example, route_example
         return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=route_example() if operation=="routes" else recipe_example())],
                     outputs={"$result":["case"]})
+    if operation == "clock_log":
+        job = example("jitter")
+        gates = ["assembled","late"]
+        csv = "shot,gate,offset_s\n"
+        for g,series in zip(gates,[[-1,0,-1,2,0,1],[0,2,-1,-1,0]]):
+            csv += "".join(f"{i},{g},{v}e-14\n" for i,v in enumerate(series))
+        job["steps"].insert(0,dict(id="log",call="film_clocks.ingest",
+            arguments=dict(gates=gates,shots=list("012345"),csv_text=csv,
+                           kind="synthetic",source="synthetic clock",permission="public example")))
+        for r in job["steps"][-1]["arguments"]["records"]:
+            if r["id"] in gates:
+                r["jitter"] = {"$result":["log","laws",r["id"]]}
+        job["steps"].append(dict(id="counts",call="film_clocks.replay",
+            arguments=dict(report={"$result":["study"]},clocks={"$result":["log"]},
+                           rules=[dict(weights=[1.,-1.],limits_C=[24e-18,26e-18])])))
+        job["outputs"] = {"$result":["counts"]}
+        return job
     if operation == "paired_clocks":
         job = example("multi_jitter")
         job["steps"][-1]["arguments"]["observations"] = [
