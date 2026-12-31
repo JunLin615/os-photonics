@@ -575,3 +575,24 @@ The two synthetic spots deliver 0.25 and 0.75 W at 0 and 1 mm respectively.
 null，另列已采样 known_heat 与对应功率闭合差。不涉及间隙投影或热求解。
 合成匹配板厚 1 mm，功率衰减系数每米 1000 ln(2)，吸收一半，两点复现
 原交换例 0.25 和 0.75 W。
+
+### Independent point transfer / 独立点功率传递
+
+Install both engines locally and run
+`python -I examples/receiver_exchange.py`. Tested with OS Physics
+[4dbbc1e](https://github.com/JunLin615/os-physics/commit/4dbbc1ed1f7d47e4f36d6159ae29c185c8988344).
+The synthetic archive includes glass witness, finished part, calibration
+CSV, receiver holdout and deposition coordinates. It replays at zero
+absolute and relative tolerances before transferring only the heat
+object to Physics. At normal incidence a matched film leaves 4% glass
+reflection. The finished plate has no reflection and transmits 1 W.
+At 0.5 A/W plus 0.01 A dark the raw reading is 0.51 A. The other watt
+is deposited at the two sites. Linear weights along a 2 mm triangle
+edge put 0.625 and 0.375 W at its ends. Moving the mesh 0.1 mm normal
+to the surface leaves 1 W unmapped with the stated 1 pm tolerance.
+
+安装两引擎后运行上述脚本。合成档案包含玻璃见证、成品、标定 CSV、独立
+接收留出和沉积坐标。绝对及相对零容差复算后仅传热源对象给 Physics。
+匹配膜在玻璃上正入射反射 4%，成品无反射、透过 1 W，0.5 A/W 加
+0.01 A 暗底给 0.51 A。另一瓦在两点耗散，沿 2 mm 边线性分配为
+0.625 和 0.375 W。接收面沿法向移开 0.1 mm 后，1 pm 容差下全部未映射。
