@@ -871,3 +871,27 @@ can cause a tracking mismatch even for an unchanged device.
 首频固定参考，可断点续算，不接外部锚。原始坐标非酉变化可能改变
 正负子空间。错配后禁止跨缺口续接。tests/port_signed_track.py 对照
 酉混模、复相位、异序采样与独立总场净通量。
+
+### Ordered mode rotations / 连续混模误差
+
+Pass anchor_mix to port_receiver.gates in place of anchor_phase, without
+gauges. For example, use the following for independent launch and
+analyzer errors. Use the same axis index to share an error across rotations.
+
+    dict(source="synthetic", axes=[dict(range_rad=[-.3,.4],parts=2),
+                                  dict(range_rad=[-.1,.2],parts=3)],
+         rotations=[dict(direction="incident",channels=["a","b"],axis=0,slope=1),
+                    dict(direction="outgoing",channels=["a","b"],axis=1,slope=1)])
+
+At every frequency rotate the incident vector and analyzer separately
+in list order by slope times the indexed angle, using rows (cos,−sin)
+and (sin,cos). Select physically mixable channels at the same plane.
+Group equal Fourier slopes before enclosing the cosine terms per box.
+mix_bounds_W spans all boxes and scenarios for each exposure. Mean
+and covariance remain nominal. Cost grows with the product of parts
+and quadratically in the expanded line terms. Floating arithmetic,
+real rotations only. See tests/port_mix.py.
+
+同一轴在所有频点、旋转与曝光间共用。按顺序旋转入射与检偏向量，
+仅用于同面可混合模式。合并相同斜率后逐盒包络，输出每窗功率范围，
+均值协方差仍按标称。分段数乘积决定盒数，限实旋转，不与相位选项合用。

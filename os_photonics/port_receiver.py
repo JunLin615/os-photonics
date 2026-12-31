@@ -224,10 +224,109 @@ def _phase_powers(report,drive,mode,windows,beat,anchor):
     return result
 
 
-def gates(*,report,windows_s,analyzer,anchor_phase=None,**drive):
+def _mix_powers(report,drive,mode,windows,beat,anchor):
+    """Finite multivariate Fourier expansion of ordered channel rotations."""
+    from itertools import product
+    from cmath import phase
+    from math import ceil, cos, floor, pi
+    n = len(mode)
+    if (set(anchor)!={"source","axes","rotations"} or not isinstance(anchor["source"],str)
+            or not anchor["source"].strip() or not anchor["axes"] or not anchor["rotations"]
+            or drive.get("gauges") is not None):
+        raise ValueError("supply sourced axes and rotations in registered coordinates")
+    axes = anchor["axes"]
+    for axis in axes:
+        if (set(axis)!={"range_rad","parts"} or type(axis["parts"]) is not int or axis["parts"]<1
+                or len(axis["range_rad"])!=2 or not all(map(_number,axis["range_rad"]))
+                or axis["range_rad"][0]>axis["range_rad"][1]):
+            raise ValueError("invalid mixing interval")
+    for r in anchor["rotations"]:
+        if (set(r)!={"direction","channels","axis","slope"} or r["direction"] not in ("incident","outgoing")
+                or type(r["axis"]) is not int or not 0<=r["axis"]<len(axes)
+                or len(r["channels"])!=2 or any(c not in drive["channels"] for c in r["channels"])
+                or len(set(r["channels"]))!=2 or not _number(r["slope"])):
+            raise ValueError("invalid rotation")
+        i,j = (drive["channels"].index(c) for c in r["channels"])
+        if drive["reference_planes_nm"][i]!=drive["reference_planes_nm"][j]:
+            raise ValueError("mix only channels on the same reference plane")
+    zero = (0,)*len(axes)
+
+    def rotate(vector,direction):
+        polys = [{zero:z} if z else {} for z in vector]
+        for r in anchor["rotations"]:
+            if r["direction"]!=direction:
+                continue
+            i,j = (drive["channels"].index(c) for c in r["channels"])
+            x,y = polys[i],polys[j]
+            polys[i],polys[j] = {},{}
+            for k in sorted(x.keys()|y.keys()):
+                a,b = x.get(k,0j),y.get(k,0j)
+                for sign in (-1,1):
+                    v = list(k)
+                    v[r["axis"]] += sign*Fraction(r["slope"])
+                    key = tuple(v)
+                    for h,z in ((i,a+sign*1j*b),(j,b-sign*1j*a)):
+                        polys[h][key] = polys[h].get(key,0j)+z/2
+        return polys
+
+    def diff(x,y):
+        return tuple(a-b for a,b in zip(x,y))
+
+    matrices = {_frequency(row["frequency_Hz"]):row["S"] for row in report["samples"]+report["uncovered"]
+                if row.get("status")=="solved"}
+    detector = rotate(mode,"outgoing")
+    terms = {}
+    for line in drive["lines"]:
+        f = _frequency(line["frequency_Hz"])
+        incident = rotate(_vector(line["incident"],n),"incident")
+        for j,row in enumerate(matrices[f]):
+            for k,s in enumerate(_vector(row,n)):
+                if s:
+                    for u,x in incident[k].items():
+                        for v,y in detector[j].items():
+                            key = f,diff(u,v)
+                            terms[key] = terms.get(key,0j)+y.conjugate()*s*x
+
+    def bounds(z,d,box):
+        a = b = phase(z)
+        for slope,(left,right) in zip(d,box):
+            l,h = sorted((float(slope)*left,float(slope)*right))
+            a += l
+            b += h
+        low = -1 if ceil((a-pi)/(2*pi))<=floor((b-pi)/(2*pi)) else min(cos(a),cos(b))
+        high = 1 if ceil(a/(2*pi))<=floor(b/(2*pi)) else max(cos(a),cos(b))
+        return 2*abs(z)*low,2*abs(z)*high
+
+    def segments(axis):
+        l,h = axis["range_rad"]
+        m = axis["parts"]
+        cuts = [l]+[l+(h-l)*i/m for i in range(1,m)]+[h]
+        return list(zip(cuts,cuts[1:]))
+
+    result = []
+    for a,b in windows:
+        coeff = {}
+        for (f,u),x in terms.items():
+            for (g,v),y in terms.items():
+                if u>=v:
+                    key = diff(u,v)
+                    coeff[key] = coeff.get(key,0j)+x*y.conjugate()*beat(f-g,a,b)
+        base = coeff.pop(zero,0j).real
+        low,high = float("inf"),0.
+        for box in product(*map(segments,axes)):
+            limits = [bounds(z,d,box) for d,z in coeff.items()]
+            low = min(low,base+fsum(l for l,h in limits))
+            high = max(high,base+fsum(h for l,h in limits))
+        result.append([max(0.,low),high])
+    return result
+
+
+def gates(*,report,windows_s,analyzer,anchor_phase=None,anchor_mix=None,**drive):
     """Rectangular coherent exposures and population covariance across joint realizations."""
     from math import pi, sin, cos
     n = len(drive["channels"])
+    if anchor_phase is not None and anchor_mix is not None:
+        raise ValueError("choose phase or mode mixing")
     mode = _vector(analyzer,n)
     if drive["power_unit"]!="W" or not 0<_power(mode)<=1+1e-12 or not windows_s:
         raise ValueError("require watts, nonzero passive analyzer and time windows")
@@ -255,6 +354,8 @@ def gates(*,report,windows_s,analyzer,anchor_phase=None,**drive):
             return complex(cos(angle),-sin(angle))*sinc
         row["mean_W"] = [fsum((z*v.conjugate()*beat(f-g,a,b)).real
                               for f,z in lines for g,v in lines) for a,b in windows_s]
+        if anchor_mix is not None:
+            row["mix_bounds_W"] = _mix_powers(item["report"],drive,mode,windows_s,beat,anchor_mix)
         if anchor_phase is not None:
             row["phase_bounds_W"] = _phase_powers(item["report"],drive,mode,windows_s,beat,anchor_phase)
     if not results:
@@ -266,6 +367,10 @@ def gates(*,report,windows_s,analyzer,anchor_phase=None,**drive):
     means = [fsum(r["weight"]*r["mean_W"][i] for r in results)/total for i in range(len(windows_s))]
     cov = [[fsum(r["weight"]*(r["mean_W"][i]-u)*(r["mean_W"][j]-v)
                  for r in results)/total for j,v in enumerate(means)] for i,u in enumerate(means)]
+    if anchor_mix is not None:
+        out.update(anchor_mix=anchor_mix,mix_bounds_W=[
+            [min(r["mix_bounds_W"][i][0] for r in results),
+             max(r["mix_bounds_W"][i][1] for r in results)] for i in range(len(windows_s))])
     if anchor_phase is not None:
         out.update(anchor_phase=anchor_phase,phase_bounds_W=[
             [min(r["phase_bounds_W"][i][0] for r in results),
