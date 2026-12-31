@@ -16,23 +16,43 @@ def _pair(values, lower):
             and all(type(v) is int and v >= lower for v in values))
 
 
-def detector_grid(path, *, pixels, A_W, fine=True):
+def _pixel_spec(path,pixels,A_W,fine):
     """Resolve selected active rectangles on a common, tilted observation lattice."""
     from .finite_aperture import _detector_grid, _number
-    from math import isclose
     step = path["steps"][-1]
     (rows,cols),center,pitch,active,count = _detector_grid(step["detector"])
     if (type(fine) is not bool or not _number(A_W) or A_W<0 or not isinstance(pixels,list)
             or not pixels or any(not _pair(p,0) or p[0]>=rows or p[1]>=cols for p in pixels)
             or len(set(map(tuple,pixels)))!=len(pixels)):
         raise ValueError("supply distinct detector pixels and nonnegative responsivity")
-    m = 2*count if fine else count
+    return rows,cols,center,pitch,active,2*count if fine else count
+
+
+def detector_windows(path, *, pixels, A_W, fine=True):
+    """Yield one active grid per selected pixel for arbitrary pitch ratios."""
+    rows,cols,center,pitch,active,m = _pixel_spec(path,pixels,A_W,fine)
+    prepared = boundary(path)
+    step = prepared["steps"][-1]
+    for j,i in pixels:
+        local = [center[0]+(i-(cols-1)/2)*pitch[0],center[1]+(j-(rows-1)/2)*pitch[1]]
+        spec = dict(step["detector"],shape=[1,1],center_nm=local)
+        job = detector_grid(dict(prepared,steps=[dict(step,detector=spec)]),
+                            pixels=[[0,0]],A_W=A_W,fine=fine)
+        job["channels"][0]["id"] = f"{j},{i}"
+        yield dict(job,pixel=[j,i],center_nm=local)
+
+
+def detector_grid(path, *, pixels, A_W, fine=True):
+    """Resolve selected active rectangles on a common, tilted observation lattice."""
+    from math import isclose
+    step = path["steps"][-1]
+    rows,cols,center,pitch,active,m = _pixel_spec(path,pixels,A_W,fine)
 
     def axis(k,n):
         spacing = active[k]/m
         stride = round(pitch[k]/spacing) if n>1 else m
         if n>1 and not isclose(stride*spacing,pitch[k],rel_tol=1e-13):
-            raise ValueError("pixel pitch must span whole subcells")
+            raise ValueError("pixel pitch must span whole subcells, or use detector_windows")
         offset = center[k]-((n-1)*pitch[k]+(m-1)*spacing)/2
         return spacing,stride,offset,(n-1)*stride+m
 

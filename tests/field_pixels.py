@@ -35,3 +35,25 @@ except ValueError as exc:
     assert "whole subcells" in str(exc)
 else:
     raise AssertionError
+
+# Two incommensurate pitches. Keep only active cells in each archive.
+spec["pitch_nm"][0] = 173.6
+ref = aperture_path.solve(**path)["steps"][-1]["detector"]
+with TemporaryDirectory() as folder:
+    for fine in (True,False):
+        jobs = aperture_tiles.detector_windows(path,pixels=pixels,A_W=.52,fine=fine)
+        seen = []
+        for job in jobs:
+            j,i = job["pixel"]
+            seen.append([j,i])
+            name = Path(folder)/f"{fine}-{j}-{i}.zip"
+            aperture_tiles.write(name,path=job["path"],tile_shape=[3,3],share_paths=True)
+            result = json.loads(subprocess.check_output([sys.executable,"-IS",reader,name,
+                "--first","0","0","--shape",*map(str,job["shape"]),"--detect","-"],
+                input=json.dumps(job["channels"]),text=True))
+            channel, = result["channels"]
+            assert channel["id"]==f"{j},{i}"
+            w = ref["pixel_W"][j][i]-(0 if fine else ref["pixel_change_W"][j][i])
+            assert isclose(channel["current_A"],.52*w,rel_tol=1e-13)
+            print(job["pixel"],job["center_nm"],channel["current_A"])
+        assert seen==pixels
