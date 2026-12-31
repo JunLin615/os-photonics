@@ -209,7 +209,7 @@ def steady(**request):
     return _step(**request,interval=None)
 
 
-def transient(*,times_s,power_scale,initial_K=None,**request):
+def transient(*,times_s,power_scale,initial_K=None,readouts=None,**request):
     """Re-solve optical loss and constrained motion at each backward Euler endpoint."""
     try:
         import numpy as np
@@ -235,8 +235,61 @@ def transient(*,times_s,power_scale,initial_K=None,**request):
             return dict(out,status=step["status"],failed_interval=i,attempt=step)
         state = np.asarray(step["thermal"]["temperature_K"])
         last = step["history"][-1]
+        # Preserve phase for later detector gates. Gains are power ratios.
+        last["receiver_sqrt_W"] = [
+            [[float(g**.5*x) for x in r["total_sqrt_W"]] for r in o.get("receivers",[])]
+            for g,o in zip(scale,step["optical"])]
         intervals.append(dict(end_s=float(t[i+1]),power_scale=scale.tolist(),
                               iterations=len(step["history"]),endpoint=last,
                               temperature_K=state.tolist(),energy=step["thermal"]["intervals"][0],
                               receiver_J=[[float(p*dt) for p in line] for line in last["receiver_W"]]))
+    if readouts is not None:
+        out["readouts"] = [detect(out,**r) for r in readouts]
     return out
+
+
+def detect(result,*,source,line,receiver,local_sqrt_W,detuning_Hz,gates_s):
+    """Integrate a phase-locked reference and one outgoing mode at an ideal splitter."""
+    from cmath import exp
+    from math import pi,sin,fsum
+    if (result["status"]!="computed" or not isinstance(source,str) or not source.strip()
+            or type(line)!=int or line<0 or type(receiver)!=int or receiver<0
+            or not isfinite(detuning_Hz) or len(local_sqrt_W)!=2
+            or not all(map(isfinite,local_sqrt_W)) or not gates_s):
+        raise ValueError("require successful exposure, mode selection and sourced oscillator")
+    local = complex(*local_sqrt_W)
+    pieces = []
+    t = 0.
+    for row in result["intervals"]:
+        fields = row["endpoint"].get("receiver_sqrt_W")
+        stop = row["end_s"]
+        if (not fields or line>=len(fields) or receiver>=len(fields[line])
+                or not t<stop<float("inf")):
+            raise ValueError("missing coherent mode trace or invalid interval")
+        signal = complex(*fields[line][receiver])
+        if not isfinite(abs(signal)):
+            raise ValueError("invalid field")
+        pieces.append((t,stop,signal))
+        t = stop
+    gates = []
+    for start,end in gates_s:
+        if not 0<=start<end<=t:
+            raise ValueError("gate must lie within exposure")
+        energies,beats = [],[]
+        for left,right,signal in pieces:
+            a,b = max(left,start),min(right,end)
+            if a>=b:
+                continue
+            dt = b-a
+            x = pi*detuning_Hz*dt
+            phase = exp(-1j*pi*detuning_Hz*(a+b))
+            energies.append(abs(signal)**2*dt)
+            beats.append(signal.conjugate()*local*phase*(sin(x)/x if x else 1.)*dt)
+        direct = fsum(energies)
+        ref = abs(local)**2*(end-start)
+        beat = sum(beats)
+        gates.append(dict(start_s=start,end_s=end,signal_J=direct,local_J=ref,
+                          plus_J=(direct+ref)/2+beat.real,minus_J=(direct+ref)/2-beat.real,
+                          difference_J=2*beat.real,quadrature_J=2*beat.imag))
+    return dict(source=source,line=line,receiver=receiver,local_sqrt_W=local_sqrt_W,
+                detuning_Hz=detuning_Hz,gates=gates)

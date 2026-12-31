@@ -515,3 +515,29 @@ Keep the original request to retain provenance.
 禁止外推和重复叠加温度斜率。运行 tests/focus_tables.py，双谱线合成
 膜内 305.57–319.66 K 跨过 310 K 节点，逐片对照独立插值并核实体元
 平均温度。需要 Node.js。保存原请求以保留材料来源。
+
+### Balanced receiver gates / 平衡接收曝光
+
+With a transient grid request, intervals now retain endpoint.receiver_sqrt_W
+as [line][mode][real,imaginary], including the square root of each power
+multiplier. For one selected coherent mode, pass a list of readouts as
+in tests/focus_readout.py or call `focus_volume.detect(result, **readout)`
+offline on a new successful record. Each readout supplies source,
+zero-based line and receiver, complex local_sqrt_W at t=0 in the same
+mode and phase convention, detuning_Hz (local minus signal), and
+gates_s as [start,end] pairs inside the thermal timeline.
+
+Assume a phase-locked local oscillator and constant signal envelope
+per thermal step at its implicit endpoint. Integrate the local phasor
+exp(−2πi Δf t) analytically across partial and full steps. plus_J and
+minus_J are ideal 50/50 sum and difference port energies. quadrature_J
+is the balanced difference with an alternative −π/2 local phase.
+Separate readings are alternatives, with no summation over lines or
+feedback from the detector. No bandwidth, noise or measured calibration.
+Refine thermal time steps independently of shutter timing.
+
+每段保存已乘功率倍率平方根的接收复振幅。锁相本振与所选单模同基准，
+频差取本振减信号。曝光窗可跨热步或重叠，分段取末端信号并解析积分拍频。
+正交量相当于本振另移 −π/2，非同时分光。旧档无相位时需由原请求复算。
+tests/focus_readout.py 的合成 250 MHz 本振在 1–7 ns 得双端 1.639 和
+2.668 pJ，与逐段两万点独立积分对照。未含电路带宽、噪声与实测标定。
