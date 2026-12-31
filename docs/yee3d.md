@@ -194,3 +194,16 @@ are rebuilt per job. Splitting in time limits job duration only.
 可同时传入旧档和新输出，末段省略停止步和输出，返回完整结果。存档含扩展
 场、振子状态、历史和累计损耗，需预留磁盘，材料系数逐次重建。分时段只能
 限制单次作业时长。tests/yee_restart.py 验证跨热源分段、脉冲和边界的精确续算。
+
+Set block_x to a positive number of x planes to tile both curl sweeps
+and energy diagnostics. Read one extra plane for x differences and
+averages. Complete the magnetic sweep before the electric one. This
+reduces temporary array sizes. Fields, coefficients, cumulative loss
+and one component of midpoint E remain resident. Small tiles add loop
+overhead and change rounding in energy reductions. Use the same block_x
+on restart. tests/yee_restart.py compares full fields and thermal histories
+at widths 1, 4 and 19 with an unblocked three-current solve.
+
+block_x 为正整数，按 x 向分块计算两次旋度及能量，差分和平均多读一面。
+先更新全域磁场再更新电场。缩小临时数组，场、系数、累计损耗和单个中点
+电场分量仍常驻。小块增加循环开销且改变能量求和舍入。续算须保持分块宽度。
