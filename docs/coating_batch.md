@@ -181,3 +181,31 @@ reference targets and site_bounds checks all mapped layer bounds.
 测点，见证片仍取参考沉积。只计光线自身瓦数，无空间插值或相干传播。
 显式 process 限值检查参考及全图。coating_files 的 design 评级对应原参考
 目标，另查 site_bounds 和各光线加权的接收结果。
+
+## Two-face rerun / 双面成品复算
+
+From the checkout run `python -I examples/plate_lot.py` after installation.
+The script imports synthetic constants and thicknesses, refines both
+faces of an incoherent glass plate at normal incidence, exports the
+rounded trials, imports two local CSVs and checks every retained
+product with the same spatial weights in both bands. The air-side
+600 nm design target is at least 32% reflectance. The assumed shared H
+drift is −2%, zero or +2%, with independent ±0.5 nm corners on the
+two faces. The edge is 5 nm thinner per face than the center.
+
+All 15 exported cases reproduce their original design metrics. Nine
+remain after fitting at 500 nm on a front witness and all nine pass
+the 700 nm edge holdout. With 75% of 1 W incident at the edge they
+reflect 0.33977–0.34164 W at 600 nm and transmit 0.62551–0.63563 W at
+500 nm. None meets the additional 0.64 W transmission floor. For each
+case the script checks both powers against independent single-film
+Airy reflectances and an incoherent geometric sum of rear returns.
+The example uses synthetic standard uncertainties and a fixed finite
+set of conditions. No continuous or measured guarantee follows.
+
+安装后在仓库运行上述命令。合成玻璃板正入射、背面非相干返回，双面共用 H
+厚度偏差 −2%、零、+2%，另各加 ±0.5 nm 角点。边缘两面各薄 5 nm。
+优化量化后 15 个工况逐一复算与原设计一致。500 nm 见证拟合保留 9 个，
+均过 700 nm 边缘留出。1 W 中 75% 照在边缘，600 nm 反射满足 32%，
+500 nm 透射仅 0.62551–0.63563 W，均未达额外 0.64 W 要求。每个保留
+工况都用单膜 Airy 公式及多次往返功率级数独立对照。无实测或连续保证。
