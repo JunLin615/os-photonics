@@ -620,6 +620,91 @@ def _focus_device(packet, samples, flux):
                 ledger=ledger, wavelengths_nm=list(wavelengths), mapping_error_W=delta)
 
 
+def _focus_moments(rows):
+    model = rows[0]["finite_model"]
+    sites,errors = [],[]
+    for x,y,test in zip(*(rows[i]["substrate_moments"] for i in (0,1,-1))):
+        u,v = x["moment_nm3"],y["moment_nm3"]
+        sites.append(dict(center_nm=x["center_nm"],basis_nm3=[u,v]))
+        a,b = _probes()[-1]
+        errors.extend(abs(a*complex(*r)+b*complex(*s)-complex(*t))
+                      for r,s,t in zip(u,v,test["moment_nm3"]))
+    return dict(sites=sites,host_n=model["background_n"],glass_n=model["substrate_n"],
+                pupil=model["glass_pupil"],max_holdout_error_nm3=max(errors))
+
+
+def focus_far(packet, wavelength_nm, jones, directions, power_W=None):
+    """Transported x',y' amplitudes in sqrt(W/sr) at the interface phase origin."""
+    from cmath import exp
+    from math import pi, radians
+    if packet.get("kind")!="focused_patch" or not _wavelength(wavelength_nm) or not directions:
+        raise ValueError("expected focused packet, wavelength and directions")
+    x,y = (complex(*z) for z in jones)
+    _check_states([(1.,x,y)])
+    line, = [r for r in packet["rows"] if r["wavelength_nm"]==wavelength_nm] or [dict(status="outside_domain")]
+    if line["status"]!="computed":
+        return dict(status=line["status"])
+    if not line.get("radiation"):
+        return dict(status="moments_unavailable")
+    data = line["radiation"]
+    pupil = data["pupil"]
+    power = pupil["power_W"] if power_W is None else power_W
+    if type(power) not in (float,int) or not 0<=power<float("inf"):
+        raise ValueError("expected nonnegative pupil watts")
+    host,glass = data["host_n"],data["glass_n"]
+    m,k = glass/host,2*pi*host/wavelength_nm
+    normalization = k*k*sqrt(power)*glass/wavelength_nm
+    empty_scale = -1j*sqrt(power/line["probes"][0]["illumination"]["solid_angle_sr"])
+    ox,oy = pupil.get("origin_xy_nm",[0,0])
+    dipoles = []
+    for site in data["sites"]:
+        vector = [x*complex(*r)+y*complex(*s) for r,s in zip(*site["basis_nm3"])]
+        dipoles.append((site["center_nm"],vector))
+
+    def sample(side,na,azimuth_deg):
+        upper = side=="upper"
+        if (side not in ("upper","substrate") or not 0<=na<(host if upper else glass)
+                or not isfinite(azimuth_deg)):
+            raise ValueError("expected propagating upper or substrate direction below grazing")
+        phi = radians(azimuth_deg%360)
+        a,b,q = cos(phi),sin(phi),na/host
+        w = sqrt((1-q)*(1+q)) if q<=1 else 1j*sqrt((q-1)*(q+1))
+        v = sqrt((m-q)*(m+q))
+        ts,tp = 2*v/(v+w),2*m*v/(v+m*m*w)
+        rs,rp = ts-1,1-tp/m
+        S,P = 0j,0j
+        for (cx,cy,cz),(px,py,pz) in dipoles:
+            phase = -k*q*(a*cx+b*cy)
+            down = exp(1j*(phase+k*w*cz))
+            s,p = a*py-b*px,w*(a*px+b*py)
+            if upper:
+                up = exp(1j*(phase-k*w*cz))
+                S += (up-rs*down)*s
+                P += up*(p-q*pz)-rp*down*(p+q*pz)
+            else:
+                S += sqrt(m)*ts*down*s
+                P += sqrt(m)*tp*down*(p+q*pz)
+        scattered = [normalization*(a*P-b*S),normalization*(b*P+a*S)]
+        empty = [0j,0j]
+        if pupil.get("inner_na",0)<=na<=pupil["na"]:
+            phase = empty_scale*exp(-1j*k*q*(a*ox+b*oy))
+            s,p = a*y-b*x,a*x+b*y
+            if upper:
+                phase *= w/(sqrt(m)*v)
+                s,p = ts*s,tp*p
+            else:
+                s,p = rs*s,rp*p
+            empty = [phase*(a*p-b*s),phase*(b*p+a*s)]
+        total = [e+s for e,s in zip(empty,scattered)]
+        return dict(side=side,na=na,azimuth_deg=azimuth_deg,
+                    empty=list(map(_pair,empty)),scattered=list(map(_pair,scattered)),
+                    total=list(map(_pair,total)),total_W_sr=fsum(abs(t)**2 for t in total),
+                    interference_W_sr=fsum(2*(e.conjugate()*s).real for e,s in zip(empty,scattered)))
+    return dict(status="computed",power_W=power,wavelength_nm=wavelength_nm,
+                max_holdout_error_nm3=data["max_holdout_error_nm3"],
+                rows=[sample(**d) for d in directions])
+
+
 def _focus_line(case, w, objectives):
     from . import solve
 
@@ -665,6 +750,7 @@ def _focus_line(case, w, objectives):
                 probes=diagnostics, local=_focus_sites(rows), flux=forms, holdout_error_W=errors,
                 interface_z_nm=rows[0]["interface_z_nm"], warnings=rows[0]["warnings"],
                 thermal_sites=rows[0].get("thermal_sites"),
+                radiation=_focus_moments(rows) if case.get("export_models") else None,
                 indices_at_wavelength=rows[0].get("indices_at_wavelength", {}))
 
 
@@ -1025,6 +1111,8 @@ def _check_states(states):
 
 def _read(packet, query):
     if packet.get("kind") == "focused_patch":
+        if "directions" in query:
+            return focus_far(packet, **query)
         if "holdout" in query:
             return check_focus(packet, **query)
         return read_focus(packet, **query)
