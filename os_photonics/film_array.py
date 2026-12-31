@@ -401,7 +401,7 @@ def _affine(center, axes, values):
             *path, change = term
             if (tuple(path) in seen or not isfinite(change) or
                     not (path == ["bath_shift_K"] or
-                         len(path) == 3 and path[0] in ("process", "drifts", "references"))):
+                         len(path) == 3 and path[0] in ("process", "drifts", "references", "timing"))):
                 raise ValueError("use distinct scenario paths with finite slopes")
             seen.add(tuple(path))
             obj = result

@@ -909,3 +909,38 @@ Budget one open descriptor per sample. Each held line rereads camera tiles.
 权重带符号求和。首窗差分之差约 11.779–11.828 aC，加入各自独立余量后
 约 8.179–15.428 aC。该范围只比较指定两种截断，不包括更高阶或实测误差。
 见 tests/workflow_engines.py。
+
+### Asynchronous charge integration / 异步门联合反演
+
+Run the synthetic native plate with an installed OS Optics and SciPy.
+
+```sh
+python -BI -m os_photonics.workflow --example timing | python -BI -m os_photonics.workflow
+```
+
+In film_lots.solve, a contact bank row may name a trigger and each
+model arm may name a calibration in calibration.timing. Give a source
+per entry. The local endpoints are detector.contacts[name].gate_s
+(default row.gate_s) multiplied by both dimensionless rates, then shifted
+by both delay_s values. Clock errors translate the integration gates only.
+Light, circuit startup and flight times retain their original time origin.
+All actual gates must fit the computed history. Each arm can also have an
+optical responsivity scale, additive dark_shift_A and tau_shift_s. Vary
+these quantities with terms such as ["timing","diode","scale",0.05]
+on calibration.axes. Reuse a coordinate for correlated parameters across
+records and lots. A jitter coordinate represents one bounded realization,
+not a probability distribution. Distinct triggers can have independent axes.
+
+The meter input in A is the signed charge sum divided by the **nominal**
+row duration. Offset and inverse gain follow the slow record clock.
+comb_nodes includes physical shutters and individual charges. final_A
+is sampled at the latest closing time in the bank. Retain midpoint
+failures and supply interpolation allowances separately. Growth in
+simplex count is factorial. Blind intervals never constrain the fit.
+
+共用触发器与各触点分别给出时钟倍率、秒偏移，门端点先乘两个倍率再加
+两个偏移。可联合改变响应度倍率、暗电流和电路时间常数。每个坐标代表一项
+有界误差，可跨批、跨窗共用，不能推断随机抖动概率。光场起点和电路起点
+固定。触点各自积分，总电荷带符号相加后除以记录的标称门宽，慢时钟增益
+和偏置另算。只用训练区间反演，盲测另判。单纯形中点差不保证连续域。
+运行 tests/film_timing.py 核对解析阶跃、原生双频与盲测隔离。

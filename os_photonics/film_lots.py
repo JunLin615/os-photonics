@@ -129,7 +129,7 @@ def _comb_anchor(model, row, references):
     return float(pair.real.sum()+dark)
 
 
-def _contacts(result, model, row, references):
+def _contacts(result, model, row, references, timing):
     """Filter each physical contact before applying signed electrical weights."""
     from .comb_meter import detect
     bank = model["comb"]["contacts"]
@@ -140,6 +140,13 @@ def _contacts(result, model, row, references):
     bench = result["comb"]
     waves = [ch["wavelength_nm"] for ch in bench["comb"]]
     contacts = {}
+    gates = []
+    a, b = _interval(row["gate_s"])
+    if b <= a:
+        raise ValueError("need positive nominal duration")
+    trigger = timing[row["trigger"]] if "trigger" in row else {}
+    if set(trigger) - {"delay_s", "rate", "source"}:
+        raise ValueError("trigger accepts delay and rate only")
     for key, arm in bank.items():
         cal = arm["comb"]
         factors, dark = _comb_response(arm, row, references, detector["plane"], waves)
@@ -147,6 +154,19 @@ def _contacts(result, model, row, references):
         response = dict(wavelengths_nm=waves, A_W=(abs(factors)**2).tolist(),
                         phase_rad=np.angle(factors).tolist(), plane=cal["plane"], source=cal["source"])
         pick = detector["contacts"][key]
+        correction = timing[arm["calibration"]] if "calibration" in arm else {}
+        gain = correction.get("scale", 1.)
+        if gain < 0:
+            raise ValueError("negative calibration scale")
+        response["A_W"] = (np.asarray(response["A_W"])*gain).tolist()
+        tau += correction.get("tau_shift_s", 0.)
+        dark += correction.get("dark_shift_A", 0.)
+        # Gates are programmed in local trigger time. The electrical
+        # accumulator sums charges and uses one nominal integration period.
+        lo, hi = _interval(pick.get("gate_s", row["gate_s"]))
+        scale = trigger.get("rate", 1.)*correction.get("rate", 1.)
+        delay = trigger.get("delay_s", 0.)+correction.get("delay_s", 0.)
+        gates.append([scale*lo+delay, scale*hi+delay])
         contacts[key] = dict(response=response, dark_A=dark, tau_s=tau, initial_A=initial,
                              weight=pick["weight"], analyzers=pick["analyzers"])
     from .space_guide import _complex
@@ -155,10 +175,14 @@ def _contacts(result, model, row, references):
         matrix = [_complex(c["analyzers"][j], (m,)) for c in contacts.values()]
         if np.linalg.norm(matrix, ord=2) > 1+1e-12:
             raise ValueError("contact projections duplicate optical power")
-    a, b = _interval(row["gate_s"])
-    measured = detect(bench=bench, history=result["history"], gates_s=[[a,b]], contacts=contacts)
-    q, = measured["charge_C"]
-    return dict(current_A=q/(b-a), charge_C=q, contacts=measured["contacts"])
+    measured = detect(bench=bench, history=result["history"], gates_s=gates, contacts=contacts)
+    selected = {}
+    q = 0.
+    for i, (key, reading) in enumerate(measured["contacts"].items()):
+        charge = reading["charge_C"][i]
+        selected[key] = dict(reading, gate_s=gates[i], charge_C=[charge])
+        q += reading["weight"]*charge
+    return dict(current_A=q/(b-a), charge_C=q, contacts=selected)
 
 
 def _comb_gate(result, model, row, references):
@@ -206,13 +230,16 @@ def _comb_gate(result, model, row, references):
                 final_A=measured["contacts"]["sensor"]["final_A"])
 
 
-def _gate(result, model, row, references=None, details=None):
+def _gate(result, model, row, references=None, details=None, timing=None):
     """Integrate right-endpoint currents, clipping both partial bins."""
     if result["status"] != "converged":
         raise ValueError("unresolved thermal trajectory")
+    bank = "contacts" in model.get("comb", {})
+    if "trigger" in row and not (bank and "comb" in result):
+        raise ValueError("trigger requires a comb contact bank")
     if "comb" in result:
-        method = _contacts if "contacts" in model.get("comb", {}) else _comb_gate
-        gate = method(result, model, row, references or {})
+        gate = (_contacts(result, model, row, references or {}, timing or {}) if bank
+                else _comb_gate(result, model, row, references or {}))
         if details is not None:
             details.setdefault(row["id"], []).append(gate)
         return gate["current_A"]
@@ -272,7 +299,14 @@ def _grid(name, lot, calibration=None):
     if calibration:
         axes = calibration["axes"]
         curves = calibration["references"]
-        if (not curves or axes.keys() != calibration["knots"].keys()
+        timing = calibration.get("timing", {})
+        for key, device in timing.items():
+            fields = set(device)-{"source"}
+            if (not key.strip() or not device["source"].strip() or not fields or
+                    fields - {"scale", "tau_shift_s", "dark_shift_A", "delay_s", "rate"}):
+                raise ValueError("register a clock or contact with calibration source")
+            film_instrument._array([device[k] for k in fields], (len(fields),))
+        if (not (curves or timing) or axes.keys() != calibration["knots"].keys()
                 or any(not key.strip() or key in shifts for key in axes)):
             raise ValueError("use distinct reference axis names and matching knots")
         for curve in curves.values():
@@ -282,10 +316,12 @@ def _grid(name, lot, calibration=None):
             film_instrument._array([curve[k] for k in ("re0", "im0", "re1", "im1")], (4,))
         for terms in axes.values():
             for field, curve, component, slope in terms:
+                if field == "timing" and component != "source" and component in timing.get(curve, {}):
+                    continue
                 if (field != "references" or curve not in curves
                         or component not in ("re0", "im0", "re1", "im1")):
-                    raise ValueError("vary complex transfer endpoints only")
-        center = dict(center, references=curves)
+                    raise ValueError("unknown complex or timing calibration term")
+        center = dict(center, references=curves, timing=timing)
         shifts = {**shifts, **axes}
         labels.extend(["reference", k] for k in axes)
         points.extend(calibration["knots"][k] for k in axes)
@@ -327,6 +363,9 @@ def _table(grid, rows, models, exposures):
     for x in np.vstack([nodes, nodes[vertices].mean(axis=1)]):
         scenario = film_array._affine(grid["center"], grid["shifts"], x)
         references = scenario.pop("references", {})
+        timing = scenario.pop("timing", {})
+        if any(d.get("rate", 1.) <= 0 for d in timing.values()):
+            raise ValueError("clock rate must stay positive")
         process = tuple(x[:process_dim])
         if process != prior:
             cache = {}
@@ -343,7 +382,7 @@ def _table(grid, rows, models, exposures):
                 cache[e] = _trajectory(exposures[e], scenario)
                 if "linked" in cache[e]:
                     residuals.setdefault(e, []).append(max(h["residual"] for h in cache[e]["history"]))
-            samples[row["id"]].append(_gate(cache[e], models[row["receiver"]], row, references, details))
+            samples[row["id"]].append(_gate(cache[e], models[row["receiver"]], row, references, details, timing))
     tables = {}
     for row in rows:
         values = np.array(samples[row["id"]])
