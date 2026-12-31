@@ -26,6 +26,7 @@ def _records():
             shape=[1,3], dx_nm=400, dy_nm=400, gap_nm=1500, subcells=16)),
         "aperture_fringe": ("solve", "finite_aperture", _aperture_fringe()),
         "aperture_camera": ("solve", "finite_aperture", _aperture_camera()),
+        "aperture_tiles": ("solve", "finite_aperture", dict(path=_aperture(),first=[0,0],shape=[1,1])),
         "aperture_path": ("solve", "finite_aperture", _aperture()),
         "aperture_sampling": ("solve", "finite_aperture", dict(_aperture(), stop_index=0)),
         "field_coupler": ("solve", "field_relay", dict(

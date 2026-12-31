@@ -66,7 +66,7 @@ def _screen(plane, step):
     return output
 
 
-def _path(*, source, plane, frame, steps, capture=None):
+def _path(*, source, plane, frame, steps, capture=None, window=None):
     """Each intermediate grid becomes a new, truncated tangential boundary."""
     if not isinstance(steps, list) or not steps:
         raise ValueError("supply one or more observations")
@@ -80,10 +80,17 @@ def _path(*, source, plane, frame, steps, capture=None):
         anchor = [_dot(direction, shift) for direction in base]
         axes = [[_dot(direction, axis) for direction in base] for axis in target]
         emitter = _screen(plane, step)
+        shape = step["shape"]
+        first = (0,0)
+        detector = step.get("detector")
+        if window is not None and index == len(steps)-1:
+            first,shape = window
+            if any(first):
+                detector = None
         result = _integrate(source=source, plane=emitter, origin_nm=[0, 0], target_origin_nm=[0, 0],
-                            shape=step["shape"], dx_nm=step["dx_nm"], dy_nm=step["dy_nm"],
+                            shape=shape, dx_nm=step["dx_nm"], dy_nm=step["dy_nm"],
                             gap_nm=anchor[2], subcells=step.get("subcells", 1), input_z_nm=0,
-                            detector=step.get("detector"), frame=(anchor, axes),
+                            detector=detector, frame=(anchor, axes), first=first,
                             capture=capture if index == len(steps)-1 else None)
         if emitter is not plane:
             result["screened_input"] = emitter

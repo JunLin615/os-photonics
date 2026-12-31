@@ -426,3 +426,35 @@ Removing one receiving triangle leaves half unmapped.
 完整热源为空。各有效区假定均匀发热，逐行输出台架米制中心、边向量及积分瓦。
 不含光学反馈、横向输运、间隙吸热或像元内部结构。两仓联算示例中倾斜
 像元吸收 4.30445 pW、转热 1.83593 pW，去掉一个接收三角形后漏映射一半。
+
+## Windowed output / 分块读写
+
+For large final planes, request just one window with aperture_tiles.solve
+or write a trusted archive of independently replayable windows.
+
+```python
+from os_photonics import aperture_tiles, archive
+from os_photonics.utilities import guide
+p = guide("aperture_path")["example"]
+p["steps"][-1]["shape"] = [15,17]
+manifest = aperture_tiles.write("new.zip", path=p, tile_shape=[8,8])
+assert all(e["ok"] for e in manifest["entries"])
+tile = archive.read("new.zip", "8,16")["result"]
+print(tile["shape"], tile["frame"])
+```
+
+first and shape are [row,column] in the last plane, indexed from zero.
+The ID joins first with a comma. frame starts at the first local center,
+full_frame locates the original plane. Keep sources and intermediate
+stops intact. Only tile 0,0 carries the separate detector, whose geometry
+still refers to the full frame. A missing tile does not mean zero power.
+Check manifest entries before consuming any subset. Optional project
+metadata works as in archive.write. The manifest, full input,
+intermediate fields, independent detector and one window must fit memory.
+Every tile repeats the upstream solve and input storage. Trade this cost
+against memory and random access. Run tests/aperture_tiles.py.
+
+只分块末面输出，每块保留完整输入并重算上游，可按起始行列独立读取和复算。
+局部首中心见 frame，全局首中心见 full_frame。独立探测器只随 0,0 块保存。
+源、各中间面、探测器、清单和单块仍需放入内存。重复计算与存储换取按需
+取场；先核对清单，损坏或缺块不能补零。
