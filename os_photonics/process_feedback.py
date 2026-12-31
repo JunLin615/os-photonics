@@ -118,12 +118,41 @@ def _lateral(power,geometry,lookup,columns,lateral,max_updates):
     return image,dict(edges=edges,star_updates=updates)
 
 
-def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices,lateral,max_updates):
+def _slice(name,stack,widths,info,depth_fractions):
+    """Expand before warming, preserving the manufacturing coordinate."""
+    if name not in depth_fractions:
+        return name,stack,widths,info
+    groups = depth_fractions[name]
+    if len(groups)!=len(stack["layers"]):
+        raise ValueError("supply depth fractions for every original layer")
+    layers,errors = [],[]
+    substrate = info.get("substrate_index")
+    for j,(layer,(dd,dn),fractions) in enumerate(zip(stack["layers"],widths,groups)):
+        if (not fractions or any(not pt._power(v) for v in fractions)
+                or abs(fsum(fractions)-1)>1e-12):
+            raise ValueError("positive depth fractions must sum to one")
+        if j==substrate:
+            if "matched" in info and len(fractions)>1:
+                raise ValueError("keep the matched propagation segment whole")
+            info = dict(info,substrate_index=len(layers))
+        total = fsum(fractions)
+        for value in fractions:
+            fraction = value/total
+            layers.append(dict(layer,thickness_nm=layer["thickness_nm"]*fraction))
+            errors.append((dd*fraction,dn))
+    return name,dict(stack,layers=layers),errors,info
+
+
+def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices,lateral,max_updates,depth_fractions):
     states = pt._states(data,cell)
     devices = [{f["converters"][0]["device"]:f for f in films} for _,films in states]
     selected = devices[0]
     indices = data["materials"][cell["model"]]["indices"]
     cold = list(pf._stacks(data["system"],indices,cell["point"],selected,box,data.get("phase_states",[{}])[0].get("one_way_rad")))
+    if depth_fractions is not None:
+        if not depth_fractions or not depth_fractions.keys()<=selected.keys():
+            raise ValueError("subdivide selected devices only")
+        cold = [_slice(*item,depth_fractions) for item in cold]
     keys = [(name,j) for name,stack,_,_ in cold for j in range(len(stack["layers"]))]
     lookup = {(a["device"],a["layer"]):i for i,a in enumerate(laws)}
     if set(lookup)!=set(keys) or len(lookup)!=len(laws):
@@ -149,6 +178,8 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices,lateral,max
             samples = [{k:v for k,v in s.items() if k!="launch"} for s in film["samples"]]
             for state,export in zip(devices,outputs):
                 matched = state[name].get("matched")
+                if matched:
+                    matched = [info["substrate_index"],*matched[1:]]
                 hot = pf._solve(run,name,film["source"],dict(stack,layers=layers),samples,
                                 distances,spread,True,matched)
                 export.append(dict(hot,**dict(info,matched=matched)) if matched else dict(hot,**info))
@@ -195,7 +226,7 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices,lateral,max
 
 
 def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,steps=4,max_samples=4096,
-          illumination_vertices=None,lateral=None,max_star_updates=100000):
+          illumination_vertices=None,lateral=None,max_star_updates=100000,depth_fractions=None):
     """Enclose every fixed point in the specified rise box, testing initial invariance."""
     data = bundle["data"]
     n = len(layers)
@@ -227,6 +258,8 @@ def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,
         raise ValueError("thermal film sample budget exceeded")
     settings = dict(source=source,paths=paths,layers=layers,response_K_W=response_K_W,
                     cold_sha256=bundle["sha256"],steps=steps,columns=columns)
+    if depth_fractions is not None:
+        settings.update(depth_fractions=depth_fractions)
     if lateral is not None:
         settings.update(lateral=lateral,max_star_updates=max_star_updates)
     if illumination_vertices is not None:
@@ -239,7 +272,7 @@ def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,
             box = models[cell["model"]]["process_boxes"][cell["index"]]
             try:
                 updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps,columns,
-                                       illumination_vertices,lateral,max_star_updates)
+                                       illumination_vertices,lateral,max_star_updates,depth_fractions)
             except pt._UnresolvedReturn as exc:
                 updated = None
                 report = dict(model=cell["model"],index=cell["index"],status="unresolved",reason=str(exc))
