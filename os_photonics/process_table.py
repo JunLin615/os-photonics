@@ -103,7 +103,69 @@ def _balance(row,ports,terms,ranges,channel):
     return a-d,b-c,inside,possible
 
 
-def _paths(row,domain,ports):
+def _compose(a,b):
+    return tuple(tuple(x*u+y*v for u,v in zip(*b)) for x,y in a)
+
+
+def _turn(angle):
+    if angle in (0,90):
+        c,s = int(angle==0),int(angle==90)
+    else:
+        c,s = cos(radians(angle)),sin(radians(angle))
+    return ((c,s),(-s,c))
+
+
+def _singular(matrix):
+    (a,b),(c,d) = matrix
+    x,y = abs(a)**2+abs(c)**2,abs(b)**2+abs(d)**2
+    delta = sqrt((x-y)**2+4*abs(a.conjugate()*b+c.conjugate()*d)**2)
+    upper = (x+y+delta)/2
+    return abs(a*d-b*c)**2/upper if upper else 0,upper
+
+
+def _converters(data):
+    known = {row["id"] for row in data["domain"]}
+    result = {}
+    for channel in data["converters"]:
+        name = channel["id"]
+        if (set(channel)!={"id","kind","source","quantity","side","planes","samples"}
+                or any(not isinstance(channel[k],str) or not channel[k].strip()
+                       for k in ("id","source","side","planes"))
+                or channel["quantity"] not in ("R","T") or name in known or name in result
+                or channel["kind"] not in ("synthetic","simulated","measured","fitted")
+                or not channel["samples"]):
+            raise ValueError("name distinct sourced Jones channels with side and phase planes")
+        lookup = result[name] = {}
+        for item in channel["samples"]:
+            key = _power(item["wavelength_nm"]),_power(item["angle_deg"])
+            if (set(item)!={"wavelength_nm","angle_deg","matrix"} or key in lookup
+                    or not key[0] or key[1]>=90):
+                raise ValueError("give unique positive wavelengths and incidence in [0,90)")
+            def scalar(pair):
+                real,imag = pair
+                if any(type(v) not in (float,int) or not isfinite(v) or abs(v)>1 for v in pair):
+                    raise ValueError("expected passive complex pairs")
+                return complex(real,imag)
+            matrix = tuple(tuple(map(scalar,r)) for r in item["matrix"])
+            if len(matrix)!=2 or any(len(r)!=2 for r in matrix) or _singular(matrix)[1]>1+1e-14:
+                raise ValueError("expected a passive 2 by 2 Jones matrix")
+            lookup[key] = matrix
+    if not result:
+        raise ValueError("supply converter channels")
+    return result
+
+
+def attach(*, table, converters):
+    """Bind fixed, power-normalized Jones channels to every process box."""
+    data = table["data"]
+    if data["format"]!="process-power-1" or _digest(data)!=table["sha256"]:
+        raise ValueError("supply an intact process power table")
+    data = dict(data,format="process-jones-1",converters=converters)
+    _converters(data)
+    return dict(data=data,sha256=_digest(data))
+
+
+def _paths(row,domain,ports,converters):
     """Compile routes on a common process box, retaining missing branches."""
     current = "limits_A" in row
     fields = {"limits_A","uncovered_A"} if current else {"limits_W","uncovered_W"}
@@ -128,13 +190,10 @@ def _paths(row,domain,ports):
                 if path["port"]=="-":
                     weight = -weight
         route = []
-        active = {0}
+        matrix = _turn(0)
         for j,step in enumerate(path["steps"]):
-            if (set(step)-{"channel","ray","turn_deg"} or step["channel"] not in domain):
+            if (set(step)-{"channel","ray","turn_deg"} or step["channel"] not in domain and step["channel"] not in converters):
                 raise ValueError("use a known channel and a ray without power")
-            offset,channel = domain[step["channel"]]
-            if j+1<len(path["steps"]) and channel["quantity"] not in ("R","T"):
-                raise ValueError("absorption must terminate a path")
             ray = step["ray"]
             wave = ray["wavelength_nm"]
             turn = step.get("turn_deg",0)
@@ -148,20 +207,38 @@ def _paths(row,domain,ports):
                 launch = wave,ray["polarization"]
             if (wave,ray["polarization"])!=launch:
                 raise ValueError("keep wavelength and launch label, use turn_deg to change basis")
-            angle = turn % 180
-            if angle==90:
-                active = {1-i for i in active}
-            elif angle:
-                active = {0,1}
+            if j==0 and launch[1]=="p":
+                matrix = _turn(90)
+            matrix = _compose(_turn(turn % 180),matrix)
+            if step["channel"] in converters:
+                if set(ray)!={"wavelength_nm","angle_deg","polarization"}:
+                    raise ValueError("give exact converter wavelength, incidence and launch label")
+                value = converters[step["channel"]].get((wave,ray["angle_deg"]))
+                if value is None:
+                    route = None
+                else:
+                    matrix = _compose(value,matrix)
+                continue
+            offset,channel = domain[step["channel"]]
+            if j+1<len(path["steps"]) and channel["quantity"] not in ("R","T"):
+                raise ValueError("absorption must terminate a path")
+            if route is None:
+                continue
+            active = {0} if not route else {i for i,index in enumerate(route[-1][1]) if index is not None}
             indices = [None,None]
-            for i in active:
-                target = dict(ray,polarization=launch[1] if not i else ("p" if launch[1]=="s" else "s"))
+            for i,label in enumerate("sp"):
+                if not any(matrix[i][k] for k in active):
+                    continue
+                target = dict(ray,polarization=label)
                 if target not in channel["samples"]:
                     route = None
-                elif route is not None:
-                    indices[i] = offset+channel["samples"].index(target)
+                    break
+                indices[i] = offset+channel["samples"].index(target)
             if route is not None:
-                route.append((angle,indices))
+                route.append((matrix,indices))
+                matrix = _turn(0)
+        if route is not None and (not route or matrix!=_turn(0)):
+            route.append((matrix,None))
         if ports:
             samples = ports[path["port"]]["samples"]
             if wave not in samples:
@@ -177,16 +254,18 @@ def _bounds(route,ranges):
         return 0,1
     a,b = (1,1),(0,0)
     total = (1,1)
-    for angle,indices in route:
-        if angle==90:
-            a,b = b,a
-        elif angle:
-            c,s = abs(cos(radians(angle))),sin(radians(angle))
-            def rotate(x,y):
-                lo = max(0,c*sqrt(x[0])-s*sqrt(y[1]),s*sqrt(y[0])-c*sqrt(x[1]))
-                hi = c*sqrt(x[1])+s*sqrt(y[1])
-                return lo*lo,min(total[1],hi*hi)
-            a,b = rotate(a,b),rotate(b,a)
+    for matrix,indices in route:
+        if matrix!=_turn(0):
+            low,high = _singular(matrix)
+            def component(row):
+                c,s = map(abs,row)
+                lo = max(0,c*sqrt(a[0])-s*sqrt(b[1]),s*sqrt(b[0])-c*sqrt(a[1]))
+                hi = c*sqrt(a[1])+s*sqrt(b[1])
+                return lo*lo,min(total[1]*high,hi*hi)
+            a,b = tuple(map(component,matrix))
+            total = max(total[0]*low,a[0]+b[0]),min(total[1]*high,a[1]+b[1])
+        if indices is None:
+            break
         f,g = [(0,0) if i is None else ranges[i] for i in indices]
         a = a[0]*f[0],a[1]*f[1]
         b = b[0]*g[0],b[1]*g[1]
@@ -197,8 +276,9 @@ def _bounds(route,ranges):
 
 def _score(table, rows, grades):
     data = table["data"]
-    if data["format"]!="process-power-1" or _digest(data)!=table["sha256"]:
+    if data["format"] not in ("process-power-1","process-jones-1") or _digest(data)!=table["sha256"]:
         raise ValueError("unrecognized or changed process table")
+    converters = _converters(data) if data["format"]=="process-jones-1" else {}
     domain = {}
     start = 0
     for channel in data["domain"]:
@@ -224,7 +304,7 @@ def _score(table, rows, grades):
         ports = _ports(row)
         terms,unknown = [],[]
         if "paths" in row:
-            for i,(route,weight) in enumerate(_paths(row,domain,ports)):
+            for i,(route,weight) in enumerate(_paths(row,domain,ports,converters)):
                 if route is None:
                     unknown.append(i)
                 terms.append((route,weight))
@@ -235,7 +315,7 @@ def _score(table, rows, grades):
                    for k in ("wavelength_nm","angle_deg")) or ray["wavelength_nm"]<=0:
                 raise ValueError("give finite angle and positive wavelength")
             if ray in channel["samples"]:
-                terms.append(([(0,(offset+channel["samples"].index(ray),None))],watts))
+                terms.append(([(_turn(0),(offset+channel["samples"].index(ray),None))],watts))
             else:
                 terms.append((None,watts))
                 unknown.append(i)
@@ -354,5 +434,5 @@ def plan(*, table, rows, options):
 
 if __name__=="__main__":
     request = json.load(sys.stdin)
-    run = plan if "options" in request else read
+    run = attach if "converters" in request else plan if "options" in request else read
     json.dump(run(**request),sys.stdout,allow_nan=False)

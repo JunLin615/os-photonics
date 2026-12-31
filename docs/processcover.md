@@ -656,7 +656,7 @@ default. A 90° turn swaps s and p. General turns require both polarizations
 in that channel. For diagonal optical responses, rotate field magnitudes
 with the triangle and reverse triangle inequalities, retaining total power
 bounds through each rotation. Unknown relative phase can widen the result
-after multiple turns. Paths are mutually incoherent. Do not use for
+after multiple turns. Paths are mutually incoherent. Do not use diagonal rows for
 polarization-converting films, mutually interfering arms or coherent feedback.
 
 To evaluate linear photocurrent give limits_A instead of limits_W and
@@ -671,7 +671,7 @@ No saturation, dark offset or electronics model is implied.
 在每个 step 用 turn_deg 指定入射基相对上一步出射基的转角，整条路径的
 ray.polarization 保持发射标签。90° 交换 s、p，一般转角需要通道内双偏振。
 对角响应下由场幅三角不等式包络未知相位，换基保持总功率范围。多次折转
-可能较宽。不能用于偏振转换膜或相干合束。电流行改给 limits_A，逐路径给
+可能较宽。对角表不能表示偏振转换膜或相干合束。电流行改给 limits_A，逐路径给
 port 正负号和该波长 responsivity_A_W，在共同工艺盒内做差，额外
 uncovered_A 双向计入。各端可另列约束。python -BI tests/process_detectors.py
 用两束独立合成光分别转 30°、90°，差分 14.32–18.78 µA，核查 101 个
@@ -766,3 +766,44 @@ the last numerical bracket, excluding process and relaxation uncertainty.
 用训练批的重复采集约束二次漂移，±20 秒预测约 536–544、416–424 计数，
 另一台 −15 秒约 730。改变留出计数只改变联合验收。上述区间是逐项
 无噪声外包，不能拼成可行标定。查询时刻须自行确认漂移模型适用。
+
+### Fixed Jones channels / 外接复偏振转换表
+
+Call `process_table.attach(table=table, converters=channels)` once on
+the exported power table. The standalone JSON reader accepts the same
+keys. Use the returned process-jones-1 table in read or plan. Each
+converter needs a unique id, source, kind (synthetic, simulated, fitted
+or measured), incident side, quantity R or T, reference planes and samples.
+Each sample maps an exact wavelength_nm and incidence angle_deg to matrix,
+two rows of two [real, imaginary] pairs. Use exp(−iωt), power waves and
+outgoing rows, incoming columns in local (s,p), p = k × s. The user
+specifies transported bases including reflection signs. For example
+
+```json
+{"id":"P","source":"analytic fixture","kind":"synthetic","side":"front",
+ "quantity":"T","planes":"physical faces","samples":[
+ {"wavelength_nm":600,"angle_deg":0,
+  "matrix":[[[0.6,0],[0,0.8]],[[0,0.8],[0.6,0]]]}]}
+```
+
+Use channel P like any other step, with exactly wavelength_nm, angle_deg
+and launch polarization in ray. A positive turn rotates coordinates to
+(c s_in + d p_in, −d s_in + c p_in), c and d the cosine and sine. Compose
+successive matrices coherently. At each diagonal power response discard
+relative phase and propagate component bounds through the next matrix
+block by triangle inequalities and total power by singular values.
+Check passivity for each port separately. Branch completeness and joint
+R/T energy, provenance and calibration remain the caller's responsibility.
+These fixed nominal samples apply to all process boxes. Supply separate
+tables for uncertainty scenarios. No angular interpolation or coherent
+path recombination.
+
+在导出的功率表上用 attach 一次加入定值转换器，独立脚本同样可读写。
+给出唯一编号、来源、数据种类、入射侧、反射或透射、参考面与精确工况。
+采用 exp(−iωt)，局域 s,p（p=k×s）功率波，行出列入，实虚成对。
+正转角按上式换基，反射后基向由调用者给定。连续转换器保留相位，遇到对角
+功率观测只保留幅值界，再以三角不等式和奇异值传播。转换表固定于所有工艺盒，
+逐端口检查无源性，不保证多路总能量。运行 `python -BI tests/process_jones.py`，
+合成 p 入射与 30° 换基得 490 µW，再透过膜系后为 219.52–219.56 µA。
+把膜放入两转换器之间，201 个相位的独立复场计算落在约 6.4–313.7 µW 内。
+该结果没有实测或转换器不确定度保证。
