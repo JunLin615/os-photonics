@@ -22,6 +22,16 @@ def _records():
             channels=[dict(id="pump",port="T",weights=[1,0],max_W=.00043),
                       dict(id="signal",port="T",weights=[0,1],min_W=.00043)])),
         "wedge": ("solve", "wedge", dict(_wedge(),coherence=[0,.5,1])),
+        "film_seed": ("solve","design",dict(source="synthetic high reflector",
+            materials={k:dict(n=n,bounds_nm=[30,250]) for k,n in (("H",2.2),("L",1.4))},
+            stack=dict(substrate_n=1.5),tick_nm=.1,
+            recipes=[dict(id=str(i),wavelength_nm=600,angle_deg=0,
+                          quarters=[["H",1],["L",1]]*i) for i in (3,6)],
+            scenarios=[dict(id="thick",relative=.01)],
+            targets=[dict(id="mirror",quantity="R",direction="max",limit=.98,
+                          reduction="worst",weight=1,samples=[
+                              dict(wavelength_nm=600,polarization=p,angle_deg=a,weight=1)
+                              for a in (0,10) for p in ("s","p")])])),
         "optics_coating": ("solve", "optics_coating", dict(
             source="synthetic absorbing splitter", coating_id="FOLD", kind="BEAMSPLITTER",
             stack=dict(layers=[dict(n=[2,.02], thickness_nm=80)], substrate_n=1),
@@ -459,6 +469,7 @@ def guide(name=None):
     catalog["wedge_lot"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge_system"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge"].update(requires_node=True, requires_python_packages=["numpy"])
+    catalog["film_seed"]["requires_node"] = True
     catalog["optics_coating"]["requires_node"] = True
     catalog["camera_readout"]["requires_node"] = True
     catalog["aperture_camera"]["requires_node"] = True
