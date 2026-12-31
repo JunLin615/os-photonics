@@ -19,9 +19,12 @@ def _plan(positions, orders, factor):
     return [[factor*exp(1j*tau*p*k) for k in orders] for p in positions]
 
 
-def _transform(values, x, y):
+def _transform(values, x, y, analysis=False):
     def axis(rows, plan):
-        return [[sum(a*b for a, b in zip(row, coeffs)) for coeffs in plan] for row in rows]
+        # A uniform input has exactly zero non-DC orders. Avoid spurious
+        # evanescent residue in the dark port of a balanced coupler.
+        return [[row[0]]+[0j]*(len(plan)-1) if analysis and all(z == row[0] for z in row)
+                else [sum(a*b for a, b in zip(row, coeffs)) for coeffs in plan] for row in rows]
     return list(zip(*axis(zip(*axis(values, x)), y)))
 
 
@@ -63,7 +66,7 @@ def solve(*, plane, origin_nm, shape, dx_nm, dy_nm, target_origin_nm, steps,
         return dict(result, status="incomplete_window")
 
     lam = plane["wavelength_nm"]/before.get("host", {}).get("phase_index", plane.get("n", 1))
-    spectra = [_transform([[complex(*v) for v in row] for row in plane[key]], ax, ay)
+    spectra = [_transform([[complex(*v) for v in row] for row in plane[key]], ax, ay, analysis=True)
                for key in keys]
     mapped = [[[0j]*w for _ in range(h)] for key in keys]
     rejected = dict(outside_target_band=0., nonpropagating=0.)

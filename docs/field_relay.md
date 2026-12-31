@@ -101,3 +101,22 @@ polarization-dependent splitting. See screen_power for incoherent modes.
 功率和闭合差均取耦合器处。窗口不全时两出口均为空。合成正交相位例全部
 功率进入第二端。未推断反射坐标翻转和光程，未模拟部分相干或偏振相关分光。
 非相干模式请用 screen_power。
+
+## Standalone restart request / 独立导出续算请求
+
+```sh
+python -I -S examples/read_field.py arms.zip pair --port 1 --step 0 --restart | python -m os_photonics.field_csv
+```
+
+For field_coupler specify port 0 or 1. Without --restart the reader emits
+CSV as before. With --restart it prepares a simulated field_csv request
+for any supported record, retaining grid, coordinates, exit medium, record
+digest and peak calibration where available. Replace the zero gap with
+new steps. An exactly dark vector input to a screens stack has zero watts
+and undefined (null) fractions. Uniform relay fields use the exact DC
+coefficient to prevent spurious high orders during cancellation.
+
+耦合器归档须选择端口 0 或 1。省略 --restart 时仍输出 CSV。加此选项可对支持
+的记录生成 field_csv 模拟续算请求，保留网格、坐标、出口介质、记录摘要和已有
+峰值标度。将零间距换成新步骤即可。全暗矢量场通过 screens 均匀膜时瓦数为零，
+比值未定义，返回 null。均匀场传递直接取直流系数，避免相消时引入虚假高阶。

@@ -109,14 +109,25 @@ module.exports = function screens(input) {
       const substrate_n=waves.transparentHost(exit_n,wavelength_nm)?.phase_index ??
         (exit_n===undefined ? 1 : exit_n);
       if (!Number.isFinite(substrate_n)||substrate_n<=0) throw Error('transparent exit required');
-      const {transmitted,reflected,input_power_w,...response}=require('./pupil.cjs')({
-        ...next,wavelength_nm,dx_nm,dy_nm,incident_n:host,substrate_n,layers});
+      const spec={wavelength_nm,incident_n:host,substrate_n,layers};
+      const dark=[next.ex,next.ey].every(g=>g.every(row=>row.every(([a,b])=>a===0&&b===0)));
+      let solution;
+      if (dark) {
+        require('./film.cjs')({...spec,polarization:'s'});
+        const zero={...next,ez:next.ex};
+        solution={transmitted:zero,reflected:zero,input_power_w:0,R:null,T:null,A:null,
+          layer_A:layers.map(()=>null),balance_error:null,diagnostics:{status:'dark_input'}};
+      } else {
+        solution=require('./pupil.cjs')({...next,dx_nm,dy_nm,...spec});
+      }
+      const {transmitted,reflected,input_power_w,...response}=solution;
       const depth_nm=layers.reduce((sum,l)=>sum+l.thickness_nm,0);
       uniform={...response,incident_n:host,exit_n:substrate_n,depth_nm};
       if (flux) {
         const power=input_power_w*field_unit_v_m**2;
-        Object.assign(uniform,{input_W:power,reflected_W:power*response.R,
-          transmitted_W:power*response.T,layer_absorbed_W:response.layer_A.map(a=>power*a)});
+        const watts=fraction=>dark?0:power*fraction;
+        Object.assign(uniform,{input_W:power,reflected_W:watts(response.R),
+          transmitted_W:watts(response.T),layer_absorbed_W:response.layer_A.map(watts)});
       }
       if (save) reflection={z_nm:z,...reflected};
       next={ex:transmitted.ex,ey:transmitted.ey};
