@@ -207,3 +207,33 @@ A zero, grazing or evanescent incident field can prevent a stack solve.
 reflection 为入口处沿负 z 传播的反射场，不可直接作为正向入射。逐层吸收及
 功率见该步 stack 诊断。各步间无反馈，强耦合层应合并。后续 film_map
 仍为近轴局部模型。零场、掠入射和倏逝入射可能无法计算。
+
+## Line camera study / 双谱线线阵探测
+
+```sh
+python -I examples/line_camera.py new-camera.zip
+python -I -S examples/read_field.py new-camera.zip wide --mode 500 --step 0
+```
+
+From an installed checkout, compare three sensor positions downstream
+of a synthetic graded coating. The illumination includes wavefront
+curvature, with 1 mW at 500 nm and 2 mW at 650 nm per periodic 200 nm
+strip in y. The unselected 155 nm stack fixes the common exit plane
+on every grid. Each of nine pixels is active over 460 of its 500 nm pitch.
+The widest window gives 0.72349, 0.55647 and 0.41693 mW in the central
+pixel. These are alternative probe planes. Do not add them.
+
+At z = 15155 nm, changing x pitch from 200 to 150 nm at fixed 12 µm
+width changes that reading by +1.85 nW. Widening to 18 µm at fixed
+150 nm pitch changes it by −104 nW. Each case normalizes the incident
+power on its own window. Neither difference bounds the local coating
+approximation or establishes a continuous optimum. The second command
+uses only the standard library to extract peak V/m for a single saved
+mode by id. Never sum independent modal amplitudes as a coherent field.
+
+合成曲面波前经渐变膜到达三个备选探测面，每个 y 向 200 nm 周期输入
+500 和 650 nm 两线共 3 mW。列表额外的 155 nm 膜固定公共出口位置。
+九个像元节距 500 nm，有效宽度 460 nm。首面中心像元在固定窗口加密后
+改变 +1.85 nW，固定间距扩窗后改变 −104 nW。各窗口分别归一化。
+仅比较离散位置，不给连续最优或局部膜误差界。第二条命令按模式编号
+和保存步号提取峰值电场。不要相加各面功率或相干叠加独立谱线的振幅。

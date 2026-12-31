@@ -7,7 +7,7 @@ import sys
 from zipfile import ZipFile
 
 
-def read(path, name, step=None):
+def read(path, name, step=None, mode=None):
     with ZipFile(path) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         if manifest["schema"] != "os-photonics/archive/1":
@@ -21,8 +21,16 @@ def read(path, name, step=None):
             raise ValueError("record digest mismatch")
     data = json.loads(raw)
     request, plane = data["input"], data["result"]
-    if request.get("task") != "screens":
-        raise ValueError("expected screens")
+    if request.get("utility") == "screen_power":
+        if mode is None or step is None:
+            raise ValueError("screen_power requires --mode and --step")
+        plane = next((m for m in plane["modes"] if m["id"] == mode), None)
+        if plane is None:
+            raise ValueError("unknown mode")
+        request = dict(request["arguments"], wavelength_nm=plane["wavelength_nm"],
+                       field_unit_v_m=plane["field_unit_v_m"])
+    elif request.get("task") != "screens" or mode is not None:
+        raise ValueError("expected screens or screen_power with an explicit mode")
     if step is not None:
         plane = next((p for p in plane["saved"] if p["step"] == step), None)
         if plane is None:
@@ -42,5 +50,6 @@ if __name__ == "__main__":
     parser.add_argument("path")
     parser.add_argument("name")
     parser.add_argument("--step", type=int)
+    parser.add_argument("--mode")
     args = parser.parse_args()
-    csv.writer(sys.stdout).writerows(read(args.path, args.name, args.step))
+    csv.writer(sys.stdout).writerows(read(args.path, args.name, args.step, args.mode))
