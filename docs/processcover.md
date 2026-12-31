@@ -412,3 +412,44 @@ Run `python -BI tests/process_slit.py`. 合成斜入射双偏振与 walkoff 逐�
 求和差小于 2e−12，法向另对照标准正态积分。补测使保留盒 128 → 7，
 1 mW 入射狭缝透射外包络 359.276–382.750 → 365.764–368.813 µW。
 无实测标定。
+
+### Independent deposition lots / 整批独立留出
+
+```sh
+python -BI -m os_photonics --python-example process_lots | python -BI -m os_photonics.process_lots
+```
+
+Use `process_lots.solve(job=..., models=..., lots=...)`. The processcover
+template has target rows and observation rows with role `observe` and
+no readings. In each model give id, source and indices mapping the same
+material_id labels to optical constants or sourced tables. Apply these
+alternatives across both faces of every stack and every lot. Other layers
+retain their given n. For each lot give unique id, source, role fit or
+holdout, optional instruments, and readings keyed by every observation id.
+Use value and abs_error or instrument, counts and error_counts as above.
+
+Each lot gets independent process coordinates and meter calibration within
+the declared bounds. Fit lots alone determine retained models. For each
+retained model inspect blind and blind_fractions (before any held readings,
+after independent references) and joint (all readings on the same boxes
+and calibration). Fractions precede dark and gain. Status feasible means
+one common material model has feasible boxes in every lot. Possible keeps
+numerical ambiguity. Excluded reports a transfer conflict. No_training_model
+means training already excluded all models. Check target decision separately.
+Archive the full request. Unique ids cannot establish actual independence.
+Use distinct fabrication runs with independent calibrations and freeze the
+models and limits before examining validation. No yield inference.
+
+按同一工艺模板声明 target 与不含读数的 observe 行，各材料假设按材料编号
+同时覆盖所有批次、所有器件的前后膜。每批给独立编号、来源、fit 或 holdout、
+可选仪器和逐行读数。各批独立取工艺坐标与暗场增益，只有训练批决定保留
+哪些假设。blind 与 blind_fractions 为留出读数加入前的判定和功率比例，
+joint 要求同一批的全部读数共用工艺与标定。总状态 feasible 要求同一材料
+假设在每批均有可行盒，possible 仍未决，excluded 为迁移冲突，
+no_training_model 表示训练已无解。另查整机目标，不能推断良率。
+不同编号无法证明真实独立性，应提前冻结假设与限值，另存完整输入。
+
+Run `python -BI tests/process_lots.py`. 合成两训练批保留 n=2，独立一批
+透射预测约 0.639997–0.642529，与 Airy 样点核对。修改留出值只改变
+验证结论。两个计数可分别解释却无法共用同一暗场，改用独立仪器后有解。
+无真实批次或标定。
