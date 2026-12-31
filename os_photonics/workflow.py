@@ -39,7 +39,7 @@ _OPERATIONS = {
     "space_feedback": ("solve",),
     "film_lots": ("solve","joint_jitter"),
     "film_grid": ("solve","recipes"),
-    "film_batch": ("solve",),
+    "film_batch": ("solve","select","validate"),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
     "yee_remote": ("solve", "receive"),
     "receiver_store": ("write", "detect", "project"),
@@ -638,6 +638,18 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "witness_batch":
+        from .film_batch import selection_example
+        readings = [dict(id="ref",role="standard",reference_nm=100,reading_nm=[99.9,100.1]),
+                    dict(id="coupon",role="witness",plate="witness",layers=[0],reading_nm=[90,92]),
+                    dict(id="finished",role="blind",plate="part",layers=[0,1],reading_nm=[151,152])]
+        hypotheses = {k:dict(scale=dict(L=x),gain=g,offset_nm=0.)
+                      for k,x,g in [("nominal",1.,1.),("slow",.99,1.),("fast",1.05,1.),("bias",1.,1.1)]}
+        return dict(steps=[dict(id="design",call="film_batch.select",arguments=selection_example()),
+                           dict(id="audit",call="film_batch.validate",
+                                arguments=dict(plan={"$result":["design","best"]},hypotheses=hypotheses,
+                                               source="synthetic gauge",kind="synthetic",observations=readings))],
+                    outputs={k:{"$result":[k]} for k in ("design","audit")})
     if operation == "batch_coating":
         from .film_batch import example as batch_example
         return dict(steps=[dict(id="case",call="film_batch.solve",arguments=batch_example())],

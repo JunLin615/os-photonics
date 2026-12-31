@@ -490,3 +490,37 @@ bound means no verified pass yet. See tests/film_batch.py.
 按实际中心厚度复验。每材一次准备费，每炉一次层费和名义厚度费，另计
 总工时。合成例最低 20.55，单片 27.95，非实机报价。按完整排程计数，
 预算含根及被拒尝试。未搜完保留下界，上界为空表示尚无确认合格路径。
+
+### Select recipes with synchronized witnesses / 配方与见证片联选
+
+Run the installed two-step job outside the checkout.
+
+~~~sh
+python -I -m os_photonics.workflow --example witness_batch | python -I -m os_photonics.workflow
+~~~
+
+`film_batch.select(**film_batch.selection_example())` accepts chamber settings from
+`solve` without plates. Each product replaces its two faces with a map of named
+`recipes`, each containing front and back lists. Supply the same band requirements
+across recipes (use common scale tolerances for variable lengths). A witness has
+its own substrate, limits and `track=[product,face]`. Each coating run on that
+face must include the witness front, consuming capacity. More generally
+`solve(shared_faces=[[[plate,face],[other,side]]], ...)` ties identical face
+lists in deposition order. All masks including rejected ones use the shared state
+budget. The minimum spans all combinations. Unvisited combinations contribute
+a conservative zero lower bound. Equal costs keep the first schedule.
+
+`film_batch.validate` consumes the frozen best schedule. Each hypothesis scales
+the integrated deposited thickness per material and predicts meter nm as
+gain times thickness plus offset_nm. Standards use known reference_nm.
+Other readings sum distinct zero-based layer indices in front then back optical
+order. Only standards and tracked witnesses screen hypotheses by closed reading
+intervals. Each survivor predicts every blind reading and repeats product band
+checks. Keep failures even if a different hypothesis passes. No probability,
+spatial transfer correction, continuous calibration guarantee or real quotation
+is implied. Use source and kind for licensed local data. Example inputs are synthetic.
+
+各成品的候选配方与掩膜、顺序共同枚举。见证片逐次跟随指定面，占用同一腔体容量。
+预算截断仍给全局成本下界。合成例的标准片筛仪表增益，见证片筛材料速率，
+成品读数只查留出残差，另算成品光学带宽。层号从零起，先前面后背面，按光学层序。
+合成费用和离散假设不能推断真实报价或量产良率，未计片间空间差异。

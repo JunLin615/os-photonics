@@ -7,7 +7,7 @@ from .finite_aperture import _number
 
 
 def solve(*, source, plates, catalog, capacity, max_states, cost_unit, per_s,
-          flip_s, flip_cost, change_s, change_cost, transitions):
+          flip_s, flip_cost, change_s, change_cost, transitions, shared_faces=()):
     """Search no-idle runs. Each plate has two substrate-outward chains."""
     def nonnegative(x):
         return _number(x) and x >= 0
@@ -37,6 +37,15 @@ def solve(*, source, plates, catalog, capacity, max_states, cost_unit, per_s,
                                ticks_nm={k:[d] for k,d in zip(groups,thickness)},
                                bands=plates[names[i]]["bands"])
 
+    # Link every run on two specified faces, including repeated identical layers.
+    links = []
+    for left,right in shared_faces:
+        a,b = left
+        c,d = right
+        if (a==c or b not in ("front","back") or d not in ("front","back")
+                or not plates[a][b] or plates[a][b]!=plates[c][d]):
+            raise ValueError("shared faces need distinct plates and identical nonempty chains")
+        links.append(((names.index(a),int(b=="back")),(names.index(c),int(d=="back"))))
     setup = set()
     for i,(name,p) in enumerate(plates.items()):
         if (not name.strip() or set(p)!={"substrate","front","back","bands","max_flips","deadline_s"}
@@ -80,6 +89,11 @@ def solve(*, source, plates, catalog, capacity, max_states, cost_unit, per_s,
     initial = [(0,0,None,0,(None,)*(len(a)+len(b))) for a,b in chains]
     def children(state,path,time,cost):
         for (key,d),group in options(state):
+            if links:
+                active = {(i,side) for i,side,j,turn in group}
+                if any((a in active)!=(b in active) for a,b in links):
+                    yield None
+                    continue
             material = catalog[key]
             prev = path[-1]["material"] if path else None
             switch = dict(time_s=0,cost=0)
@@ -157,3 +171,153 @@ def example():
                 substrate=dict(substrate_n=1.5))),catalog=catalog,capacity=2,max_states=500,
                 cost_unit=job["cost_unit"],per_s=.1,flip_s=1,flip_cost=.25,
                 change_s=2,change_cost=2,transitions={"H":{"L":None}})
+
+
+def select(*, chamber, products, witnesses):
+    """Choose whole recipes and synchronized witness runs within one state budget."""
+    if not products or set(products)&set(witnesses) or "plates" in chamber or "shared_faces" in chamber:
+        raise ValueError("separate products, face witnesses and chamber settings")
+    choices = []
+    total = 1
+    for p in products.values():
+        recipes = p["recipes"]
+        if not recipes or any(not k.strip() or set(v)!={"front","back"} for k,v in recipes.items()):
+            raise ValueError("use named two-face recipes")
+        choices.append(recipes)
+        total *= len(recipes)
+    links = []
+    for key,w in witnesses.items():
+        part,face = w["track"]
+        if part not in products or face not in ("front","back"):
+            raise ValueError("track a product face")
+        links.append([[part,face],[key,"front"]])
+    budget = chamber["max_states"]
+    if type(budget)!=int or budget<1:
+        raise ValueError("positive state budget required")
+    rows = []
+    best = None
+    lower = []
+    visited = 0
+    for labels in product(*choices):
+        names = dict(zip(products,labels))
+        plates = {}
+        for k,p in products.items():
+            base = p.copy()
+            recipe = base.pop("recipes")[names[k]]
+            plates[k] = dict(base,**recipe)
+        for k,w in witnesses.items():
+            spec = w.copy()
+            part,face = spec.pop("track")
+            plates[k] = dict(spec,front=plates[part][face],back=[])
+        result = solve(**dict(chamber,max_states=budget-visited),plates=plates,shared_faces=links)
+        visited += result["visited"]
+        rows.append(dict(recipes=names,report=result))
+        if result["minimum_cost"][0] is not None:
+            lower.append(result["minimum_cost"][0])
+        plan = result["best"]
+        if plan and (best is None or plan["cost"]<best["cost"]):
+            best = dict(plan,recipes=names,plates=plates,catalog=chamber["catalog"],
+                        witnesses=witnesses,source=chamber["source"])
+        if visited==budget:
+            break
+    missing = total-len(rows)
+    if missing:
+        lower.append(0.)  # all charges are nonnegative
+    complete = not missing and all(r["report"]["status"]=="classified" for r in rows)
+    return dict(status="classified" if complete else "partial",visited=visited,
+                unvisited_combinations=missing,combinations=rows,best=best,
+                cost_unit=chamber["cost_unit"],
+                minimum_cost=[min(lower,default=None),best["cost"] if best else None])
+
+
+def validate(*, plan, hypotheses, observations, source, kind):
+    """Freeze schedule, screen candidate rate and meter errors, then score blind parts."""
+    if not plan:
+        return dict(status="no_passing_schedule")
+    if not source.strip() or kind not in ("measured","synthetic") or not hypotheses:
+        raise ValueError("identify readings and finite calibration hypotheses")
+    plates = plan["plates"]
+    witnesses = plan["witnesses"]
+    materials = {run["material"] for run in plan["runs"]}
+    ids = set()
+    rows = {"standard":[],"witness":[],"blind":[]}
+    for r in observations:
+        role = r["role"]
+        a,b = r["reading_nm"]
+        if (not r["id"].strip() or r["id"] in ids or not _number(a) or not _number(b) or a>b
+                or role not in rows):
+            raise ValueError("use unique readings with ordered intervals and known roles")
+        ids.add(r["id"])
+        fields = set(r)-{"role","id","reading_nm"}
+        if role=="standard":
+            if fields!={"reference_nm"} or not _number(r["reference_nm"]) or r["reference_nm"]<0:
+                raise ValueError("supply a known thickness reference")
+        else:
+            if (fields!={"plate","layers"} or r["plate"] not in plates
+                    or (r["plate"] in witnesses)!=(role=="witness")):
+                raise ValueError("only tracked witnesses can train, products stay blind")
+            n = len(plan["thickness_nm"][r["plate"]])
+            if (not r["layers"] or len(set(r["layers"]))!=len(r["layers"])
+                    or any(type(i)!=int or not 0<=i<n for i in r["layers"])):
+                raise ValueError("identify distinct layer indices")
+        rows[role].append(r)
+    if not all(rows.values()):
+        raise ValueError("include standards, tracked witnesses and blind products")
+
+    def read(r, thickness, h):
+        truth = (r["reference_nm"] if r["role"]=="standard" else
+                 sum(thickness[r["plate"]][i] for i in r["layers"]))
+        prediction = truth*h["gain"]+h["offset_nm"]
+        a,b = r["reading_nm"]
+        return dict(predicted_nm=prediction,residual_nm=[prediction-b,prediction-a],
+                    matches=a<=prediction<=b)
+
+    training = {}
+    retained = {}
+    for key,h in hypotheses.items():
+        if (not key.strip() or set(h)!={"gain","offset_nm","scale"}
+                or not _number(h["gain"]) or h["gain"]<=0 or not _number(h["offset_nm"])
+                or set(h["scale"])!=materials or any(not _number(x) or x<=0 for x in h["scale"].values())):
+            raise ValueError("use positive meter gain and one scale per deposited material")
+        thickness = {name:[None]*len(ds) for name,ds in plan["thickness_nm"].items()}
+        for run in plan["runs"]:
+            for name,target in run["targets"].items():
+                thickness[name][target["index"]] = run["actual_nm"]*h["scale"][run["material"]]
+        checks = {r["id"]:read(r,thickness,h) for r in rows["standard"]+rows["witness"]}
+        training[key] = checks
+        if all(x["matches"] for x in checks.values()):
+            retained[key] = thickness
+
+    predictions = {}
+    for key,ds in retained.items():
+        blind = {r["id"]:read(r,ds,hypotheses[key]) for r in rows["blind"]}
+        optics = {}
+        for name,p in plates.items():
+            if name in witnesses:
+                continue
+            layers = [plan["catalog"][k]["layer"] for k,d in p["front"]+p["back"]]
+            n = len(p["front"])
+            stack = dict(p["substrate"],layers=layers[:n])
+            if p["back"]:
+                stack["back_layers"] = layers[n:]
+            ticks = {str(i):[d] for i,d in enumerate(ds[name])}
+            optics[name] = film_grid.solve(source=plan["source"],stack=stack,groups=list(ticks),
+                                            ticks_nm=ticks,bands=p["bands"],max_boxes=1)
+        predictions[key] = dict(thickness_nm=ds,blind=blind,optics=optics,
+                                all_blind_match=all(x["matches"] for x in blind.values()))
+    return dict(status="evaluated" if retained else "inconsistent_training",
+                source=source,kind=kind,observations=observations,hypotheses=hypotheses,
+                training=training,predictions=predictions)
+
+
+def selection_example():
+    chamber = example()
+    plates = chamber.pop("plates")
+    part = plates["part"]
+    witness = plates["witness"]
+    for p in plates.values():
+        del p["front"],p["back"]
+    part["recipes"] = dict(pair=dict(front=[["H",60],["L",60]],back=[["L",60]]),
+                           single=dict(front=[["L",90]],back=[["L",60]]))
+    witness["track"] = ["part","front"]
+    return dict(chamber=chamber,products=dict(part=part),witnesses=dict(witness=witness))
