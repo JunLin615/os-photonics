@@ -69,6 +69,11 @@ def _records():
                        shape=[1,2], center_nm=[0,0], pitch_nm=[100,200])),
                    dict(gap_nm=150, jones=[[[[[1,0],[0,0]],[[0,0],[.5,0]]]]],
                         detector=dict(shape=[1,1], center_nm=[0,0], pitch_nm=[200,200]))])),
+        "focus_loss": ("solve", "focus_loss", dict(source="synthetic immersed stack",
+            wavelength_nm=532,rear_n=1.5,jones=[[.6,0],[0,.8]],near_nm=[[7,-9,-55]],
+            glass_pupil=dict(na=1.4,inner_na=.2,power_W=.001,radial=16),
+            support_layers=[dict(n=[1.24,.12],n_z=[1.29,.03],thickness_nm=110),
+                            dict(n=1.42,thickness_nm=30)])),
         "film_phase": ("solve", "delay", dict(wavelength_nm=600, polarization="s",
             substrate_n=1, layers=[dict(n=2,thickness_nm=37.5)])),
         "delay_alias": ("solve", "delay", dict(
@@ -440,6 +445,7 @@ def guide(name=None):
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["order_bank"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["rcwa"]["requires_python_packages"] = ["numpy"]
+    catalog["focus_loss"]["requires_python_packages"] = ["numpy"]
     catalog["open_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_loop"]["requires_python_packages"] = ["numpy","scipy","os-physics"]
