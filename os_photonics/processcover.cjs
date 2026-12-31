@@ -133,7 +133,14 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     const mode=rows[index].response_mode??'normalized',absolute=mode==='absolute'
     check((absolute||mode==='normalized')&&(role!=='target'||(!absolute&&channel===null)),
       'Response requires a measurement row and normalized or absolute mode')
-    const terms=samples.map(r=>{
+    const rays=samples.map(r=>{
+      if(r.coherence_error===undefined)return r
+      const e=r.coherence_error
+      check(loss&&stack.substrate_thickness_nm!==undefined&&Number.isFinite(e?.delta),
+        'Supply a finite coherence shift on a Taylor plate')
+      return {...r,coherence_error:{coordinate:coordinate(e.axis),delta:e.delta}}
+    })
+    const terms=rays.map(r=>{
       check(Number.isFinite(r.weight)&&r.weight>0&&['s','p'].includes(r.polarization)&&
         Number.isFinite(r.wavelength_nm)&&r.wavelength_nm>0&&Number.isFinite(r.angle_deg)&&
         Math.abs(r.angle_deg)<90&&(r.coherence===undefined||stack.substrate_thickness_nm!==undefined),
@@ -150,7 +157,7 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
       return {weight:r.weight/total,slope:slope??0,efficiency:efficiency??1,range}
     })
     const joint=loss&&!absolute&&channel===null?
-      enclose(stack,samples,total,span,errors):null
+      enclose(stack,rays,total,span,errors):null
     return box=>{
       const thickness=loss?layers.map(({thickness_nm:d},i)=>box[0].map((f,j)=>
         d*f+(axes[i]===null?0:box[axes[i]+1][j]))):null
