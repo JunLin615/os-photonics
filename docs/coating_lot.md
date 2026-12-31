@@ -428,3 +428,31 @@ offsets 依次为波长或波数偏移、角偏移（度）、相对积分功率
 按尚未区分的候选对贪心选点，序号从零起，不保证最少点数，误差各自有界。
 合成 150、300、450 nm 三个膜厚在 400 或 450 nm 单独均有重合，联合
 可区分。多文件留出按件、材料、候选合取各测点判据。实机线型需独立提供。
+
+## Continuous common response / 连续共同谱形
+
+Give coating_manifest.solve one response_shapes alternative and
+`continuous=dict(source="synthetic", drift_A=[0,.0001])` without gain
+or references. Every detector needs detector_files. All bands and
+parts share one convex blend t from baseline to alternative (0 to 1)
+and one additive dark drift in the given closed interval after calibration.
+Signal thresholds use the blended photocurrent. Saturation and held
+readings use the sum of that signal, the original dark and drift. Shifted
+dark must stay nonnegative. Missing or interval currents leave that
+band unresolved. The two shapes reports and their CSV rows remain
+unshifted diagnostics. See combined bounds and continuous for decisions.
+
+Linear inequalities partition this rectangle. Vertical slices at edge
+intersections and between them, including boundary points, give count
+extrema. Ratios in minimum_at and maximum_at use exact arithmetic on
+already rounded model currents. Costs can grow steeply with the number
+of distinct edges. Use small studies. These assumptions need separate
+instrument evidence.
+
+在批次清单中提供一套备选响应及上述 continuous，所有探测器均用文件标定，
+不另叠加倍率或参考。两套谱形线性混合，整批共用一个比例和标定后的暗电流
+漂移。信号限值只看光电流，饱和与留出看含暗底的原始电流。缺测或区间电流
+对应的波段未决。单条谱形明细仍为无漂移诊断。按约束交点与开区间检查通过数，
+有理数基于已舍入输入，适合小规模。安装后运行 tests/lot_blend.py。合成两件
+均要求混合比例约一半，各需约 40 和 80 微安漂移，故最多一件通过。真实
+联合误差范围需外部标定。

@@ -26,7 +26,8 @@ def rows(saved, *, view="units"):
         grades = {u["id"]: u["status"] for u in result["units"]}
         for shape, report in result["shapes"].items():
             for row in rows(dict(saved, result=report), view=view):
-                yield dict(shape=shape, combined_lot_status=result["status"],
+                yield dict(**({"continuous": result["continuous"]} if "continuous" in result else {}),
+                           shape=shape, combined_lot_status=result["status"],
                            combined_low=result["pass_count"][0], combined_high=result["pass_count"][1],
                            combined_status=grades[row["unit"]], **row)
         return
