@@ -355,3 +355,22 @@ heating (within 0.0002 K) and five source placements. In the synthetic
 optical cascade, active film mean rises span 0.845–0.877 K and
 1.208–1.257 K (rounded), including the ±0.01 nm process offset.
 合成对照含四组边界、均匀体热源和五组不同热源位置。
+
+### Split heating paths / 分支光路共用热源
+
+For process_table.trace and the heating paths in process_feedback.solve,
+replace steps in a launch by branches, a list of complete step lists.
+For example, with step dictionaries xr, xt for the same X input and
+yr, yt for Y, use branches=[[xr],[xt,yr],[xt,yt]]. Supply launch
+watts once. A common incident visit contributes heat once including
+the splitting film. Each fork needs matching incident device, side,
+ray and turn with complementary R,T choices. Output order follows
+launch then branch order. To score detectors keep separate ordinary
+steps in receiver rows. Unlisted exits leave the calculation. No coherent
+recombination, back-coupled cavity or additional splitting on one exit.
+
+同一次入射的多个末端用 branches，每项列完整路径，入射功率只给一次。
+首次分叉要求同一入射器件、侧别、光线和转角，取互补反透输出。
+分光膜与共用前段仅计一次吸收。不同入射项仍独立累加。探测行继续
+分别用 steps，不计相干合束和腔反馈。运行 python -BI tests/process_branches.py
+检查两个器件、三次访问、四个出口及热反馈输入的功率守恒。

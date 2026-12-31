@@ -873,6 +873,41 @@ def _add_load(groups,device,film,i,power,weights,error,incident):
         totals["layer_ranges_W"][j][1] += power*max(0,min(incident,hi))
 
 
+def _launches(paths,transmission):
+    """Share absorption up to and including the first R/T fork of each new leaf."""
+    reflection = {v:k for k,v in transmission.items()}
+    for source in paths:
+        if "branches" not in source:
+            yield source,0
+            continue
+        launch = dict(source)
+        branches = launch.pop("branches")
+        if "steps" in launch or not isinstance(branches,list) or not branches:
+            raise ValueError("supply a nonempty list of branch step lists instead of steps")
+        root = {}
+        for steps in branches:
+            if not isinstance(steps,list) or not steps:
+                raise ValueError("give a nonempty route for each output")
+            node = root
+            shared = 0
+            for step in steps:
+                name = step["channel"]
+                incident = (reflection.get(name,name),step["ray"],step.get("turn_deg",0))
+                if "leaf" in node:
+                    raise ValueError("a terminal output cannot also feed a downstream device")
+                if "incident" in node:
+                    if node["incident"]!=incident:
+                        raise ValueError("split one incident beam only into matching R and T")
+                    shared += 1
+                else:
+                    node.update(incident=incident,children={})
+                node = node["children"].setdefault(name,{})
+            if node:
+                raise ValueError("duplicate or truncated branch")
+            node["leaf"] = True
+            yield dict(launch,steps=steps),shared
+
+
 def _trace_cell(cell,paths):
     channels,errors,lookup = [],{},{}
     for film in cell["films"]:
@@ -884,7 +919,7 @@ def _trace_cell(cell,paths):
                 lookup[c["id"],key] = film,c,i
     optical = _converters(dict(domain=[],converters=channels),errors)
     groups,outputs = {},[]
-    for path in paths:
+    for path,shared in _launches(paths,optical[3]):
         if "jones" not in path:
             raise ValueError("give Jones paths with exact wavelengths and angles")
         center,lo,hi = 0,0,0
@@ -894,7 +929,7 @@ def _trace_cell(cell,paths):
             if route is None:
                 raise ValueError("missing sampled ray in heating path")
             power = watts*probability
-            for name,key,x,y,error in visits:
+            for name,key,x,y,error in visits[shared:]:
                 film,c,i = lookup[name,key]
                 if "heat_basis" not in film:
                     raise ValueError("enable heat_basis for each visited device")
@@ -912,7 +947,7 @@ def _trace_cell(cell,paths):
 
 
 def trace(*,bundle,paths):
-    """Follow one selected output per visit, adding absorbed power at every film."""
+    """Trace selected outputs and count shared incident visits once."""
     data = bundle["data"]
     if data["format"]!="process-films-2" or bundle["sha256"]!=_digest(data) or not paths:
         raise ValueError("give intact continuous bundle and Jones paths")
