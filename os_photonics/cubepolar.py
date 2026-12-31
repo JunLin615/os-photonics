@@ -798,26 +798,35 @@ def read_focus(packet, exposures):
 def return_focus(packet, exposures, optical, grid, temperature_K, source, reference_K, valid_K,
                  slopes_per_K, rotate=False):
     """Map a prescribed bench temperature field back to occupied patch sites."""
+    result = _map_focus(read_focus(packet,exposures)["device"],optical,grid,slopes_per_K,rotate)
+    if result["status"]=="optical_unresolved" and "device" in result:
+        return result
+    if result["status"]!="mapped":
+        return dict(status=result["status"],mapping=result,temperature_K=temperature_K,source=source)
+    return _sample_focus(packet,result,grid,temperature_K,source,reference_K,valid_K,slopes_per_K)
+
+
+def _map_focus(device,optical,grid,slopes_per_K,rotate):
     from . import solve
-    from math import prod
     if set(optical) - {"origin_m","axes_bench","local_conversion","balance_rtol","source"}:
         raise ValueError("supply thermal registration without a second device")
-    low,high = valid_K
-    if (not isinstance(source,str) or not source.strip() or not 0<low<=reference_K<=high
-            or not isfinite(high) or len(temperature_K)!=prod(grid["shape"])
-            or any(not isfinite(t) or t<=0 for t in temperature_K)):
-        raise ValueError("provide provenance, a reference in range and kelvin per thermal cell")
-    device = read_focus(packet, exposures)["device"]
     if device["status"]!="computed":
         return dict(status="optical_unresolved",device=device)
     if (len(slopes_per_K)!=len(device["ledger"]["layer_W"])
             or any(len(pair)!=2 or not all(map(isfinite,pair)) for pair in slopes_per_K)):
         raise ValueError("provide [dn/dK, dk/dK] for each layer")
-    result = solve(dict(task="volumegrid",optical=dict(optical,device=device),grid=grid,
+    return solve(dict(task="volumegrid",optical=dict(optical,device=device),grid=grid,
                         weights=True,rotate=rotate))["result"]
+
+
+def _sample_focus(packet,result,grid,temperature_K,source,reference_K,valid_K,slopes_per_K):
+    from math import prod
+    low,high = valid_K
+    if (not isinstance(source,str) or not source.strip() or not 0<low<=reference_K<=high
+            or not isfinite(high) or len(temperature_K)!=prod(grid["shape"])
+            or any(not isfinite(t) or t<=0 for t in temperature_K)):
+        raise ValueError("provide provenance, a reference in range and kelvin per thermal cell")
     out = dict(mapping=result, temperature_K=temperature_K, source=source)
-    if result["status"]!="mapped":
-        return dict(out,status=result["status"])
     sites = []
     for ijk,row in zip(result["source_ijk"],result["transfer"]):
         mass = fsum(v for i,v in row)
@@ -833,6 +842,63 @@ def return_focus(packet, exposures, optical, grid, temperature_K, source, refere
         return dict(out,status="outside_domain")
     # Replacing the previous temperature field avoids compounding index shifts.
     return dict(out,status="mapped",request=dict(packet["patch"],temperature_field=field))
+
+
+def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K, slopes_per_K,
+                 max_steps, tolerance_K, power_tolerance_W, rotate=False, relaxation=1., *, thermal_solve=None):
+    """Iterate focused absorption and registered steady conduction from a cold packet."""
+    if ("temperature_field" in packet["patch"] or type(max_steps) is not int or max_steps<1
+            or not 0<tolerance_K<float("inf") or not 0<=power_tolerance_W<float("inf")
+            or not 0<relaxation<=1):
+        raise ValueError("provide cold model, positive step limit and temperature tolerance, "
+                         "nonnegative power tolerance and relaxation in (0,1]")
+    if thermal_solve is None:
+        from os_physics import solve as thermal_solve
+    if set(grid)!={"origin_m","spacing_m","shape","frame","faces","k_W_mK"}:
+        raise ValueError("provide registered grid, conductivity and boundary faces")
+    history = []
+    previous = {}
+    wavelengths = [r["wavelength_nm"] for r in packet["rows"]]
+    for step in range(max_steps):
+        reading = read_focus(packet,exposures)
+        mapped = _map_focus(reading["device"],optical,grid,slopes_per_K,rotate)
+        out = dict(history=history,packet=packet,reading=reading,mapping=mapped)
+        if mapped["status"]!="mapped":
+            return dict(out,status=mapped["status"])
+        receiver = dict(mapped["grid"],faces=grid["faces"],k_W_mK=grid["k_W_mK"])
+        thermal = thermal_solve(dict(kind="thermal",grid=receiver))
+        if any(thermal["grid"][k]!=grid[k] for k in ("frame","origin_m","spacing_m","shape")):
+            raise ValueError("thermal solver changed the grid")
+        difference = mapped["total_W"]-fsum(thermal["environment_W"])
+        if not isfinite(difference):
+            raise ValueError("nonfinite thermal balance")
+        returned = _sample_focus(packet,mapped,grid,thermal["temperature_K"],source,
+                                 reference_K,valid_K,slopes_per_K)
+        out.update(thermal=thermal,imbalance_W=difference,temperature_field=returned["temperature_field"])
+        if abs(difference)>power_tolerance_W:
+            return dict(out,status="thermal_balance_unresolved")
+        if returned["status"]!="mapped":
+            return dict(out,status=returned["status"])
+        sites = returned["temperature_field"]["sites"]
+        values = {tuple(s["ijk"]):s["temperature_K"] for s in sites}
+        if not previous:
+            previous = dict.fromkeys(values,reference_K)
+        if previous.keys()!=values.keys():
+            raise ValueError("thermal support changed")
+        residual = max(abs(values[key]-t) for key,t in previous.items())
+        history.append(dict(step=step,residual_K=residual,imbalance_W=difference,
+                            absorbed_W=reading["device"]["ledger"]["absorption_W"],
+                            heat_W=mapped["total_W"],max_std_K=max(s["std_K"] for s in sites),
+                            pairing_error_W_K=returned["pairing_error_W_K"],
+                            channel_status=[c["status"] for c in reading["channels"]]))
+        if residual<=tolerance_K or step+1==max_steps:
+            return dict(out,status="converged" if residual<=tolerance_K else "unresolved")
+        updated = []
+        for key,t in previous.items():
+            previous[key] = t+relaxation*(values[key]-t)
+            updated.append(dict(ijk=list(key),temperature_K=previous[key]))
+        field = dict(returned["temperature_field"],sites=updated)
+        packet = build(dict(packet["patch"],temperature_field=field),wavelengths_nm=wavelengths)
 
 
 def _check_states(states):
@@ -884,7 +950,12 @@ def main():
         else:
             if not __package__:
                 raise ValueError("build with python -m os_photonics.cubepolar")
-            result = return_focus(**query["return_focus"]) if set(query)=={"return_focus"} else build(**query)
+            if set(query)=={"steady_focus"}:
+                result = steady_focus(**query["steady_focus"])
+            elif set(query)=={"return_focus"}:
+                result = return_focus(**query["return_focus"])
+            else:
+                result = build(**query)
         print(json.dumps(result, allow_nan=False))
     except (ValueError, KeyError, TypeError, ArithmeticError, OSError) as error:
         parser.error(str(error))
