@@ -41,6 +41,46 @@ def _registration(np, case, grid):
     return parts,np.array(weights)
 
 
+def _materials(case,line_laws,reference_K,valid_K):
+    """Resolve wavelength planes once per distinct table before iteration."""
+    import json
+    from .volume_feedback import _planes
+    cache = {}
+
+    def resolve(index,wave,slope):
+        if not isinstance(index,dict):
+            return index
+        if set(index)!={"thermal_index"} or slope is not None:
+            raise ValueError("use thermal_index alone without slope for that component")
+        table = index["thermal_index"]
+        key = (wave,json.dumps(table,sort_keys=True,allow_nan=False))
+        if key not in cache:
+            at = _planes(table,wave,*valid_K)
+            cache[key] = lambda rise: at(reference_K+rise)
+        return cache[key]
+
+    cases = []
+    for c,laws in zip(case,line_laws):
+        wave = c["wavelength_nm"]
+        result = c.copy()
+        i = 0
+        for group in ("support_layers","cells"):
+            if group not in c:
+                continue
+            rows = []
+            for row in c[group]:
+                law = laws[i]
+                slope = law.get("dn_dK")
+                r = dict(row,n=resolve(row["n"],wave,slope))
+                if group=="support_layers":
+                    r["n_z"] = resolve(row.get("n_z",row["n"]),wave,law.get("dn_z_dK",slope))
+                rows.append(r)
+                i += 1
+            result[group] = rows
+        cases.append(result)
+    return cases
+
+
 def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tolerance_W,
            max_steps=20,relaxation=1,mechanics=None,interval=None,local_columns=False,membrane=None):
     """Map layer midpoint density and integrated cube losses to Physics, x fastest."""
@@ -70,6 +110,7 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
         if len(laws)!=len(weights) or any(set(law)-{"heat_fraction","dn_dK","dn_z_dK"}
                 or not 0<=law.get("heat_fraction",1)<=1 for law in laws):
             raise ValueError("supply optical slopes and heat fractions per layer then cube")
+    case = _materials(case,line_laws,reference_K,valid_K)
     if local_columns:
         from . import focus_columns
         columns = focus_columns.mesh(parts,grid)

@@ -3,6 +3,8 @@ from math import isfinite
 
 
 def _index(n, slope, rise):
+    if callable(n):
+        return n(rise)
     value = complex(*n) if isinstance(n,list) else complex(n)
     change = complex(*slope) if isinstance(slope,list) else complex(slope)
     hot = value+change*rise

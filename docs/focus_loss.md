@@ -496,3 +496,22 @@ membrane_sites for reference ordering in stationary output.
 均温。移动后体元不可重叠，热导与机械模型需另给。分层吸收已乘曝光倍率，
 尚未乘热化率。合成拱膜两层吸收 643.13、125.07 nW，与独立排序的显式
 体元求解对照，关光后五点位移回落。未验证连续体极限。
+
+### Temperature and wavelength tables / 温度色散表
+
+With Node.js installed, replace any numeric grid-feedback index
+(film n or n_z, cube n, membrane line_indices entry) by
+`{"thermal_index": table}`. Use the materials temperature contract
+with source, kind and planes of temperature_K and spectral material.
+Cover valid_K and every requested wavelength. Omit the corresponding
+linear slope, including dn_dK inherited by n_z. The material engine
+samples the planes once per distinct table and wavelength per thermal
+step. Interpolate n and extinction separately at each local absolute
+temperature. The optical replay cases contain numeric indices.
+Keep the original request to retain provenance.
+
+在网格反馈中可将复折射率替换为含 thermal_index 的材料表，横向与轴向
+可分别指定。每个温度平面先按真空波长求值，再在温度轴分段线性插值，
+禁止外推和重复叠加温度斜率。运行 tests/focus_tables.py，双谱线合成
+膜内 305.57–319.66 K 跨过 310 K 节点，逐片对照独立插值并核实体元
+平均温度。需要 Node.js。保存原请求以保留材料来源。
