@@ -12,7 +12,7 @@ const add = ([x,y],[u,v]) => [x+u,y+v]
 module.exports = function patch({
   task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[],
   background_n=1, angle_deg=0, azimuth_deg=0, jones=[[1,0],[0,0]],
-  irradiance_W_m2, harmonics=1, subdivision=1, nodes=5, polar_nodes=8, rtol=1e-5,
+  irradiance_W_m2, harmonics=1, subdivision=1, nodes, polar_nodes, rtol, iterative,
   export_models=false, operation="compare", materials={}, receivers, ...unknown
 }) {
   check(!Object.keys(unknown).length,'Unknown patch option: '+Object.keys(unknown).join(', '))
@@ -31,6 +31,20 @@ module.exports = function patch({
   check(positive(host) || (Array.isArray(host) && host.length===2 && host[1]===0),
     'Expected a transparent background')
   background_n=Array.isArray(host)?host[0]:host
+  const useDipoles=iterative!==undefined
+  let maxCells=64
+  if (useDipoles) {
+    const keys=['interaction','max_cells','max_iterations','restart','rtol','balance_rtol',
+      'pair_cache_bytes','polar_nodes','azimuth_nodes','fields']
+    check(iterative && typeof iterative==='object' && !Array.isArray(iterative) &&
+      Object.keys(iterative).every(k=>keys.includes(k)) &&
+      [nodes,polar_nodes,rtol,receivers].every(v=>v===undefined),
+      'Use only voxeliter options under iterative, without cubewave controls or receivers')
+    const {interaction='pairs',max_cells=256}=iterative
+    check(['pairs','fft'].includes(interaction) && Number.isInteger(max_cells) &&
+      max_cells>0 && max_cells<=(interaction==='fft'?8192:1024),'Invalid iterative grid budget')
+    maxCells=max_cells
+  }
   if (receivers!==undefined) {
     const keys=['axis','x_axis','distance_m','size_m','reference_W','analyzer',
       'reference_phase_rad','reference_phase_halfwidth_rad','wavefront','nodes','rtol']
@@ -114,6 +128,8 @@ module.exports = function patch({
   const result={source,operation,period_nm,period_y_nm,front_nm:0,back_nm:depth*pixel_nm,missing,
     cell_W,footprint_W:cell_W*count,cubes,pitch_nm,incident,
     warnings:['cube_refinement_required','finite_cross_sections_only']}
+  result.finite_solver=useDipoles?'voxeliter':'cubewave'
+  if (useDipoles) result.warnings.push('point_dipoles_require_small_kd')
   if (evaluated.size) result.indices_at_wavelength=Object.fromEntries(evaluated)
   if (periodic) {
     const orders=periodic.orders.map(o=>{
@@ -131,9 +147,11 @@ module.exports = function patch({
   if (missing.length && (periodic || result.periodic_model))
     result.warnings.push('periodic_reference_ignores_missing_tiles')
   const fail=reason=>({...result,status:'over_budget',reason})
-  if (cubes>64 || count>64) return fail('Reduce patch size or subdivision to 64 occupied cubes and 64 tiles')
+  const maxTiles=useDipoles?8192:64
+  if (cubes>maxCells || count>maxTiles)
+    return fail(`Reduce patch size or subdivision to ${maxCells} occupied cubes and ${maxTiles} tiles`)
   const kd=2*Math.PI*background_n/wavelength_nm*pitch_nm
-  if (operation!=='build' && cubes && (kd<1e-4 || kd>2)) return {...result,status:"unsupported",reason:"Require .0001 ≤ host kd ≤ 2"}
+  if (!useDipoles && operation!=='build' && cubes && (kd<1e-4 || kd>2)) return {...result,status:"unsupported",reason:"Require .0001 ≤ host kd ≤ 2"}
   const cells=[],owners=[]
   for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
     const tile=j*nx+i
@@ -149,23 +167,31 @@ module.exports = function patch({
       }
     })
   }
-  for (let axis=0;axis<3;axis++) {
+  for (let axis=0;!useDipoles && axis<3;axis++) {
     const pos=cells.map(c=>c.ijk[axis])
     if (Math.max(...pos)-Math.min(...pos)>256) return fail('Cube span exceeds 256 pitches')
   }
   const origin_nm=[(pitch_nm-nx*period_nm)/2,(pitch_nm-ny*period_y_nm)/2,pitch_nm/2]
-  const finite={task:'cubewave',wavelength_nm,background_n,pitch_nm,cells,origin_nm,
-    direction,polarization,nodes,polar_nodes,rtol}
+  const lattice={wavelength_nm,background_n,pitch_nm,cells,origin_nm,direction,polarization}
+  const finite=useDipoles?{task:'voxeliter',...lattice,...iterative}:
+    {task:'cubewave',...lattice,nodes:nodes===undefined?5:nodes,
+      polar_nodes:polar_nodes===undefined?8:polar_nodes,rtol:rtol===undefined?1e-5:rtol}
   if (export_models || operation==='build') result.finite_model=cubes?finite:null
   if (operation==='build') {
-    const voxel_model=cubes?{task:'voxel',wavelength_nm,background_n,pitch_nm,cells,
-      origin_nm,direction,polarization}:null
+    const voxel_model=cubes && cubes<=64?{task:'voxel',...lattice}:null
     return {...result,status:'built',voxel_model,owners,
       warnings:[...result.warnings,'solver_limits_unchecked']}
   }
-  const solved=cubes ? cubewave(finite) : {status:'computed',moments:[],scattering_nm2:0,
+  const solveFinite=useDipoles?require('./voxeliter.cjs'):cubewave
+  const solved=cubes ? solveFinite(finite) : {status:'computed',moments:[],scattering_nm2:0,
     extinction_nm2:0,absorption_nm2:0,balance_error_nm2:0,diagnostics:{empty:true}}
-  if (solved.status==='over_budget') return fail('Too many distinct cube displacements')
+  if (!solved.moments) {
+    if (solved.status==='over_budget')
+      return {...fail(useDipoles?'FFT workspace exceeded':'Too many distinct cube displacements'),
+        finite_diagnostics:solved}
+    return {...result,status:'unresolved',finite_diagnostics:solved}
+  }
+  const status=useDipoles && cubes?(solved.status==='converged'?'computed':'unresolved'):solved.status
   const scale=irradiance_W_m2*1e-18
   const tiles=Array.from({length:count},(_,k)=>{
     const x=k%nx, y=Math.floor(k/nx)
@@ -191,7 +217,7 @@ module.exports = function patch({
   }
   const {moments,...summary}=solved
   const absorption_W=scale*solved.absorption_nm2
-  return {...result,status:solved.status,finite:{...summary,absorption_W,tiles,layer_W,sites,
+  return {...result,status,finite:{...summary,absorption_W,tiles,layer_W,sites,
     mean_edge_W:mean(true),mean_interior_W:mean(false),scattering_W:scale*solved.scattering_nm2,
     extinction_W:scale*solved.extinction_nm2,balance_error_W:scale*solved.balance_error_nm2},
     ...(periodic?{finite_minus_periodic_W:absorption_W-result.periodic.absorption_W}:{})}
