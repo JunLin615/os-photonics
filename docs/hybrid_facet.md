@@ -1507,3 +1507,22 @@ grid to check the reported shift.
 给逆时针凸四边形。未求压力、脱开及切向传热。检查实际吸附偏差并加密
 轴向网格。tests/guide_polygon.py 在合成双段上从热阻反推投影面积，
 与独立对角线行列式同为 31510.454 nm²。
+
+### Pressure-dependent moving contacts / 随动接触压力
+
+On a boundary contact replace resistance_m2K_W with pressure_law, e.g.
+
+    dict(source="synthetic spring",reference_z_m=500e-9,preload_Pa=1e5,
+         slope_Pa_m=1e12,tolerance_Pa=1,table=[[0,2e-7],[1e5,1.1e-7],[2e5,1e-8]])
+
+Use the physical axial height before thermal face registration. Pressure
+equals preload plus the signed slope times displacement from reference.
+Interpolate resistance in m² K/W linearly against increasing Pa without
+extrapolation. The next pressure must settle within tolerance_Pa as well
+as meeting the previous thermal and geometric checks. This prescribed
+bench response supplies no mechanical reaction or separation model.
+See tests/guide_pressure.py with OS Physics.
+
+边界接触可按物理高度变化与有符号斜率计算压力，在热网格配准前求值。
+表按压力递增，线性插值面热阻，超范围拒绝。相邻迭代另查压力差。
+这是给定夹具关系，未将反力送回机械求解，也不描述分离。

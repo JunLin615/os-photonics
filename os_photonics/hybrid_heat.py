@@ -653,6 +653,28 @@ def _overlap(left,right):
     return True
 
 
+def _loaded_contact(patch,location):
+    """Axial fixture law on the physical junction before thermal snapping."""
+    law = patch["pressure_law"]
+    keys = {"source","reference_z_m","preload_Pa","slope_Pa_m","table","tolerance_Pa"}
+    def finite(v):
+        return type(v) in (int,float) and math.isfinite(v)
+    if (set(law)!=keys or "resistance_m2K_W" in patch or not isinstance(law["source"],str)
+            or not law["source"].strip() or not all(finite(law[k]) for k in keys-{"source","table"})
+            or law["preload_Pa"]<0 or law["tolerance_Pa"]<0):
+        raise ValueError("give one sourced pressure law instead of fixed resistance")
+    table = law["table"]
+    if (len(table)<2 or any(len(row)!=2 or not all(finite(v) and v>=0 for v in row) for row in table)
+            or any(a[0]>=b[0] for a,b in zip(table,table[1:]))):
+        raise ValueError("give ordered pressure and nonnegative area resistance pairs")
+    pressure = law["preload_Pa"]+law["slope_Pa_m"]*(location-law["reference_z_m"])
+    for (a,x),(b,y) in zip(table,table[1:]):
+        if a<=pressure<=b:
+            f = (pressure-a)/(b-a)
+            return dict(patch,pressure_Pa=pressure,resistance_m2K_W=x*(1-f)+y*f)
+    raise ValueError("pressure outside contact calibration")
+
+
 def register_contacts(grid,report,patches):
     """Resolve moving junctions onto links between thermal cell centers."""
     dz,z = grid["spacing_m"][2],grid["origin_m"][2]
@@ -660,8 +682,8 @@ def register_contacts(grid,report,patches):
     result = []
     for patch in patches:
         if "boundary" not in patch:
-            if "column_ji" in patch:
-                raise ValueError("column contacts require a boundary")
+            if "column_ji" in patch or "pressure_law" in patch:
+                raise ValueError("column and loaded contacts require a boundary")
             result.append(patch)
             continue
         i = patch["boundary"]
@@ -675,6 +697,8 @@ def register_contacts(grid,report,patches):
             location,patch = _column_contact(layers,profile,i,patch)
         else:
             location = 1e-9*math.fsum(layer["length_nm"] for layer in layers[:i])
+        if "pressure_law" in patch:
+            patch = _loaded_contact(patch,location)
         face = math.floor((location-z)/dz+.5)
         position = z+face*dz
         if not 0<face<grid["shape"][2] or abs(location-position)>limit+1e-10*dz:
@@ -944,6 +968,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             future = register_contacts(target,update["report"],contact_patches)
             same = [p.get("face") for p in registered]==[p.get("face") for p in future]
             same = same and all(a.get("polygon_m")==b.get("polygon_m") for a,b in zip(registered,future))
+            same = same and all(abs(a["pressure_Pa"]-b["pressure_Pa"])<=a["pressure_law"]["tolerance_Pa"]
+                                for a,b in zip(registered,future) if "pressure_law" in a)
             motion_settled = motion_settled and same
             history[-1].update(contacts=registered,next_contacts=future,contacts_settled=same)
         planes = update["report"]["tables"][0].get("reference_planes_nm")
