@@ -239,6 +239,45 @@ alpha_power_m_inv。路径功率按折射后距离衰减，不改变界面导纳
 包住多次返回的总功率。预算不足保留未决。运行 python -BI tests/film_plate.py
 核对裸玻璃反射 1/13 和双面有损膜 599–601 nm、35–37° 的独立散射结果。
 
+### Analyzed detector current / 检偏电流
+
+Use film_accept.check quantities t_analyzed or r_analyzed with polarization
+and analyzer Jones vectors. Each vector is normalized separately in the
+flux basis, ordered s,p with [real,imaginary] components and tangential
+signs. For a coherent plate or front film project the complex transmitted
+or reflected field on the conjugated analyzer. A fixed lossless polarization
+mixer before detection can be folded into the analyzer by its adjoint.
+phase_halfwidth_rad allows a symmetric relative p phase error in [0,π].
+The amplitude disk gains the corresponding maximum chord excursion.
+The film itself is isotropic.
+
+    from os_photonics.film_accept import readout
+    band = dict(id="signal",angle_deg=36,angle_range_deg=[35,37],range_nm=[598,602],
+                polarization=[[1,0],[0,1]],analyzer=[[1,0],[0,-1]],
+                phase_halfwidth_rad=.01,quantity="t_analyzed",incident_W=.001,
+                responsivity_A_W=[.4,.41],max_fraction_width=.003)
+    leak = dict(band,id="leak",range_nm=[531,533],quantity="r_analyzed",
+                incident_W=.0002,analyzer=[[1,0],[1,0]],max_fraction_width=.03)
+    result = readout(dict(substrate_n=1.5,layers=[dict(n=[2,.06],thickness_nm=78)]),
+                     source="synthetic",bins=[band,leak],limits_A=[0,11e-6],
+                     scale_range=[.999,1.001],layer_errors_nm=[[-.1,.1]])
+
+readout adds current bounds for mutually incoherent bins at a linear
+detector. Each has a fixed total power with arbitrary distribution in its
+spectral and angular ranges. Supply response bounds spanning that bin.
+max_fraction_width optionally requests a maximum local fraction span
+for subdivision. A missed width remains visible in the bin even if the
+total outer current settles the limits. Separate bin extrema can overstate
+the range for a common fabrication error. Only a disjoint total interval
+fails, overlap without containment stays unresolved.
+
+检偏前按通量归一，切向 s、p 依次填复数实虚部，允许 p 相对相位
+对称误差。可把固定无损偏振混合矩阵的共轭转置作用到检偏向量。
+各向同性膜内无偏振转换。每个谱角分区给定总入射功率和响应度
+上下界，区内分布任意，区间非相干叠加。逐区取极值放宽了共同
+工艺误差约束。局部宽度未达标仍保留记录，总电流与门限不相交才
+判失败。合成示例约 6.54–10.09 µA，见 tests/film_readout.py。
+
 ### Group delay and dispersion / 群延迟与色散
 
 For signed pointwise limits use r_gd_fs, t_gd_fs, r_gdd_fs2 or t_gdd_fs2
