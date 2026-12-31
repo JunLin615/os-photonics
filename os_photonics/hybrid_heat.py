@@ -380,7 +380,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
 
 
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
-           expansion_per_K=None, follow_exit=False, mechanics=None, **receiver):
+           expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -389,6 +389,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     if (not _positive(tolerance_K) or type(max_steps) is not int or max_steps<1
             or not isinstance(thermal,dict) or set(thermal)&(set(target)|{"generation_W_m3"})):
         raise ValueError("specify a positive tolerance, step count and independent thermal properties")
+    if type(save_previous_grid) is not bool:
+        raise ValueError("save_previous_grid must be boolean")
     if type(follow_exit) is not bool:
         raise ValueError("follow_exit must be boolean")
     temperatures = [m["reference_K"] for m in materials]
@@ -413,6 +415,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             # Different gradients at unchanged mean can still change deformation.
             grid_delta = (None if previous_grid is None else
                           max(abs(x-y) for x,y in zip(previous_grid,result["temperature_K"])))
+            prior = previous_grid
             previous_grid = result["temperature_K"]
             if grid_delta is not None:
                 residual = max(residual,grid_delta)
@@ -438,6 +441,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             if check["status"]!="mapped":
                 return dict(status="incomplete",history=history,mapping=check,report=update["report"])
         if settled or step+1==max_steps:
+            if mechanics is not None and save_previous_grid:
+                update["previous_grid_K"] = prior
             return dict(status="converged" if settled else "unresolved",
                         history=history,mapping=mapping,thermal=result,report=report,returned=update)
         temperatures,report = means,update["report"]

@@ -2,10 +2,63 @@
 import argparse
 import hashlib
 import json
+import math
 from zipfile import ZipFile
 
 
-def read(filename,name):
+def audit(run,settings):
+    """Recompute the last residual and heat accounting from archived arrays."""
+    last = run["history"][-1]
+    state = run["returned"]
+    mapping = run["mapping"]
+    grid = mapping["grid"]
+    temperature = run["thermal"]["temperature_K"]
+    cells = math.prod(grid["shape"])
+    if (len(temperature)!=cells or len(grid["generation_W_m3"])!=cells
+            or len(mapping["covered_heat_W"])!=cells or mapping["status"]!="mapped"):
+        raise ValueError("incomplete mapped thermal grid")
+    sections = mapping["sections"]
+    changes = []
+    for prefix,weights,means in (("","core_weights","mean_K"),("clad_","clad_weights","clad_mean_K")):
+        if prefix and means not in state:
+            continue
+        old,new = last["input_"+prefix+"K"],last["returned_"+prefix+"K"]
+        if len(old)!=len(sections) or len(new)!=len(old) or new!=state[means]:
+            raise ValueError("inconsistent section history")
+        for a,b,s in zip(old,new,sections):
+            if a is None and b is None and prefix:
+                continue
+            mean = math.fsum(temperature[i]*weight for i,weight in s[weights])
+            if mean!=b:
+                raise ValueError("inconsistent returned mean")
+            changes.append(abs(a-mean))
+    if "mechanics" in settings:
+        previous = state.get("previous_grid_K")
+        if previous is None or len(previous)!=cells:
+            raise ValueError("need save_previous_grid for mechanical audit")
+        delta = max(abs(a-b) for a,b in zip(previous,temperature))
+        if delta!=last["grid_delta_K"]:
+            raise ValueError("inconsistent thermal grid change")
+        changes.append(delta)
+    residual = max(changes)
+    if residual!=last["residual_K"] or not residual<=settings["tolerance_K"]:
+        raise ValueError("steady residual mismatch")
+    heat = math.fsum(mapping["covered_heat_W"])
+    bath = math.fsum(run["thermal"]["environment_W"])
+    outside = math.fsum(s["outside_W"] for s in sections)
+    if (heat,bath,outside)!=(last["heat_W"],last["environment_W"],last["outside_W"]):
+        raise ValueError("inconsistent power history")
+    volume = math.prod(grid["spacing_m"])
+    generated = [v*volume for v in grid["generation_W_m3"]]
+    fraction = settings["heat_fraction"]
+    return dict(residual_K=residual,tolerance_K=settings["tolerance_K"],mapped_W=heat,
+                max_cell_difference_W=max(abs(a-b) for a,b in zip(generated,mapping["covered_heat_W"])),
+                generation_minus_bath_W=math.fsum(generated)-bath,outside_absorbed_W=outside,
+                excluded_heat_W=outside*fraction,transfer_difference_W=heat-math.fsum(s["heat_W"] for s in sections),
+                quadrature_difference_W=math.fsum(s["quadrature_delta_W"] for s in sections))
+
+
+def read(filename,name,*,verify=False):
     with ZipFile(filename) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         if manifest["schema"] not in ("os-photonics/archive/1","os-photonics/archive/2"):
@@ -24,6 +77,8 @@ def read(filename,name):
     if run["status"]!="converged":
         raise ValueError("cannot export steady data: "+run["status"])
     state = run["returned"]
+    if verify:
+        return audit(run,record["input"]["arguments"]["settings"])
     return dict(source=manifest["source"],physics_source=run["physics_source"],
                 residual=run["history"][-1],thermal_grid=run["mapping"]["grid"],
                 temperature_K=run["thermal"]["temperature_K"],solid=state.get("solid"),
@@ -35,7 +90,9 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file")
     parser.add_argument("name")
-    parser.add_argument("--field",choices=["report","drive","power","mechanical","temperature_K"])
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--audit",action="store_true")
+    options.add_argument("--field",choices=["report","drive","power","mechanical","temperature_K"])
     args = parser.parse_args()
-    result = read(args.file,args.name)
+    result = read(args.file,args.name,verify=args.audit)
     print(json.dumps(result if args.field is None else result[args.field],allow_nan=False))

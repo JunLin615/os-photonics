@@ -63,7 +63,7 @@ unless marked public. No device qualification follows from a match.
 | Guide mechanics / 波导应变光学 | partial 部分 | hybrid_mechanics.solve, hybrid_heat.assemble, hybrid_facet.drive | tests/hybrid_mechanics.py, tests/guide_shear.py | Full directional tensor / 纵横光弹耦合，损耗仍为标量，下一步做各向异性耗散 |
 | Solid guide / 导波固体联算 | partial 部分 | hybrid_solid.project, hybrid_solid.return_band, hybrid_solid.slices, hybrid_loop.solve axial_slices | examples/guide_solid.py, tests/guide_overlap.py, tests/guide_warp.py | Bowed and twisted stations / 翘曲微转角，待补非矩形截面与高阶单元 |
 | Constrained feedback / 约束自热 | partial 部分 | hybrid_heat.steady mechanics, hybrid_solid.thermal_return | examples/guide_clamp_loop.py | Fixed thermal grid / 固定热网格，形变后热边界未更新，下一步做随动热边界 |
-| Coupled archive / 联算归档 | implemented 已实现 | hybrid_loop.solve, examples/read_guide_loop.py | tests/guide_loop_archive.py | Trusted converged state / 可信收敛档案，复算需 Physics，下一步做独立验证迭代残差 |
+| Coupled archive / 联算归档 | implemented 已实现 | hybrid_loop.solve, examples/read_guide_loop.py --audit | tests/guide_loop_archive.py, tests/guide_local.py | Independent residual and heat audit / 约束联算需存上轮热格，待核热传导方程 |
 | Portable heat / 独立热源 | implemented 已实现 | port_receiver.heat | tests/read_guide_heat.py | Saved section matrices / 需完整体积分矩阵，旋转网格需另配准，下一步做跨网格热源独立读回 |
 | Fiber fields / 纤内复场 | implemented 已实现 | fiber_trace.solve, fiber_lines.solve, examples/read_fiber.py | tests/fiber_lines.py, tests/read_fiber.py, tests/tilted_fiber.py | Fixed guided subset, prescribed traces / 给定端面场，限指定导模，下一步做实测近场与模式匹配 |
 | Ports / 多端口 | implemented 已实现 | path_ports.solve, touchstone.solve, touchstone.export_snp, port_receiver.solve | tests/path_ports.py, tests/touchstone_fixture.py | Exact frequencies, W or W/m / 缺频不插值，瓦和瓦每米分开，下一步做带证据频率插值 |

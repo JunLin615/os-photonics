@@ -623,3 +623,20 @@ each station. Compare several slice counts and allow space for motion.
 按原层给出轴向细分数，复用同一宿主四面体及材料律。分段后分别回读局部
 温度、应变、平均面位移与轴向微转角。横向弯曲及扭转近似为分段矩形，
 不解析截面内的非矩形畸变或端面倾斜。固体网格和热边界仍固定。
+
+### Independent last-step audit / 独立核算末轮
+
+For constrained loops set `settings.save_previous_grid=true` when writing
+a hybrid_loop study. Run
+`python -I -S examples/read_guide_loop.py loop.zip hot --audit`.
+Recompute final section means with the archived weights, and the maximum
+change including the previous mechanical temperature grid. A disagreement
+with the recorded residual or a change above the declared tolerance fails.
+The thermal check uses the grid that drove the update. Inspect cell,
+transfer, quadrature and bath differences in W against your own criteria.
+Use port_receiver separately for the returned optical state.
+
+约束联算须另存上轮温度场，旧档仍可读，但缺少该项时不能独立核对机械
+迭代残差。逐格体积热源、环境散热、网格转移和积分差按瓦分别报告。
+窗外吸收功率乘热化比例才是排除的热量。核算使用可信档案的权重及温度，
+不重新求解固体、温度场或证明稳定性。

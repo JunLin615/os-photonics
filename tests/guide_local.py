@@ -53,6 +53,9 @@ with TemporaryDirectory() as folder:
     reader = Path(__file__).resolve().parents[1]/"examples/read_guide_loop.py"
     data = json.loads(subprocess.check_output([sys.executable,"-I","-S",str(reader),str(path),"local"]))
     assert data["power"]==run["output_power"]
+    audit = json.loads(subprocess.check_output([sys.executable,"-I","-S",str(reader),str(path),"local","--audit"]))
+    assert audit["excluded_heat_W"]==.5*last["outside_W"]>0
+    print(audit)
     check = next(archive.replay(path,atol=0,rtol=0))
     assert check["ok"],check
     print(last,check["compared_numbers"])
