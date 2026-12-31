@@ -32,7 +32,10 @@ def _change(a, b):
                          for x,y in zip(left[k],right[k]) for u,v in zip(x,y)))
 
 
-def solve(*, source, solver, geometry, nodes, harmonics, tolerance, include_layer_absorption=False):
+def solve(*, source, solver, geometry, nodes, harmonics, tolerance, include_layer_absorption=False,
+          exterior_fields=False):
+    if type(exterior_fields) is not bool or (exterior_fields and solver!="crossed"):
+        raise ValueError("exterior fields require crossed Fourier cells")
     if type(include_layer_absorption) is not bool or (include_layer_absorption and solver!="rcwa"):
         raise ValueError("layer absorption requires strip RCWA")
     if solver=="rcwa" and rcwa.np is None:
@@ -65,7 +68,7 @@ def solve(*, source, solver, geometry, nodes, harmonics, tolerance, include_laye
             if solver=="crossed":
                 device.update(azimuth_deg=azimuth, layers=[dict(layer, indices=[
                     [material(n) for n in line] for line in layer["indices"]]) for layer in layers])
-                a,b = [run(dict(device, task="crossed", harmonics=h))["result"] for h in harmonics]
+                a,b = [run(dict(device, task="crossed", harmonics=h, exterior_fields=exterior_fields))["result"] for h in harmonics]
                 coarse, fine = a["orders"], b["orders"]
                 residual = max(0., -b["minimum_loss"])
             else:
@@ -78,6 +81,8 @@ def solve(*, source, solver, geometry, nodes, harmonics, tolerance, include_laye
             rows.append(dict(input=node, coarse=coarse, orders=fine, matrix_change=change,
                              solver_diagnostic=residual,
                              status="within_tolerance" if max(change,residual)<=tolerance else "unresolved"))
+            if exterior_fields:
+                rows[-1]["exterior_fields"] = [r["exterior_fields"] for r in (a,b)]
             if include_layer_absorption:
                 rows[-1]["layer_absorption"] = flux
     status = "within_tolerance" if all(r["status"]=="within_tolerance" for r in rows) else "unresolved"
