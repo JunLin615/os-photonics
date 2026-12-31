@@ -908,3 +908,41 @@ a dispersive parallel plate.
 再相干求和。原复场和功率账仍按载频计算。上限只约束每路每段不同中间时刻数，
 包含零场，超限报错。末段延迟项和分支另计，开销可指数增长。几何、重映射、
 面形相位和界面系数按载频固定，未计界面相位斜率与高阶色散。
+
+#### Diffraction inside a shadow / 遮挡深度内衍射
+
+Set `mask_slices=8` with vector=True on space_paths.discover, solve
+or a space_comb.bench channel. Keep pixel_masks=True in discovery and
+use the same mask_slices in replay. Each M encounter still counts once
+against max_hits. Project a thin absorber or stop along the chief as
+above, including planar tilt in the sampled depths. Split the range
+of intercepted axial distances into equal bins. For each occupied bin
+march to its last hit and zero both transverse amplitudes at **only**
+the samples hit in that bin. Early shadows can refill. A reverse
+pass samples the surface again in its new frame and propagation order.
+Read mask_plane (zero-based within that encounter) and mask_depth_mm
+(relative to the encounter entrance) in each path row. length_mm
+is the step from the preceding plane. Clipping and rejected orders
+enter branch_budget once per step on each shared prefix.
+
+With angular_delays=True and max_delay_fields set, each step carries
+all delay histories through diffraction. Omit mask_slices for legacy
+chief-plane planar and last-hit curved masks. Check depth bin count
+separately from pitch, periodic wrap and path truncation. Use separated
+surfaces with one forward intersection per sample. This is a staircase
+of thin nonreflecting screens in a transparent medium. It ignores
+evanescent transfer, edge currents, field boundary conditions on the
+sloped material, and volume occlusion. Closely spaced cuts can be very
+sensitive to removing nonpropagating orders. See tests/space_depth.py
+for synthetic direct Fourier sums, tilted masks and delayed reverse
+passes between native splitters with the OS Optics revision above.
+
+在 space_paths.discover、solve 或 space_comb.bench 每个通道加
+mask_slices=8 和 vector=True，发现时另设 pixel_masks=True。每次 M
+命中只计一次，按采样深度等分，含平面倾斜。各非空分段在最远命中点
+仅遮掉本段两偏振样本，再向下段衍射，允许阴影重新受光。反向重新采样。
+每次遇面 mask_plane 从零起，mask_depth_mm 相对该次入段，length_mm
+相对上一截面。开启 angular_delays 和 max_delay_fields 后逐段保留
+方向时延。不设 mask_slices 保留旧模型。限分离、单值、无反射薄屏，
+未解近距倏逝波、边缘电流、斜面边界和实体遮挡。分别核对深度分段、
+横向采样、周期回卷和回程截断。

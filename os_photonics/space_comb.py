@@ -55,7 +55,7 @@ def _angular_blocks(a, packet, output, taps):
 
 def _channel(*, project, source, observation, wavelength_nm, pitch_nm, launch, collect,
              routing, branches=None, discovery=None, vector=False, pixel_delays=False,
-             angular_delays=False, max_delay_fields=None):
+             angular_delays=False, mask_slices=None, max_delay_fields=None):
     def basis(modes):
         return _window([0, 0, 0], np.eye(3), pitch_nm, modes)["basis"]
 
@@ -69,11 +69,13 @@ def _channel(*, project, source, observation, wavelength_nm, pitch_nm, launch, c
         raise ValueError("active routing")
     base = dict(project=project, source=source, observation=observation, pitch_nm=pitch_nm,
                 wavelength_nm=wavelength_nm, vector=vector, pixel_delays=pixel_delays,
-                angular_delays=angular_delays)
+                angular_delays=angular_delays, mask_slices=mask_slices)
     if (branches is None) == (discovery is None):
         raise ValueError("choose explicit branches or native discovery")
     result = dict(wavelength_nm=wavelength_nm, taps=[], pitch_nm=pitch_nm)
     if discovery is not None:
+        if "mask_slices" in discovery:
+            raise ValueError("set mask_slices on channel")
         if "max_delay_fields" in discovery:
             raise ValueError("set max_delay_fields on channel")
         audit = []
