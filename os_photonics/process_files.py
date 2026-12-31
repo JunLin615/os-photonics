@@ -113,9 +113,9 @@ def receiver(filename, name, system, *, conditioning=None):
     raise ValueError("no exported table for that system")
 
 
-def remeasure(filename,name,queries,*,stage="joint",lp_limits=None):
+def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None):
     """Predict new or repeated counts on archived lots without the optics backend."""
-    from .process_drift import LPBudget, remeasure as project, _number
+    from .process_drift import LPBudget, remeasure as project, _number, _pair, _valid
     from .process_lots import _acquire, posterior
     from .process_protocol import followup
 
@@ -143,21 +143,40 @@ def remeasure(filename,name,queries,*,stage="joint",lp_limits=None):
                 or q["lot"] not in ids or q["row"] not in rows or q["instrument"] not in instruments):
             raise ValueError("use a declared lot, measurement row, shared instrument and time_s")
         _number(q["time_s"])
+    if windows is not None:
+        by_id = {m["id"]:m for m in meters}
+        if not isinstance(windows,list) or len(windows)!=len(queries) or all(w is None for w in windows):
+            raise ValueError("align windows to queries and constrain at least one expected count")
+        for q,w in zip(queries,windows):
+            if w is not None:
+                if not isinstance(w,list) or not _valid(by_id[q["instrument"]],q):
+                    raise ValueError("constrain expected counts only inside valid_s with [low,high]")
+                _pair(w)
     lp = LPBudget(lp_limits) if lp_limits is not None else None
-    results = []
+    results,excluded = [],[]
     for case in view.get("process_regions",[]):
         for i,region in enumerate(case["regions"]):
-            predictions = project(meters,lots,repeats,standards,region,queries,mixture,lp)
-            results.append(dict(model=case["model"],profile=case["profile"],region=i,
-                                status=region["status"],coarse=region["coarse"],predictions=predictions))
+            predictions = project(meters,lots,repeats,standards,region,queries,mixture,lp,windows)
+            ref = dict(model=case["model"],profile=case["profile"],region=i,
+                       status=region["status"],coarse=region["coarse"])
+            if predictions is None:
+                excluded.append(ref)
+            else:
+                results.append(dict(ref,predictions=predictions))
     combined = []
     for i,q in enumerate(queries):
         spans = [r["predictions"][i]["counts"] for r in results]
-        if not spans or not all(spans):
+        if not spans and excluded:
+            combined.append(dict(q,counts=None,reason="incompatible_windows"))
+        elif not spans or not all(spans):
             combined.append(dict(q,counts=None,reason="outside_valid_s" if spans else "no_region"))
         else:
             combined.append(dict(q,counts=[min(a for a,b in spans),max(b for a,b in spans)]))
-    return dict(status=view["status"],conditioning=view["conditioning"],regions=results,
+    extra = {}
+    if windows is not None:
+        extra["joint"] = dict(windows=windows,excluded_regions=excluded,
+                              status="possible" if results else "excluded" if excluded else "no_region")
+    return dict(**extra,status=view["status"],conditioning=view["conditioning"],regions=results,
                 predictions=combined,**(dict(lp_usage=lp.used) if lp else {}))
 
 
