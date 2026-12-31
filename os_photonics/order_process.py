@@ -404,16 +404,65 @@ def _compare(full,probes,tolerance_A):
     return dict(full,status=status,full_status=full["status"],probes=probes,shifts_A=shifts)
 
 
+def _split(face):
+    from itertools import product
+    d = face["pitch_nm"]/2
+    cells = [dict(c,center_nm=[x+s*d/2 for x,s in zip(c["center_nm"],sign)])
+             for c in face["cells"] for sign in product((-1,1),repeat=3)]
+    return dict(face,cells=cells,pitch_nm=d)
+
+
+def octants(report):
+    """Reindex the optical powers for replay with collection resolved inside each cell."""
+    if report["status"]!="computed" or not report.get("mesh") or "parent_distribution" in report:
+        raise ValueError("require the original two-pitch arrays archive")
+    detector = deepcopy(report["detector"])
+    for line in detector["lines"]:
+        for side,face in zip("RT",("front","rear")):
+            line[face] = _split(line[face])
+            rows = line["calibration"][side]
+            line["calibration"][side] = [dict(deepcopy(rows[i//8]),center_nm=c["center_nm"])
+                                         for i,c in enumerate(line[face]["cells"])]
+
+    def index(saved,refined):
+        if "missing_knots_nm" in saved:
+            return saved
+        lines = []
+        for j,line in enumerate(saved["lines"]):
+            raw = line["optical"]
+            optical = dict(status=raw["status"])
+            if "faces" in raw:
+                faces = optical["faces"] = {}
+                for side in "RT":
+                    source = raw["faces"][side]
+                    powers = faces[side] = {}
+                    for k in ("cell_absorbed_W","coarse_cell_absorbed_W"):
+                        watts = source[k]
+                        values = source["octant_"+k] if refined else [x/8 for x in watts for _ in range(8)]
+                        face = "front" if side=="R" else "rear"
+                        if len(values)!=8*len(watts) or len(values)!=len(detector["lines"][j][face]["cells"]):
+                            raise ValueError("incomplete octant archive")
+                        powers[k] = list(values)
+            lines.append(dict(optical=optical,calibration=dict(wavelength_nm=line["calibration"]["wavelength_nm"])))
+        out = dict(lines=lines)
+        if "probes" in saved:
+            out["probes"] = {k:index(v,refined) for k,v in saved["probes"].items()}
+        if "original" in saved:
+            out["original"] = index(saved["original"],False)
+        return out
+
+    designs = {}
+    for name,d in report["designs"].items():
+        scenarios = {k:dict(readout=index(v["readout"],True)) for k,v in d["scenarios"].items()}
+        designs[name] = dict(optical=d["optical"],scenarios=scenarios)
+    return dict(status="computed",parent_distribution="uniform",mesh=deepcopy(report["mesh"]),designs=designs,
+                detector=detector,quadrature=deepcopy(report["quadrature"]))
+
+
 def _halved(table,*,front,rear,**settings):
     """Split every cube into octants and sum watts before applying parent calibration."""
-    from itertools import product
     from . import order_near
-    def split(face):
-        d = face["pitch_nm"]/2
-        cells = [dict(c,center_nm=[x+s*d/2 for x,s in zip(c["center_nm"],sign)])
-                 for c in face["cells"] for sign in product((-1,1),repeat=3)]
-        return dict(face,cells=cells,pitch_nm=d)
-    result = order_near.bilateral(table,front=split(front),rear=split(rear),**settings)
+    result = order_near.bilateral(table,front=_split(front),rear=_split(rear),**settings)
     for face in result.get("faces",{}).values():
         for key in ("cell_absorbed_W","coarse_cell_absorbed_W"):
             values = face["octant_"+key] = face[key]
@@ -945,10 +994,10 @@ if __name__=="__main__":
     else:
         import argparse
         parser = argparse.ArgumentParser()
-        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks","patch"])
+        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks","patch","octants"])
         parser.add_argument("report")
         args = parser.parse_args()
-        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks,"patch":patch}[args.operation]
+        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks,"patch":patch,"octants":octants}[args.operation]
         with open(args.report,encoding="utf8") as f:
             result = run(json.load(f),**json.load(sys.stdin))
     json.dump(result,sys.stdout,allow_nan=False)
