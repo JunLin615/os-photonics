@@ -10,7 +10,8 @@ from .space_guide import _complex, _pairs, _real
 from .space_relay import _circle, _power
 
 
-def advance(*, excess_K, q_m, v_m_s, absorbed_J, dt_s, pitch_nm, plate):
+def advance(*, excess_K, q_m, v_m_s, absorbed_J, dt_s, pitch_nm, plate,
+            impulse_N_s=None, absorbed_fraction=0.):
     """Midpoint plate motion with cellwise work returned to the thermal ledger."""
     ny, nx = np.shape(excess_K)
     mx, my = plate["modes_xy"]
@@ -39,8 +40,15 @@ def advance(*, excess_K, q_m, v_m_s, absorbed_J, dt_s, pitch_nm, plate):
     spring = D*k2**2*length.prod()/4
     # Frozen thermal bending moment. Each pixel contributes a modal force.
     force = (t.ravel()[:, None]*avg)*(p*p*D*k*k2)
-    vm = (mass*v+dt/2*(force.sum(0)-spring*q))/(mass*(1+dt*gamma/2)+spring*dt**2/4)
+    impulse = np.zeros_like(t) if impulse_N_s is None else _real(impulse_N_s, t.shape)
+    if not 0 <= absorbed_fraction <= 1 or np.any(impulse < 0):
+        raise ValueError("need forward pressure impulse and absorbed work fraction")
+    kick = impulse.ravel()@modes
+    vm = (mass*v+(dt*(force.sum(0)-spring*q)+kick)/2)/(mass*(1+dt*gamma/2)+spring*dt**2/4)
     dq = dt*vm
+    speed = (modes@vm).reshape(t.shape)
+    pressure = impulse*speed
+    heat = heat-pressure*absorbed_fraction
     work = (force@dq).reshape(t.shape)
     loss = mass*gamma*dt*(vm@vm)
     a = np.pad(t, 1, mode="edge")
@@ -51,14 +59,17 @@ def advance(*, excess_K, q_m, v_m_s, absorbed_J, dt_s, pitch_nm, plate):
         return (spring@(x*x)+mass*(u@u))/2
     E = energy(q+dq, 2*vm-v)
     delta = E-energy(q, v)
-    return dict(q_m=(q+dq).tolist(), v_m_s=(2*vm-v).tolist(), excess_K=temp.tolist(),
+    result = dict(q_m=(q+dq).tolist(), v_m_s=(2*vm-v).tolist(), excess_K=temp.tolist(),
                 sag_nm=((modes@(q+dq)).reshape(t.shape)*1e9).tolist(),
                 mechanical_J=E, bending_work_J=work.sum(), damping_J=loss, bath_J=bath,
-                mechanical_residual_J=delta+loss-work.sum(),
-                residual_J=cap*(temp-t).sum()+bath+delta+loss-heat.sum())
+                mechanical_residual_J=delta+loss-work.sum()-pressure.sum(),
+                residual_J=cap*(temp-t).sum()+bath+delta+loss-heat.sum()-pressure.sum())
+    if impulse_N_s is not None:
+        result.update(midpoint_m_s=speed.tolist(), pressure_work_J=pressure.sum())
+    return result
 
 
-def solve(*, project, source, observation, faces, wavelength_nm, pitch_nm, drive_sqrt_J,
+def _setup(*, project, source, observation, faces, wavelength_nm, pitch_nm, drive_sqrt_J,
           dt_s, steps, plate, reflection, responsivity_A_W, flight_limit_J,
           delay_tolerance_s, initial_K, ambient_K):
     """Propagate a clocked Jones envelope through an ordered coaxial lens train."""
@@ -96,7 +107,6 @@ def solve(*, project, source, observation, faces, wavelength_nm, pitch_nm, drive
     xy = paths._grid(ny, nx, pitch*1e-6)
     radius = np.linalg.norm(xy, axis=-1)
     freq2 = sum(f*f for f in np.meshgrid(*[np.fft.fftfreq(n, pitch*1e-6) for n in (nx, ny)]))
-    segments, screens = [], []
 
     @lru_cache(None)
     def index(name):
@@ -109,6 +119,18 @@ def solve(*, project, source, observation, faces, wavelength_nm, pitch_nm, drive
                 or ev.scattering_per_mm):
             raise ValueError("need transparent media with group index")
         return g
+
+    return (items, sensor, rotation, point, d, frame, medium, xy, radius, freq2, index,
+            wave, pitch, dt, gain, limit, tol, ref, r, ny, nx, t, drive)
+
+
+def solve(*, project, source, observation, faces, wavelength_nm, pitch_nm, drive_sqrt_J,
+          dt_s, steps, plate, reflection, responsivity_A_W, flight_limit_J,
+          delay_tolerance_s, initial_K, ambient_K):
+    """Propagate a clocked Jones envelope through an ordered coaxial lens train."""
+    (items, sensor, rotation, point, d, frame, medium, xy, radius, freq2, index,
+     wave, pitch, dt, gain, limit, tol, ref, r, ny, nx, t, drive) = _setup(**locals())
+    segments, screens = [], []
 
     def segment(hit):
         length = (hit-point)@d
