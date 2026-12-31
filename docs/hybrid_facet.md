@@ -2128,3 +2128,63 @@ power closure and missing photoelastic coverage.
 约 179.109 nW，两导波段均温 330.809 和 331.046 K，另用均温解析杆解、
 热流积分、复端口互易及功率、光弹缺频核对。亚纳米间隙仅测试拓扑切换，
 无原子尺度精度或实测依据。
+
+### Paired stops and split leads / 逐点接触与引线分段
+
+With NumPy, SciPy and OS Physics (tested at e236c129423040cae739fb71af23bc9a31306a8c),
+run the synthetic cooling series outside the checkout.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -BI -c 'import json; from os_photonics.hybrid_local import example; print(json.dumps(example()))' |
+  python -BI -m os_photonics.hybrid_local > cooling.json
+```
+
+`hybrid_local.solve` takes the shared contact project, `lead_slices` with left
+and right partitions (same syntax as axial_slices, ordered in increasing z),
+and `baths`, a sequence replacing thermal.faces. The previous equilibrium
+supplies S, heat mapping geometry and active contacts for the next iteration.
+Inspect each step's status before using output_power. The first unresolved or
+incomplete step stops continuation. Missing material or unavailable retained
+modes do not contribute invented heat. This is a steady sequence without
+thermal inertia. `hybrid_local.partition` promotes interior lead slices to
+ordinary layers. Add bench_offset_nm to translated bench coordinates to
+recover the original frame. S still refers to the reported exterior planes
+relative to the hot entrance, with exp(−iωt) and square-root-watt amplitudes.
+
+Local stops require matching P1 triangles at each cold junction. Matched
+vertices carry opposite axial forces from one joint compliance solve.
+The active vertices own barycentric dual areas in the mean displaced xy
+footprint. Each grid face combines their closed resistance in parallel
+with the open background, including two half cells on each path.
+Only full closure removes the optical spacer. Partial closure uses projected
+mean axial separation, with strain and eccentricity averaged per slice.
+Examine shared_solid.stops[].nodes for local gaps, loads and polygons.
+Fixed thermal z registration and paired nodes assume small displacement
+and negligible relative slip. The example tests topology and power on
+synthetic subnanometre gaps. It cannot resolve near-contact roughness,
+atomic transport or optical diffraction from local wedges.
+
+用上述命令复算合成冷却回程。左右引线分段按 z 递增，格式同内部段。
+内侧引线段进入光学层序，平移后的台架坐标加 bench_offset_nm 还原。
+复端口以热态入口为坐标原点，参考面随动，功率波单位为瓦平方根。
+各温控平台 baths 依次替换热边界，上个平台的稳态光场响应、几何和
+活动集用于下个平台的初值。首个未决、缺频或保留模组失配导致覆盖
+不全时停止，逐步查看状态与未覆盖入射功率。未计热惯性。
+
+冷态两端需匹配的一阶三角形。统一柔度矩阵求各对节点的单侧压力，
+按两面位移均值更新偏心足迹，以三角形重心及边中点划分节点控制区。
+闭合区与其余开路背景分别包含两侧半格热阻，按交叠面积并联。
+全闭才撤去光学间隙，部分接触保留面平均间距，逐片返回平均应变与
+中心偏移。逐点间隙、载荷和多边形见 shared_solid.stops[].nodes。
+热格轴向位置和配对固定，限小变形与可忽略相对滑移；未解楔形缝
+局部衍射、微观粗糙度与原子输运。亚纳米合成例只检验拓扑和功率。
+
+In `tests/hybrid_local.py`, 9 µW incident at 194 THz gives 8, 2, 0 loaded
+pairs at 330, 324, 300 K bath settings and about 179.20, 172.98, 147.26 nW
+heat. Uniform 324 K without the optical temperature gradient loads only one
+pair. Changing an inner lead's photoelastic coverage exposes a missing line.
+
+合成 194 THz 入射 9 µW，热浴 330、324、300 K 各有 8、2、0 对受压，
+热量约 179.20、172.98、147.26 nW。均温 324 K 不含光热梯度时仅一对
+受压。测试另核对内引线光弹缺频、解析杆压、逐面热流与复端口功率。

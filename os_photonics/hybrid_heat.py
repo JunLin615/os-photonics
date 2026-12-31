@@ -800,7 +800,7 @@ def register_contacts(grid,report,patches):
     return result
 
 
-def axial_contacts(grid,conductivity,patches):
+def axial_contacts(grid,conductivity,patches,*,background=()):
     """Reduce convex bench contact patches to parallel through-face links."""
     nx,ny,nz = grid["shape"]
     dx,dy,dz = grid["spacing_m"]
@@ -855,12 +855,15 @@ def axial_contacts(grid,conductivity,patches):
                         area = width*height
                     node = ((plane-1)*ny+j)*nx+i
                     areas.setdefault(node,[]).append((area/(dx*dy),resistance))
+    open_r = {a:r for a,b,r in background}
     contacts = []
+    for node in open_r:
+        areas.setdefault(node,[])
     for node,pieces in sorted(areas.items()):
         neighbor = node+nx*ny
         bulk = dz/2*(1/conductivity[node]+1/conductivity[neighbor])
         bare = max(0.,1-math.fsum(f for f,_ in pieces))
-        parallel = bare/bulk+math.fsum(f/(bulk+r) for f,r in pieces)
+        parallel = bare/(bulk+open_r.get(node,0.))+math.fsum(f/(bulk+r) for f,r in pieces)
         contacts.append([node,neighbor,max(0.,1/parallel-bulk)])
     return contacts
 
@@ -909,7 +912,7 @@ def conductivities(mapping,profile,background,pairs,lead_pairs=None):
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
            expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False,
            follow_solid_m=None, surface_patches=None, lead_materials=None, lead_transverse=False,
-           lead_expansion_per_K=None, lead_mechanics=None, finite_clad=None, section_k_W_mK=None, lead_k_W_mK=None, contact_patches=None, modal_return=None, **receiver):
+           lead_expansion_per_K=None, lead_mechanics=None, finite_clad=None, section_k_W_mK=None, lead_k_W_mK=None, contact_patches=None, modal_return=None, _initial=None, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -969,7 +972,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         for s in stops:
             if s["layer"]>=len(materials) or any(materials[s["layer"]].get(k)!=0 for k in ("dn_dK","dk_dK")):
                 raise ValueError("closable gaps require fixed transparent indices")
-    report = cold
+    report = cold if _initial is None else _initial
     history = []
     previous_grid = previous_columns = previous_lead_columns = None
     check_grid = mechanics is not None or lead_mechanics is not None or transverse or lead_transverse
@@ -1006,7 +1009,12 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         properties = thermal
         if stops is not None:
-            properties = dict(thermal,contacts=links(target,stops,report.get("closed_layers",[])))
+            if stops[0].get("nodal"):
+                from .hybrid_local import thermal_links
+                contacts = thermal_links(target,thermal["k_W_mK"],stops,report)
+            else:
+                contacts = links(target,stops,report.get("closed_layers",[]))
+            properties = dict(thermal,contacts=contacts)
             mapping["contacts"] = properties["contacts"]
         if section_k_W_mK is not None:
             mix = conductivities(mapping,report.get("relief"),thermal["k_W_mK"],section_k_W_mK,lead_k_W_mK)
@@ -1086,6 +1094,11 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             closed = report.get("closed_layers",[])
             future = update["report"]["closed_layers"]
             motion_settled = closed==future
+            if stops[0].get("nodal"):
+                def active_nodes(model):
+                    return [v["nodes"] for s in model.get("local_stops",[]) for v in s["nodes"] if v["closed"]]
+                motion_settled = motion_settled and active_nodes(report)==active_nodes(update["report"])
+                history[-1].update(active_nodes=active_nodes(report),next_active_nodes=active_nodes(update["report"]))
             history[-1].update(closed_layers=closed,next_closed_layers=future,
                                stops=update["shared_solid"]["stops"])
         if mechanics is not None:

@@ -147,6 +147,8 @@ def constrained(request,cold,grid,temperatures,shared):
             raise ValueError("keep at least one finite guided layer between leads")
     report = solve(**request,_cold=cold)
     if stops is not None:
+        if stops[0].get("nodal"):
+            report["local_stops"] = evidence["stops"]
         report["closed_layers"] = closed
         report["tables"][0]["cold_layer_indices"] = [i for i in range(len(layers)) if i not in closed]
     # S and drive planes are local to the hot entrance. Volumes use bench z.

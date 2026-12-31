@@ -54,7 +54,7 @@ def links(grid, stops, closed):
     prior = 0
     index = -1
     for s in stops:
-        if set(s)!={"layer","face","open_m2K_W","closed_m2K_W"}:
+        if ("nodal" in s and s["nodal"] is not True) or set(s)-{"nodal"}!={"layer","face","open_m2K_W","closed_m2K_W"}:
             raise ValueError("give cold gap layer, thermal face and both resistances")
         i,f = s["layer"],s["face"]
         if (type(i) is not int or type(f) is not int or not index<i or not prior<f<nz
@@ -91,7 +91,10 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
     planes = np.cumsum([start]+[layer["length_nm"] for layer in stack])*1e-9
     nodes = np.asarray(solid["nodes_m"])
     sample = nodes.copy()
-    rows, gaps = [],[]
+    rows,gaps,blocks = [],[],[]
+    local = all(s.get("nodal") for s in stops)
+    if not local and any(s.get("nodal") for s in stops):
+        raise ValueError("select nodal contact for all spacers together")
     origin,dz = grid["origin_m"][2],grid["spacing_m"][2]
     for stop in stops:
         j = stop["layer"]+1
@@ -111,6 +114,16 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
         left,right = nodes[:,2]<=a+tol,nodes[:,2]>=b-tol
         sample[left,2] = np.minimum(sample[left,2],h-dz/2)
         sample[right,2] = np.maximum(sample[right,2],h+dz/2)
+        if local:
+            from .hybrid_local import pairs
+            match,triangles = pairs(solid,groups[j-1],groups[j+1],a,b,tol)
+            blocks.append((len(rows),match,triangles))
+            for l,r in match.items():
+                row = np.zeros(len(nodes))
+                row[l],row[r] = -1,1
+                rows.append(row)
+                gaps.append(stack[j]["length_nm"]*1e-9)
+            continue
         rows.append(_weights(solid,groups[j+1],b,tol)-_weights(solid,groups[j-1],a,tol))
         gaps.append(stack[j]["length_nm"]*1e-9)
     body,free,nodal,_ = _thermal_solid(grid,temperatures,solid,reference,sample.tolist(),tol)
@@ -137,11 +150,24 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
     body,result = loaded(force)
     final = gaps+B@axial(result)
     evidence = []
-    for s,x,y,f in zip(stops,g,final,force):
+    for x,y,f in zip(g,final,force):
         if y < -tol or (f>0 and abs(y)>tol):
             raise ValueError("contact complementarity outside tolerance_m")
-        evidence.append(dict(layer=s["layer"],free_gap_m=float(x),residual_gap_m=float(y),
+        evidence.append(dict(free_gap_m=float(x),residual_gap_m=float(y),
                              compression_N=float(f),closed=bool(f>0 or y<=0)))
+    if local:
+        from .hybrid_local import dual
+        facets = []
+        for stop,(k,match,triangles) in zip(stops,blocks):
+            states = evidence[k:k+len(match)]
+            dual(match,triangles,result["deformed_m"],states)
+            facets.append(dict(layer=stop["layer"],nodes=states,
+                               compression_N=math.fsum(v["compression_N"] for v in states),
+                               closed=all(v["closed"] for v in states)))
+        evidence = facets
+    else:
+        for s,v in zip(stops,evidence):
+            v["layer"] = s["layer"]
     return body,result,nodal,dict(stops=evidence,compliance_m_N=C.tolist(),
                                   sample_nodes_m=sample.tolist(),contact_loads_z_N=(B.T@force).tolist())
 
