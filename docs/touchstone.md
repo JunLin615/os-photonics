@@ -540,3 +540,35 @@ The installed example loses TE01 at 135 THz and retains 193 THz.
 同频先相干叠加，再逐谱线独立投影。各线保留复场，跨频只加出射瓦数和逐点
 有符号通量密度。缺模时完整总量为空，已覆盖部分不补偿。显式暗输入可贡献
 零功率。各线均须另查截窗和积分误差。
+
+### Oriented fiber entrance / 任意取向的光纤入口
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.fiber_trace import solve
+path = guide("aperture_path")["example"]
+path["plane"].pop("wavelength_nm")
+path["steps"] = path["steps"][:1]
+job = guide("fiber_trace")["example"]
+job.update(left=dict(aperture_path=path, axis_nm=[100,100]), right="dark")
+result = solve(**job)
+print(result["aperture"]["fiber_frame"])
+```
+
+Use a vector [aperture_path](finite_aperture.md) ending on the input
+facet. Omit the wavelength as above. Here axis_nm is measured in local
+u,v from the first center. The fiber extends along u × v. start_nm is
+the longitudinal port coordinate assigned to this entrance, independent
+of bench z. In aperture.fiber_frame the bench origin is the entrance
+axis point. Add distance_nm times normal to locate later sections.
+For fiber_lines, use the same registered fiber frame across all resolved
+lines. This remains a prescribed projection. The tiny example only
+illustrates registration. Check aperture tails and quadrature before use.
+See tests/tilted_fiber.py for rotation, signed flux and spectral cutoff.
+
+在左端提供省去波长的矢量 aperture_path，末观察面与光纤入口重合。
+axis_nm 在末面局部 u,v 上从首点中心量取，光纤沿 u×v 延伸。start_nm 是
+入口在端口纵向坐标中的位置，独立于台架 z。返回的 fiber_frame 给出台架
+中的入口轴心，沿 normal 方向增加 distance_nm 可定位后续横截面。多频
+合并时各有解谱线须使用同一光纤坐标系。仍为给定场的投影，小例仅示意配准，
+请另查截窗尾部和积分误差。

@@ -4,28 +4,39 @@ from cmath import exp
 from math import isfinite, pi
 import sys
 
-from . import finite_aperture, path_ports, port_receiver, solve as kernel
+from . import aperture_path, finite_aperture, path_ports, port_receiver, solve as kernel
 
 
 def _aperture(trace, wavelength, start_nm):
-    if set(trace) != {"aperture", "axis_nm"}:
-        raise ValueError("supply aperture and fiber axis_nm")
+    if set(trace) not in ({"aperture", "axis_nm"}, {"aperture_path", "axis_nm"}):
+        raise ValueError("supply aperture or aperture_path and fiber axis_nm")
     axis = trace["axis_nm"]
     if (not isinstance(axis, list) or len(axis) != 2 or
             any(type(x) not in (float, int) or not isfinite(x) for x in axis)):
         raise ValueError("axis_nm must give finite x,y coordinates")
-    job = trace["aperture"]
+    oriented = "aperture_path" in trace
+    job = trace["aperture_path" if oriented else "aperture"]
     plane = job["plane"]
     if "ex" not in plane or "wavelength_nm" in plane:
         raise ValueError("supply a vector aperture plane without wavelength, set by frequency_Hz")
-    if job["shape"][0]*job["shape"][1] > 16384:
+    shape = job["steps"][-1]["shape"] if oriented else job["shape"]
+    if shape[0]*shape[1] > 16384:
         raise ValueError("fiberport accepts up to 16384 samples")
-    result = finite_aperture.solve(**dict(job, plane=dict(plane, wavelength_nm=wavelength)))
-    if result["output_z_nm"] != start_nm:
-        raise ValueError("aperture output must coincide with start_nm")
-    field, h = result["plane"], result["H_A_m"]
+    request = dict(job, plane=dict(plane, wavelength_nm=wavelength))
+    if oriented:
+        result = aperture_path.solve(**request)
+        end = result["steps"][-1]
+        frame = end["frame"]
+        origin = [o+axis[0]*u+axis[1]*v for o,u,v in zip(frame["origin_nm"], frame["u"], frame["v"])]
+        result["fiber_frame"] = dict(frame, origin_nm=origin, normal=end["normal"], start_nm=start_nm)
+        x, y = 0, 0
+    else:
+        end = result = finite_aperture.solve(**request)
+        if result["output_z_nm"] != start_nm:
+            raise ValueError("aperture output must coincide with start_nm")
+        x, y = result["origin_nm"]
+    field, h = end["plane"], end["H_A_m"]
     dx, dy = field["dx_nm"], field["dy_nm"]
-    x, y = result["origin_nm"]
     samples = [dict(point_nm=[x-axis[0]+i*dx, y-axis[1]+j*dy], weight_nm2=dx*dy,
                     E_V_m=[ex, field["ey"][j][i]], H_A_m=[h["x"][j][i], h["y"][j][i]])
                for j, row in enumerate(field["ex"]) for i, ex in enumerate(row)]
@@ -97,7 +108,7 @@ def solve(*, source, parameters, frequency_Hz, left, right, reference_ohm, start
     projections = {}
     incident = []
     aperture = None
-    if isinstance(left, dict) and "aperture" in left:
+    if isinstance(left, dict) and {"aperture", "aperture_path"} & left.keys():
         left, aperture = _aperture(left, row["wavelength_nm"], start_nm)
     for side, trace, direction in (("left", left, "forward"), ("right", right, "backward")):
         if trace == "dark":
