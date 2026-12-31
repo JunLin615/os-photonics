@@ -1,9 +1,21 @@
 """Exact conditional permutation comparisons. #1110 comment 8236014084."""
+from contextlib import contextmanager
 from fractions import Fraction as F
 from itertools import permutations
 from math import prod
 from flint import arb, ctx
 from os_photonics.line_label_set import conditional_labels, assignment_range
+
+
+@contextmanager
+def working_precision(bits):
+    # Python 3.9 wheels of python-flint 0.6 expose ctx.prec only.
+    previous = ctx.prec
+    try:
+        ctx.prec = bits
+        yield
+    finally:
+        ctx.prec = previous
 
 
 def check(means, totals):
@@ -20,7 +32,7 @@ def check(means, totals):
     assert 1000*excluded <= total
 
 
-with ctx.workprec(224):
+with working_precision(224):
     for n in range(2, 7):
         means = [91+7*i for i in range(n)]
         totals = [90+7*i for i in range(n)]
@@ -40,7 +52,7 @@ with ctx.workprec(224):
         raise AssertionError("ignored subset budget")
 
 
-with ctx.workprec(224):
+with working_precision(224):
     # The first record can carry either weight, but never both.
     hull = assignment_range([arb(0), arb(3)], [1, 2], [[0, 1], [0, 1]])
     assert hull.contains(1) and hull.contains(2) and hull > 0 and hull < 3

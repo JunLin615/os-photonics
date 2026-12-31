@@ -277,7 +277,9 @@ def compare(record, *, atol_W, atol_A, rtol):
                     skipped.append(dict(label,reason=unit["reason"]))
                     continue
                 product, = report["batch"]["result"]["products"]
-                for band, saved in zip(protocol["receiver"]["bands"],product["bands"],strict=True):
+                if len(protocol["receiver"]["bands"])!=len(product["bands"]):
+                    raise ValueError("require matching receiver and product bands")
+                for band, saved in zip(protocol["receiver"]["bands"],product["bands"]):
                     name = band["id"]
                     if saved["id"] != name or band.get("uncovered_W") or (
                             "detector" in saved and name not in meters):
