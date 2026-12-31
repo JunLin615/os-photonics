@@ -860,3 +860,18 @@ No roundoff, model, unresolved spectral features or time-step errors.
 约束带内求积误差，已计延迟。与节点标定误差、带外方差分列。
 不含舍入、时步和未建模尖峰。运行 python -BI tests/focus_inband.py
 核对四个标定角点与独立自适应积分。
+
+### Normal resistance / 格内法向热阻
+
+Set mix_cells=True, series_z=True in focus_membrane.thermal_grid.
+At each common temperature knot separate vertical paths at projected
+material edges. Add thickness divided by conductivity along each path
+and combine their conductances by area. The resulting axial CSV for
+Physics retains parallel x,y conductivity and previous heat storage.
+Physics interpolates the effective values between knots. This cell model
+assumes straight paths, symmetric half-cell resistances and no spreading
+inside a cell. Refine both thermal spacing and temperature knots.
+
+按各截面边缘分柱，柱内沿 z 串联，各柱并联。切向仍按体积分数混合。
+给出均质化逐轴表，不能区分半格内位置或格内横向扩散。
+装 Physics 87f73d4 后运行 python -BI tests/focus_normal.py 复算两条独立热路。
