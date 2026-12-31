@@ -73,6 +73,57 @@ def read(table,*,wavelength_nm,beams,side,pixels):
                 pixels=[_pixel(waves,side,**pixel) for pixel in pixels] if ok else None)
 
 
+
+def validate(table, *, reference, tolerance_W, wavelength_nm, beams, side, pixels):
+    """Compare coherent pixel readings at fresh nodes against both direct resolutions."""
+    if (reference["schema"]!="os-photonics/order-bank/1" or _number(tolerance_W)<0
+            or any(reference[k]!=table[k] for k in ("solver","geometry","harmonics"))):
+        raise ValueError("match the grating, solver and harmonic pair and supply a watt tolerance")
+    prediction = read(table,wavelength_nm=wavelength_nm,beams=beams,side=side,pixels=pixels)
+    def key(row):
+        i = row["input"]
+        return condition(i["wavelength_nm"],i.get("angle_deg",0),i.get("azimuth_deg",0))
+    seen = {key(r) for r in table["knots"]}
+    seen.update(key(r) for cell in table["cells"] for r in cell["checks"])
+    nodes = {key(r):r for r in reference["nodes"]}
+    if len(nodes)!=len(reference["nodes"]):
+        raise ValueError("duplicate reference node")
+    base = table["knots"][0]["input"]
+    index = base.get("incident_n" if side=="R" else "substrate_n",1)
+    waves = {"coarse":[], "orders":[]}
+    checks = []
+    for beam in beams:
+        point = wavelength_nm,beam["angle_deg"],beam["azimuth_deg"]
+        if point in seen:
+            raise ValueError("validation must exclude knots and grid qualification points")
+        row = nodes.get(point)
+        if row is None:
+            checks.append(dict(point=list(point),status="missing"))
+            continue
+        if any(row["input"].get(k,1)!=base.get(k,1) for k in ("incident_n","substrate_n")):
+            raise ValueError("inconsistent exterior indices")
+        checks.append({k:row[k] for k in ("input","status","matrix_change","solver_diagnostic")})
+        amplitude = list(map(_pair,beam["ps_sqrt_W_m2"]))
+        for level in waves:
+            waves[level].extend(_field(o,amplitude,index,wavelength_nm)
+                                for o in row[level] if o["side"]==side)
+    report = dict(prediction=prediction,reference_source=reference["source"],reference_checks=checks,
+                  harmonics=table["harmonics"],tolerance_W=tolerance_W)
+    if prediction["pixels"] is None or any(c["status"]=="missing" for c in checks):
+        return dict(report,status="unresolved",pixels=None)
+    resolved = all(c["status"]=="within_tolerance" for c in checks)
+    results = []
+    for pixel,estimate in zip(pixels,prediction["pixels"]):
+        coarse,fine = [_pixel(waves[k],side,**pixel) for k in ("coarse","orders")]
+        interpolation = estimate["signed_W"]-fine["signed_W"]
+        harmonic = fine["signed_W"]-coarse["signed_W"]
+        change = abs(interpolation)+abs(harmonic)
+        resolved &= change<=tolerance_W
+        results.append(dict(coarse=coarse,fine=fine,interpolation_delta_W=interpolation,
+                            harmonic_delta_W=harmonic,sum_abs_changes_W=change))
+    return dict(report,status="within_tolerance" if resolved else "unresolved",pixels=results)
+
+
 if __name__=="__main__":
     with open(sys.argv[1],encoding="utf8") as f:
         json.dump(read(json.load(f),**json.load(sys.stdin)),sys.stdout,allow_nan=False)

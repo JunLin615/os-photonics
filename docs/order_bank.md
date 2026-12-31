@@ -414,3 +414,19 @@ and gives no guarantee of quadrature convergence or far-field power.
 反射和透射同时进入两组偶极矩方程。合成玻璃界面三个横波数、两颗粒
 独立 TE 验算吸收约 6.799 和 9.657 × 10⁻¹⁹ W。分别加密两侧积分，
 仍受偶极近似和衍射截断限制，未验证连续积分或实物。
+
+### Fresh receiver checks / 新工况接收误差
+
+Use order_pixels.validate with the read arguments, tolerance_W and
+reference from order_bank.solve at new beam directions or wavelengths.
+Keep the same material law, exterior indices, geometry, solver and two
+harmonic cutoffs. The caller must verify material provenance. Knots and
+qualification nodes are refused. Missing beams suppress the comparison.
+For each signed pixel compare interpolation minus direct fine, then
+direct fine minus direct coarse. Their absolute changes are added before
+testing the threshold. Check reference_checks and prediction separately.
+
+运行 `python -BI tests/order_validation.py`。合成 607 nm 双束 91 × 125 nm
+像元直接细算为 40.8524 nW，插值差 −47.63 pW，加密差 −85.96 pW。
+先相干合场再求通量。各差绝对值之和用于逐像元判定，仅限指定点和传播级，
+不能作为连续误差界。须单独核对材料来源，未含仪器或实测误差。
