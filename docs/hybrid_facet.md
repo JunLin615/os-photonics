@@ -1486,3 +1486,24 @@ Resolve motion by decreasing axial pitch. No relief or sliding-area model.
 跨格即变更热连接。用 max_shift_m 限制登记误差。温度残差小但连接变化
 时继续迭代。安装 Physics 87f73d4 后运行 python -BI tests/guide_moving_contact.py
 复算移动引线接触和独立 160 格串联热路。合成膨胀率仅用于跨格测试。
+
+### Projected joint resistance / 起伏接触投影
+
+For a swept junction in hybrid_loop.solve set e.g.
+`contact_patches=[dict(boundary=1,column_ji=[0,0],resistance_m2K_W=1e-7,max_shift_m=65e-9)]`.
+Use transverse, section_k_W_mK, relief_snap_nm and relief_sweep.
+The first material interface has boundary 1. Rows and columns exclude
+padding. At that column's snapped height use its four swept vertices.
+Clip the projected convex patch to each thermal face, reduce paths in
+parallel, and require both face and footprint to settle. Use separate
+entries for distinct columns. Fixed bench contacts can also use four
+counterclockwise polygon_m points instead of xy_m. Overlap on the same
+thermal face is rejected. Resistance refers to projected area. There is
+no pressure, opening or tangential heat transfer law. Refine the axial
+grid to check the reported shift.
+
+按未加边列的行列指定分柱接触。按列中心起伏高度取扫掠四角投影，逐面裁剪，
+热阻按投影面积并联。平面编号和横向足迹都稳定后才能收敛。静态接触也可
+给逆时针凸四边形。未求压力、脱开及切向传热。检查实际吸附偏差并加密
+轴向网格。tests/guide_polygon.py 在合成双段上从热阻反推投影面积，
+与独立对角线行列式同为 31510.454 nm²。
