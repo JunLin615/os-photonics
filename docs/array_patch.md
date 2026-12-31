@@ -488,3 +488,7 @@ weights and is omitted if nothing is covered.
 的曝光时间占比，偏振采用各自入射 p,s 基。跨方向和波长累加功率与
 差分读数，不能解释为相干照明。−19° 未覆盖，已覆盖贡献保留原权重
 0.3 和 0.5，全部缺失时省略该项。
+
+For volume and surface transfer of finite absorption see
+[patch to bench](voxelheat.md#patch-to-bench--有限阵列到仪器台架).
+有限片吸收的体热源与表面投影见上述接口。
