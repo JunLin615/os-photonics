@@ -21,9 +21,10 @@ def _hot(layer, delta, wave):
     updated = dict(layer)
     updated["thickness_nm"] *= 1 + layer.get("expansion_per_K", 0.)*delta
     slopes = np.broadcast_to(np.asarray(layer.get("dn_per_K", 0.), float), (3,))
-    for name, slope in zip(("n_u", "n_v", "n_z"), slopes):
+    loss = np.broadcast_to(np.asarray(layer.get("dk_per_K", 0.), float), (3,))
+    for name, slope, dk in zip(("n_u", "n_v", "n_z"), slopes, loss):
         n = _index(layer[name], {wave})(wave)
-        updated[name] = [float(n.real+slope*delta), float(n.imag)]
+        updated[name] = [float(n.real+slope*delta), float(n.imag+dk*delta)]
     return updated
 
 
