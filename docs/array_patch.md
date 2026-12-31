@@ -322,3 +322,27 @@ Empty patches have zero scattered power and omit the collection report.
 直接接触。出射收集用 support.collection，另查其状态。有限模型、
 入射参数与收集使用上式坐标系，入射相位已按界面位置换算。sites
 坐标仍属原阵列。work_W 含镜面背景场对散射体做功，散射不含背景。
+
+## Common detector geometry / 同一接收面几何
+
+In compare, periodic.apertures[i] uses the rectangle of receivers[i].
+For each order direction u facing the plane, the hits entry gives
+xy_m = D (u·X,u·Y)/(u·axis) with Y = axis × X. Opposite, parallel
+or unrepresentable intersections have null xy_m and margin_m.
+The smaller signed axis margin is nonnegative for accepted orders,
+including the boundary. Check sensitivity near zero. This geometrical
+test assumes a point origin and resolves no angular width of an order.
+
+Periodic collected_W sums accepted power fractions times the nominal
+projected incident footprint_W, before analyzer or reference.
+specular_W includes accepted (0,0) orders and diffracted_W all other
+accepted orders. Finite collected_W uses scattered light alone.
+Even a completely empty patch gives forward periodic transmission
+and zero finite scattering. No subtraction of these quantities estimates
+edge loss. See `python -I examples/patch_spectrum.py` after installation.
+
+比较模式中，periodic.apertures 和 receivers 按序使用同一矩形接收面。
+hits 给出逐级交点与带符号边距，边界计入，背向、平行或交点超出数值
+范围时为空。周期功率按标称投影面积给定，未加检偏或本振。specular_W
+为收入的零级，diffracted_W 为收入的其余级。有限片只收散射光，
+空片仍有周期透射而无有限散射。两者直接相减不能代表边缘损耗。
