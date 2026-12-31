@@ -344,3 +344,6 @@ python -I tests/focus_replay.py
 
 用 focus_feedback 登记稳态或分段输入。混合归档示例另存独立三维色散
 脉冲，三例互不传递热源。零容差复算仅核同环境重复性。
+
+Both stationary and gated feedback report `status="missing_dependency"`
+without NumPy. 稳态和分段反馈都需要 NumPy，缺少时返回依赖清单。

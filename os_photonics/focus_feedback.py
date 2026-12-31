@@ -152,7 +152,10 @@ def _iterate(*,case,source,nodes,bath_K,tolerance_K,links,relaxation,max_steps,l
 def transient(*,case,source,nodes,bath_K,tolerance_K,times_s,power_scale,capacity_J_K,
               initial_K=None,links=(),relaxation=1,max_steps=30,line_laws=None):
     """Implicit thermal steps with quasi-static optical return and zero-power gates."""
-    import numpy as np
+    try:
+        import numpy as np
+    except ImportError:
+        return dict(status="missing_dependency",requires=["numpy"])
 
     cases = case if isinstance(case,list) else [case]
     times = np.asarray(times_s,float)
