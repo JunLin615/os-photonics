@@ -20,12 +20,13 @@ def convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
 
 
 def _convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
-             resistance_ohm, load_cell, memory=None):
+             resistance_ohm, load_cell, memory=None, transport_step=None):
     """Map line absorption to local steady heat for one series-biased detector."""
     import numpy as np
 
+    lifetimes = (collection_s, recombination_s) if transport_step is None else ()
     if (not lines or not all(map(tetra_device._positive,
-                                  [collection_s, recombination_s, carrier_J_C, resistance_ohm]))
+                                  [*lifetimes, carrier_J_C, resistance_ohm]))
             or type(bias_V) not in (float, int) or not math.isfinite(bias_V) or bias_V < 0):
         raise ValueError("require lines, positive carrier and circuit data, nonnegative bias")
     n = len(lines[0]["absorbed_W"])
@@ -52,15 +53,19 @@ def _convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
         prompt += p * (1 - eta * (carrier_J_C / photon_V))
         absorbed += math.fsum(p)
 
-    # Independent local reservoirs, one shared electrical load.
-    rate = 1/collection_s + 1/recombination_s
-    if memory is None:
-        charge = generated / rate
-    else:
+    ledger = {}
+    if memory is not None:
         dt, previous, old_V, capacitance = memory
-        charge = (previous + dt*generated)/(1 + dt*rate)
-    collected = charge / collection_s
-    recombination = carrier_J_C * (charge / recombination_s)
+    if transport_step is not None:
+        ledger = transport_step(previous_C=previous, generated_A=generated)
+        charge = np.asarray(ledger.pop("carrier_C"))
+        collected = np.asarray(ledger.pop("collected_A"))
+        recombination = carrier_J_C * np.asarray(ledger["recombined_A"])
+    else:
+        rate = 1/collection_s + 1/recombination_s
+        charge = generated / rate if memory is None else (previous + dt*generated)/(1 + dt*rate)
+        collected = charge / collection_s
+        recombination = carrier_J_C * (charge / recombination_s)
     current = math.fsum(collected)
     voltage = resistance_ohm * current
     extra = {}
@@ -84,7 +89,7 @@ def _convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
                 collected_A=collected.tolist(), current_A=current, voltage_V=voltage,
                 bias_W=bias, load_W=load, load_cell=load_cell,
                 residual_W=absorbed+bias-math.fsum(heat)
-                - (math.fsum(extra.values())/dt if extra else 0.), **extra)
+                - (math.fsum(extra.values())/dt if extra else 0.), **extra, **ledger)
 
 
 def solve(*, mesh, materials, lines, optical, thermal, initial_K, tolerance_K,
@@ -95,7 +100,7 @@ def solve(*, mesh, materials, lines, optical, thermal, initial_K, tolerance_K,
 
 def _solve(*, mesh, materials, lines, optical, thermal, initial_K, tolerance_K,
            max_iterations, relaxation=1., background_W=None, detector=None,
-           transient=None, memory=None):
+           transient=None, memory=None, transport_step=None):
     """Hold each independent source wave fixed through local thermal feedback."""
     mesh = tetra_mesh.validate(mesh)
     count = len(mesh["regions"])
@@ -137,7 +142,7 @@ def _solve(*, mesh, materials, lines, optical, thermal, initial_K, tolerance_K,
             inputs = [dict(wavelength_nm=w, absorbed_W=r["wave"]["electric_W"],
                            quantum_yield=drives[w]["quantum_yield"])
                       for w,r in zip(drives,responses)]
-            conversion = _convert(lines=inputs, memory=memory, **detector)
+            conversion = _convert(lines=inputs, memory=memory, transport_step=transport_step, **detector)
             details["detector"] = conversion
             powers = [conversion["heat_W"]] + [r["wave"]["magnetic_W"] for r in responses]
         return [*powers, losses], details
