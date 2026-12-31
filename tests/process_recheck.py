@@ -70,13 +70,22 @@ with TemporaryDirectory() as work:
     assert R-6<=lo<=R<=hi<=R+6
     assert process_files.receiver(done,"test","part",conditioning="recheck")["table"]==after["systems"][0]["table"]
     study = record["input"]["arguments"]
-bundle = process_film.bind(study=study,system_id="part",conditioning="recheck",enclose=True,
-    films=[dict(device="coating",samples=[sample])],max_samples=n)
-path = dict(power_W=.001,jones=[[1,0],[0,0]],steps=[dict(channel="coating.front.T",
-    ray=dict(sample,polarization="jones"))])
-rows = [dict(id="A",paths=[dict(path,port="+",responsivity_A_W=.7)],limits_A=[0,.001])]
-hot = process_feedback.solve(bundle=bundle,paths=[path],rows=rows,source="synthetic",steps=3,
-    layers=[dict(device="coating",layer=0,max_rise_K=50,dn_K_inv=.001)],response_K_W=[[30000]])
+    bundle = process_film.bind(study=study,system_id="part",conditioning="recheck",enclose=True,
+        films=[dict(device="coating",samples=[sample])],max_samples=n)
+    path = dict(power_W=.001,jones=[[1,0],[0,0]],steps=[dict(channel="coating.front.T",
+        ray=dict(sample,polarization="jones"))])
+    rows = [dict(id="A",paths=[dict(path,port="+",responsivity_A_W=.7)],limits_A=[0,.001])]
+    hot = process_feedback.solve(bundle=bundle,paths=[path],rows=rows,source="synthetic",steps=3,
+        layers=[dict(device="coating",layer=0,max_rise_K=50,dn_K_inv=.001)],response_K_W=[[30000]])
+    options = [dict(query,id="repeat",cost=1,error_counts=1)]
+    report = process_files.plan_counts(done,"test",[dict(bundle=hot["bundle"],rows=rows)],
+        options,1,stage="recheck",max_product_splits=2,per_system=True)
+    plan = report["plan"]
+    print(plan["product_usage"])
+    assert plan["product_usage"]["splits"]<=2 and not plan["excluded_regions"]
+    bands = plan["options"][0]["predictions"]
+    assert any(b["counts"][0]<=R<=b["counts"][1] for b in bands.values())
+    assert all(lo<=b["counts"][0]<=b["counts"][1]<=hi for b in bands.values())
 receiver = hot["receiver"]
 assert receiver["conditioning"]["recheck"]==check and len(receiver["cells"])==n
 rise = 0
