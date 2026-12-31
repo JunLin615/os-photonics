@@ -520,3 +520,23 @@ Two points only demonstrate the format.
 新归档用新文件名，按从零开始的面序号读取。坐标 x、y 相对纤轴，z 含起面位置。
 无积分权重时 CSV 面积留空。可按点序提供正面积列表，单位平方纳米。
 如重新投影，需核对频率、参考面、坐标轴和截窗，注明原记录摘要。此处两点仅演示格式。
+
+### Independent fiber lines / 多谱线导模
+
+```sh
+python -I -m os_photonics --python-example fiber_lines | python -I -m os_photonics.fiber_lines
+```
+
+fiber_lines.solve uses common fiber_trace geometry with a list of
+{frequency_Hz,left,right} records. Combine coherent fields at each frequency
+first. Different lines are mutually incoherent. Each keeps its own complex
+samples in input order. Sum outgoing watts by channel and signed flux
+densities by point. Inspect each projection and its window diagnostics.
+A known dark input is supported. A missing branch makes full totals null.
+Covered totals include only complete lines, without estimating the missing
+input. Use touchstone.export_snp on report for frequency-ordered export.
+The installed example loses TE01 at 135 THz and retains 193 THz.
+
+同频先相干叠加，再逐谱线独立投影。各线保留复场，跨频只加出射瓦数和逐点
+有符号通量密度。缺模时完整总量为空，已覆盖部分不补偿。显式暗输入可贡献
+零功率。各线均须另查截窗和积分误差。
