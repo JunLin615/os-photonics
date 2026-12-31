@@ -224,3 +224,36 @@ continuously, even with small balance residuals. See tests/tetra_loaded.py.
 与电极电荷平衡共解，位移电流计入极板电势变化。器件中点供能与外源供能
 不可叠加。总余额另扣电阻耗散、外电容储能变化和末点转中点的有符号数值项，
 后者不能作热。暗态解析对照显示步长误差，见 #1990。仍限单种电荷和独立支路。
+
+### Differential bridges and volume heat / 差分互联与体热网
+
+    from os_photonics import tetra_bias
+    job = tetra_bias.bridge_example()
+    result = tetra_bias.expose(**job)
+
+Device branches each connect two loaded electrodes in between order.
+For D = Va − Vb, add out_C = C ΔD + dt G D to the first node's demand
+and subtract it at the second. The endpoint correction adds −ΔD dt G D/2.
+Each frame may replace selected source_V values until changed. For a
+restart restore these values, terminal voltages, carrier charges and
+thermal.node_K as previous_K. Keep capacitances and topology fixed.
+
+Optional thermal uses tetra_heat.solve on the device mesh. Assign every
+load and bridge resistor to one zero-based cell through shunt_cells
+and branch_cells in input order. Heat includes prompt photon excess,
+recombination at fixed carrier_J_C and resistor dissipation. Carrier energy
+leaves with net extraction (negative for injection). total_balance_J
+adds optical absorption, source and signed electrostatic creation, less
+signed field work, changes in field, external capacitors, carriers and
+thermal storage, endpoint correction, carrier export and bath heat.
+Single-species field work and creation remain explicit external exchanges.
+No temperature feedback or microscopic prediction of thermalization.
+tests/tetra_bridge.py compares a dark equal-shunt pair with the discrete
+antisymmetric circuit and insulated calorimeter. Time error remains.
+
+跨电极并联电阻电容按 between 从首端至次端计正，端点须各设 load。
+逐帧 source_V 局部改写并保留。续算同步恢复源、极板电压、电荷和节点温度。
+体热网接光子余热、复合热及按输入顺序指定体号的电阻热，载流子净流出
+携带给定单位电荷能量。逐步查 charge_balance_C、端点 kcl_error_C、
+combined_balance_J、total_balance_J 及热网残差。场功和电荷生成的静电能
+为独立有符号交换，未假设直接发热。未做双载流子、温度反馈或连续时间保证。

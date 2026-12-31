@@ -5,7 +5,7 @@ from . import tetra_mesh, tetra_transport
 
 def step(*,mesh,dt_s,previous_C,generated_A,sign,fixed_C,epsilon_r,mobility_m2_Vs,
          diffusivity_m2_s,recombination_s,electrodes,tolerance_V,max_iterations=50,
-         relaxation=.5):
+         relaxation=.5,branches=()):
     """Iterate backward Euler carrier flux with cell-centred Gauss law."""
     import numpy as np
     from scipy.sparse import coo_matrix
@@ -106,6 +106,18 @@ def step(*,mesh,dt_s,previous_C,generated_A,sign,fixed_C,epsilon_r,mobility_m2_V
             rows.extend((i,j,j))
             cols.extend((j,i,j))
             data.extend((-cap,-cap,cap))
+    bridges = []
+    for branch in branches:
+        a,b = branch["between"]
+        c,g = map(num,(branch["capacitance_F"],branch["conductance_S"]))
+        if a==b or a not in loads or b not in loads or min(c,g)<0 or not (c or g):
+            raise ValueError("connect two distinct loaded nodes with a passive RC")
+        i,j = loads[a][0],loads[b][0]
+        rows.extend((i,j,i,j))
+        cols.extend((i,j,j,i))
+        k = c+dt*g
+        data.extend((k,k,-k,-k))
+        bridges.append((a,b,c,g))
     if loads:
         size = n+len(loads)
         system = coo_matrix((data,(rows,cols)),shape=(size,size)).tocsc()
@@ -125,6 +137,10 @@ def step(*,mesh,dt_s,previous_C,generated_A,sign,fixed_C,epsilon_r,mobility_m2_V
             for k,(j,c,g,vs) in loads.items():
                 net = r["contacts_A"][k]-sum(a for _,_,a in contacts[k])
                 drive[j] = dt*(sign*net+g*(vs-voltages[k]))
+            for a,b,c,g in bridges:
+                charge = dt*g*(voltages[a]-voltages[b])
+                drive[loads[a][0]] -= charge
+                drive[loads[b][0]] += charge
             increments = coupled.solve(drive)
             delta = increments[:n]
             end = initial+delta
@@ -186,6 +202,21 @@ def step(*,mesh,dt_s,previous_C,generated_A,sign,fixed_C,epsilon_r,mobility_m2_V
                             resistor_J=drop*delivered,capacitor_change_J=v*capacitor)
         else:
             source_work += v*external
+    branch_results = []
+    for a,b,c,g in bridges:
+        drop = final[a]-final[b]
+        change_V = dv[a]-dv[b]
+        resistive = dt*g*drop
+        charge = c*change_V+resistive
+        heat = drop*resistive
+        storage = (vm[a]-vm[b])*c*change_V
+        correction -= .5*change_V*resistive
+        stored += storage
+        dissipation += heat
+        terminals[a]["kcl_error_C"] -= charge
+        terminals[b]["kcl_error_C"] += charge
+        branch_results.append(dict(between=[a,b],voltage_V=drop,out_C=charge,
+                                   resistor_J=heat,capacitor_change_J=storage))
     before,after = energy(initial,voltages),energy(end,final)
     change = sum(cap*(mid[i]-mid[j])*(delta[i]-delta[j]) for i,j,cap in links)
     change += sum(cap*(mid[i]-vm[k])*(delta[i]-dv[k])
@@ -196,12 +227,12 @@ def step(*,mesh,dt_s,previous_C,generated_A,sign,fixed_C,epsilon_r,mobility_m2_V
         creation_J=float(creation),supply_J=float(bias),
         field_change_J=float(change),balance_J=float(bias+creation-work-change),
         gauss_error_C=float(max(abs(gauss))),electrode_V=final,
-        source_J=float(source_work),resistor_J=dissipation,capacitor_change_J=stored,
+        branches=branch_results,source_J=float(source_work),resistor_J=dissipation,capacitor_change_J=stored,
         endpoint_correction_J=correction,
         combined_balance_J=float(source_work+creation-work-change-stored-dissipation-correction))
 
 
-def expose(*,device,previous_C,frames):
+def expose(*,device,previous_C,frames,thermal=None):
     """Drive an electrode network with per-cell, incoherent absorbed spectra."""
     from .tetra_network import _photocarriers
     if not frames:
@@ -209,18 +240,63 @@ def expose(*,device,previous_C,frames):
     n = len(device["mesh"]["tetrahedra"])
     device = dict(device,electrodes={k:e.copy() for k,e in device["electrodes"].items()})
     history = []
+    if thermal is not None:
+        from . import tetra_heat
+        from .tetra_network import _cell
+        import numpy as np
+        import math
+        carrier = tetra_mesh._number(thermal["carrier_J_C"])
+        nodes = thermal["previous_K"]
+        shunts = thermal["shunt_cells"]
+        paths = thermal["branch_cells"]
+        if (carrier<0 or set(shunts)!={k for k,e in device["electrodes"].items() if "load" in e}
+                or len(paths)!=len(device.get("branches",()))):
+            raise ValueError("require nonnegative carrier energy and one cell per RC")
+        for i in [*shunts.values(),*paths]:
+            _cell(i,n)
+    else:
+        carrier = 0.
     for frame in frames:
         if not frame["lines"]:
             raise ValueError("supply explicit zero watts for dark frames")
-        _,amps,watts = _photocarriers(frame["lines"],0.,n)
+        for k,v in frame.get("source_V",{}).items():
+            contact = device["electrodes"][k]
+            contact["load"] = dict(contact["load"],source_V=tetra_mesh._number(v))
+        prompt,amps,watts = _photocarriers(frame["lines"],carrier,n)
         result = step(**device,dt_s=frame["dt_s"],previous_C=previous_C,generated_A=amps)
         if result["status"]!="solved":
             return dict(status="unresolved",history=history,failed=result)
+        if thermal is not None:
+            r = result["transport"]
+            dt = frame["dt_s"]
+            resistors = np.zeros(n)
+            for k,i in shunts.items():
+                resistors[i] += result["terminals"][k]["resistor_J"]
+            for i,b in zip(paths,result["branches"]):
+                resistors[i] += b["resistor_J"]
+            recombined = carrier*np.array(r["recombined_A"])
+            heat = prompt+recombined+resistors/dt
+            t = tetra_heat.solve(mesh=device["mesh"],dt_s=dt,previous_K=nodes,
+                                 absorbed_W=heat,**thermal["network"])
+            nodes = t["node_K"]
+            net = math.fsum(v["net_out_A"] for v in result["terminals"].values())
+            bath = dt*(t["fixed_out_W"]+math.fsum(t["convection_out_W"].values()))
+            dq = math.fsum(np.array(r["carrier_C"])-previous_C)
+            # Single-species electrostatic creation and signed field work
+            # retain separate reservoirs. Neither is implicit lattice heat.
+            balance = math.fsum([watts*dt,result["source_J"],result["creation_J"],
+                -result["field_work_J"],-result["field_change_J"],-result["capacitor_change_J"],
+                -result["endpoint_correction_J"],-carrier*dq,-carrier*net*dt,-bath,-t["storage_J"]])
+            result.update(thermal=t,heat_W=heat.tolist(),resistor_cell_J=resistors.tolist(),
+                prompt_W=prompt.tolist(),recombination_W=recombined.tolist(),bath_J=bath,
+                carrier_change_J=carrier*dq,carrier_export_J=carrier*net*dt,
+                total_balance_J=balance,charge_balance_C=dq+dt*(net+math.fsum(r["recombined_A"])-math.fsum(amps)))
         previous_C = result["transport"]["carrier_C"]
         for k,v in result["electrode_V"].items():
             device["electrodes"][k]["voltage_V"] = v
         history.append(dict(result,absorbed_W=watts,generated_A=amps.tolist()))
-    return dict(status="completed",history=history,carrier_C=previous_C,electrode_V=result["electrode_V"])
+    return dict(status="completed",history=history,carrier_C=previous_C,electrode_V=result["electrode_V"],
+                source_V={k:e["load"]["source_V"] for k,e in device["electrodes"].items() if "load" in e})
 
 
 def example():
@@ -243,4 +319,16 @@ def loaded_example():
     case = example()
     case["device"]["electrodes"]["b"]["load"] = dict(
         source_V=.2,conductance_S=1e-7,capacitance_F=2e-16)
+    return case
+
+
+def bridge_example():
+    case = loaded_example()
+    d = case["device"]
+    d["electrodes"]["a"]["load"] = dict(source_V=-.2,conductance_S=1e-7,capacitance_F=2e-16)
+    d["branches"] = [dict(between=["a","b"],conductance_S=1.5e-7,capacitance_F=1e-16)]
+    case["frames"][1]["source_V"] = dict(a=0,b=0)
+    case["thermal"] = dict(previous_K=[300]*5,carrier_J_C=1,shunt_cells=dict(a=0,b=1),
+        branch_cells=[0],network=dict(conductivity_W_mK=[1,1],capacity_J_K=[1e-14,2e-14],
+        boundaries=dict(a={},b={},wall=dict(ambient_K=300,h_W_m2K=1e5))))
     return case
