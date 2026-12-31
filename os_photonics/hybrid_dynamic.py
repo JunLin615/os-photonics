@@ -93,7 +93,7 @@ def _traction(grid,stops,states,factors,mu):
 
 
 def solve(*,offsets_nm,carriage,edge_returns,distance_slopes,intervals,initial_K,
-          capacity_J_K,max_step_K,max_move_nm,max_halvings,max_dt_s,**case):
+          capacity_J_K,max_step_K,max_move_nm,max_halvings,max_dt_s,_observe_only=False,**case):
     """Split dynamics and conservative advection after each exponential heat solve."""
     try:
         from os_physics import solve as evolve
@@ -161,7 +161,7 @@ def solve(*,offsets_nm,carriage,edge_returns,distance_slopes,intervals,initial_K
         return step
 
     step = observe()
-    if step is None:
+    if step is None or _observe_only:
         return out
     for interval in intervals:
         pending = [(t+interval["duration_s"],0)]

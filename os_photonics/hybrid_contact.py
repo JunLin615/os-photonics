@@ -80,7 +80,7 @@ def _weights(body, ids, h, tol):
     return weights/weights.sum()
 
 
-def contact(grid, temperatures, solid, reference, tol, stack, groups, start, stops,slide=False):
+def contact(grid, temperatures, solid, reference, tol, stack, groups, start, stops,slide=False,block_z_m=None):
     """Condense independent linear solid solves to a unilateral compliance problem."""
     from os_physics import solve
     from scipy.optimize import nnls
@@ -144,7 +144,20 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
     def axial(state):
         return np.asarray(state["displacement_m"])[:,2]
     u = axial(free)
-    g = gaps+B@u
+    # Small axial translations of the clamps are rigid on each
+    # disconnected component. The local elastic response is unchanged.
+    shift = np.zeros(len(nodes))
+    if block_z_m is not None:
+        if not slide or len(block_z_m)!=groups.count(None)+1 or not np.isfinite(block_z_m).all():
+            raise ValueError("one finite axial shift per sliding component")
+        block = 0
+        for ids in groups:
+            if ids is None:
+                block += 1
+            else:
+                for i in ids:
+                    shift[solid["tetrahedra"][i]] = block_z_m[block]
+    g = gaps+B@(u+shift)
     # Unit responses, scaled to avoid enormous auxiliary deflections.
     scale = 1e-6
     C = np.column_stack([B@(axial(loaded(force)[1])-u)/scale
@@ -159,6 +172,12 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
         force,_ = nnls(L.T,-np.linalg.solve(L,g)/scale)
         force *= scale
     body,result = loaded(force)
+    if block_z_m is not None:
+        result = dict(result,clamp_translation_m=shift.tolist())
+        for key in ("displacement_m","deformed_m"):
+            values = np.array(result[key])
+            values[:,2] += shift
+            result[key] = values.tolist()
     final = gaps+B@axial(result)
     evidence = []
     for x,y,f in zip(g,final,force):
