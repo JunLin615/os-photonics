@@ -8,7 +8,7 @@ const mul = ([x,y],[u,v]) => [x*u-y*v,x*v+y*u]
 const add = ([x,y],[u,v]) => [x+u,y+v]
 
 module.exports = function patch({
-  task, source, wavelength_nm, pixel_nm, indices, depth_pixels=1, periods,
+  task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[],
   background_n=1, angle_deg=0, azimuth_deg=0, jones=[[1,0],[0,0]],
   irradiance_W_m2, harmonics=1, subdivision=1, nodes=5, polar_nodes=8, rtol=1e-5,
   export_models=false, ...unknown
@@ -19,16 +19,48 @@ module.exports = function patch({
   check([wavelength_nm,pixel_nm,background_n,irradiance_W_m2].every(positive),
     'Expected positive wavelength, pitch, index and irradiance')
   check(Array.isArray(periods) && periods.length===2 &&
-    [...periods,depth_pixels,subdivision].every(n=>Number.isSafeInteger(n) && n>0),
-    'Expected positive integer periods [x,y], depth_pixels and subdivision')
+    [...periods,subdivision].every(n=>Number.isSafeInteger(n) && n>0),
+    'Expected positive integer periods [x,y] and subdivision')
   check(Array.isArray(jones) && jones.length===2 && jones.every(z=>
     Array.isArray(z) && z.length===2 && z.every(Number.isFinite)) &&
     Math.abs(abs2(jones[0])+abs2(jones[1])-1)<=1e-12,'Expected normalized complex [p,s]')
   const [nx,ny]=periods
-  const sx=indices?.[0]?.length, sy=indices?.length
+  const count=nx*ny
+  check(Number.isSafeInteger(count),'Out of range tile count')
+  check(layers===undefined || (indices===undefined && depth_pixels===undefined &&
+    Array.isArray(layers) && layers.length>0 && layers.length<=12),
+    'Specify indices and optional depth_pixels or 1..12 layers')
+  const profiles=layers===undefined?[{indices,depth_pixels}]:layers
+  const first=profiles[0]?.indices
+  const sx=first?.[0]?.length, sy=first?.length
   const period_nm=sx*pixel_nm, period_y_nm=sy*pixel_nm
-  const unit={task:'crossed',wavelength_nm,indices,period_nm,period_y_nm,harmonics,
-    thickness_nm:depth_pixels*pixel_nm,angle_deg,azimuth_deg,
+  let depth=0
+  const stack=profiles.map(profile=>{
+    check(profile && Object.keys(profile).every(k=>['indices','depth_pixels'].includes(k)),
+      'Each layer accepts only indices and depth_pixels')
+    const {indices,depth_pixels:d=1}=profile
+    check(Array.isArray(indices) && indices.length===sy && indices[0]?.length===sx,
+      'Use a common pixel grid for all layers')
+    check(Number.isSafeInteger(d) && d>0 && Number.isSafeInteger((depth+d)*subdivision),
+      'Use positive integer depth_pixels within lattice range')
+    const start=depth
+    depth+=d
+    return {start,d,indices,active:[],omitted:new Set()}
+  })
+  check(Array.isArray(missing),'Expected missing array')
+  for (const entry of missing) {
+    check(Array.isArray(entry) && [2,3].includes(entry.length) &&
+      entry.every((v,i)=>Number.isSafeInteger(v) && v>=0 && v<[nx,ny,stack.length][i]),
+      'Expected missing [x,y] or [x,y,layer] within patch')
+    const [x,y,l]=entry, id=y*nx+x
+    for (const layer of l===undefined ? stack : [stack[l]]) {
+      check(!layer.omitted.has(id),'Overlapping missing entries')
+      layer.omitted.add(id)
+    }
+  }
+  const geometry=stack.map(({indices,d})=>({indices,thickness_nm:d*pixel_nm}))
+  const unit={task:'crossed',wavelength_nm,period_nm,period_y_nm,harmonics,
+    ...(layers===undefined?geometry[0]:{layers:geometry}),angle_deg,azimuth_deg,
     incident_n:background_n,substrate_n:background_n}
   const periodic=crossed(unit)
   const {direction,p_axis,s_axis}=periodic.incident
@@ -41,21 +73,23 @@ module.exports = function patch({
   const total=side=>orders.reduce((v,o)=>v+(o.side===side ? o.fraction : 0),0)
   const R=total('R'),T=total('T'),A=1-R-T
   const cell_W=period_nm*period_y_nm*direction[2]*irradiance_W_m2*1e-18
-  const count=nx*ny
-  check(Number.isSafeInteger(count) && positive(cell_W*count),'Out of range projected footprint')
-  const active=[]
-  indices.forEach((row,y)=>row.forEach((n,x)=>{
-    const [real,imag]=Array.isArray(n)?n:[n,0]
-    if (real!==background_n || imag!==0) active.push({x,y,n})
-  }))
+  check(positive(cell_W*count),'Out of range projected footprint')
   const pitch_nm=pixel_nm/subdivision
-  const cubes=active.length*depth_pixels*count*subdivision**3
+  let cubes=0
+  for (const {indices,d,active,omitted} of stack) {
+    indices.forEach((row,y)=>row.forEach((n,x)=>{
+      const [real,imag]=Array.isArray(n)?n:[n,0]
+      if (real!==background_n || imag!==0) active.push({x,y,n})
+    }))
+    cubes+=active.length*d*(count-omitted.size)*subdivision**3
+  }
   check(Number.isSafeInteger(cubes),'Cube count out of range')
-  const result={source,period_nm,period_y_nm,front_nm:0,back_nm:unit.thickness_nm,
+  const result={source,period_nm,period_y_nm,front_nm:0,back_nm:depth*pixel_nm,missing,
     cell_W,footprint_W:cell_W*count,cubes,pitch_nm,incident:periodic.incident,
     periodic:{R,T,A,orders,harmonics,minimum_loss:periodic.minimum_loss,
       absorption_W:A*cell_W*count,warnings:periodic.warnings},
     warnings:['harmonic_refinement_required','cube_refinement_required','finite_cross_sections_only']}
+  if (missing.length) result.warnings.push('periodic_reference_ignores_missing_tiles')
   if (export_models) result.periodic_model=unit
   const fail=reason=>({...result,status:'over_budget',reason})
   if (cubes>64 || count>64) return fail('Reduce patch size or subdivision to 64 occupied cubes and 64 tiles')
@@ -63,14 +97,18 @@ module.exports = function patch({
   if (cubes && (kd<1e-4 || kd>2)) return {...result,status:"unsupported",reason:"Require .0001 ≤ host kd ≤ 2"}
   const cells=[],owners=[]
   for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
-    for (const {x,y,n} of active) {
-      for (let u=0;u<subdivision;u++) for (let v=0;v<subdivision;v++) {
-        for (let k=0;k<depth_pixels*subdivision;k++) {
-          cells.push({ijk:[(i*sx+x)*subdivision+u,(j*sy+y)*subdivision+v,k],n})
-          owners.push(j*nx+i)
+    const tile=j*nx+i
+    stack.forEach(({active,omitted,start,d},layer)=>{
+      if (omitted.has(tile)) return
+      for (const {x,y,n} of active) {
+        for (let u=0;u<subdivision;u++) for (let v=0;v<subdivision;v++) {
+          for (let k=start*subdivision;k<(start+d)*subdivision;k++) {
+            cells.push({ijk:[(i*sx+x)*subdivision+u,(j*sy+y)*subdivision+v,k],n})
+            owners.push({tile,layer,pixel:[x,y]})
+          }
         }
       }
-    }
+    })
   }
   for (let axis=0;axis<3;axis++) {
     const pos=cells.map(c=>c.ijk[axis])
@@ -86,16 +124,25 @@ module.exports = function patch({
   const scale=irradiance_W_m2*1e-18
   const tiles=Array.from({length:count},(_,k)=>{
     const x=k%nx, y=Math.floor(k/nx)
-    return {x,y,edge:x===0||y===0||x===nx-1||y===ny-1,absorption_W:0}
+    const missing_layers=stack.flatMap(({omitted},l)=>omitted.has(k)?[l]:[])
+    return {x,y,missing_layers,center_xy_nm:[(x+.5-nx/2)*period_nm,(y+.5-ny/2)*period_y_nm],
+      layer_W:stack.map(()=>0),edge:x===0||y===0||x===nx-1||y===ny-1,absorption_W:0}
   })
-  solved.moments.forEach((site,i)=>{tiles[owners[i]].absorption_W+=scale*site.absorption_nm2})
+  const layer_W=stack.map(()=>0)
+  const sites=solved.moments.map(({ijk,center_nm,absorption_nm2},i)=>{
+    const {tile,layer}=owners[i], absorption_W=scale*absorption_nm2
+    tiles[tile].absorption_W+=absorption_W
+    tiles[tile].layer_W[layer]+=absorption_W
+    layer_W[layer]+=absorption_W
+    return {...owners[i],ijk,center_nm,absorption_W}
+  })
   const mean=edge=>{
     const list=tiles.filter(t=>t.edge===edge)
     return list.length?list.reduce((v,t)=>v+t.absorption_W,0)/list.length:null
   }
   const {moments,...summary}=solved
   const absorption_W=scale*solved.absorption_nm2
-  return {...result,status:solved.status,finite:{...summary,absorption_W,tiles,
+  return {...result,status:solved.status,finite:{...summary,absorption_W,tiles,layer_W,sites,
     mean_edge_W:mean(true),mean_interior_W:mean(false),scattering_W:scale*solved.scattering_nm2,
     extinction_W:scale*solved.extinction_nm2,balance_error_W:scale*solved.balance_error_nm2},
     finite_minus_periodic_W:absorption_W-result.periodic.absorption_W}

@@ -89,3 +89,43 @@ one-cube, refinement and budget controls.
 开启 export_models 可直接复用两个器件请求。上述脚本将有限
 模型送到只接收散射光的相干接收面。合成 3×3 默认网格的周期
 预测约 0.749 pW，有限吸收约 0.792 pW，未证空间收敛。
+
+## Stack and missing copies / 叠层与缺片
+
+Replace the top-level indices and depth_pixels with 1–12 layers
+on the same rectangular grid, ordered along +z. Each has indices
+and optionally depth_pixels (positive integer, default 1). Use a
+host layer for a gap. The [crossed](crossed.md) harmonic budget applies.
+
+```python
+from os_photonics import solve
+case = dict(task="array_patch", source="synthetic stack", wavelength_nm=532,
+            pixel_nm=45, periods=[2, 1], irradiance_W_m2=1000,
+            layers=[dict(indices=[[[1.4, .04]]]),
+                    dict(indices=[[1]], depth_pixels=2),
+                    dict(indices=[[[1.9, .1]]])],
+            missing=[[0, 0], [1, 0, 0]], export_models=True)
+r = solve(case)["result"]
+if r["status"] == "computed":
+    print(r["finite"]["layer_W"], r["finite"]["sites"])
+    print(solve(r["finite_model"])["result"]["absorption_nm2"])
+```
+
+All indices start at zero. A missing [x,y] replaces a tile by host,
+[x,y,layer] replaces one layer of one tile. Do not overlap deletions.
+The periodic reference and footprint still cover the full rectangle
+with the complete pattern. The difference now includes defects. Means
+include empty tiles as zero and edge still means outer perimeter only.
+Read finite.layer_W for summed absorption by layer and tiles[i].layer_W
+for tile i = x + Nx y. Each finite.sites entry matches one finite_model
+cell in order, with tile i, layer, local pixel [x,y], cube lattice ijk,
+center_nm and absorbed watts. Host pixels have no entries. Here the
+remaining cube is centered at [22.5,0,157.5] nm.
+
+用 layers 替换顶层的 indices 和 depth_pixels，按 +z 排列 1 至 12
+层，共用同一横向网格。各层厚度按像素计，默认 1，间隙填背景。
+missing 中 [x,y] 表示整单元缺失，[x,y,层号] 表示单元内缺层，
+均从零起算，不可重叠。周期参考仍用完整结构，投影面积与均值
+保留空位，边缘只计矩形外圈。差异含缺片影响。finite.layer_W 和
+各单元 layer_W 分别给出全片与单元逐层吸收瓦数。sites 与有限模型
+立方体同序，给出单元号、层号、局部像素、格点、中心坐标及吸收瓦数。
