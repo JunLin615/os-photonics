@@ -1,7 +1,8 @@
 """Standalone standard-library reader for process-box power responses."""
 from hashlib import sha256
 import json
-from math import fsum, isfinite
+from math import fsum, isfinite, prod
+from itertools import product
 import sys
 
 
@@ -14,6 +15,10 @@ def pack(system, models, confirmed, status, source, kind):
     data = dict(format="process-power-1", id=system["id"], source=system["source"],
                 training_source=source, training_kind=kind, confirmed=confirmed, transfer=status,
                 domain=[], models=models)
+    layers = [dict(device=d["id"],layer=i,limits_nm=span)
+              for d in system["stacks"] for i,span in enumerate(d.get("layer_errors_nm",[]))]
+    if layers:
+        data["layers"] = layers
     for row in system["rows"]:
         samples = [{k:v for k,v in ray.items() if k!="power_W"} for ray in row["samples"]]
         data["domain"].append(dict(id=row["id"],device=row["device"],quantity=row["quantity"],
@@ -29,6 +34,10 @@ def _power(x):
 
 def read(*, table, rows):
     """Integrate new incoherent powers at exact stored conditions only."""
+    return _score(table,rows,[])
+
+
+def _score(table, rows, grades):
     data = table["data"]
     if data["format"]!="process-power-1" or _digest(data)!=table["sha256"]:
         raise ValueError("unrecognized or changed process table")
@@ -69,7 +78,6 @@ def read(*, table, rows):
                              unmatched_indices=unknown,limits_W=[low,high],predicted_W=None))
         weights.append(covered)
 
-    grades = set()
     for model in data["models"]:
         for ranges in model["ranges"]:
             if len(ranges)!=start:
@@ -83,11 +91,86 @@ def read(*, table, rows):
                 left,right = c["limits_W"]
                 inside &= left<=lo and hi<=right
                 possible &= lo<=right and hi>=left
-            grades.add("pass" if inside else "unresolved" if possible else "fail")
-    decision = grades.pop() if data["confirmed"] and len(grades)==1 else "unresolved"
+            grades.append("pass" if inside else "unresolved" if possible else "fail")
+    decision = grades[0] if data["confirmed"] and grades and len(set(grades))==1 else "unresolved"
     return dict(id=data["id"],channels=channels,decision=decision,transfer=data["transfer"],
                 acceptance=decision if data["transfer"]=="feasible" else "unresolved")
 
 
+
+def plan(*, table, rows, options):
+    """Search priced layer controls without fitting or solving optical fields."""
+    grades = []
+    baseline = _score(table,rows,grades)
+    data = table["data"]
+    layers = {(r["device"],r["layer"]):(i,r["limits_nm"]) for i,r in enumerate(data.get("layers",[]))}
+    if not layers or not options:
+        raise ValueError("export independent layer errors and supply control options")
+    boxes = [b for m in data["models"] for b in m["layer_boxes_nm"]]
+    if len(boxes)!=len(grades):
+        raise ValueError("missing layer boxes")
+    groups, ids = {}, set()
+    for option in options:
+        key = option["device"],option["layer"]
+        name, cost = option["id"], option["cost"]
+        if (set(option)!={"id","device","layer","cost","limits_nm"} or
+                not isinstance(name,str) or not name.strip() or name in ids or
+                type(cost) is not int or cost<=0 or type(key[1]) is not int or key not in layers):
+            raise ValueError("name unique actions with positive integer costs on independent layers")
+        ids.add(name)
+        i,(lo,hi) = layers[key]
+        a,b = option["limits_nm"]
+        if (any(type(x) not in (int,float) or not isfinite(x) for x in (a,b))
+                or not lo<=a<=b<=hi):
+            raise ValueError("control must be inside original thickness error interval")
+        # Closed faces are included in the adjacent retained box. Keep all
+        # incident cells for a point constraint, which has no interior.
+        def intersects(box):
+            l,h = box[i]
+            return l<=a<=h if a==b else l<b and h>a
+        mask = sum(1<<j for j,box in enumerate(boxes) if intersects(box))
+        groups.setdefault(key,[(None,0,-1)]).append((name,cost,mask))
+    if prod(map(len,groups.values()))>65536:
+        raise ValueError("reduce the number of control combinations")
+    passing = sum(1<<i for i,g in enumerate(grades) if g=="pass")
+    failing = sum(1<<i for i,g in enumerate(grades) if g=="fail")
+    counts = dict.fromkeys(("pass","fail","unresolved"),0)
+    best = uncertain = None
+    best_mask = 0
+    for items in product(*groups.values()):
+        mask = (1<<len(boxes))-1
+        for _,_,bits in items:
+            mask &= bits
+        decision = "unresolved"
+        if data["confirmed"] and mask:
+            if not mask & ~passing:
+                decision = "pass"
+            elif not mask & ~failing:
+                decision = "fail"
+        counts[decision] += 1
+        cost = sum(item[1] for item in items)
+        candidate = dict(cost=cost,selected=[name for name,_,_ in items if name is not None],
+                         boxes=mask.bit_count() if hasattr(int,"bit_count") else bin(mask).count("1"))
+        if decision=="pass" and (best is None or cost<best["cost"]):
+            best = candidate
+            best_mask = mask
+        if decision=="unresolved" and (uncertain is None or cost<uncertain["cost"]):
+            uncertain = candidate
+    prediction = None
+    if best is not None:
+        narrowed = []
+        bits = iter(range(len(boxes)))
+        for m in data["models"]:
+            ranges = [r for r in m["ranges"] if (1<<next(bits)) & best_mask]
+            narrowed.append(dict(m,ranges=ranges))
+        subset = dict(data,models=narrowed)
+        prediction = read(table=dict(data=subset,sha256=_digest(subset)),rows=rows)
+    return dict(baseline=baseline,counts=counts,blind_pass=best,lowest_unresolved=uncertain,
+                prediction=prediction,
+                accepted=best if data["transfer"]=="feasible" else None)
+
+
 if __name__=="__main__":
-    json.dump(read(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
+    request = json.load(sys.stdin)
+    run = plan if "options" in request else read
+    json.dump(run(**request),sys.stdout,allow_nan=False)
