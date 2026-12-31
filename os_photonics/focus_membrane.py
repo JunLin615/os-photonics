@@ -72,3 +72,49 @@ def support(case,line_laws,*,pitch_nm,origin_nm,material_ids,line_indices):
         cases.append(dict(c,pitch_nm=pitch_nm,cells=cells+extra))
         profiles.append(laws[:split]+[laws[split+s["material"]] for s in sites])
     return cases,profiles,sites
+
+
+def backing(case,line_laws,*,layers,pitch_nm,origin_xy_nm,shape_xy):
+    """Replace a finite top portion of the planar stack, keeping original bench coordinates."""
+    nx,ny = shape_xy
+    x0,y0 = origin_xy_nm
+    if (not all(type(n)==int and n>0 for n in (nx,ny,layers))
+            or not 0<pitch_nm<float("inf") or not all(map(isfinite,(x0,y0)))
+            or layers>=len(case[0]["support_layers"])):
+        raise ValueError("require a finite backing footprint and remaining planar substrate")
+    sites = []
+    depth = 0.
+    for j,row in enumerate(case[0]["support_layers"][:layers]):
+        d = row["thickness_nm"]
+        count = round(d/pitch_nm)
+        if count<=0 or abs(count*pitch_nm-d)>1e-12*pitch_nm:
+            raise ValueError("backing thickness must be a positive multiple of pitch")
+        for k in range(count):
+            for y in range(ny):
+                for x in range(nx):
+                    center = [x0+x*pitch_nm,y0+y*pitch_nm,-depth-(k+.5)*pitch_nm]
+                    sites.append(dict(layer=j,ijk=[x,y,k],center_nm=center))
+        depth += d
+    cases,profiles = [],[]
+    for c,laws in zip(case,line_laws):
+        rows = c["support_layers"]
+        cells = c.get("cells",[])
+        if (len(laws)!=len(rows)+len(cells) or c.get("pitch_nm",pitch_nm)!=pitch_nm
+                or any("n_z" in r or "dn_z_dK" in law for r,law in zip(rows[:layers],laws))):
+            raise ValueError("use isotropic backing layers with matched pitch and one law each")
+        extra = [dict(n=rows[s["layer"]]["n"],center_nm=s["center_nm"]) for s in sites]
+        cases.append(dict(c,support_layers=rows[layers:],pitch_nm=pitch_nm,cells=cells+extra))
+        profiles.append(laws[layers:]+[laws[s["layer"]] for s in sites])
+    return cases,profiles,sites,depth
+
+
+def shift_origin(c,depth):
+    """Move the optical origin to the exposed substrate, preserving receiver reference planes."""
+    from .focus_columns import translated
+    cells = [dict(cell,center_nm=[x,y,z+depth]) for cell in c["cells"]
+             for x,y,z in [cell["center_nm"]]]
+    out = dict(c,cells=cells,near_nm=[[x,y,z+depth] for x,y,z in c["near_nm"]])
+    if "receivers" in c:
+        out["receivers"] = [translated(r,-depth) if r["side"]=="front" else r
+                            for r in c["receivers"]]
+    return out
