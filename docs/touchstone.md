@@ -304,3 +304,49 @@ despite instrument cross terms of 0.288.
 每份夹具文件分别给定复数逐项硬误差界。后续连接和激励用器件端名称及
 参考面。逐频考虑多次反射，级联仅用标称值。合成例 193 THz 从 1/7 恢复
 0.5，194 THz 无标定，195 THz 夹具无透射。后两点不导出，详查逐行诊断。
+
+## Propagate finite cross-section modes / 有限截面导模传播
+
+```sh
+python -I -m os_photonics --python-example vector_path | python -I -m os_photonics.vector_path
+python -I tests/vector_path.py
+```
+
+Use a vector link in a watt-normalized circuit in place of through.
+For the two synthetic converters in modes.json, replace both slab links
+and declare power_unit="W" on both components before solving.
+
+```python
+from os_photonics.utilities import guide
+
+for i, link in enumerate(request["links"]):
+    del link["slab"]
+    path = guide("vector_path")["example"]
+    del path["wavelengths_nm"]
+    link.update(source="synthetic PEC", vector=dict(path, order=i, reference_wavelength_nm=1550))
+```
+
+[vectorchannel](vectorchannel.md) solves a straight, nondispersive PEC
+box on the fixed grid at the reference and each exact wavelength.
+Choose zero-based order within count (1–4) at the reference.
+[porttrack](porttrack.md) aligns each entire retained basis to that
+reference using the declared relative field and absolute index bounds.
+Incomplete or ambiguous retained bases have null through. Compare
+diagnostics for cutoff versus solver failure. Check mesh and window
+index changes in mode. Bounds constrain label assignment only.
+Omitted modes, crossings between samples and lead compatibility remain
+the caller's responsibility.
+
+The matched reciprocal factor is exp[(iβ − α/2)L] with L=length_nm
+in metres and optional nonnegative empirical α=alpha_power_m_inv.
+There is no open-boundary radiation, junction coupling or propagation
+error bound. The installed 10 µm example gives 0.38803+0.92164i at
+1000 nm. The second retained mode is unavailable at 2500 nm.
+The test checks the discrete PEC sine dispersion on both branches
+and a standalone receiver. Two of three 1 W lines are covered.
+
+以瓦归一的器件可用 vector 连接段，固定无色散 PEC 盒在各真空波长解全矢量模。
+参考波长下从零指定阶次，保留 1–4 模，以给定场和折射率误差逐频对齐。
+保留基不完整或模序不确定时传播系数为空。检查求解诊断、网格和扩窗差异。
+示例 2500 nm 第二模缺失。两转换器联算三条各 1 W 谱线，覆盖两条。
+假定端口配对匹配，未计算开放边界辐射、接头混模或传播误差界。

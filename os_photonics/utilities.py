@@ -34,6 +34,11 @@ def _records():
             frequency_Hz=[193000000000000,193370000000000,194000000000000,195000000000000],
             phase_turns=[.49,.119,.19,-.11], radius_turns=[.002]*4,
             delay_s=[-5e-12,5e-12], budget=1000)),
+        "vector_path": ("solve", "touchstone", dict(
+            wavelengths_nm=[1000, 1050, 2500], reference_wavelength_nm=1000,
+            spacing_nm=250, index_grid=[[1.5]*4 for _ in range(3)], count=2, order=0,
+            length_nm=10000, relative_error=.01, n_eff_error=.001,
+            error_source="synthetic PEC mode bounds")),
         "slab_path": ("solve", "slab_path", dict(
             wavelengths_nm=[1000, 1550], thickness_nm=500, n_core=2, n_clad=1.45,
             polarization="TE", order=1, length_nm=10000, alpha_power_m_inv=100)),
@@ -338,7 +343,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("field_csv","screen_power","touchstone","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("field_csv","screen_power","touchstone","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
