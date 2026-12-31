@@ -57,7 +57,7 @@ def _overlaps(request, xyz, substrate):
 
 def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
           pulses, integrator="backward_euler", substrate=None,
-          feedback=False, sample_s=()):
+          feedback=False, sample_s=(), source_steps=()):
     """Rebuild the optical material at each isolated pulse's initial temperature."""
     try:
         import numpy as np
@@ -96,7 +96,7 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
                 or any(a>=b for a,b in zip(times,times[1:]))):
             raise ValueError("cooling_s must increase from zero after the optical record")
 
-    if type(feedback)!=bool or (not feedback and len(sample_s)):
+    if type(feedback)!=bool or (not feedback and (len(sample_s) or len(source_steps))):
         raise ValueError("extra thermal samples require within-pulse feedback")
     if feedback:
         if request.get("wavelengths_nm") is not None:
@@ -150,7 +150,7 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
         case = dict(request,cells=hot,drives=drives)
         if feedback:
             run["updates"] = []
-            optical = _solve(**case,refresh=refresh)
+            optical = _solve(**case,refresh=refresh,source_steps=source_steps)
             if optical["status"]=="temperature_out_of_range":
                 run["partial"] = optical
                 result["heat_J"] += optical["heat_J"]
@@ -365,7 +365,7 @@ def _checkpoint(request,resume,stop_step,output):
 
 def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False,
            vacuum_padding=None, absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None,
-           disk=False, checkpoint=None, observe=None, refresh=None):
+           disk=False, checkpoint=None, observe=None, refresh=None, source_steps=()):
     try:
         import numpy as np
     except ModuleNotFoundError as exc:
@@ -556,6 +556,11 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         ends = heat["end_steps"]
         if (not ends or ends[-1]!=steps or any(type(k)!=int or k<=j for j,k in zip([0]+ends,ends))):
             raise ValueError("use strictly increasing positive heat endpoints through steps")
+        material_steps = set(ends)
+        if (any(type(k)!=int or not 0<k<steps for k in source_steps)
+                or any(a>=b for a,b in zip(source_steps,source_steps[1:]))):
+            raise ValueError("source_steps must increase strictly inside the pulse")
+        ends = sorted(material_steps.union(source_steps))
         if "clock" in heat:
             clock = heat["clock"]
             if not isinstance(clock,dict) or set(clock)!={"times_s","pulse_starts_s"}:
@@ -818,7 +823,7 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                 if updated is None:
                     return dict(status="temperature_out_of_range",completed_steps=step+1,
                                 heat_J=float(previous@heat["fractions"]),changes=changes)
-                if step+1<steps:
+                if step+1<steps and step+1 in material_steps:
                     energy = switch(updated)
                     changes.append(dict(step=step+1,modulation_J=energy,cells=updated))
         work -= sum(row["J_A_m2"][step]*value for value,row in zip(sampled,drives))*dt*dx**3
@@ -891,6 +896,11 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         result.update(E_V_m=[x.tolist() for x in e],H_A_m=[x.tolist() for x in h])
     if heat is not None:
         count = 1
+        material_steps = set(ends)
+        if (any(type(k)!=int or not 0<k<steps for k in source_steps)
+                or any(a>=b for a,b in zip(source_steps,source_steps[1:]))):
+            raise ValueError("source_steps must increase strictly inside the pulse")
+        ends = sorted(material_steps.union(source_steps))
         if "clock" in heat:
             # Keep optical bins relative to the pulse. Adding a femtosecond
             # to a large absolute time could erase entire bins.
@@ -913,6 +923,11 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         log = dict(source=source,frame="bench",times_s=times,law="hold",generation_W_m3=generation)
         result["heat"] = dict(grid=thermal,generation_history=dict(optical=log),
                               heat_J=count*float(previous@heat["fractions"]),fractions=heat["fractions"])
+        material_steps = set(ends)
+        if (any(type(k)!=int or not 0<k<steps for k in source_steps)
+                or any(a>=b for a,b in zip(source_steps,source_steps[1:]))):
+            raise ValueError("source_steps must increase strictly inside the pulse")
+        ends = sorted(material_steps.union(source_steps))
         if "clock" in heat:
             result["heat"].update(pulse_starts_s=starts,single_pulse_J=result["heat"]["heat_J"]/count)
     if wavelengths_nm is not None:
