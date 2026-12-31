@@ -216,6 +216,10 @@ function focus(input,jones,k,m) {
       radial_change_W:change(r),azimuth_change_W:change(a),
       empty_balance_W:power_W*(1-R-T),interference_error_W:power_W*(lower+upper+area*work_nm2),
       balance_error_W:power_W-reflected_W-transmitted_W-absorbed_W};
+    if(powers.guided_nm2!==undefined) {
+      output.guided_W=power_W*area*powers.guided_nm2;
+      output.balance_error_W-=output.guided_W;
+    }
     if(!Object.values(output).every(Number.isFinite)) throw Error("nonfinite glass flux");
     return output;
   }
