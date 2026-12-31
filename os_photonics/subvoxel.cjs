@@ -319,6 +319,8 @@ function jonesVector(p) {
 // leaving the source-side projection (w e_r + q e_z) unchanged.
 function glassProbe(point,moments,pupil,k,m,N) {
   const rows={ordinary:array(3,zero),supercritical:array(3,zero),evanescent:array(3,zero)};
+  const inside=-point[2]<pupil.stack?.depth;
+  if(inside) rows.scattered_h=array(3,zero);
   let nearest_nm=Infinity,change=0;
   for(const {center_nm:[x,y,z],moment_nm3:p} of moments) {
     const X=k*(point[0]-x),Y=k*(point[1]-y),r=Math.hypot(X,Y),H=k*z;
@@ -330,6 +332,7 @@ function glassProbe(point,moments,pupil,k,m,N) {
     const radial=add(scale(p[0],A),scale(p[1],B)),tangent=sub(scale(p[1],A),scale(p[0],B));
     function evaluate(n) {
       const fields={ordinary:array(3,zero),supercritical:array(3,zero),evanescent:array(3,zero)};
+      if(inside) fields.scattered_h=array(3,zero);
       function visit(w,v,q,W,kind,rs,rp,mode) {
         const row=fields[kind==="tail"?"evanescent":kind];
         const [a,b,c]=angular(q*r);
@@ -347,6 +350,17 @@ function glassProbe(point,moments,pupil,k,m,N) {
         row[0]=add(row[0],sub(scale(L,A),scale(T,B)));
         row[1]=add(row[1],add(scale(L,B),scale(T,A)));
         row[2]=add(row[2],Z);
+        if(local) {
+          // For downward waves Zhost H = (current e_r + q s e_z) S - h e_t P.
+          const R=mul(f,local.current),T=mul(f,local.h),Tw=mul(T,w);
+          const l=mul(tangent,add(scale(R,b),scale(Tw,a-b)));
+          const t=sub(scale(mul(radial,add(scale(R,a-b),scale(Tw,b))),-1),
+            mul(p[2],mul(T,[0,q*c])));
+          const h=fields.scattered_h;
+          h[0]=add(h[0],sub(scale(l,A),scale(t,B)));
+          h[1]=add(h[1],add(scale(l,B),scale(t,A)));
+          h[2]=add(h[2],mul(tangent,mul(s,[0,q*c])));
+        }
       }
       const panels=n*(2+Math.ceil(r/H));
       contour(m,n,visit,U?{end:Math.acosh(1+40/(U*H)),panels}:null);
@@ -370,6 +384,7 @@ function glassProbe(point,moments,pupil,k,m,N) {
   const background=pupil.glass(point);
   const transmitted=rows.ordinary.map((z,i)=>add(z,add(rows.supercritical[i],rows.evanescent[i])));
   const total=background.empty.map((z,i)=>add(z,transmitted[i]));
+  if(inside) rows.total_h=background.empty_h.map((z,i)=>add(z,rows.scattered_h[i]));
   return {point_nm:point,nearest_nm,...background,...rows,transmitted,total,green_change:change};
 }
 

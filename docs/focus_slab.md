@@ -23,3 +23,26 @@ stored probes refer to the original test polarizations.
 `guided_W` 属于散射，与两侧辐射和吸收分列。只支持对称透明各向同性单板，
 无侧边反射。限制为 k d sqrt((n/host)²−1) ≤ 64，近截止可能未决。
 须检查积分、偶极网格和板厚变化，能量平衡不保证场精度。
+
+## Layer probes / 层内探针
+
+Use `support.near_nm` with negative z' inside the layers. In
+`finite.near` or `cubepolar.focus_near`, total_h, empty_h and scattered_h
+are peak magnetic phasors scaled by host impedance and divided by the
+reference electric amplitude. The latter is sqrt(2 Zhost reference_W_m2).
+The offline reader also gives the time-averaged Poynting vector in W/m².
+Older electric-only archives omit these quantities.
+
+`cubepolar.focus_layer_heat` takes an existing packet, wavelength in nm,
+normalized Jones state, passive imaginary relative permittivity pairs
+[transverse, axial] per layer, [dx,dy,dz] in nm per interior probe and a
+source string. It returns powers at box centers in the local subvoxel frame.
+Only disjoint boxes within layers are integrated. Refine the probe grid
+and check weak loss before use. No self-consistent depletion is included.
+See `python -I tests/focus_magnetic.py` for a synthetic SI check.
+
+层内磁场采用与电场一致的峰值相量，归一化前乘宿主阻抗。
+离线读取另给平均坡印廷矢量。热源输入各层相对介电常数虚部
+[横向,轴向]，按内部探针顺序给出不相交的盒宽，单位 nm。
+透明场一阶微扰，中点积分，仅限局部弱吸收，不回扣原透明能量账，
+不可外推为整板吸收。与热学模型联用须将前表面局部坐标配准到台架。

@@ -81,8 +81,8 @@ module.exports=function stack(input,k,m) {
         return [mul(gain,up?add(D,mul(B,w)):add(A,mul(B,y))),
                 mul(gain,up?add(C,mul(A,w)):add(C,mul(D,y)))];
       }
-      const [s]=sample(false,is),[h,t]=sample(true,ip);
-      return {s,t,normal:scale(h,(up?-1:1)/(nz*nz))};
+      const [s,current]=sample(false,is),[h,t]=sample(true,ip);
+      return {s,t,h,current,normal:scale(h,(up?-1:1)/(nz*nz))};
     }
     return {rs,rp,bs,bp,ds,dp,ts,tp,inside};
   }
