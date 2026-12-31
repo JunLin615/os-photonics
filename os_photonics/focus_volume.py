@@ -42,7 +42,7 @@ def _registration(np, case, grid):
 
 
 def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tolerance_W,
-           max_steps=20,relaxation=1,mechanics=None,interval=None):
+           max_steps=20,relaxation=1,mechanics=None,interval=None,local_columns=False):
     """Map layer midpoint density and integrated cube losses to Physics, x fastest."""
     try:
         import numpy as np
@@ -67,6 +67,9 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
         if len(laws)!=len(weights) or any(set(law)-{"heat_fraction","dn_dK","dn_z_dK"}
                 or not 0<=law.get("heat_fraction",1)<=1 for law in laws):
             raise ValueError("supply optical slopes and heat fractions per layer then cube")
+    if local_columns:
+        from . import focus_columns
+        columns = focus_columns.mesh(parts,grid)
     state = np.full(weights.shape[1],reference_K,float)
     scale = np.ones(len(case))
     options = {}
@@ -78,13 +81,21 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
     for step in range(max_steps):
         rise = weights@(state-reference_K)
         projection = None
-        if mechanics is not None:
+        if local_columns:
+            shift,projection = focus_columns.bend(np,columns,grid,state,reference_K,mechanics)
+        elif mechanics is not None:
             from .focus_solid import cubes
             if not case[0].get("cells"):
                 raise ValueError("mechanics needs front cubes")
             projection = cubes(case[0],grid,state,reference_K,source=source,**mechanics)
         hot,results,lines,differences = [],[],[],[]
         for c,laws,gain in zip(case,line_laws,scale):
+            if local_columns:
+                current,result,heat = focus_columns.line(np,c,laws,state,reference_K,columns,shift,grid)
+                hot.append(current)
+                results.append(result)
+                lines.append((heat*gain).tolist())
+                continue
             current = deform(c,laws,rise.tolist())
             if projection:
                 for cell,site in zip(current["cells"],projection["displacement_field"]["sites"]):
@@ -113,9 +124,13 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
                           [float(g*r["total_W"]) for r in o.get("receivers",[])] for o,g in zip(results,scale)])
         history.append(record)
         out = dict(source=source,history=history,case=hot,optical=results)
+        if local_columns:
+            del record["layer_minus_window_W"]
+            record["interface_dz_nm"] = shift.tolist()
         if projection:
             out["mechanics"] = projection
-            record["centers_nm"] = [c["center_nm"] for c in hot[0]["cells"]]
+            if not local_columns:
+                record["centers_nm"] = [c["center_nm"] for c in hot[0]["cells"]]
         if any(o["status"]!="computed" for o in results):
             return dict(out,status="quadrature_unresolved")
         generation = total/prod(grid["spacing_m"])

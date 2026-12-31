@@ -406,3 +406,32 @@ Physics state, receiver_J uses endpoint quadrature. Check time refinement.
 吸收。关光仍核对单位激励，接收能量和发热为零。仅传递已接受的三维温度，
 不含机械惯性。安装后运行 tests/focus_volume_time.py 核对独立逐格热容
 方程和单格解析冷却，tests/focus_volume_solid.py 核对关光后的位移回落。
+
+### Local film columns / 局部膜面与折射率
+
+Run `python -BI tests/focus_columns.py` with NumPy and OS Physics
+cd0d09e. In grid feedback set `local_columns=true`, omit cells, pitch_nm,
+near_nm, na_edges and receivers. Each xy midpoint (x fastest) gets its own
+planar solve split at every thermal z boundary and film interface. Both
+indices follow the local cell temperature. material_rise_K remains a
+diagnostic average. Optional linear tetrahedra must cover all sampled
+interfaces. At fixed xy, barycentric vertical displacements interface_dz_nm
+(front to rear, including internal cuts) change slice thicknesses. The
+rear pupil stays fixed in bench coordinates by adjusting mode offsets.
+Each returned case[line][column] replays with focus_loss.solve in local
+coordinates with zero at its moving front. The first probe samples the
+front, subsequent probes sample slice midpoints.
+
+Use window_absorbed_W per original layer. Each local density heats the
+reference cell using the current thickness and fixed projected area.
+Never sum whole-plane powers from separate columns. Check spatial
+refinement independently of angular status. Assume small slopes and
+slow lateral variation, no lateral diffraction between columns, no
+horizontal motion or optic-axis rotation. The thermal mesh stays fixed.
+
+三维稳态或分段请求增加 local_columns=true，省略体元、自定探针和远场端口。
+按热网格和膜界面共同切片，逐格温度更新横向与轴向折射率。四面体竖向位移
+改变局部厚度，入瞳相位原点固定。每列的零点在移动前表面，保留整列复算输入。
+按当前厚度与投影面积分热到参考格，整平面功率不可跨列相加。仅限小斜率缓变，
+不含横向衍射、横移和光轴转动，空间加密需另检。合成三列前表面位移
+43.98、41.72、39.64 pm，窗内发热 12.125 µW，关光后位移回落。
