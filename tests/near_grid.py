@@ -61,3 +61,60 @@ for side in ("T","R"):
                 for o in data["nodes"][0]["orders"] if o["side"]==side for r in o["jones"])
     expected = power*cos(radians(18))/(2*376.730313)*500*435*1e-18
     assert isclose(got["pixels"][0]["signed_W"],expected,rel_tol=1e-12)
+
+# Single dipole in the prescribed near field, both choices of outward axis.
+import numpy as np
+pitch = 32
+site = dict(center_nm=[57,43,60],n=[1.6,.08])
+cluster = dict(wavelength_nm=607,beams=[beam],cells=[site],pitch_nm=pitch,
+               points_nm=[[57,43,0],[57,43,120]],tolerance_V_m=1,
+               tolerance_A_m=.01,tolerance_W=1e-16)
+for side in ("R","T"):
+    out = near.scatter(table,side=side,**cluster)
+    print(side,out["cell_absorbed_W"],out["radiated_host_W"],out["balance_error_W"])
+    assert out["status"]=="within_tolerance"
+    incident = near.read_grid(table,**dict(query,side=side,points_nm=[site["center_nm"]]))
+    field = np.array([complex(*z) for z in incident["samples"][0]["E_V_m"]])
+    n = table["knots"][0]["input"].get("incident_n" if side=="R" else "substrate_n",1)
+    k = 2*np.pi/(607e-9)
+    eps = complex(*site["n"])**2
+    alpha = 3*n*n*(pitch*1e-9)**3*(eps-n*n)/(eps+2*n*n)
+    alpha /= 1-1j*k**3*n*alpha/(6*np.pi)
+    expected = k*alpha.imag*np.linalg.norm(field)**2/(2*376.730313)
+    assert isclose(out["extracted_W"],expected,rel_tol=1e-13)
+    assert abs(out["balance_error_W"])<1e-30
+    # At opposite points E is even, H is odd. Check the +z direction explicitly.
+    a,b = out["samples"]
+    vec = lambda row,key: np.array([complex(*z) for z in row[key]])
+    assert np.array_equal(vec(a,"scattered_E_V_m"),vec(b,"scattered_E_V_m"))
+    assert np.array_equal(vec(a,"scattered_H_A_m"),-vec(b,"scattered_H_A_m"))
+    t = k*n*60e-9
+    expected = (k**3*n**2*alpha*np.exp(1j*t)*(1+1j/t)/(4*np.pi*t*376.730313)
+                *np.cross([0,0,1],field))
+    assert np.max(abs(vec(a if side=="R" else b,"scattered_H_A_m")-expected))<1e-15
+    sites = [site,dict(site,center_nm=[100,20,75])]
+    def pair(beams):
+        return near.scatter(table,side=side,**dict(cluster,beams=beams,cells=sites))
+    one,two,dark = pair([beam]),pair([beam,beam]),pair([beam,off])
+    assert abs(one["balance_error_W"])<1e-30
+    assert one["cell_absorbed_W"][0]!=out["cell_absorbed_W"][0]
+    assert two["cell_absorbed_W"]==[4*x for x in one["cell_absorbed_W"]]
+    assert dark["cell_absorbed_W"]==[0,0]
+    assert near.scatter(strict,side=side,**cluster)["cell_absorbed_W"] is None
+    assert near.scatter(table,side=side,**dict(cluster,tolerance_W=0))["status"]=="unresolved"
+    json.dumps(out,allow_nan=False)
+
+# Closed-surface integration of the scattered field around the interacting pair.
+u,w = np.polynomial.legendre.leggauss(10)
+center = np.array([80,33,667])
+radius = 500
+sites = [dict(site,center_nm=[57,43,660]),dict(site,center_nm=[100,20,675])]
+points = [(center+radius*np.array([np.sqrt(1-z*z)*np.cos(phi),np.sqrt(1-z*z)*np.sin(phi),z])).tolist()
+          for z in u for phi in np.arange(20)*np.pi/10]
+packet = near.scatter(table,side="T",**dict(cluster,points_nm=points,cells=sites))
+power = 0
+for weight,row,point in zip(np.repeat(w,20),packet["samples"],points):
+    flux = .5*np.cross(vec(row,"scattered_E_V_m"),vec(row,"scattered_H_A_m").conj()).real
+    power += weight*flux@((point-center)/radius)*np.pi/10*(radius*1e-9)**2
+print(power/packet["radiated_host_W"]-1)
+assert isclose(power,packet["radiated_host_W"],rel_tol=1e-10)
