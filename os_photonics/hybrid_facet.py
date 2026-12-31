@@ -312,8 +312,6 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
                     or any(type(x) is not int or x<0 for x in pad)):
                 raise ValueError("supply shape and nonnegative [x,y] padding in cells")
         if "shape" in layer or "nodes" in layer:
-            if isinstance(layer["guide"],dict) and layer["guide"].get("angle_rad"):
-                raise ValueError("rotated layer needs a rotated heat grid, omit shape")
             shape = layer.get("shape")
             if (not isinstance(shape,list) or len(shape) != 3
                     or any(type(m) is not int or m < 1 for m in shape)
