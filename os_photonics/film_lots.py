@@ -129,6 +129,38 @@ def _comb_anchor(model, row, references):
     return float(pair.real.sum()+dark)
 
 
+def _contacts(result, model, row, references):
+    """Filter each physical contact before applying signed electrical weights."""
+    from .comb_meter import detect
+    bank = model["comb"]["contacts"]
+    detector = row["detector"]
+    if (set(detector) != {"contacts", "plane"} or "reference" in row or "footprint" in row
+            or not bank or bank.keys() != detector["contacts"].keys()):
+        raise ValueError("register every contact at one plane")
+    bench = result["comb"]
+    waves = [ch["wavelength_nm"] for ch in bench["comb"]]
+    contacts = {}
+    for key, arm in bank.items():
+        cal = arm["comb"]
+        factors, dark = _comb_response(arm, row, references, detector["plane"], waves)
+        tau, initial = _electronics(cal)
+        response = dict(wavelengths_nm=waves, A_W=(abs(factors)**2).tolist(),
+                        phase_rad=np.angle(factors).tolist(), plane=cal["plane"], source=cal["source"])
+        pick = detector["contacts"][key]
+        contacts[key] = dict(response=response, dark_A=dark, tau_s=tau, initial_A=initial,
+                             weight=pick["weight"], analyzers=pick["analyzers"])
+    from .space_guide import _complex
+    from .space_comb import _groups
+    for j, (_, _, _, m) in enumerate(_groups(bench)):
+        matrix = [_complex(c["analyzers"][j], (m,)) for c in contacts.values()]
+        if np.linalg.norm(matrix, ord=2) > 1+1e-12:
+            raise ValueError("contact projections duplicate optical power")
+    a, b = _interval(row["gate_s"])
+    measured = detect(bench=bench, history=result["history"], gates_s=[[a,b]], contacts=contacts)
+    q, = measured["charge_C"]
+    return dict(current_A=q/(b-a), charge_C=q, contacts=measured["contacts"])
+
+
 def _comb_gate(result, model, row, references):
     """One calibrated, phase-locked optical path to a square-law detector."""
     from . import space_comb
@@ -179,7 +211,8 @@ def _gate(result, model, row, references=None, details=None):
     if result["status"] != "converged":
         raise ValueError("unresolved thermal trajectory")
     if "comb" in result:
-        gate = _comb_gate(result, model, row, references or {})
+        method = _contacts if "contacts" in model.get("comb", {}) else _comb_gate
+        gate = method(result, model, row, references or {})
         if details is not None:
             details.setdefault(row["id"], []).append(gate)
         return gate["current_A"]
@@ -519,6 +552,8 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
     cells = []
     parameters = []
     predictions = {r["id"]: [] for r in records if r["split"] in ("blind", "system")}
+    joint = {role: dict(ids=[r["id"] for r in records if r["split"] == role], cells=[])
+             for role in ("system", "blind")}
     for indices in product(*(range(g["count"]) for g in grids.values())):
         constraints = [sign*axis-one for axis in axes for sign in (-1, 1)]
         currents = {}
@@ -545,6 +580,22 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
                     signal = currents[key]-offset
                     trial["ranges"][key].append([_optimize(region, signal-pad, g)[0],
                                                  _optimize(region, signal+pad, g)[1]])
+        # Check simultaneous interval intersection without conditioning the
+        # posterior, planning or one role on the other. Each pad is independent.
+        for check in joint.values():
+            if not check["ids"]:
+                continue
+            region = constraints.copy()
+            for r in records:
+                key = r["id"]
+                if key in check["ids"]:
+                    g, offset = drifts[key]
+                    signal = currents[key]-offset
+                    lo, hi = r["interval_A"]
+                    pad = r["error_A"]*one
+                    region.extend([lo*g-signal-pad, signal-pad-hi*g])
+            if _optimize(region, one, one) is not None:
+                check["cells"].append(len(cells))
         parameters.append([_optimize(constraints, f, one) for f in forms.values()])
         cells.append(dict(segments=dict(zip(lots, indices)), inequalities=np.array(constraints).tolist()))
         for row in records:
@@ -583,6 +634,12 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
                      "outside" if all(y < a or x > b for x, y in ranges) else "overlap")
             bands[key] = dict(split=row["split"], interval_A=[lo, hi], charge_C=[lo*duration, hi*duration],
                               by_cell_A=ranges, check=check)
+    report["joint"] = {}
+    for role, check in joint.items():
+        if check["ids"]:
+            inside = all(bands[k]["check"] == "inside" for k in check["ids"])
+            check["check"] = "inside" if inside else "overlap" if check["cells"] else "outside"
+            report["joint"][role] = check
     return dict(report, status="midpoint_mismatch" if report["midpoint_failures"] else "conditional",
                 bands=bands)
 

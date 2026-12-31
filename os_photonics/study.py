@@ -102,6 +102,7 @@ def replay(saved, *, atol, rtol, tolerances=None):
 
     if overrides:
         report["tolerances"] = tolerances
+        report["observables"] = []
 
     def compare(a, b, path):
         if type(a) in (float, int) and type(b) in (float, int):
@@ -109,7 +110,12 @@ def replay(saved, *, atol, rtol, tolerances=None):
             if not math.isfinite(a) or not math.isfinite(b):
                 raise ValueError("nonfinite study value")
             absolute, relative = overrides.get(tuple(path), (atol, rtol))
-            if math.isclose(a, b, abs_tol=absolute, rel_tol=relative):
+            passed = math.isclose(a, b, abs_tol=absolute, rel_tol=relative)
+            if tuple(path) in overrides:
+                delta = b-a
+                report["observables"].append(dict(path=path, previous=a, current=b, matches=passed,
+                    delta=delta if math.isfinite(delta) else None))
+            if passed:
                 return
             detail = dict(previous=a, current=b, atol=absolute, rtol=relative)
         elif isinstance(a, dict) and isinstance(b, dict):

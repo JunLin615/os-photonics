@@ -802,3 +802,51 @@ specified interpolation errors. Midpoint agreement cannot certify them.
 频对分账见 comb_nodes[].unfiltered。0.4–1、0.8–1 ps 两窗条件预测分别约
 0.58354–0.58768 和 0.22813–0.22977 fC。独立卷积核对筛选前网格顶点，
 顶点可以在筛选后区间外。仍依赖给定误差，中点检查不能证明全域。
+
+### Common-clock contacts / 共钟多触点联合工艺域
+
+    python -BI -m os_photonics.workflow --example contacts | python -BI -m os_photonics.workflow
+
+Requires OS Optics, NumPy and SciPy. The synthetic example uses two independent
+RC channels on complementary polarization outputs of the same 600/603 nm
+plate. Register a model with comb.contacts keyed by contact ID. Each value
+has dark_A and a single-channel comb including electronics and optional
+shared complex transfers. In the record give detector.plane and matching
+detector.contacts with analyzers (one complex vector per line) and signed
+electrical weight. Project by the conjugate transpose before detection.
+The stacked optical projections must be contractive at every line.
+All contacts share the optical time origin, gate_s, slow clock_s and the
+downstream affine meter. Each gate integrates from the same initial state
+at zero, including preceding illumination. Use separate records to inspect
+different signed sums. Per-contact node charges precede downstream drift.
+Use separate single-channel models for projected optical anchors.
+
+film_lots.solve and the campaign report give joint.system and joint.blind
+separately, with zero-based indices of surviving cells intersecting **all**
+specified intervals for that role at one parameter point. Independent
+error_A pads apply per row. The blind constraints never update predictions
+or choices. Inside requires containment of every marginal, outside means
+no simultaneous solution, overlap means at least one compatible point.
+These are floating LP checks on a piecewise affine model. A midpoint
+failure still invalidates the assumed approximation.
+
+两个互补检偏输出分别叠加多谱复场、平方检波和滤波，按有符号电权重求和，
+再套共用电表漂移。各窗从同一零时刻积分，不能把前一窗末态当下一窗初态。
+每个触点可共用复标定轴，误差余量按记录独立。联合判定保留工艺、复标定和
+电表的关联，单项均有重叠也可能联合无解。设计与盲测分开，盲测不参加补测选择。
+中点通过仍不能证明全域精度。例中双窗差分约 0.06223–0.06640 和
+0.02103–0.02261 fC，均为合成条件区间。
+
+See tests/film_contacts.py for archive.write with utility workflow, complete
+replay and tolerances on individual observables. Each compared numeric rule
+now reports current minus previous in original units even on a match.
+A missing path on rerun is a structural mismatch. Project packages naming
+os-optics, os-optics-lc or os-physics trigger peer_sources fingerprints
+of installed package Python and selected data files listed by the wheel
+(.py, .json, .toml, .js, .txt, .csv). Null means unavailable. Keep builds
+and revision IDs separately. A changed fingerprint does not identify the
+cause of a numerical change.
+
+工程清单在指定依赖包时记录安装源码和部分数据摘要，缺失记空。旧清单沿用旧检查。
+按路径指定容差可分列跨引擎中间量和最终读数的有符号变化，仍核对其余结果。
+同机复算不能替代异机验证或实测。示例测试中重复的 a 仅为提交号占位。
