@@ -52,3 +52,14 @@ def event_example():
     job["events"] = [dict(stop_tick=8), dict(stop_tick=24, states=[None, sag]),
                      dict(stop_tick=320)]
     return job
+
+
+def local_example():
+    """Two asynchronous axial impulses into one registered, heated moving face."""
+    job = event_example()
+    job["faces"] = job["faces"][:1]
+    for line in job["lines"]:
+        line["launch_ticks"] = [.125, 1.375]
+    job.update(local=True, moving=True, fields=True,
+               events=[dict(stop_tick=t, velocity_m_s=[.01]) for t in (5.48, 8., 320)])
+    return job

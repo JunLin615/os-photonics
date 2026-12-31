@@ -343,3 +343,66 @@ thermal_network 时 nodes 每项含面号 face、network、state 及光格 layer
 得交给膜面的机械功。仅限低速、浅坡和近轴，孔径固定，不计裁切、跳变与热应变功，
 不解变频、角度动量修正、局部曲面飞行与机械动力学。需细化时间步、空间格和
 事件切分检查误差。合成对照见 tests/space_moving.py。
+
+## Fractional local interceptions / 逐格分数时钟
+
+```sh
+python -BI -m os_photonics.space_spectrum --local-example |
+  python -BI -m os_photonics.space_spectrum
+```
+
+Use `space_spectrum.solve(moving=True, local=True, ...)` for independent
+axial columns through shallow moving stacks. Use the preceding moving
+angular spectrum option when transverse diffraction matters. Each entry
+of `drive_sqrt_J` now represents a short impulse of the given energy.
+Optional per-line `launch_ticks` are strictly increasing times in [0,steps)
+in units of dt_s, one per impulse, default 0,1,... . Event stop_tick may
+also be fractional. Keep the final stop equal to steps. State cuts and
+gates are left closed, right open. Each gate includes the full energy of
+each impulse in it. Compare pulse separation with the actual pulse width.
+
+For each y,x cell use the full nominal tilt plus mapped sag and rigid travel.
+Solve z_launch ± c(t−t_launch) = z_cell(t) on each velocity segment.
+Accumulate the vacuum carrier phase over that flight once. Do not add
+another height phase. At entry convert xy to local s,p and apply the
+incoming work factors above. Queue each polarization for its fixed half
+delay. Apply S and Q from the state at the scatter time. After the other
+half delay use the exit state for the basis, work and launch height.
+At a cut, carry live gap packets forward from their actual origins.
+A jump sweeping across them sets unresolved_state_crossing. Escape is
+counted upon leaving the first film. Storage includes packets pending at
+the final cut. Integer sensor_tick_J bins only summarize detections.
+
+Inspect forward and reverse intercepts for cell_yx, launch_tick, tick,
+flight_ticks and endpoint heights in nm. With fields=true read sparse
+arrivals (tick, cell_yx, xy_sqrt_J) and deposits (tick, face, cell_yx,
+layer_J) in place of dense tick fields. Only exactly coincident computed
+times in the same cell and line combine coherently. Duplicate entries
+in the same channel flag unresolved_order_collision. Floating rounding
+can separate nominal coincidences or move hits across a cut. No finite
+envelope interference, lateral walkoff, diffraction, Doppler shift or
+work of thermal strain. Use small slopes and velocities. Path counts
+can grow rapidly with reflections and unequal polarization delays.
+
+在原接口同时启用 moving 和 local，每光格独立沿轴向传递短脉冲。各谱线
+可给与输入脉冲一一对应的严格递增 launch_ticks，单位为 dt_s，范围从零
+到 steps 前，默认从零逐步发射。stop_tick 也可为小数，末段仍到 steps。
+门及状态区间均左闭右开，按脉冲时刻计整份能量。用局部倾斜、格均矢高与
+刚体位移解逐段连续交点，真空相位按实际行程只算一次。入膜按当时基和
+速度换算，半延迟后用当时状态散射和计热，再半延迟后按出射时的基、速度
+和高度重新发射。跨段保留原发射点，突跳扫过在途脉冲时标未决。首膜左侧
+出射即算逸出，末段边界上尚未处理的能量仍属在途。
+
+正反截获记录格号、分数步发射与截获时刻、飞行步数和端点高度。fields=true
+返回稀疏到达复场 arrivals 和逐层吸热 deposits，sensor_tick_J 仅作整步汇总。
+同格同谱线严格同时才相干，同通道冲突标未决。浮点舍入可能拆开重合时刻或改变
+边界归属。限浅坡低速，忽略包络重叠、横向偏折、衍射、变频及热应变功。多次
+反射和偏振延时差可使路径数快速增长。合成斜面、曲面、热脉冲及腔回返独立
+对照见 tests/space_local.py。
+
+When distinct times at the same cell, face and stage are within eight
+floating-point spacings of the later time, unresolved_coincidence
+suppresses readout and retains the separate diagnostics. This catches
+one split cavity return in #1990. It cannot bound cumulative roundoff.
+同面同格同阶段的两次到达若只差末时刻八个浮点间距以内，保留分开的
+诊断但不出读数。此检查不能保证捕获长路径累计舍入。

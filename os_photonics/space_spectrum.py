@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from .space_inputs import example, registered_example, event_example
+from .space_local import LocalClock
+from .space_inputs import example, registered_example, event_example, local_example
 from .space_coated import _Flight, _power
 from .space_guide import _complex, _pairs, _real
 from .space_paths import C, _grid
@@ -317,7 +318,7 @@ def _storage(forward, reverse, screens):
                 film_filter_J=sum(f.filter_energy() for f in filters))
 
 
-def _schedule(events, steps, faces):
+def _schedule(events, steps, faces, local=False):
     if events is None:
         if any("network" in f for f in faces):
             raise ValueError("supply events for thermal feedback")
@@ -326,7 +327,8 @@ def _schedule(events, steps, faces):
     for event in events:
         stop = event["stop_tick"]
         states = event.get("states", [None]*len(faces))
-        if (set(event)-{"states", "stop_tick", "velocity_m_s"} or type(stop) is not int
+        if (set(event)-{"states", "stop_tick", "velocity_m_s"}
+                or type(stop) not in ((int, float) if local else (int,))
                 or not start < stop <= steps or len(states) != len(faces)):
             raise ValueError("need increasing event stops and one state per face")
         for face, state in zip(faces, states):
@@ -366,7 +368,8 @@ def _pixels(xy, pitch, pixel):
 
 
 def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit_J,
-          flight_limit_J, fields=False, heat_windows_s=None, events=None, cross_links=(), moving=False):
+          flight_limit_J, fields=False, heat_windows_s=None, events=None, cross_links=(),
+          moving=False, local=False):
     """Propagate mutually incoherent pulses to a stationary matched detector."""
     z, pitch, dt, crop, limit = _real(
         [sensor_z_nm, pitch_nm, dt_s, crop_limit_J, flight_limit_J], (5,))
@@ -397,7 +400,9 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
     gates = windows(pixel.get("windows_s"), np.shape(pixel["analyzer_xy"])[:2])
     heat_windows = windows(heat_windows_s, ())
     frames = 0.
-    schedule = list(_schedule(events, steps, faces))
+    if type(local) is not bool or (local and not moving):
+        raise ValueError("local impulses require moving")
+    schedule = list(_schedule(events, steps, faces, local))
     if type(moving) is not bool or (moving or cross_links) and events is None:
         raise ValueError("moving or cross_links requires events")
     position = np.array([float(_real(f["z_nm"], ())) for f in faces])
@@ -421,8 +426,13 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
         wave, gain = _real([line["wavelength_nm"], line["responsivity_A_W"]], (2,))
         ticks = len(line["drive_sqrt_J"])
         drive = _complex(line["drive_sqrt_J"], (ticks, ny, nx, 2))
-        if wave in seen or wave <= 0 or gain < 0 or not 1 <= ticks <= steps:
+        if wave in seen or wave <= 0 or gain < 0 or (ticks < 1 or (not local and ticks > steps)):
             raise ValueError("need distinct positive lines, nonnegative gain and resolved drive")
+        if not local and "launch_ticks" in line:
+            raise ValueError("launch_ticks requires local impulses")
+        launch = _real(line.get("launch_ticks", np.arange(ticks)), (ticks,))
+        if launch[0] < 0 or launch[-1] >= steps or np.any(np.diff(launch) <= 0):
+            raise ValueError("need increasing launch ticks inside the clock")
         seen.add(wave)
         source = _power(drive)
         total += source
@@ -433,7 +443,7 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
             result.update(missing_faces=missing)
             flags.add("missing_frequency")
         if not missing:
-            active.append(SimpleNamespace(wave=wave, gain=gain, drive=drive,
+            active.append(SimpleNamespace(wave=wave, gain=gain, drive=drive, launch=launch,
                                           result=result, history=[], escape=0., clipped=0.,
                                           rejected=0., work=0., collisions=0., rho=np.zeros((ny, nx, 2, 2), complex)))
     zero = np.zeros((ny, nx, 2), complex)
@@ -470,87 +480,103 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
             if heat_windows is not None:
                 for screen in screens:
                     screen.gated = np.zeros((len(heat_windows), *screen.heat.shape))
-            forward, reverse = [], []
-            last, sag = 0., 0.
-            for face, screen in zip([*faces, dict(z_nm=z)], [*screens, None]):
-                here = float(_real(face["z_nm"], ()))
-                height = screen.sag if screen else 0.
-                if not moving and np.min(here+height-last-sag) <= 0:
-                    raise ValueError("intersecting film reference screens")
-                if moving and not start:
-                    forward.append(_Intercept(1, freq2, wave, dt))
-                    reverse.append(_Intercept(-1, freq2, wave, dt))
-                elif not start:
-                    args = (here-last)*1e-6, "vacuum", SimpleNamespace(n=1., n_group=1.), freq2, wave, dt
-                    forward.append(_Flight(*args))
-                    reverse.append(_Flight(*args))
-                last, sag = here, height
-            if moving:
-                centers = np.r_[0., position+[s.piston for s in screens], z]
-            if start:
-                forward, reverse = run.forward, run.reverse
-            run.forward, run.reverse = forward, reverse
-            escape = clipped = rejected = 0.
             history, rho = run.history, run.rho
-            if fields and not start:
-                result.update(arrival_sqrt_J=[], layer_tick_J=[])
-            for k in range(start, stop):
-                if fields:
-                    result["layer_tick_J"].append([])
+            if local:
+                if not start:
+                    run.clock = LocalClock(run, steps, dt, len(screens), fields)
+                    run.forward, run.reverse = run.clock.forward, run.clock.reverse
+                pulse = run.clock.advance(run, screens, start, stop, position, shifts, z,
+                                          gates, read, heat_windows, flags)
+                escape, clipped, rejected = pulse.escape, pulse.clipped, 0.
+                storage = pulse.storage
+                frames += pulse.frames
+            else:
+                forward, reverse = [], []
+                last, sag = 0., 0.
+                for face, screen in zip([*faces, dict(z_nm=z)], [*screens, None]):
+                    here = float(_real(face["z_nm"], ()))
+                    height = screen.sag if screen else 0.
+                    if not moving and np.min(here+height-last-sag) <= 0:
+                        raise ValueError("intersecting film reference screens")
+                    if moving and not start:
+                        forward.append(_Intercept(1, freq2, wave, dt))
+                        reverse.append(_Intercept(-1, freq2, wave, dt))
+                    elif not start:
+                        args = (here-last)*1e-6, "vacuum", SimpleNamespace(n=1., n_group=1.), freq2, wave, dt
+                        forward.append(_Flight(*args))
+                        reverse.append(_Flight(*args))
+                    last, sag = here, height
                 if moving:
-                    plane = centers+(k-start)*shifts
-                    surface = [0., *[s.sag-s.piston for s in screens], 0.]
-                    for j, (fw, rv) in enumerate(zip(forward, reverse)):
-                        if (plane[j+1]-plane[j] < dt*C*1e6 or
-                                np.min(plane[j+1]-plane[j]+surface[j+1]-surface[j]) <= 0):
-                            raise ValueError("intersecting or unresolved moving gap")
-                        for link in (fw, rv):
-                            a, b = (j, j+1) if link is fw else (j+1, j)
-                            link.origin = float(plane[a])
-                            link.target = float(plane[b])
-                            cut = start and k == start
-                            link.velocity = float(run.shifts[b] if cut else shifts[b])
-                            link.prior = float(run.end[b]) if cut else link.target
-                            link.jump = link.prior != link.target
-                rejected += forward[0].advance(k, drive[k] if k < ticks else zero)
-                for i, screen in enumerate(screens):
-                    left, right, loss = screen.scatter(forward[i].receive(k, zero),
-                                                       reverse[i+1].receive(k, zero))
+                    centers = np.r_[0., position+[s.piston for s in screens], z]
+                if start:
+                    forward, reverse = run.forward, run.reverse
+                run.forward, run.reverse = forward, reverse
+                escape = clipped = rejected = 0.
+                if fields and not start:
+                    result.update(arrival_sqrt_J=[], layer_tick_J=[])
+                for k in range(start, stop):
                     if fields:
-                        result["layer_tick_J"][-1].append(screen.increment.sum((1, 2)).tolist())
-                    if heat_windows is not None:
-                        screen.gated += fraction(heat_windows, k)[:, None, None, None]*screen.increment
-                    clipped += loss
-                    rejected += forward[i+1].advance(k, right)
-                    if i:
-                        rejected += reverse[i].advance(k, left)
-                    else:
-                        escape += _power(left)
-                u = forward[-1].receive(k, zero)
-                instant = u[..., :, None]*u[..., None, :].conj()
-                rho += instant
-                if gates is not None and read is not None:
-                    frames += gain*fraction(gates, k)*read(instant)
-                if fields:
-                    result["arrival_sqrt_J"].append(_pairs(u))
-                history.append(_power(u))
-            if moving:
-                run.end = np.r_[0., position+shifts[1:-1]*(stop-start)
-                                +[s.piston for s in screens], z]
-                run.shifts = shifts
-                if any(link.ambiguous for link in forward+reverse):
-                    flags.add("unresolved_state_crossing")
-            storage = _storage(forward, reverse, screens)
+                        result["layer_tick_J"].append([])
+                    if moving:
+                        plane = centers+(k-start)*shifts
+                        surface = [0., *[s.sag-s.piston for s in screens], 0.]
+                        for j, (fw, rv) in enumerate(zip(forward, reverse)):
+                            if (plane[j+1]-plane[j] < dt*C*1e6 or
+                                    np.min(plane[j+1]-plane[j]+surface[j+1]-surface[j]) <= 0):
+                                raise ValueError("intersecting or unresolved moving gap")
+                            for link in (fw, rv):
+                                a, b = (j, j+1) if link is fw else (j+1, j)
+                                link.origin = float(plane[a])
+                                link.target = float(plane[b])
+                                cut = start and k == start
+                                link.velocity = float(run.shifts[b] if cut else shifts[b])
+                                link.prior = float(run.end[b]) if cut else link.target
+                                link.jump = link.prior != link.target
+                    rejected += forward[0].advance(k, drive[k] if k < ticks else zero)
+                    for i, screen in enumerate(screens):
+                        left, right, loss = screen.scatter(forward[i].receive(k, zero),
+                                                           reverse[i+1].receive(k, zero))
+                        if fields:
+                            result["layer_tick_J"][-1].append(screen.increment.sum((1, 2)).tolist())
+                        if heat_windows is not None:
+                            screen.gated += fraction(heat_windows, k)[:, None, None, None]*screen.increment
+                        clipped += loss
+                        rejected += forward[i+1].advance(k, right)
+                        if i:
+                            rejected += reverse[i].advance(k, left)
+                        else:
+                            escape += _power(left)
+                    u = forward[-1].receive(k, zero)
+                    instant = u[..., :, None]*u[..., None, :].conj()
+                    rho += instant
+                    if gates is not None and read is not None:
+                        frames += gain*fraction(gates, k)*read(instant)
+                    if fields:
+                        result["arrival_sqrt_J"].append(_pairs(u))
+                    history.append(_power(u))
+                if moving:
+                    run.end = np.r_[0., position+shifts[1:-1]*(stop-start)
+                                    +[s.piston for s in screens], z]
+                    run.shifts = shifts
+                    if any(link.ambiguous for link in forward+reverse):
+                        flags.add("unresolved_state_crossing")
+                storage = _storage(forward, reverse, screens)
             for i, screen in enumerate(screens):
                 deposits[i] += screen.heat
             if events is not None:
                 absorbed = sum(s.heat.sum() for s in screens)
-                arrived = sum(history[start:stop])
-                incoming = _power(drive[start:stop])
+                if local:
+                    arrived, incoming = pulse.arrived, pulse.incoming
+                else:
+                    arrived = sum(history[start:stop])
+                    incoming = _power(drive[start:stop])
                 before = sum(run.storage.values()) if start else 0.
                 work = sum(s.work for s in screens)
-                collision = sum(link.collision for link in forward+reverse) if moving else 0.
-                if collision:
+                if local:
+                    collision = pulse.collision
+                else:
+                    collision = sum(link.collision for link in forward+reverse) if moving else 0.
+                if collision and not local:
                     flags.add("unresolved_order_collision")
                     for link in forward+reverse:
                         link.collision = 0.
@@ -637,7 +663,8 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
 
 
 if __name__ == "__main__":
-    factory = {"--example":example, "--event-example":event_example, "--registered-example":registered_example}
+    factory = {"--example":example, "--local-example":local_example,
+               "--event-example":event_example, "--registered-example":registered_example}
     if len(sys.argv) == 2 and sys.argv[1] in factory:
         result = factory[sys.argv[1]]()
     else:
