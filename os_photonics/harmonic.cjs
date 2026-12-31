@@ -71,10 +71,10 @@ function solve(model,h,S) {
   const beta=2*pi*h*s/w
   const plus=phase(beta), minus=phase(-beta)
   const media=[array(N,()=>one)], layer=[]
-  for (const [l,{fill,shift_nm,ridge,groove,thickness_nm}] of profiles.entries()) {
+  for (const [l,{fill=0,shift_nm,ridge,groove,thickness_nm,at}] of profiles.entries()) {
     const width=Math.round(fill*N), start=width===N || !width ? 0 : Math.round((N-width)/2+shift_nm/h)
     const row=array(N,x=>{
-      const m=((x-start)%N+N)%N<width ? ridge : groove
+      const m=at ? at(x,N) : ((x-start)%N+N)%N<width ? ridge : groove
       return [m.n*m.n,Z0*m.sigma_S_m*h*1e-9*Math.cos(om)/k,m.sigma_S_m]
     })
     for (let z=0;z<Math.round(thickness_nm/h);z++) {
@@ -159,13 +159,21 @@ function solve(model,h,S) {
   })
   // Count the electric-field sites exactly once, including both TM
   // interface half-cells. Conductivity is time-centred in Ampere's law.
+  const losses=profiles.map(()=>0)
   for (let z=0;z<=D+1;z++) for (let i=0;i<N;i++) {
     const e=eps(z)[i]
-    if (!tm) A+=e[1]*abs2(U[z][i])
+    if (!tm) {
+      const term=e[1]*abs2(U[z][i])
+      A+=term
+      if (term) losses[layer[z-1]]+=term
+    }
     else {
       function edge(y,j,link) {
         const f=eps(y)[j]
-        A+=0.5*(e[1]+f[1])*abs2(mul(face(e,f),sub(mul(link,U[y][j]),U[z][i])))/(k*k)
+        const field2=abs2(mul(face(e,f),sub(mul(link,U[y][j]),U[z][i])))
+        A+=0.5*(e[1]+f[1])*field2/(k*k)
+        if (e[1]) losses[layer[z-1]]+=0.5*e[1]*field2/(k*k)
+        if (f[1]) losses[layer[y-1]]+=0.5*f[1]*field2/(k*k)
       }
       edge(z,(i+1)%N,plus)
       if (z<=D) edge(z+1,i,one)
@@ -177,6 +185,7 @@ function solve(model,h,S) {
   if (![R,T,A,discrete_balance_error].every(Number.isFinite))
     throw new RangeError('Unresolved lattice response')
   const result={R,T,A,orders,balance_error:1-R-T-A,discrete_A,discrete_balance_error}
+  if (model.layered) result.layer_absorption=losses.map(x=>x*k/(Math.cos(om)*N*q0))
   if (absorption!==undefined) result.absorption=heat(absorption,{U,N,D,tm,beta,k,h,eps,
     face,layer,q0,normal,A,discrete_A,out,om})
   return result

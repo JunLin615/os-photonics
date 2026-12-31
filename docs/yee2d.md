@@ -15,7 +15,7 @@ enters the time updates.
 
 ## Model and normalization / 物理模型与归一化
 
-One binary layer of thickness_nm in vacuum occupies z from zero to its
+The original binary layer of thickness_nm in vacuum occupies z from zero to its
 back surface. A ridge of width fill × period_nm is centered at shift_nm
 in the periodic x cell, invariant along y. All dimensions and vacuum
 wavelengths use nm. Only normal incidence along +z is supported. Both
@@ -127,3 +127,57 @@ max_change 取传播级复振幅差的模、各级功率和总 R/T/A 绝对差�
 |---|---:|---:|---:|
 | s | 0.009958 | 0.001519 | 0.015006 |
 | p | 0.000202 | 0.001491 | 0.017474 |
+
+## Layered cells / 多层周期单元
+
+~~~python
+from os_photonics import solve
+air = dict(n=1)
+a = dict(n=1.4, sigma_S_m=5000)
+b = dict(n=1.2, sigma_S_m=1800)
+layers = [
+    dict(thickness_nm=80, shift_nm=-80, segments=[[200,a],[120,b],[320,air]]),
+    dict(thickness_nm=40, shift_nm=120, segments=[[240,air],[400,b]]),
+]
+out = solve(dict(task="yee2d", wavelength_nm=480, period_nm=640, spacing_nm=40,
+                 cycles=22, layers=layers, polarization="s", harmonic_check=True))["result"]
+print(out["fine"]["layer_absorption"], out["status"], out["reasons"])
+~~~
+
+Replace the top-level profile with layers along +z. Each layer takes
+thickness_nm, optional shift_nm toward +x, and either fill/ridge/groove
+as above or segments [width_nm, material] spanning −P/2 to P/2 before
+translation. All edges must align to the coarse mesh. For all-segment
+inputs equivalent_device can be unpacked directly into [RCWA](rcwa.md)
+with source, polarization, harmonics and tolerance. The same normal
+incidence, ports, material model and total grid budgets apply.
+
+layer_absorption gives fractions of incident power in input order.
+Each TM face attributes half the squared electric amplitude times each
+neighbor's own conductivity to that neighbor, before area and incident
+flux normalization. Grid, window and optional harmonic differences
+include each layer. The transit estimate sums the maximum index times
+depth in each layer divided by wavelength. It omits resonant dwell time.
+
+沿 +z 依次给出 layers，省去顶层几何。每层独立选择二元脊槽或从
+−P/2 到 P/2 的连续分段 [宽度 nm, 材料]，再向 +x 平移 shift_nm。
+边缘对齐粗网格，仍限真空正入射，遵守原时空预算和材料模型。
+全分段输入的等效复折射率可直接传给 RCWA。逐层吸收占入射功率
+的比例按输入顺序列出。TM 面电场按相邻各半格自身电导率分配损耗。
+网格、时窗和可选时谐比较均计入逐层吸收。穿越周期估计逐层累加
+最大折射率乘厚度除以波长，未计共振驻留。
+
+Run `python -I tests/yee_layers.py` after installation with NumPy.
+Synthetic 40/20 nm grids vs independent M=9/16 RCWA at 480 nm.
+Differences use fine solutions and tangential electric conventions.
+Both time records remain unresolved at 0.01. Regression checks in the
+script do not override solver status.
+
+| Pol | Fine layer fractions | Max layer difference | Max order amplitude or power difference | Pulse vs lattice max |
+| --- | --- | --- | --- | --- |
+| s | 0.034080, 0.015284 | 0.000815 | 0.010404 | 0.008517 |
+| p | 0.037496, 0.014596 | 0.000659 | 0.005337 | 0.000433 |
+
+安装后运行上述合成测试，表中独立对照采用细网格与高截断 RCWA，
+换算为切向电场。0.01 下两种偏振均未决，网格与时谐空间比较超过
+容差，s 另有粗细时窗未决。回归测试通过不代表收敛。
