@@ -1374,3 +1374,43 @@ for later holdout and followup work when planning.
 超限抛错，归档标失败。未计稀疏输入、有理数位长、内存字节、用时和光学
 工作量。冻结协议时给后续联合计算留余量。`python -BI tests/process_lp.py`
 核对独立多边形分支与同额重放，并检查四种限额各减一和追加留出超限。
+
+### Continuous scan mixtures / 连续线型混合
+
+Use `raw_csv["profile_mix"] = {"a": file1, "b": file2}` for a continuous
+convex hull of two or more complete scan files in the profiles CSV format.
+Tag only observation or prospective rows with profile. Targets and fresh
+system illumination remain independent. Each scan first gives its own
+normalized detected fraction (or absolute fraction in absolute mode).
+One unknown nonnegative vector summing to one mixes these **fractions**
+across all rows, times, instruments and lots. Use this for stable
+incoherent mixtures with shared coefficients. Raw scan amplitudes,
+coherent superposition and arbitrary shape evolution require another model.
+Use profile_set instead when only the listed alternatives are allowed.
+
+For a given optical box the endpoint bounds L, U give
+`sum(w L) <= fraction <= sum(w U)`. A common power variable per
+replicated reading and the drift constraints share that simplex in
+the outer LP. An inner witness admits the entire interval at the same
+weights. Forecasts also use training weights in the held query. See
+witness.profile_weights and, with calibration_ranges, outer_profile_weights
+beside outer_calibration. These are marginal extrema over all box hulls.
+Check profile_fractions on each holdout for individual blind endpoints.
+Limits in lp_limits apply to mixture projections too.
+
+用 raw_csv.profile_mix 按编号给两份以上完整线型文件，格式同 profiles。
+仅观测和备选测量行引用线型。各文件按自身权重及响应先算出归一化或绝对
+探测份额，再将这些份额以同一组非负、和为一的连续权重混合。适用于各仪表、
+各时刻与各批次共享混合系数的稳定非相干响应。不能直接混原始幅度，不能
+表示相干叠加或任意随时间变形。仅允许离散候选时仍用 profile_set。
+每一光学盒按端点上下界加权，外包允许区间内的共同重复读数，内证要求整段
+可行。盲算沿用训练约束。witness.profile_weights 给出一组可行混合，
+calibration_ranges 开启时 outer_profile_weights 给全部盒外包的边际极值。
+留出记录 profile_fractions 列各端点。目标和新设计的照明独立。
+
+`python -BI tests/process_mix.py` uses synthetic Airy spectra and SciPy
+HiGHS. Both discrete scans fail training, while their continuous mixture
+predicts 276.8–291.2 counts before holdout. A conflicting reserved row
+excludes the model without changing the forecast.
+合成 Airy 与独立线性规划核对，两个端点均排除而连续混合可行，冲突留出
+排除模型且盲算不变。

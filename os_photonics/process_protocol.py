@@ -209,3 +209,27 @@ def merge_profiles(reports,models,plan_only):
                     summary[key] = envelope([v[key] for v in training])
         out.append(summary)
     return out
+
+
+def blend(results, mixture, lot_count):
+    """Keep each normalized instrument response on the identical optical cell."""
+    from itertools import islice
+    while True:
+        block = list(islice(results,len(mixture)*lot_count))
+        if not block:
+            return
+        for i in range(lot_count):
+            cases = [r["result"] for r in block[i::lot_count]]
+            base = cases[0]
+            # All raw count rows enter the optical kernel unconstrained.
+            # Targets are independent of the instrument mixture.
+            for case in cases[1:]:
+                if (case["row_ids"]!=base["row_ids"] or
+                        [b["box"] for b in case["boxes"]]!=[b["box"] for b in base["boxes"]]):
+                    raise ValueError("line scans must share the same optical partition")
+            for boxes in zip(*(case["boxes"] for case in cases)):
+                cell = boxes[0]
+                cell["profiles"] = {name:b["ranges"] for name,b in zip(mixture,boxes)}
+                cell["ranges"] = [[min(a for a,b in spans),max(b for a,b in spans)]
+                                  for spans in zip(*(b["ranges"] for b in boxes))]
+            yield dict(result=base)

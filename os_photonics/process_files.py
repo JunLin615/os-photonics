@@ -50,7 +50,8 @@ def _estimate(args):
 
     try:
         raw = args["raw_csv"]
-        files = raw["profile_set"].values() if "profile_set" in raw else [raw.get("profiles")]
+        variants = raw.get("profile_set",raw.get("profile_mix"))
+        files = variants.values() if variants is not None else [raw.get("profiles")]
         models = len(args["models"])
         lots = models*len(args["lots"])*sum(units(args["job"],f) for f in files)
         systems = models*sum(units(s,s.get("profiles"),s.get("export_table"))
