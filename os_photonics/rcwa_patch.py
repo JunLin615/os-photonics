@@ -149,5 +149,117 @@ def solve(*, source, wavelength_nm, period_nm, layers, periods, length_y_nm, pit
     return result
 
 
+def _key(wavelength_nm, angle_deg=0, azimuth_deg=0):
+    if abs(_real(angle_deg, False)) >= 90:
+        raise ValueError("require forward incidence")
+    return _real(wavelength_nm), angle_deg, _real(azimuth_deg, False)
+
+
+def _incident(wavelength_nm, irradiance_W_m2, phase_rad, jones, angle_deg=0,
+              azimuth_deg=0, group="shared"):
+    from .rcwa_receiver import _axis
+    key = _key(wavelength_nm, angle_deg, azimuth_deg)
+    if not isinstance(group, str) or not group.strip():
+        raise ValueError("expected a nonempty coherence group")
+    power = _real(irradiance_W_m2)
+    drive = _axis(jones)*np.exp(1j*_real(phase_rad, False))*math.sqrt(power)
+    return key, group, power, drive
+
+
+def _gate(bank, incident, *, ray, solid_angle_sr, distance_nm, start_fs, duration_fs,
+          analyzer=None):
+    from .rcwa_receiver import C_NM_FS
+    u = open3d._unit(ray)
+    axis = None
+    if analyzer is not None:
+        axis = np.array([complex(_real(x, False), _real(y, False)) for x, y in analyzer])
+        if (len(axis) != 3 or abs(axis @ u) > 1e-12
+                or not math.isclose(float(np.linalg.norm(axis)), 1, rel_tol=1e-12)):
+            raise ValueError("expected a transverse complex unit analyzer")
+    if _real(solid_angle_sr) > 4*math.pi:
+        raise ValueError("solid angle exceeds a sphere")
+    dt = _real(duration_fs)
+    mid = _real(start_fs, False)-_real(distance_nm)/C_NM_FS+dt/2
+    scale = dt*solid_angle_sr*1e-33  # fs and nm² to SI
+    waves, missing, unresolved = [], [], []
+    for i, (key, group, power, drive) in enumerate(incident):
+        if key not in bank:
+            reason = "missing_incidence" if any(k[0] == key[0] for k in bank) else "missing_wavelength"
+        else:
+            index, response = bank[key]
+            match = [j for j, r in enumerate(response["rays"]) if tuple(r) == tuple(ray)]
+            if match:
+                waves.append((i, index, match[0], group, key[0], drive, response))
+                if response["status"] != "within_tolerance":
+                    unresolved.append(i)
+                continue
+            reason = "missing_ray"
+        missing.append(dict(beam=i, reason=reason, irradiance_W_m2=power))
+
+    def integrate(level):
+        terms, fields, same, beats = [], [], [], []
+        for i, index, j, group, wavelength, drive, response in waves:
+            a = np.array(response[level]["amplitude_nm"][j])
+            f = (a[..., 0]+1j*a[..., 1]) @ drive
+            if axis is not None:
+                f = axis*np.vdot(axis, f)
+            terms.append(dict(beam=i, response=index, ray_index=j,
+                              self_J=float(scale*np.vdot(f, f).real)))
+            row_same, row_beats = [], []
+            for previous, g, b in fields:
+                if g != group:
+                    continue
+                # Avoid subtracting nearby optical frequencies.
+                delta = C_NM_FS*(previous-wavelength)/(previous*wavelength)
+                kernel = np.exp(-2j*np.pi*delta*mid)*np.sinc(delta*dt)
+                bucket = row_same if previous == wavelength else row_beats
+                bucket.append(float(2*scale*(np.vdot(b, f)*kernel).real))
+            same.append(math.fsum(row_same))
+            beats.append(math.fsum(row_beats))
+            fields.append((wavelength, group, f))
+        direct = math.fsum(t["self_J"] for t in terms)
+        equal = math.fsum(same)
+        cross = math.fsum(beats)
+        known = math.fsum((direct, equal, cross))
+        return dict(terms=terms, self_J=direct, same_frequency_J=equal, beat_J=cross,
+                    covered_J=known, energy_J=None if missing else known)
+
+    low, high = map(integrate, ("coarse", "fine"))
+    return dict(coarse=low, fine=high, covered_change_J=high["covered_J"]-low["covered_J"],
+                missing=missing, missing_irradiance_W_m2=math.fsum(x["irradiance_W_m2"] for x in missing),
+                unresolved_beams=unresolved, complete=not missing)
+
+
+def expose(*, responses, beams, detectors):
+    """Gate scattered shell amplitudes in small far-field solid-angle bins."""
+    if np is None:
+        return dict(status="missing_dependency", package="numpy")
+    from .rcwa_receiver import _geometry
+    if not beams or not detectors:
+        raise ValueError("require beams and detectors")
+    bank, materials, first = {}, {}, None
+    for index, r in enumerate(responses):
+        if r["schema"] != "os-photonics/rcwa-patch/1":
+            raise ValueError("expected finite rcwa_patch responses")
+        layout = (_geometry(r), r["periods"], r["length_y_nm"], r["pitch_nm"])
+        if first is not None and layout != first:
+            raise ValueError("require one device on one lattice")
+        first = layout
+        key = _key(r["wavelength_nm"], r["angle_deg"], r["azimuth_deg"])
+        if key in bank or materials.setdefault(key[0], r["layers"]) != r["layers"]:
+            raise ValueError("duplicate incidence or inconsistent materials")
+        bank[key] = index, r
+    incident = [_incident(**b) for b in beams]
+    results = [_gate(bank, incident, **detector) for detector in detectors]
+    report = dict(schema="os-photonics/rcwa-patch-exposure/1", beams=beams, detectors=detectors,
+                  sources=[r["source"] for r in responses], results=results,
+                  response_status=[r["status"] for r in responses], grid_refinement_verified=False,
+                  scattered_only=True, angular_quadrature_verified=False)
+    json.dumps(report, allow_nan=False)
+    return report
+
+
 if __name__ == "__main__":
-    json.dump(solve(**json.load(sys.stdin)), sys.stdout, allow_nan=False)
+    job = json.load(sys.stdin)
+    run = expose if "responses" in job else solve
+    json.dump(run(**job), sys.stdout, allow_nan=False)

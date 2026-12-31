@@ -275,3 +275,59 @@ at h=40 → 20 nm / 解析平移相位与独立体积分法，格距减半的相
 |2|16.58% → 7.40%|21.85% → 8.77%|8.54% → 3.62%|
 
 Two pitches give no convergence certificate / 两级网格未证收敛。
+
+### Finite-array spectral gates / 有限阵列多色远场门
+
+```python
+from os_photonics import rcwa_patch
+
+# case is the finite JSON above / case 为前述有限阵列字典
+responses = [rcwa_patch.solve(**dict(case, wavelength_nm=w)) for w in (600, 611)]
+beams = [dict(wavelength_nm=w, angle_deg=25, azimuth_deg=35, phase_rad=0,
+              irradiance_W_m2=1e6, jones=[[.6,0],[0,.8]]) for w in (600, 611)]
+gate = dict(ray=[0,0,-1], distance_nm=300000, solid_angle_sr=.0002,
+            start_fs=999, duration_fs=19, analyzer=[[1,0],[0,0],[0,0]])
+report = rcwa_patch.expose(responses=responses, beams=beams, detectors=[gate])
+```
+
+The module CLI also accepts this job with responses, beams and detectors.
+Keep the original trusted responses for replay. Use one geometry and grid,
+one response per exact (wavelength_nm, angle_deg, azimuth_deg), both angles
+defaulting to zero on beams. Indices may vary with wavelength. Supply a
+unit p,s jones pair and phase at the origin at t=0. irradiance_W_m2 is
+perpendicular to each incident ray. Within a group (default shared),
+sum F times the square root of irradiance, with phase
+phase_rad − 2π(c t − distance_nm)/λ. Each detector uses a common Cartesian
+unit transverse complex analyzer a (optional projection a†), a ray present in
+the responses and a small solid angle about it. Integrate the squared norm
+over a rectangular time gate with exact difference-frequency sinc factors.
+Different groups add energies. Pair work is quadratic, scratch storage linear.
+
+模块 CLI 同样接受 responses、beams 和 detectors。复算保留可信原响应。
+同一几何和格距，按波长、角度和方位角精确匹配，两角默认零。不同波长
+可用不同材料折射率。各束给单位 p,s 复向量、时空原点相位及垂直光束
+截面辐照度。探测器按响应中的方向选一小立体角，可指定三分量复单位
+横向检偏轴并取共轭投影。同组（默认 shared）按上式加场，异组加能量。
+矩形门用差频 sinc 解析积分。计算量随束数平方增长，临时存储线性增长。
+
+Only scattered light with vacuum far-zone propagation is included.
+Distance is radial from the origin. Hold solid angle fixed, so the
+inverse-square dilution cancels the area growth. Verify the far-field
+limit, angular sampling and grid separately. No direct beam, optical sum
+frequencies or detector dispersion. Check unresolved_beams separately from
+coverage. Missing frequency, incidence or ray makes energy_J null.
+covered_J retains all known self, same-frequency and beat terms. It
+need not bound the full signal. missing_irradiance_W_m2 sums missing input
+self terms, since plane waves have no finite total power.
+
+仅散射光，按原点至真空远场径向距离延迟。固定立体角时面积增长抵消
+距离平方衰减。需另核远场条件、角采样与格距。不含直射光、光频和项或
+探测器频散。未决输入另查 unresolved_beams。缺频、缺角或缺出射方向时
+energy_J 为空，covered_J 只含已知自项、同频干涉与拍频，不能作总量界。
+平面波无有限总功率，缺失量以各束自项辐照度之和报告。
+
+Synthetic / 合成 `python -BI tests/rcwa_patch_gate.py` checks 600/611 nm
+against independent 48-node direct time integration. With a transverse
+elliptical analyzer and a 19 fs shutter starting at 999 then 1035 fs,
+beat_J changes from +1.18751e−28 to −1.82698e−28 J. 独立 48 点时域积分核对
+同频与异频交叉项，椭圆检偏后 19 fs 门移后 36 fs，拍频项反号。
