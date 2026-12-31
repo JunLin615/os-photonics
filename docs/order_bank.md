@@ -790,3 +790,31 @@ test cannot bound the remaining error or validate a detector.
 1.44024 × 10⁻¹⁷ W，扩宽后约加倍。格距 40→20 nm 变化分别为 1.5733 和
 3.1466 × 10⁻¹⁹ W，均超过 10⁻¹⁹ W，保留未决。1 pW 在相同绝对容差下通过，
 相对误差并未改善。合成数据，非实测或空间收敛证明。
+
+### Detector voxel refinement / 探测器体元细化
+
+Pass optional mesh to arrays and estimate, with max_unknowns (positive
+integer), tolerance_W and tolerance_A (absolute nonnegative). Split every
+detector cube on both sides into eight equal cubes. Reuse the same
+grating response for both pitches. This doubles the linear solve count
+and multiplies maximum dimension by eight. Cap the dimension before
+starting workers. The cap does not include field storage or solver
+workspace. Assume gain and collection uniform inside each parent.
+Apply calibration once after summing absorbed watts. In each face,
+octant_cell_absorbed_W and octant_coarse_cell_absorbed_W follow parent
+order then increasing (x,y,outward distance) lexicographic order.
+
+The readout shows refined results and keeps original alongside them.
+mesh_change compares each disk and harmonic level separately. Check the
+sum of absolute changes in parent absorption across sides and wavelengths
+against tolerance_W and each signed reading change against tolerance_A.
+Windows include both pitches. replay repeats the same checks on archived
+powers with new calibration, including shared mask vertices. Two pitches
+do not establish spatial convergence or validate uniform collection.
+
+可选 mesh 先核矩阵维数上限，双面同步八分，复用光栅响应。按原格求和后
+再标定，逐谱线逐格功率变化取绝对值后合计，各电流单独比较。每档谐波和
+积分探针分别保留证据。tests/order_mesh.py 以弱吸收极限独立计算玻璃前驻波
+和后行波，细格前后吸收约 7.10965、6.83139 × 10⁻²³ W，主盘格距变化
+6.50188 × 10⁻²⁶ W。维数限 47 拦截 48，归档复算变化一致，零容差未决。
+仅为合成对照，未验证格内响应均匀性或真实仪器。
