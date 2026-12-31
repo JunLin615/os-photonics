@@ -1519,3 +1519,18 @@ mirror diagnostics and near fields require uniform pixels.
 For outgoing complex fields including evanescent orders set exterior_fields
 to true. See [exact-node tables](order_bank.md#exterior-near-fields--外域近场).
 双侧外域切向电场可含倏逝级，归一化和坐标见表格说明。
+
+### Tangential spectral excitation / 切向单谱激励
+
+Replace the angles by incident_K=[kx/k0,ky/k0] with real entries,
+k0 the vacuum wavenumber. Supply the stack and Fourier cutoff alone.
+The outgoing tangential_fields use xy_xy in place of xy_ps with unit
+entrance Ex,Ey columns. incident_q is the positive real or positive
+imaginary longitudinal root. For evanescent incidence the wave decays
+towards the device from a finite source. Specify its value at the front.
+No incident-power ratios are defined here. Check harmonic convergence
+at each K and avoid grazing orders.
+
+实数横波矢按真空波数归一，入射倏逝场自有限距离源向前衰减，在前界面指定
+切向电场。输出两列为单位 Ex、Ey 的出射切向场，不给功率比。需逐点检查
+谐波收敛。node tests/crossed_weyl.cjs 对照玻璃界面双偏振及透射传播相位。

@@ -352,6 +352,14 @@ module.exports=function crossed(request) {
   if (base.exterior_fields!==undefined)
     check(typeof base.exterior_fields==='boolean' && [grid,beam,coherent].every(v=>v===undefined),
       'Exterior fields require a single Fourier illumination')
+  if (base.incident_K!==undefined) {
+    const K=base.incident_K
+    check(Array.isArray(K) && K.length===2 && K.every(Number.isFinite) &&
+      [grid,beam,receiver,static_cell,nearfield,coherent,mirror,elements,base.angle_deg,
+       base.azimuth_deg,base.exterior_fields].every(v=>v===undefined),
+      'Use incident_K alone for tangential field transfer')
+    return run(base)
+  }
   const result=run({...base,nearfield,coherent})
   if (mirror!==undefined || elements!==undefined) {
     check(mirror===undefined || elements===undefined,'Choose a single mirror control')
@@ -535,6 +543,7 @@ function run(request,grid,hybrid,output) {
   const {d,dx,dy,indices,rows}=profiles[0]
   let theta=angle*pi/180, c=Math.cos((phi%360)*pi/180), s=Math.sin((phi%360)*pi/180)
   let sx=ni*Math.sin(theta)*c, sy=ni*Math.sin(theta)*s, q0=ni*Math.cos(theta)
+  if (request.incident_K) [sx,sy]=request.incident_K
   const size=2*H+1
   if (grid!==undefined) check(Array.isArray(grid) && grid.length===2 &&
     grid.every(v=>Number.isInteger(v) && v>0) && grid[0]*grid[1]<=36 &&
@@ -649,10 +658,26 @@ function run(request,grid,hybrid,output) {
   const input=matrix(2*N,2)
   input[central].set([Math.cos(theta)*c,0,-s,0])
   input[central+N].set([Math.cos(theta)*s,0,c,0])
-  function scatter(input) {
+  function entrance(input) {
     const f=solve(combine(product(front.Y,combine(I,rho)),combine(I,rho,-1)),
       product(front.Y,combine(input,input)))
     const reflected=combine(product(combine(I,rho),f),input,-1)
+    return {f,reflected}
+  }
+  // A single evanescent drive carries no normal power. Solve both tangential
+  // unit columns at the entrance plane, without incident-flux normalization.
+  if (request.incident_K) {
+    const {f,reflected}=entrance(input)
+    const transmitted=product(combine(I,load),steps.reduce((v,l)=>product(l.through,v),f))
+    return {incident_q:front.q[central],tangential_fields:orders.flatMap(({m,n,K},i)=>
+      ['R','T'].map(side=>{
+        const field=side==='R'?reflected:transmitted
+        const q=side==='R'?scale(front.q[i],-1):back.q[i]
+        return {side,m,n,K,q,xy_xy:[i,i+N].map(j=>[read(field[j],0),read(field[j],1)])}
+      }))}
+  }
+  function scatter(input) {
+    const {f,reflected}=entrance(input)
     let forward=f,net=flux(f,product(rho,f),q0)
     const layer_loss=steps.map(step=>{
       const {through,below}=step
