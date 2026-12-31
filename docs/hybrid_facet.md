@@ -446,3 +446,21 @@ the optical response. This one-way return does not solve thermal equilibrium.
 矩形芯区的四面体编号，网格需共形且无重叠。按边界三角形求各面平均位移，
 按体积求总应变或扣除自由热膨胀的弹性应变。示例显式忽略低于 1e−16 的剪应变
 以消除约 1.7e−20 的求解噪声，保留原场。仅单向回读，未求热平衡。
+
+### Portable heat / 独立转热
+
+Save the full hybrid_mechanics or hybrid_band result as guide.json and
+the port_receiver drive (without report) as drive.json. Copy just
+os_photonics/port_receiver.py and run
+`python -I -S port_receiver.py guide.json --heat-fraction 0.8 < drive.json`.
+Use port_receiver.heat in Python. Supply shape on every layer. The example
+fraction is synthetic. Per-line complex drives include both ends. The
+reader sums distinct-frequency powers, retains radiation, flux mismatch
+and out-of-window absorption and emits x-fast grids in metres and W/m³.
+Rotate local axes by angle_rad about bench z at the given origin for
+rotated_section. With missing lines use covered_sections only as a subtotal.
+Touchstone alone lacks the volume matrices. Use trusted JSON.
+
+完整 JSON 与单文件标准库读取器即可独立复算热源。每段需保存体积分矩阵，
+Touchstone 仅含导模。按谱线相干、跨频非相干，窗外吸收单列。旋转网格
+原点为台架坐标，局部轴绕 z 旋转，x 最快。缺谱时不返回完整 grids。
