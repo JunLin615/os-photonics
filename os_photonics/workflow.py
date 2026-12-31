@@ -65,8 +65,15 @@ def solve(*, steps, outputs=None):
             from . import solve as kernel
             saved[name] = kernel(dict(args, task=function))["result"]
             continue
-        call = getattr(import_module("."+module, __package__), function)
-        saved[name] = _copy(call(**args))
+        try:
+            call = getattr(import_module("."+module, __package__), function)
+            saved[name] = _copy(call(**args))
+        except ModuleNotFoundError as exc:
+            if (exc.name or "").split(".")[0] not in {
+                    "numpy", "scipy", "os_optics", "os_physics"}:
+                raise
+            return dict(status="missing_dependency", dependency=exc.name,
+                        step=name, executed=list(saved))
     return dict(status="completed", executed=list(saved),
                 results=saved if outputs is None else _expand(outputs,saved))
 

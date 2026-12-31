@@ -51,3 +51,9 @@ Archive a trusted job with utility workflow and arguments set to the job.
 Pass the same kernel.vectorchannel result to multiple boxes in space_bend.path
 to reuse a six-component eigensolve (Node and NumPy, tests/workflow.py).
 同一矢量模解可用于多段弯头，保持各段坐标、网格和模式顺序一致。
+
+A missing optional numerical or peer package can yield status
+missing_dependency with the package, step and completed step names.
+Check status even for a JSONL record with ok true.
+缺少可选科学计算或联算依赖时会列出包名、所在步骤与已执行步骤。
+JSONL 的 ok 表示调用正常返回，仍需检查 status。
