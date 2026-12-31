@@ -317,3 +317,65 @@ def beam_spectrum(*,cell,drive,source,wavelength_nm,pattern,incident_xy,dx_nm,dy
         job["carrier_uv"] = carrier.tolist()
     job.update(ex=_pairs(out[...,0]),ey=_pairs(out[...,1]))
     return dict(status="computed",omitted_fraction=omitted,bins=records,request=job)
+
+
+def finite_beam(*, cell, drive, source, wavelength_nm, pattern, incident_xy, dx_nm, dy_nm,
+                max_omitted_fraction, windows_yx, field_unit_v_m, origin_nm, gap_nm,
+                active_nm, subcells, detector, tolerance_W, carrier_uv=(0.,0.)):
+    """Compare two incident FFT windows at a nonperiodic vector receiver."""
+    import numpy as np
+    from .finite_aperture import _integrate, _sources, _number, _pair
+
+    levels = np.asarray(pattern)
+    field = np.asarray(incident_xy,complex)
+    if (levels.ndim!=2 or not levels.size or field.shape!=levels.shape+(2,)
+            or len(windows_yx)!=2 or any(len(w)!=2 for w in windows_yx)
+            or any(type(k)!=int or k<m for w in windows_yx for k,m in zip(w,levels.shape))
+            or any(b<a for a,b in zip(*windows_yx)) or tuple(windows_yx[0])==tuple(windows_yx[1])
+            or type(subcells)!=int or subcells<=0 or not _pair(origin_nm)
+            or not _number(tolerance_W) or tolerance_W<0 or not _number(field_unit_v_m)
+            or field_unit_v_m<=0 or not _pair(active_nm)
+            or any(not 0<a<=p for a,p in zip(active_nm,(dx_nm,dy_nm)))):
+        raise ValueError("expected two increasing windows covering the field and finite active pixels")
+    records = []
+    for window in windows_yx:
+        pad = [(0,k-m) for k,m in zip(window,levels.shape)]
+        result = beam_spectrum(cell=cell,drive=drive,source=source,wavelength_nm=wavelength_nm,
+                               pattern=np.pad(levels,pad,mode="edge"),
+                               incident_xy=np.pad(field,pad+[(0,0)]),dx_nm=dx_nm,dy_nm=dy_nm,
+                               carrier_uv=carrier_uv,max_omitted_fraction=max_omitted_fraction)
+        record = dict(window_yx=window,omitted_fraction=result["omitted_fraction"])
+        records.append(record)
+        if result["request"] is None:
+            continue
+        # Combine equivalent emitters before diffraction, keeping each bin's
+        # physical phase even within the active rectangle of one pixel.
+        emitters = {}
+        for item in result["bins"]:
+            drive_xy = np.array(item["incident_xy"])@[1,1j]
+            plane = outgoing(item["table"],pattern=pattern,incident_xy=drive_xy,dx_nm=dx_nm,dy_nm=dy_nm)
+            del plane["task"],plane["z_nm"]
+            plane.update(active_nm=active_nm,field_unit_v_m=field_unit_v_m)
+            u,v = plane.get("carrier_uv",(0.,0.))
+            k = 2*np.pi*plane["n"]/wavelength_nm
+            x,y = np.meshgrid(np.arange(levels.shape[1])*dx_nm,np.arange(levels.shape[0])*dy_nm)
+            phase = np.exp(1j*k*(u*x+v*y))
+            for key in ("ex","ey"):
+                plane[key] = _pairs(phase*(np.asarray(plane[key])@[1,1j]))
+            for a,b,ex,ey in _sources(plane,subcells,origin_nm):
+                ax,ay = emitters.get((a,b),(0j,0j))
+                emitters[a,b] = ax+ex,ay+ey
+        response = _integrate(source=source,plane=plane,origin_nm=origin_nm,
+                              target_origin_nm=detector["center_nm"],shape=[1,1],
+                              dx_nm=dx_nm,dy_nm=dy_nm,gap_nm=gap_nm,subcells=subcells,
+                              input_z_nm=0,detector=detector,
+                              emitters=[(*xy,*e) for xy,e in emitters.items()])
+        record.update(bins=result["bins"],detector=response["detector"])
+    report = dict(source=source,windows=records,tolerance_W=tolerance_W,status="unresolved")
+    if all("detector" in r for r in records):
+        a,b = [r["detector"] for r in records]
+        delta = np.array(b["pixel_W"])-a["pixel_W"]
+        report["window_change_W"] = delta.tolist()
+        if max(np.max(abs(np.array(x))) for x in (delta,a["pixel_change_W"],b["pixel_change_W"]))<=tolerance_W:
+            report["status"] = "within_tolerance"
+    return report
