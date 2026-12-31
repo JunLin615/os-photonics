@@ -52,3 +52,53 @@ Synthetic check / 合成核验。A 的差分电流约 241.65–260.55 µA，
 B 的反射电流超过 223 µA，C 缺 0.064 mm²，另缺一件。
 See tests/film_contour.py for independent midpoint Fresnel integration and
 a branching case resolving all conflicts when every fixed pair misses one.
+
+## Curved parts and gain updates / 曲边连续照度和增益更新
+
+Run the synthetic two-lot example with standard Python and Node after installation.
+
+```sh
+python -BI -m os_photonics.workflow --example wafer | python -BI -m os_photonics.workflow
+```
+
+* Instead of contour_mm use `ellipses_mm=[[cx,cy,rx,ry],...]`. The first
+  axis-aligned ellipse bounds the part, later ones remove holes. All lengths
+  are mm in the plate frame. Require disjoint hole boxes and normalized
+  center distance plus largest normalized semiaxis below one. This sufficient
+  test may reject valid geometries. The optical model bounds thickness over
+  full intersecting tiles. Refine tile spacing independently of process cells.
+* Use `nodes_by_bin` with one nonnegative relative irradiance per grid
+  vertex, x fastest. The continuous bilinear interpolant uses the moments
+  of 1, u, v and uv in local unit-square coordinates. Integrate between
+  chords and circular arcs in scaled coordinates or use signed polygon
+  triangles (Shapely for polygon clipping only). Inspect fractions and
+  uncovered_W. Incident W is normalized on the part after removing holes.
+  Floating cancellation on thin slivers can affect small weights.
+* `ratios` maps names to numerator and denominator current IDs (including
+  joint currents) and dimensionless inclusive limits. Form interval quotients
+  before pooling process subcells. A possible nonpositive denominator gives
+  a null prediction and unresolved ratio. Separate numerator and denominator
+  ranges can overestimate variation. All rules apply together.
+* Set conditional and positive integer `reading_cells` to preview gain
+  updates. Divide the possible center range into that many closed equal
+  bins. Expand each by the quote halfwidth, intersect each box's shared
+  gain with that observation, then recompute future probe ranges. R and T
+  use dark-corrected fractions, thickness uses nm and leaves gain fixed.
+  This bounds worst residual conflict on the binned policy. A coarse bin can
+  hide a useful purchase. Replay the actual readings to decide each step.
+  Cost grows exponentially in the horizon. See tests/film_wafer.py for the
+  separate calibration-only first acquisition and independent polar integral.
+  The wafer example itself purchases two thickness readings.
+
+仓外运行上述合成例。ellipses_mm 依次为轴对齐外椭圆和孔，各行为中心及半轴，
+单位 mm。孔外接框须分离，归一化中心距加最大归一化半轴须小于一。
+nodes_by_bin 按 x 先变列出非负格点照度，在片内按双线性函数的四个矩积分，
+扣孔后逐谱角箱归一。曲边处膜厚按整格外包，窄条浮点消减需独立检查。
+ratios 在同一工艺子区间内用两路电流或线性组合之比与无量纲限值比较，
+分母可能非正则未决。合成 A 差分与泵浦之比约 1.112–1.263，B 泵浦超限，
+C 信号约 725 µW 未覆盖，另缺一件。无量产统计含义。
+
+启用条件策略和 reading_cells 后，对可能读数中心等分闭区间，再按报价半宽扩张。
+逐盒更新共用增益后重算后续探头，反透用扣暗参考比，膜厚不改增益。
+分箱可能遮蔽可行方案，按实际原文回填重选。主例买两次膜厚，另测首轮仅收紧
+增益、次轮才区分相反结论。盲测仍不参与拟合或决策。
