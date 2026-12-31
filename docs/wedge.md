@@ -129,3 +129,42 @@ print(wedge.solve(**request)["media_by_beam"])
 `python -I tests/wedge_dispersion.py` compares a synthetic Sellmeier
 substrate and two tabulated external media against separate single-line
 runs with manually evaluated indices. 此项为计算对照，没有实测。
+
+## Spectrometer bins / 光谱仪通道
+
+Replace a channel's weights by response and bin_nm to model finite
+resolution and wavelength-dependent throughput together. The same
+integrator works independently without Node or NumPy.
+
+```python
+from os_photonics import wedge_system
+response = dict(source="synthetic", offsets_nm=[-2,0,2], rows=[
+    dict(wavelength_nm=530,response_per_nm=[0,.5,0]),
+    dict(wavelength_nm=534,response_per_nm=[0,.25,0])])
+print(wedge_system.bin_weights(wavelengths_nm=[530,532,534],
+                               bin_nm=[531,533], **response))
+# [0.125, 0.5625, 0.0625]
+channel = dict(id="bin", port="T", response=response, bin_nm=[531,533],
+               min_W=.0002)
+```
+
+Each row is the absolute response in W per nm of indicated wavelength
+per W of true monochromatic slit power. Specify offsets as indicated
+minus true vacuum nm. Assume zero outside the stated offset support.
+Use increasing offsets and true wavelengths. Supply nonnegative values
+with row integral at most one. Interpolate linearly at fixed offset
+between calibration wavelengths and linearly between offset knots.
+Integrate clipped segments exactly for the specified indicated interval.
+The resulting channel weights retain losses and mixing. Outside the true
+wavelength calibration domain return null weight and unknown channel.
+Use this only for discrete mutually incoherent lines and a response
+independent of angle and polarization. Calibration uncertainty and
+continuous source sampling require separate checks.
+
+在通道中用 response 和 bin_nm 替代 weights。偏移为仪器示值减去真空
+波长，表外偏移按零处理。各行给出单位狭缝输入瓦数在示值轴上每纳米的
+输出瓦数，积分不得超过一，保留绝对损失。沿真波长和偏移分段线性插值，
+分段积分到指定示值区间。真波长未标定时保留未知。限互不相干的离散谱线，
+仪器响应与角度和偏振无关。合成例见 `python -I tests/wedge_lsf.py`，
+三线在 μ=0、0.5、1 时的合计通道功率约为 315.307、316.414、317.471 µW。
+没有真实仪器标定或标定不确定度。
