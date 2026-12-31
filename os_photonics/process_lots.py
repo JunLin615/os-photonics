@@ -16,10 +16,41 @@ def _status(parts):
     return "excluded" if "excluded" in parts else "possible" if "possible" in parts else "feasible"
 
 
-def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024):
+def _acquire(raw, lots, meters):
+    from .coating_manifest import _rows, _digest
+
+    if set(raw)!={"text","source"} or not _named(raw["source"]):
+        raise ValueError("supply raw_csv source and text")
+    if not meters or any("references" in m for m in meters) or any("readings" in lot for lot in lots):
+        raise ValueError("supply shared meter and lot rosters without embedded readings or references")
+    lots = [dict(lot,readings={}) for lot in lots]
+    meters = [dict(m,references=[]) for m in meters]
+    by_lot = {lot["id"]:lot for lot in lots}
+    by_meter = {m["id"]:m for m in meters}
+    ids = {}
+    header = "acquisition,instrument,time_s,lot,row,power,counts,error_counts"
+    for line, item in _rows(raw["text"],header):
+        key, instrument = item["acquisition"], item["instrument"]
+        name, row = item["lot"], item["row"]
+        if not _named(key) or key in ids or instrument not in by_meter:
+            raise ValueError(f"invalid acquisition or instrument at line {line}")
+        ids[key] = line
+        data = {k:float(item[k]) for k in ("time_s","counts","error_counts")}
+        if not name and not row and item["power"]:
+            by_meter[instrument]["references"].append(dict(data,power=float(item["power"])))
+        elif name in by_lot and row and not item["power"] and row not in by_lot[name]["readings"]:
+            by_lot[name]["readings"][row] = dict(data,instrument=instrument)
+        else:
+            raise ValueError(f"unknown, mixed or repeated observation at line {line}")
+    return lots, meters, dict(source=raw["source"], sha256=_digest(raw["text"]), lines=ids)
+
+
+def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
+    if raw_csv is not None:
+        lots, shared_instruments, evidence = _acquire(raw_csv,lots,shared_instruments)
     readings = set()
     for row in job["rows"]:
         if row["role"]=="target":
@@ -110,12 +141,17 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 retained=[r["id"] for r in retained],status=transfer)
 
 
+    if raw_csv is not None:
+        result["raw_csv"] = evidence
     if systems is not None:
         if not systems or len({s["id"] for s in systems})!=len(systems):
             raise ValueError("supply distinct system designs")
         candidates = [m for m in models if m["id"] in result["retained"]]
         confirmed = any(m["status"]=="feasible" for m in retained)
         result["systems"] = [_predict(candidates,system,confirmed) for system in systems]
+        if raw_csv is not None:
+            result["acceptance"] = {s["id"]:s["decision"] if transfer=="feasible" else "unresolved"
+                                    for s in result["systems"]}
     return result
 
 

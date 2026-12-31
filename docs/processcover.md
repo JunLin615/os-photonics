@@ -510,3 +510,38 @@ bounds retain their floating point assumptions. No nonlinear drift model.
 保留未决。运行 `python -BI tests/process_drift.py`，合成四分之一波膜
 三批按每秒 3 计数漂移，留出批增加 10 计数使联合验证从可行变为排除，
 训练与盲算不变。无实测验证。
+
+### Timed acquisition file / 原始计数到新设计验收
+
+Give `process_lots.solve` a raw_csv object with source and text. Preserve
+the original UTF-8 line endings, for example with
+`Path("counts.csv").read_bytes().decode("utf-8")`. Declare lot ids,
+sources and roles without readings, and shared_instruments without
+references. Freeze the job mapping from row id to specimen and beam,
+the training split, standards and fresh systems before acquisition.
+
+```csv
+acquisition,instrument,time_s,lot,row,power,counts,error_counts
+zero,M,0,,,0,20,0
+open,M,0,,,1,1020,0
+a,M,0,A,witness,,380,1
+b,M,10,B,witness,,410,1
+c,M,20,C,witness,,440,1
+```
+
+Use unique acquisition ids. Only independent standards supply power,
+a fraction. Every lot must supply every observation exactly once.
+The result identifies source text by SHA-256 and records ending line
+numbers. Archive the request for replay. With raw_csv and systems,
+acceptance reports each blind decision only when a retained model
+also explains the validation lots jointly. Otherwise it stays unresolved.
+This checks the declared model family and bounds, without certifying
+a physical unit.
+
+按上表嵌入原始 UTF-8 文本，保留换行。每次采集编号唯一，标准只填
+功率比例，样品只填批次与观测行。预先固定训练划分、标准、样品与光束
+条件，批次和共用仪器清单分别省去 readings 和 references。保留全文
+归档，可按摘要与行号追溯。运行 `python -BI tests/process_csv.py`，
+合成三批见证片到新双偏振设计，400 nm 泄漏 639.982–640.235 µW，
+600 nm 透过 999.753–1000 µW，79 数值零容差复算。留出多 10 计数时
+盲算不变，迁移被排除，验收未决。无实物认证。
