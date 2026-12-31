@@ -722,3 +722,28 @@ Use only for an unchanged optical condition. The default rejects repeats.
 不取平均。运行 python -BI tests/process_replicates.py，合成三批两仪器
 复测，留出第二台从 730 改为 750 计数导致联合排除，训练不变。
 同表同刻的 540±1 和 543±1 在宽工艺盒内仍互斥。
+
+### Calibrated differential receivers / 带标定区间的差分接收器
+
+For a limits_A row, give ports keyed by "+" and "-". Each value has source,
+a nonnegative dark_A interval, linear_max_A and samples, each with a unique
+wavelength_nm and a nonnegative responsivity_A_W interval. Keep port on
+each path and omit path responsivity. Exact wavelength calibration is
+required even for unknown optical rays. Assign all missing light to paths
+with a terminal and wavelength instead of using uncovered_A. Launch
+capacities use the largest responsivity and exclude dark current.
+
+Within each box add dark current once per terminal, check each total
+against its linear ceiling and test the signed difference. Optional
+contrast_limits constrain the difference divided by the sum including
+dark currents. A possible zero sum prevents certification and sets
+contrast_undefined_possible. Read predictions as required linear input
+currents, even outside the range. No clipped output is simulated.
+
+电流行可给 ports 的正负两端，各含来源 source、非负暗电流区间 dark_A、
+线性上限 linear_max_A 和 samples 的逐波长响应度区间。路径只给端名、
+步骤及瓦数，未覆盖光也需分配端名及已标定波长。逐盒每端只加一次暗电流，
+联合检查两端上限、差值及可选 contrast_limits（含暗电流的差除以和），和
+可能为零时不签发通过。python -BI tests/process_detectors.py 合成 101 个
+厚度各核查 16 个标定角点，差分 8.71–23.99 µA，对比度 0.0445–0.1362。
+正端线性上限从 200 降至 50 µA 后即使差值合格也判失败。未模拟饱和波形。

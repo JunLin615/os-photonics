@@ -37,25 +37,96 @@ def read(*, table, rows):
     return _score(table,rows,[])
 
 
-def _paths(row,domain):
+def _interval(span):
+    lo,hi = map(_power,span)
+    if lo>hi:
+        raise ValueError("reversed calibration limits")
+    return lo,hi
+
+
+def _ports(row):
+    if "ports" not in row:
+        return None
+    if set(row["ports"])!={"+","-"} or "limits_A" not in row or "uncovered_A" in row:
+        raise ValueError("give both current ports, assign missing light to a terminal")
+    if "contrast_limits" in row:
+        lo,hi = row["contrast_limits"]
+        if any(type(v) not in (int,float) for v in (lo,hi)) or not -1<=lo<=hi<=1:
+            raise ValueError("require contrast limits in [-1,1]")
+    result = {}
+    for key,port in row["ports"].items():
+        if (set(port)!={"source","dark_A","linear_max_A","samples"}
+                or not isinstance(port["source"],str) or not port["source"].strip()):
+            raise ValueError("cite detector calibration and give dark current, linear range and samples")
+        samples = {}
+        for sample in port["samples"]:
+            wave = _power(sample["wavelength_nm"])
+            if not wave or wave in samples or set(sample)!={"wavelength_nm","responsivity_A_W"}:
+                raise ValueError("use unique positive detector wavelengths")
+            samples[wave] = _interval(sample["responsivity_A_W"])
+        result[key] = dict(dark=_interval(port["dark_A"]),samples=samples,
+                           limit=_power(port["linear_max_A"]),source=port["source"])
+    return result
+
+
+def _hull(old,lo,hi):
+    return [min(old[0],lo),max(old[1],hi)] if old else [lo,hi]
+
+
+def _balance(row,ports,terms,ranges,channel):
+    currents = {}
+    inside = possible = True
+    for key,port in ports.items():
+        contributions = [port["dark"]]
+        for route,(terminal,a,b) in terms:
+            if terminal==key:
+                x,y = _bounds(route,ranges)
+                contributions.append((a*x,b*y))
+        lo,hi = (fsum(v) for v in zip(*contributions))
+        currents[key] = lo,hi
+        info = channel["ports"][key]
+        info["predicted_A"] = _hull(info["predicted_A"],lo,hi)
+        inside &= hi<=port["limit"]
+        possible &= lo<=port["limit"]
+    (a,b),(c,d) = currents["+"],currents["-"]
+    if "contrast_limits" in row:
+        if a+c==0:
+            channel["contrast_undefined_possible"] = True
+            channel["contrast"] = [-1,1]
+            inside = False
+        else:
+            low,high = (a-d)/(a+d),(b-c)/(b+c)
+            channel["contrast"] = _hull(channel["contrast"],low,high)
+            left,right = row["contrast_limits"]
+            inside &= left<=low and high<=right
+            possible &= low<=right and high>=left
+    return a-d,b-c,inside,possible
+
+
+def _paths(row,domain,ports):
     """Compile routes on a common process box, retaining missing branches."""
     current = "limits_A" in row
-    if set(row)-{"id","paths","limits_A" if current else "limits_W",
-                 "uncovered_A" if current else "uncovered_W"} or not row["paths"]:
+    fields = {"limits_A","uncovered_A"} if current else {"limits_W","uncovered_W"}
+    if ports:
+        fields.update(("ports","contrast_limits"))
+    if set(row)-{"id","paths"}-fields or not row["paths"]:
         raise ValueError("supply named paths and matching receiver limits")
     for path in row["paths"]:
         fields = {"power_W","steps"}
         if current:
-            fields.update(("responsivity_A_W","port"))
+            fields.add("port")
+            if not ports:
+                fields.add("responsivity_A_W")
         if set(path)!=fields or not path["steps"]:
             raise ValueError("give launch watts, steps and detector settings for currents")
         weight = _power(path["power_W"])
         if current:
             if path["port"] not in ("+","-"):
                 raise ValueError("use + or - detector terminal")
-            weight = _power(weight*_power(path["responsivity_A_W"]))
-            if path["port"]=="-":
-                weight = -weight
+            if not ports:
+                weight = _power(weight*_power(path["responsivity_A_W"]))
+                if path["port"]=="-":
+                    weight = -weight
         route = []
         active = {0}
         for j,step in enumerate(path["steps"]):
@@ -91,6 +162,12 @@ def _paths(row,domain):
                     indices[i] = offset+channel["samples"].index(target)
             if route is not None:
                 route.append((angle,indices))
+        if ports:
+            samples = ports[path["port"]]["samples"]
+            if wave not in samples:
+                raise ValueError("missing detector calibration at path wavelength")
+            a,b = samples[wave]
+            weight = path["port"],weight*a,weight*b
         yield route,weight
 
 
@@ -144,9 +221,10 @@ def _score(table, rows, grades):
                 or low>high or (not current and low<0)):
             raise ValueError("invalid receiver limits")
         extra = _power(row.get("uncovered_"+unit,0))
+        ports = _ports(row)
         terms,unknown = [],[]
         if "paths" in row:
-            for i,(route,weight) in enumerate(_paths(row,domain)):
+            for i,(route,weight) in enumerate(_paths(row,domain,ports)):
                 if route is None:
                     unknown.append(i)
                 terms.append((route,weight))
@@ -161,27 +239,37 @@ def _score(table, rows, grades):
             else:
                 terms.append((None,watts))
                 unknown.append(i)
-        total = fsum(abs(w) for path,w in terms if path is not None)
-        absent = extra+fsum(abs(w) for path,w in terms if path is None)
+        total = fsum(w[2] if ports else abs(w) for path,w in terms if path is not None)
+        absent = extra+fsum(w[2] if ports else abs(w) for path,w in terms if path is None)
         _power(total+absent)
         channels.append({"id":row["id"],"covered_"+unit:total,"uncovered_"+unit:absent,
                          "unmatched_indices":unknown,"limits_"+unit:[low,high],"predicted_"+unit:None})
-        weights.append((unit,extra,terms))
+        if ports:
+            channels[-1]["ports"] = {k:dict(source=v["source"],linear_max_A=v["limit"],predicted_A=None)
+                                      for k,v in ports.items()}
+            if "contrast_limits" in row:
+                channels[-1].update(contrast=None,contrast_undefined_possible=False,
+                                    contrast_limits=row["contrast_limits"])
+        weights.append((unit,extra,terms,ports))
 
     for model in data["models"]:
         for ranges in model["ranges"]:
             if len(ranges)!=start:
                 raise ValueError("incomplete box")
             inside = possible = True
-            for c,(unit,extra,terms) in zip(channels,weights):
-                spans = []
-                for path,w in terms:
-                    x,y = _bounds(path,ranges)
-                    spans.append((w*x,w*y) if w>=0 else (w*y,w*x))
-                lo = fsum(x for x,_ in spans)-(extra if unit=="A" else 0)
-                hi = fsum(y for _,y in spans)+extra
-                a,b = c["predicted_"+unit] or (lo,hi)
-                c["predicted_"+unit] = [min(a,lo),max(b,hi)]
+            for row,c,(unit,extra,terms,ports) in zip(rows,channels,weights):
+                if ports:
+                    lo,hi,linear,maybe = _balance(row,ports,terms,ranges,c)
+                    inside &= linear
+                    possible &= maybe
+                else:
+                    spans = []
+                    for path,w in terms:
+                        x,y = _bounds(path,ranges)
+                        spans.append((w*x,w*y) if w>=0 else (w*y,w*x))
+                    lo = fsum(x for x,_ in spans)-(extra if unit=="A" else 0)
+                    hi = fsum(y for _,y in spans)+extra
+                c["predicted_"+unit] = _hull(c["predicted_"+unit],lo,hi)
                 left,right = c["limits_"+unit]
                 inside &= left<=lo and hi<=right
                 possible &= lo<=right and hi>=left
