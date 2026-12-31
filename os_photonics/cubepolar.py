@@ -118,15 +118,19 @@ def _probes():
     return [(1, 0), (0, 1), (h, h), (h, h*1j), (.6, -.48-.64j)]
 
 
+def _matrix(values):
+    a, b, p, q = values
+    mean = (a+b)/2
+    return [a, b, [p-mean, mean-q]]
+
+
 def _reduce(case, source, basis, results):
     probes = _probes()
     if any(r["status"] != "computed" for r in results):
         return dict(status="unresolved", request=case, source=source, probes=results)
 
     def matrix(key):
-        a, b, p, q = [r[key] for r in results[:4]]
-        mean = (a+b)/2
-        return [a, b, [p-mean, mean-q]]
+        return _matrix(r[key] for r in results[:4])
 
     packet = dict(kind="cubepolar", request=case, source=source, input_basis=basis,
                   collected_W=matrix("collected_W"), selected_W=matrix("selected_W"),
@@ -278,6 +282,34 @@ def _wavelength(w):
     return type(w) in (float, int) and isfinite(w) and w > 0
 
 
+def _ledger(results):
+    """Reduce the whole scattering and layer absorption separately from the pupil."""
+    rows = [item["result"]["finite"] for item in results]
+    outputs = [[f["work_W"], f["scattering_W"], *f["layer_W"]] for f in rows]
+    forms = [_matrix(v) for v in zip(*outputs[:4])]
+    errors = [_power(H, *_probes()[-1]) - value for H,value in zip(forms, outputs[-1])]
+    scale = max(forms[0][:2])
+    floor = min(map(_minimum, forms))
+    ok = max(map(abs, errors)) <= 1e-9*scale and floor >= -1e-10*scale
+    return dict(status="computed" if ok else "unresolved", work_W=forms[0],
+                scattering_W=forms[1], layer_W=forms[2:], minimum_W=floor,
+                holdout_error_W=errors, probe_balance_W=[f["balance_error_W"] for f in rows])
+
+
+def _sum_ledger(samples):
+    """Combine (weight, work, scattering, layer powers) without renormalization."""
+    work = fsum(w*a for w,a,b,layers in samples)
+    scattering = fsum(w*b for w,a,b,layers in samples)
+    count = len(samples[0][3])
+    if not all(len(layers)==count for w,a,b,layers in samples):
+        raise ValueError("inconsistent layer counts")
+    layers = [fsum(w*values[i] for w,a,b,values in samples) for i in range(count)]
+    absorbed = fsum(layers)
+    return dict(status="computed" if min(work,scattering,*layers)>=0 else "unresolved",
+                work_W=work, scattering_W=scattering, layer_W=layers, absorption_W=absorbed,
+                balance_error_W=work-scattering-absorbed)
+
+
 def _spectrum(case, wavelengths):
     from . import solve
     collection = case.get("support", {}).get("collection", {})
@@ -310,6 +342,8 @@ def _spectrum(case, wavelengths):
                 probes.append(report)
             basis = [r["incident"][key] for key in ("p_axis", "s_axis")]
             row = _reduce(dict(wavelength_nm=w), case["source"], basis, probes)
+            if row["status"] == "computed":
+                row["ledger"] = _ledger(results)
             row.update(kind="subvoxel_polarization", indices_at_wavelength=r.get("indices_at_wavelength", {}),
                        warnings=r["warnings"], interface_z_nm=r["interface_z_nm"])
         except ValueError as exc:
@@ -355,6 +389,13 @@ def read_spectrum(packet, wavelength_nm, angle_deg, azimuth_deg, ensemble):
             minus += p*abs(m-ref)**2/2
             beat += p*2*(m*ref.conjugate()).real
         frames.append(dict(phase_rad=t, plus_W=plus, minus_W=minus, balanced_W=beat))
+    ledger = row.get("ledger", {})
+    if ledger.get("status") == "computed":
+        meta["ledger"] = _sum_ledger([
+            (p, _power(ledger["work_W"],x,y), _power(ledger["scattering_W"],x,y),
+             [_power(H,x,y) for H in ledger["layer_W"]]) for p,x,y in states])
+    else:
+        meta["ledger"] = dict(status=ledger.get("status","unavailable"))
     return dict(meta, status="computed", collected_W=result["collected_W"],
                 selected_W=result["selected_W"], signal_W=result["mode_W"],
                 mean_signal_sqrt_W=result["mean_mode_sqrt_W"], frames=frames)
@@ -407,6 +448,12 @@ def read_beam(packet, rays):
                 k: fsum(r["weight"]*r["frames"][i][k] for r in ok)
                 for k in ("plus_W", "minus_W", "balanced_W")})
             for i,f in enumerate(ok[0]["frames"])]
+        if all(r["ledger"]["status"] == "computed" for r in ok):
+            totals["ledger"] = _sum_ledger([
+                (r["weight"], r["ledger"]["work_W"], r["ledger"]["scattering_W"],
+                 r["ledger"]["layer_W"]) for r in ok])
+        else:
+            totals["ledger"] = dict(status="unavailable")
         result["covered_contribution"] = totals
     return result
 
