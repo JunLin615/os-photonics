@@ -614,21 +614,69 @@ def _relief_mapping(mapping):
     mapping.update(slabs=slabs,sections=[summary])
 
 
-def conductivities(mapping,profile,background,pairs):
+def axial_contacts(grid,conductivity,patches):
+    """Reduce rectangular bench contact patches to parallel through-face links."""
+    nx,ny,nz = grid["shape"]
+    dx,dy,dz = grid["spacing_m"]
+    x,y,z = grid["origin_m"]
+    areas = {}
+    prior = []
+    for patch in patches:
+        a,b,c,d = patch["xy_m"]
+        h = patch["z_m"]
+        resistance = patch["resistance_m2K_W"]
+        if (not all(type(v) in (int,float) and math.isfinite(v) for v in (a,b,c,d,h,resistance))
+                or not a<c or not b<d or resistance<0):
+            raise ValueError("give a finite xy rectangle, plane and nonnegative contact resistance")
+        plane = round((h-z)/dz)
+        # Only absorb coordinate roundoff at a represented face.
+        if (not 0<plane<nz or abs(h-z-plane*dz)>1e-10*dz or
+                a<x-1e-10*dx or b<y-1e-10*dy or c>x+(nx+1e-10)*dx or d>y+(ny+1e-10)*dy):
+            raise ValueError("contact must fit on an internal axial grid face")
+        for p,left,bottom,right,top in prior:
+            if p==plane and max(left,a)<min(right,c) and max(bottom,b)<min(top,d):
+                raise ValueError("overlapping contact patches")
+        prior.append((plane,a,b,c,d))
+        for j in range(ny):
+            height = max(0.,min(d,y+(j+1)*dy)-max(b,y+j*dy))
+            if not height:
+                continue
+            for i in range(nx):
+                width = max(0.,min(c,x+(i+1)*dx)-max(a,x+i*dx))
+                if width:
+                    node = ((plane-1)*ny+j)*nx+i
+                    areas.setdefault(node,[]).append((width*height/(dx*dy),resistance))
+    contacts = []
+    for node,pieces in sorted(areas.items()):
+        neighbor = node+nx*ny
+        bulk = dz/2*(1/conductivity[node]+1/conductivity[neighbor])
+        bare = max(0.,1-math.fsum(f for f,_ in pieces))
+        parallel = bare/bulk+math.fsum(f/(bulk+r) for f,r in pieces)
+        contacts.append([node,neighbor,max(0.,1/parallel-bulk)])
+    return contacts
+
+
+def conductivities(mapping,profile,background,pairs,lead_pairs=None):
     """Volume-average scalar conductivities over occupied and exposed bench cells."""
     from .open_facet import _positive
+    leads = mapping.get("leads",{})
+    if set(leads)!=set(lead_pairs or {}):
+        raise ValueError("give one conductivity pair per mapped lead")
+    names = sorted(leads)
+    sections = len(pairs)
+    materials = list(pairs)+[lead_pairs[k] for k in names]
     if (not _positive(background) or not pairs
-            or any(len(row)!=2 or not all(map(_positive,row)) for row in pairs)):
+            or any(len(row)!=2 or not all(map(_positive,row)) for row in materials)):
         raise ValueError("supply positive background and [core,clad] conductivities")
     grid = mapping["grid"]
     size = math.prod(grid["shape"])
     volume = math.prod(grid["spacing_m"])
-    weights = np.zeros((len(pairs),2,size))
-    for i,slab in enumerate(mapping["sections"]):
+    weights = np.zeros((len(materials),2,size))
+    for i,slab in enumerate(mapping["sections"]+[leads[k] for k in names]):
         for j,(column,v,label) in enumerate(zip(slab["column_weights"],slab["column_volume_m3"],
                                                 slab["column_regions"])):
             region = int(label=="clad")
-            owner = i if profile is None else profile["clad_sections" if region else "column_sections"][i][j]
+            owner = i if profile is None or i>=len(mapping["sections"]) else profile["clad_sections" if region else "column_sections"][i][j]
             if owner<0:
                 continue
             for cell,w in column:
@@ -640,15 +688,19 @@ def conductivities(mapping,profile,background,pairs):
     # fractions together instead of adding negative background conductivity.
     weights /= np.maximum(1.,1-remainder)
     remainder = np.maximum(0.,remainder)
-    conductivity = background*remainder+np.einsum("ij,ijk->k",pairs,weights)
+    conductivity = background*remainder+np.einsum("ij,ijk->k",materials,weights)
+    extra = {}
+    if names:
+        extra = dict(lead_fractions={k:weights[sections+i].tolist() for i,k in enumerate(names)},
+                     lead_k_W_mK=lead_pairs)
     return dict(k_W_mK=conductivity.tolist(),background_fraction=remainder.tolist(),
-                section_fractions=weights.tolist(),section_k_W_mK=pairs,background_k_W_mK=background)
+                section_fractions=weights[:sections].tolist(),**extra,section_k_W_mK=pairs,background_k_W_mK=background)
 
 
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
            expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False,
            follow_solid_m=None, surface_patches=None, lead_materials=None, lead_transverse=False,
-           finite_clad=None, section_k_W_mK=None, **receiver):
+           finite_clad=None, section_k_W_mK=None, lead_k_W_mK=None, contact_patches=None, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -688,8 +740,12 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
                 lead_K[side]["clad"] = law["clad"]["reference_K"]
     if section_k_W_mK is not None:
         if (not transverse or len(section_k_W_mK)!=len(materials) or "k_W_mK" not in thermal
-                or lead_K):
-            raise ValueError("use transverse, background k_W_mK and one conductivity pair per section without leads")
+                or set(lead_K)!=set(lead_k_W_mK or {})):
+            raise ValueError("use transverse, background k_W_mK and conductivity pairs per section and lead")
+    elif lead_k_W_mK is not None or contact_patches is not None:
+        raise ValueError("lead conductivity and contact patches require section_k_W_mK")
+    if contact_patches is not None and "contacts" in thermal:
+        raise ValueError("choose contact_patches or explicit grid contacts")
     report = cold
     history = []
     previous_grid = previous_columns = previous_lead_columns = None
@@ -703,9 +759,12 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         properties = thermal
         if section_k_W_mK is not None:
-            mix = conductivities(mapping,report.get("relief"),thermal["k_W_mK"],section_k_W_mK)
+            mix = conductivities(mapping,report.get("relief"),thermal["k_W_mK"],section_k_W_mK,lead_k_W_mK)
             mapping["thermal_mix"] = mix
             properties = dict(thermal,k_W_mK=mix["k_W_mK"])
+            if contact_patches is not None:
+                contacts = axial_contacts(target,mix["k_W_mK"],contact_patches)
+                mix["contacts"] = properties["contacts"] = contacts
         if partitioned:
             if "relief" in report:
                 _joint_mapping(mapping,report["relief"],len(materials),transverse)
