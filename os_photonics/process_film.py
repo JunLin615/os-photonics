@@ -28,6 +28,7 @@ def _solve(run,device,source,stack,samples,distance_nm,widths=None):
                   for side in ("front","rear") for q in "RT"]
     drivers = []
     errors = []
+    media = []
     for sample in samples:
         film,s,p = (next(results)["result"] for _ in range(3))
         indices = film["indices"][0],film["indices"][-1]
@@ -43,6 +44,7 @@ def _solve(run,device,source,stack,samples,distance_nm,widths=None):
                 reference=ref,matrix=[[s["S"][j][i],[0,0]],[[0,0],pp]]))
         if widths is not None:
             from ._film_box import radii
+            media.append((film["indices"],h))
             errors.append(radii(film["indices"],h,sample["wavelength_nm"],stack["layers"],
                                 widths,[c["samples"][-1] for c in converters]))
         if "launch" in sample:
@@ -68,14 +70,18 @@ def _solve(run,device,source,stack,samples,distance_nm,widths=None):
             refs = [c["samples"][i]["reference"] for c in converters[::2]]
             jobs,weights = _illumination(stack,row["paths"][0],refs)
             calls.extend(jobs)
-            batches.append((i,weights))
+            batches.append((i,jobs,weights,row["paths"][0]["power_W"]))
         results = iter(run(calls))
-        for (i,weights),channel in zip(batches,bounds):
+        for (i,jobs,weights,total),channel in zip(batches,bounds):
             powers = [next(results)["result"]["layer_W_m"] for _ in weights]
             layers = [fsum(w*a for w,a in zip(weights,column)) for column in zip(*powers)]
             span = channel["predicted_W"]
             loads.append(dict(sample_index=i,layer_W=layers,absorbed_W=fsum(layers),offline_W=span,
                               balance_W=[x-fsum(layers) for x in span]))
+            if widths is not None:
+                from ._film_box import heat
+                loads[-1]["layer_ranges_W"] = heat(*media[i],stack["layers"],widths,
+                                                    jobs,weights,powers,total)
     return dict(status="computed",source=source,kind="simulated",stack=stack,samples=samples,
                 converters=converters,loads=loads,**(dict(process_radii=errors) if errors else {}))
 

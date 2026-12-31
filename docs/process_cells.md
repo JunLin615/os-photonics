@@ -96,7 +96,7 @@ every parameter combination. Arbitrary independent perturbations inside
 the disks need not be passive. The reader bounds the physical subset.
 This calculation uses ordinary floating point. It can overestimate
 correlated errors and excludes model discrepancy and rounding error.
-Stored layer loads still describe the center launch only.
+Stored layer loads describe the original launch only.
 
 调用 bind 时加 enclose=True，离线按原方式读出。检查 scope 为 continuous
 和逐盒 decision。每一谱角样本按正面 R、T、背面 R、T 顺序保存复幅
@@ -105,7 +105,7 @@ Stored layer loads still describe the center launch only.
 要求采样处整盒 n 正、k 非负，利用无源性在截止或分母无法界定时退回
 半径 2。只考虑实际无源膜系，圆盘内任意独立扰动未必无源。
 普通浮点，相关项可能放宽结果，未计舍入和模型误差。逐层热量仍限
-中心入射。标定预算诊断请使用默认中心模式。
+原始入射。标定预算诊断请使用默认中心模式。
 
 The same installed test checks 256 cell-corner combinations by Airy
 summation. A 100 µA ceiling remains unresolved. Independent oblique
@@ -113,3 +113,29 @@ two-film characteristic matrices check s,p from both sides at 39°
 front incidence with ±0.05 nm offsets, giving block radii below 0.00161.
 同一安装测试核对 256 个盒角组合和异介质双层膜斜入射双侧特征矩阵。
 100 µA 上限未决，±0.05 nm 的斜入射算例四块半径均小于 0.00161。
+
+### Layer load limits / 逐层吸收范围
+
+With enclose=True each launched sample also has loads[].layer_ranges_W
+in physical front-to-rear order. For each mutually incoherent mode and
+polarization, propagate the two input waves through both recursions,
+combining the complex fields at each layer entrance before bounding
+power. The phase error over a full traversal bounds every partial one.
+Bound the RMS error on z/d in [0,1] using the triangle inequality for
+the two electric waves, including the varying longitudinal factor h/q
+for p. Recover the central RMS from integrated absorption and apply the
+bounds on 4π n k d / wavelength to the squared RMS interval. Sum the
+weighted mode powers. A failed denominator estimate falls back to the
+full incident power for each lossy layer. These are individual intervals.
+Their independent maxima need not occur together.
+
+开启 enclose 后，原始入射各有按正背顺序排列的 layer_ranges_W。
+先逐偏振、逐相干态合并双侧场，整层相位误差约束任意部分传播，
+沿归一化层深估计电场均方根误差，p 偏振含纵向分量。
+中心值由吸收积分恢复，平方后乘耗散因子范围并按模态加权求和。
+分母无法界定时有损层退回总入射功率上限。各层最大值未必同时取得。
+
+In tests/process_cells.py, nine independent two-layer transfer and flux
+calculations at 39° with partial coherence fall inside 54.038–54.744
+and 200.869–202.959 µW (rounded) for 1 mW combined power.
+合成部分相干双侧入射，九组膜厚以独立特征矩阵和面间净通量核对。
