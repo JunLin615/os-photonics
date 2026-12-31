@@ -1751,3 +1751,30 @@ radiation_load 将连续角谱阻抗直接接入散射联立方程，两项间�
 应独立加密。上例 1 W 第五通道无间隙约 0.96493 W，110 nm 空隙
 约 0.94108 W。内部段和左端辐射仍用离散投影。未改默认算法或
 #1990 原判据。上述均为合成算例。
+
+### Station input and missing frequencies / 多截面输入与停模
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -BI -m os_photonics.hybrid_fiber --example | python -BI -m os_photonics.hybrid_fiber
+python -BI tests/hybrid_fiber.py
+```
+
+Use `hybrid_fiber.solve(**hybrid_fiber.example())` with NumPy. Stations
+give [z_nm,x_nm,y_nm,diameter_x_nm,diameter_y_nm,angle_rad] in bench
+coordinates. Start at zero z, supply one positive slice count per
+interval and use unwrapped roll angles. Center, diameters and angle
+interpolate by 3t²−2t³ with zero slope at each station. Indices are
+common to every section. For a radiating end add substrate_n and
+radiation_load as above and give an empty second subspace list. The
+returned hybrid_band report uses twice the requested slices. Inspect
+axial on each sample for the spectral norm of the S change on identical
+aligned bases. A missing comparison gives no axial error evidence.
+Use port_receiver.solve on the report to preserve uncovered input power.
+
+横截面按 z 从零严格递增，每行依次给 z、中心 x,y、局部双直径（nm）
+和展开的转角（弧度），各站位置、直径和转角导数均取零。材料共用。
+每段各给切片数。辐射端还需 substrate_n、radiation_load 和空右端分组。
+返回双倍轴向细分的报告，逐频查看 axial，未能比较时不推断误差。
+合成示例两频加密的 S 差谱范数约 0.042，不能视为收敛保证。
+测试增加 130 THz 后六模分组不再适用，故三次各 1 W 入射有 1 W 未覆盖。
