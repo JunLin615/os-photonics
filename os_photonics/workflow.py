@@ -45,7 +45,7 @@ _OPERATIONS = {
     "film_clocks": ("ingest","replay","confidence"),
     "film_lots": ("solve","joint_jitter"),
     "film_grid": ("solve","recipes"),
-    "film_map": ("solve","forecast"),
+    "film_map": ("solve","forecast","probes","update"),
     "film_batch": ("solve","select","validate"),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
     "yee_remote": ("solve", "receive"),
@@ -655,6 +655,32 @@ def example(operation):
             spec["records"].append(dict(row,id=key+"_direct",exposure="direct"))
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
+        return job
+    if operation == "mapped_followup":
+        job = example("mapped_probes")
+        job["steps"].append(dict(id="updated",call="film_map.update",
+            arguments=dict(training={"$result":["audit"]},design={"$result":["probes"]},
+                           readings=dict(scan=.8965),source="synthetic follow-up",
+                           permission="public example")))
+        job["outputs"]["updated"] = {"$result":["updated"]}
+        return job
+    if operation == "mapped_probes":
+        job = example("mapped_batch")
+        audit = job["steps"][1]["arguments"]
+        audit["training_only"] = True
+        audit["observations"] = [r for r in audit["observations"] if r["role"]!="blind"]
+        audit["positions_mm"]["witness"]["outer"] = [[12,0],[12,0]]
+        base = dict(role="witness",plate="witness",spot=dict(outer=1.))
+        candidates = [
+            dict(base,id="inner",spot=dict(right=1.),channel="thickness_nm",
+                 layers=[0,1],halfwidth=.1,cost=1),
+            dict(base,id="outer",channel="thickness_nm",layers=[0,1],halfwidth=.1,cost=4),
+            dict(base,id="scan",channel="T",polarization="p",angle_deg=30,
+                 range_nm=[599.99,600.01],halfwidth=.001,cost=3)]
+        job["steps"].append(dict(id="probes",call="film_map.probes",
+            arguments=dict(training={"$result":["audit"]},candidates=candidates,
+                           cost_unit="synthetic credits",budget=4,max_states=100)))
+        job["outputs"]["probes"] = {"$result":["probes"]}
         return job
     if operation == "mapped_beam":
         job = example("mapped_batch")

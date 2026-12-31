@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Which witness site can separate the remaining maps? / 选择面内补测与回填 | [workflow.example mapped_probes and mapped_followup](docs/design.md) | tests/film_map_probes.py |
 | Does a spatial batch transfer to a new beam? / 面内分布、谱仪和整机电流 | [workflow.example mapped_batch and mapped_beam](docs/design.md) | tests/film_batch_map.py |
 | How uncertain are joint pass rates? / 配对采样误差 | [workflow.example clock_confidence](docs/workflow.md) | tests/film_confidence.py |
 | Does thermal bending change optical geometry? / 热弯曲与条带反力 | [workflow.example bent_support](docs/rcwa.md) | tests/patch_bend.py |
