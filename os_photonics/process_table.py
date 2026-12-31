@@ -1,7 +1,7 @@
 """Standalone standard-library reader for process-box power responses."""
 from hashlib import sha256
 import json
-from math import fsum, isfinite, prod, prod
+from math import fsum, isfinite, prod, cos, sin, radians, sqrt
 from itertools import product
 import sys
 
@@ -38,32 +38,84 @@ def read(*, table, rows):
 
 
 def _paths(row,domain):
-    """Compile serial paths on the same joint process box. None means uncovered."""
-    if set(row)-{"id","paths","limits_W","uncovered_W"} or not row["paths"]:
-        raise ValueError("supply named paths and receiver limits")
+    """Compile routes on a common process box, retaining missing branches."""
+    current = "limits_A" in row
+    if set(row)-{"id","paths","limits_A" if current else "limits_W",
+                 "uncovered_A" if current else "uncovered_W"} or not row["paths"]:
+        raise ValueError("supply named paths and matching receiver limits")
     for path in row["paths"]:
-        if set(path)!={"power_W","steps"} or not path["steps"]:
-            raise ValueError("give launch watts and a nonempty path")
-        indices = []
+        fields = {"power_W","steps"}
+        if current:
+            fields.update(("responsivity_A_W","port"))
+        if set(path)!=fields or not path["steps"]:
+            raise ValueError("give launch watts, steps and detector settings for currents")
+        weight = _power(path["power_W"])
+        if current:
+            if path["port"] not in ("+","-"):
+                raise ValueError("use + or - detector terminal")
+            weight = _power(weight*_power(path["responsivity_A_W"]))
+            if path["port"]=="-":
+                weight = -weight
+        route = []
+        active = {0}
         for j,step in enumerate(path["steps"]):
-            if set(step)!={"channel","ray"} or step["channel"] not in domain:
+            if (set(step)-{"channel","ray","turn_deg"} or step["channel"] not in domain):
                 raise ValueError("use a known channel and a ray without power")
             offset,channel = domain[step["channel"]]
             if j+1<len(path["steps"]) and channel["quantity"] not in ("R","T"):
                 raise ValueError("absorption must terminate a path")
             ray = step["ray"]
             wave = ray["wavelength_nm"]
+            turn = step.get("turn_deg",0)
             if (type(wave) not in (int,float) or not isfinite(wave) or wave<=0
                     or ray.get("polarization") not in ("s","p")
                     or type(ray.get("angle_deg")) not in (int,float) or not isfinite(ray["angle_deg"])
+                    or type(turn) not in (float,int) or not isfinite(turn)
                     or "power_W" in ray or "weight" in ray):
-                raise ValueError("require a single s or p ray at each step")
+                raise ValueError("require a single s or p launch label and finite basis turn")
             if j==0:
                 launch = wave,ray["polarization"]
             if (wave,ray["polarization"])!=launch:
-                raise ValueError("use fixed wavelength and a transported s or p basis")
-            indices.append(offset+channel["samples"].index(ray) if ray in channel["samples"] else None)
-        yield tuple(indices),_power(path["power_W"])
+                raise ValueError("keep wavelength and launch label, use turn_deg to change basis")
+            angle = turn % 180
+            if angle==90:
+                active = {1-i for i in active}
+            elif angle:
+                active = {0,1}
+            indices = [None,None]
+            for i in active:
+                target = dict(ray,polarization=launch[1] if not i else ("p" if launch[1]=="s" else "s"))
+                if target not in channel["samples"]:
+                    route = None
+                elif route is not None:
+                    indices[i] = offset+channel["samples"].index(target)
+            if route is not None:
+                route.append((angle,indices))
+        yield route,weight
+
+
+def _bounds(route,ranges):
+    """Unknown phase bounds from |Re(E1 E2*)| <= sqrt(P1 P2)."""
+    if route is None:
+        return 0,1
+    a,b = (1,1),(0,0)
+    total = (1,1)
+    for angle,indices in route:
+        if angle==90:
+            a,b = b,a
+        elif angle:
+            c,s = abs(cos(radians(angle))),sin(radians(angle))
+            def rotate(x,y):
+                lo = max(0,c*sqrt(x[0])-s*sqrt(y[1]),s*sqrt(y[0])-c*sqrt(x[1]))
+                hi = c*sqrt(x[1])+s*sqrt(y[1])
+                return lo*lo,min(total[1],hi*hi)
+            a,b = rotate(a,b),rotate(b,a)
+        f,g = [(0,0) if i is None else ranges[i] for i in indices]
+        a = a[0]*f[0],a[1]*f[1]
+        b = b[0]*g[0],b[1]*g[1]
+        total = (max(a[0]+b[0],total[0]*min(f[0],g[0])),
+                 min(a[1]+b[1],total[1]*max(f[1],g[1])))
+    return total
 
 
 def _score(table, rows, grades):
@@ -85,18 +137,19 @@ def _score(table, rows, grades):
             offset,channel = domain[row["id"]]
             if any(channel[k]!=row.get(k) for k in ("device","quantity","layer_span")):
                 raise ValueError("incompatible channel")
-        low,high = map(_power,row["limits_W"])
-        if low>high:
-            raise ValueError("reversed limits")
-        covered,missing = [], [_power(row.get("uncovered_W",0))]
-        unknown = []
+        current = "limits_A" in row
+        unit = "A" if current else "W"
+        low,high = row["limits_"+unit]
+        if (any(type(x) not in (int,float) or not isfinite(x) for x in (low,high))
+                or low>high or (not current and low<0)):
+            raise ValueError("invalid receiver limits")
+        extra = _power(row.get("uncovered_"+unit,0))
+        terms,unknown = [],[]
         if "paths" in row:
-            for i,(indices,watts) in enumerate(_paths(row,domain)):
-                if None in indices:
-                    missing.append(watts)
+            for i,(route,weight) in enumerate(_paths(row,domain)):
+                if route is None:
                     unknown.append(i)
-                else:
-                    covered.append((indices,watts))
+                terms.append((route,weight))
         for i,sample in enumerate(row.get("samples",[])):
             ray = dict(sample)
             watts = _power(ray.pop("power_W"))
@@ -104,28 +157,32 @@ def _score(table, rows, grades):
                    for k in ("wavelength_nm","angle_deg")) or ray["wavelength_nm"]<=0:
                 raise ValueError("give finite angle and positive wavelength")
             if ray in channel["samples"]:
-                covered.append(((offset+channel["samples"].index(ray),),watts))
+                terms.append(([(0,(offset+channel["samples"].index(ray),None))],watts))
             else:
-                missing.append(watts)
+                terms.append((None,watts))
                 unknown.append(i)
-        total = fsum(w for _,w in covered)
-        absent = fsum(missing)
+        total = fsum(abs(w) for path,w in terms if path is not None)
+        absent = extra+fsum(abs(w) for path,w in terms if path is None)
         _power(total+absent)
-        channels.append(dict(id=row["id"],covered_W=total,uncovered_W=absent,
-                             unmatched_indices=unknown,limits_W=[low,high],predicted_W=None))
-        weights.append(covered)
+        channels.append({"id":row["id"],"covered_"+unit:total,"uncovered_"+unit:absent,
+                         "unmatched_indices":unknown,"limits_"+unit:[low,high],"predicted_"+unit:None})
+        weights.append((unit,extra,terms))
 
     for model in data["models"]:
         for ranges in model["ranges"]:
             if len(ranges)!=start:
                 raise ValueError("incomplete box")
             inside = possible = True
-            for c,terms in zip(channels,weights):
-                lo = fsum(w*prod(ranges[i][0] for i in path) for path,w in terms)
-                hi = fsum(w*prod(ranges[i][1] for i in path) for path,w in terms)+c["uncovered_W"]
-                a,b = c["predicted_W"] or (lo,hi)
-                c["predicted_W"] = [min(a,lo),max(b,hi)]
-                left,right = c["limits_W"]
+            for c,(unit,extra,terms) in zip(channels,weights):
+                spans = []
+                for path,w in terms:
+                    x,y = _bounds(path,ranges)
+                    spans.append((w*x,w*y) if w>=0 else (w*y,w*x))
+                lo = fsum(x for x,_ in spans)-(extra if unit=="A" else 0)
+                hi = fsum(y for _,y in spans)+extra
+                a,b = c["predicted_"+unit] or (lo,hi)
+                c["predicted_"+unit] = [min(a,lo),max(b,hi)]
+                left,right = c["limits_"+unit]
                 inside &= left<=lo and hi<=right
                 possible &= lo<=right and hi>=left
             grades.append("pass" if inside else "unresolved" if possible else "fail")
