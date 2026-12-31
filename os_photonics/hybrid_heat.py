@@ -161,7 +161,7 @@ def band(*, report, index, heat_fraction, **receiver):
         if line["status"] != "computed":
             continue
         trial = dict(samples[line["frequency_Hz"]],status="computed")
-        waves = request["incident"]
+        waves = line.get("native_incident",request["incident"])
         line["power"] = drive(trial,waves)
         piece = grid(trial,waves,index=index,heat_fraction=heat_fraction)
         line["deposition"] = piece
