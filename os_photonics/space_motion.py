@@ -10,9 +10,11 @@ from . import space_network as net
 from .space_dynamic import _gates, _power
 from .space_guide import _complex, _pairs, _real
 from .space_paths import C
+from .space_transit import _rigid_pose, _signature
+from scipy.spatial.transform import Rotation
 
 
-def _place(spec, offsets):
+def _place(spec, offsets, rotations=None, pivots=None):
     # Each channel can use its own unfolded coordinates for the same zone.
     paths, poses = [], []
     for path in spec["paths"]:
@@ -27,8 +29,15 @@ def _place(spec, offsets):
                         raise ValueError("ambiguous moving instance")
                     index = net._index(path["motion"][name], len(offsets))
                     pose = item["pose"]
-                    xyz = _real(pose["position_mm"], (3,))+offsets[index]
-                    placed[name] = pose["position_mm"] = xyz.tolist()
+                    if rotations is None:
+                        xyz = _real(pose["position_mm"], (3,))+offsets[index]
+                        pose["position_mm"] = xyz.tolist()
+                    else:
+                        if item.get("device_id") is not None:
+                            raise ValueError("rotate the parent of an attached observation")
+                        pivot = pivots[index]
+                        _rigid_pose(pose, pivot, pivot+offsets[index], rotations[index])
+                    placed[name] = pose["position_mm"]
         if set(placed) != set(path.get("motion", {})):
             raise ValueError("unknown moving instance")
         paths.append(dict(path, channel=dict(channel, project=project)))
@@ -58,8 +67,9 @@ def _receive(carrier, source, active):
     return incident, arrived, gap
 
 
-def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K):
-    """Translate native projects at frame starts. Zero field before time zero."""
+def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
+          stop_at=None, resume=None):
+    """Place native projects at frame starts. Zero field before time zero."""
     if type(max_products) is not int or max_products < 1 or not carriers:
         raise ValueError("need carriers and positive max_products")
     thermal = net._Thermal(zones, links)
@@ -75,6 +85,37 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K)
     time = 0.
     products = 0
 
+    first = 0
+    last = len(frames) if stop_at is None else stop_at
+    if type(last) is not int or not 0 < last <= len(frames):
+        raise ValueError("invalid stop_at")
+    if resume is not None or last < len(frames):
+        signature = _signature(dict(carriers=carriers, frames=frames, zones=zones, links=links,
+                                    motion_mm_K=motion_mm_K, version=1))
+    if resume is not None:
+        state = deepcopy(resume)
+        digest = state.pop("digest")
+        if (_signature(state) != digest or state["job"] != signature
+                or not 0 < state["frame"] < last):
+            raise ValueError("invalid checkpoint or changed optical network")
+        first, products = state["frame"], state["products"]
+        time = times[first-1]
+        history, geometry, flights = state["history"], state["geometry"], state["flights"]
+        totals[:] = state["totals"]
+        for key, values in state["thermal"].items():
+            getattr(thermal, key)[:] = values
+        for k, encoded in state["packets"]:
+            f = flights[k]
+            i, j = f["carrier"], f["path"]
+            a, b = f["arrival_s"]
+            m = len(carriers[i]["paths"][j]["receive"])
+            packet = (_complex(f["field"], (m,)), f["allocated_W"], _complex(encoded, (m, m)))
+            if a < time:
+                active[i][j][k] = packet
+            else:
+                heappush(queue, (a, k, i, j, packet))
+            heappush(queue, (b, k, i, j, None))
+
     def report(status, **extra):
         budget = dict(zip(keys, totals), absorbed_J=thermal.absorbed.sum())
         budget["residual_J"] = totals[0]-totals[1:].sum()-budget["absorbed_J"]
@@ -86,14 +127,21 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K)
                     geometry=geometry, flights=flights, budget=budget, thermal=thermal.report(),
                     temperature_K=thermal.T.tolist(), **extra)
 
-    for frame_id, (frame, end) in enumerate(zip(frames, times)):
-        if set(frame) != {"end_s", "source", "offset_mm"} or len(frame["source"]) != len(carriers):
+    for frame_id in range(first, last):
+        frame, end = frames[frame_id], times[frame_id]
+        keys_needed = {"end_s", "source", "offset_mm"}
+        rotations = pivots = None
+        if "rotation_rad" in frame:
+            keys_needed.update(("rotation_rad", "pivot_mm"))
+            rotations = Rotation.from_rotvec(_real(frame["rotation_rad"], shape))
+            pivots = _real(frame["pivot_mm"], shape)
+        if set(frame) != keys_needed or len(frame["source"]) != len(carriers):
             raise ValueError("need offsets and one drive per carrier")
         held = thermal.T.tolist()
         offsets = _real(frame["offset_mm"], shape)+response@(thermal.T-thermal.initial)
         loops, sources, paths = [], [], []
         for spec, drive in zip(carriers, frame["source"]):
-            moved, poses = _place(spec, offsets)
+            moved, poses = _place(spec, offsets, rotations, pivots)
             try:
                 c = net._Carrier(moved, len(zones), max_products-products)
             except net._SetupLimit as limit:
@@ -162,6 +210,18 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K)
             history.append(dict(start_s=time, end_s=until, frame=frame_id, carriers=fields,
                                 held_K=held, end_K=thermal.T.tolist(), heat_W=heat.tolist()))
             time = until
+    if last < len(frames):
+        result = report("paused")
+        packets = {k: p for paths in active for line in paths for k, p in line.items()}
+        packets.update({k: p for _, k, _, _, p in queue if p is not None})
+        # Preserve the original accumulation order of active fields.
+        state = dict(job=signature, frame=last, products=products, history=history,
+                     geometry=geometry, flights=flights, totals=totals.tolist(),
+                     thermal={key: getattr(thermal, key).tolist() for key in
+                              ("T", "absorbed", "rejected", "exchange")},
+                     packets=[[k, _pairs(p[2])] for k, p in packets.items()
+                              if flights[k]["arrival_s"][1] > time])
+        return dict(result, checkpoint=dict(state, digest=_signature(state)))
     frequencies = np.array([2*np.pi*C*1e6/c.wave for c in loops])
     return dict(report("solved"), gates=list(_gates(windows, history, loops, frequencies, time)))
 
