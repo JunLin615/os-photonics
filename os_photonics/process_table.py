@@ -155,13 +155,42 @@ def _converters(data):
     return result
 
 
-def attach(*, table, converters):
-    """Bind fixed, power-normalized Jones channels to every process box."""
+def attach(*, table, converters=(), observations=()):
+    """Bind observed diagonal powers and fixed Jones channels to every process box."""
     data = table["data"]
     if data["format"]!="process-power-1" or _digest(data)!=table["sha256"]:
         raise ValueError("supply an intact process power table")
-    data = dict(data,format="process-jones-1",converters=converters)
-    _converters(data)
+    if not (converters or observations):
+        raise ValueError("supply converters or power observations")
+    if observations:
+        domain = list(data["domain"])
+        extra = []
+        for channel in observations:
+            if (set(channel)!={"id","device","source","kind","side","quantity","samples"}
+                    or any(not isinstance(channel[k],str) or not channel[k].strip()
+                           for k in ("id","source","device","side"))
+                    or channel["kind"] not in ("synthetic","simulated","measured","fitted")
+                    or channel["quantity"] not in ("R","T")
+                    or any(row["id"]==channel["id"] for row in domain)
+                    or not channel["samples"]):
+                raise ValueError("name distinct sourced power channels with incident side")
+            rays = []
+            for sample in channel["samples"]:
+                ray = dict(sample)
+                span = list(_interval(ray.pop("fraction")))
+                if (span[1]>1 or set(ray)!={"wavelength_nm","angle_deg","polarization"}
+                        or ray in rays or ray["polarization"] not in ("s","p")
+                        or not _power(ray["wavelength_nm"]) or _power(ray["angle_deg"])>=90):
+                    raise ValueError("use unique passive s or p observations at exact incidence")
+                rays.append(ray)
+                extra.append(span)
+            domain.append(dict(channel,samples=rays,layer_span=None))
+        models = [dict(model,ranges=[box+extra for box in model["ranges"]])
+                  for model in data["models"]]
+        data = dict(data,domain=domain,models=models)
+    if converters:
+        data = dict(data,format="process-jones-1",converters=converters)
+        _converters(data)
     return dict(data=data,sha256=_digest(data))
 
 
@@ -434,5 +463,5 @@ def plan(*, table, rows, options):
 
 if __name__=="__main__":
     request = json.load(sys.stdin)
-    run = attach if "converters" in request else plan if "options" in request else read
+    run = attach if "converters" in request or "observations" in request else plan if "options" in request else read
     json.dump(run(**request),sys.stdout,allow_nan=False)

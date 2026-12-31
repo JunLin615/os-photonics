@@ -807,3 +807,23 @@ path recombination.
 合成 p 入射与 30° 换基得 490 µW，再透过膜系后为 219.52–219.56 µA。
 把膜放入两转换器之间，201 个相位的独立复场计算落在约 6.4–313.7 µW 内。
 该结果没有实测或转换器不确定度保证。
+
+### Vendor intensity data / 供应商功率观测
+
+Use observations alongside converters or alone in attach. Each observation
+channel has id, device, source, kind, side, quantity R or T and samples.
+Use the converter kinds and exact coordinates, adding polarization s or p
+and fraction [lower,upper] instead of matrix. The power-only format works
+when no converter is present. These intervals describe an **assumed
+diagonal**, nondepolarizing device. No phase follows from intensity.
+They apply to each design box and never refit the film or its holdout.
+A direct row can constrain one observed channel while another row tests
+the whole path. Missing required polarizations remain uncovered.
+
+用 observations 加入有来源的对角功率区间，给出编号、器件、来源、种类、
+入射侧和 R 或 T。每个样本含波长、入射角、s 或 p 及 fraction 上下界。
+必须另有对角且不退偏的依据，不能仅由强度推断。各工艺盒共用这些区间，
+不回填训练或留出。独立读表测试 process_jones 用合成目录反射率 s 为
+0.25–0.36、p 为 0.81–0.90，联合检查膜系、目录单端功率和 30° 路径。
+201 个相位、两端膜通量与四组反射率角点给出的功率均在 0.5756–176.164 µW
+内。删除所需 s 样本则整条路径列为未覆盖。
