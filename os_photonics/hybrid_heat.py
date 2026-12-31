@@ -842,7 +842,7 @@ def conductivities(mapping,profile,background,pairs,lead_pairs=None):
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
            expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False,
            follow_solid_m=None, surface_patches=None, lead_materials=None, lead_transverse=False,
-           finite_clad=None, section_k_W_mK=None, lead_k_W_mK=None, contact_patches=None, **receiver):
+           finite_clad=None, section_k_W_mK=None, lead_k_W_mK=None, contact_patches=None, modal_return=None, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -895,11 +895,23 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     history = []
     previous_grid = previous_columns = previous_lead_columns = None
     check_grid = mechanics is not None or transverse or lead_transverse
+    def close(model):
+        from .port_receiver import feedback
+        if not isinstance(modal_return,dict) or set(modal_return)-{"load","load_source","load_gauges","max_condition"}:
+            raise ValueError("supply passive modal return settings")
+        return feedback(report=model,**modal_return,**receiver)
+
     for step in range(max_steps):
+        drive = receiver
+        if modal_return is not None:
+            loop = close(report)
+            if loop["status"]!="computed":
+                return dict(status="incomplete",history=history,report=report,modal_return=loop)
+            drive = dict(receiver,lines=loop["loaded_lines"])
         mapping = assemble(report=report,target=target,heat_fraction=heat_fraction,
                            keep_weights=True,clad_weights=use_clad or bool(lead_K),
                            column_weights=transverse or lead_transverse or partitioned,
-                           include_leads=bool(lead_K),**receiver)
+                           include_leads=bool(lead_K),**drive)
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         properties = thermal
@@ -960,6 +972,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
                             heat_W=math.fsum(mapping["covered_heat_W"]),
                             environment_W=math.fsum(result["environment_W"]),
                             outside_W=math.fsum(s["outside_W"] for s in power_sections)))
+        if modal_return is not None:
+            history[-1]["modal_return"] = loop
         if lead_transverse:
             history[-1]["input_lead_column_K"] = previous_lead_columns
             previous_lead_columns = update["lead_column_K"]
@@ -1012,13 +1026,19 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             history[-1].update(contacts=registered,next_contacts=future,contacts_settled=same)
         planes = update["report"]["tables"][0].get("reference_planes_nm")
         if planes is not None and planes != receiver["reference_planes_nm"]:
-            if not follow_exit:
+            if not follow_exit or modal_return is not None:
                 return dict(status="moved_exit",history=history,mapping=mapping,thermal=result,
                             report=report,returned=update)
             receiver["reference_planes_nm"] = planes
         settled = motion_settled and residual <= tolerance_K and (not check_grid or grid_delta is not None)
         if settled:
-            check = assemble(report=update["report"],target=target,heat_fraction=heat_fraction,include_leads=bool(lead_K),**receiver)
+            if modal_return is not None:
+                final = close(update["report"])
+                update["modal_return"] = final
+                if final["status"]!="computed":
+                    return dict(status="incomplete",history=history,report=update["report"],modal_return=final)
+                drive = dict(receiver,lines=final["loaded_lines"])
+            check = assemble(report=update["report"],target=target,heat_fraction=heat_fraction,include_leads=bool(lead_K),**drive)
             if check["status"]!="mapped":
                 return dict(status="incomplete",history=history,mapping=check,report=update["report"])
         if settled or step+1==max_steps:
