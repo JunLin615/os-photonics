@@ -1487,3 +1487,30 @@ These conditioned predictions do not provide independent validation.
 从零计，汇总包括未决和粗组。域外或无保留组不给计数。已条件化的预测
 不能充当独立验证。`python -BI tests/process_regions.py` exercises the
 offline CLI with PATH empty after removing the descriptor.
+
+### Condition the actual lot / 指定成品批次
+
+Set `same_lot="C"` on a system before freezing a raw process_regions
+study. Export both table and process boxes. Copy the job's stacks
+(including witness and part), scale, axes, layer radii, resolution and
+box budget exactly. Define shared errors on common axes and keep local
+errors separate. The blind report still spans the original grid.
+`process_lots.posterior(result)` now restricts integrated power and
+single-ray tables to every retained C box, including possible and coarse
+regions. Other systems remain independent. In a conditioned table or
+hot receiver, `conditioning.cell_regions[model][index]` lists matching
+profile and region indices in the selected posterior. A feasible group
+does not certify every cell inside it. For a continuous thermal enclosure
+use `process_film.bind(...,conditioning="joint",enclose=True)` followed
+by `process_feedback.solve`. These are predictions after conditioning.
+
+冻结原始标定方案前，在指定系统增加 same_lot="C"，同时开启 process_regions、
+calibration_ranges、export_table 和 export_process_boxes。系统与标定共用完全
+相同的膜系清单、误差坐标、分辨率及分盒预算。见证片和成品应在同一清单，
+共同偏差共用轴，局部偏差分开建模。盲算保留全域。posterior 将积分功率、
+逐光线表和后续温变整机限制在该批保留盒，包含粗组和未决组。按材料及盒序号
+查 conditioning.cell_regions 可回溯所选阶段的线型与联合区域。组可行不保证
+每盒可行。未绑定系统仍按独立工艺域处理，条件化结果不可当独立验证。
+`python -BI tests/process_same_lot.py` checks synthetic 400 nm counts,
+64 → 3 boxes, and a 521.600 µA Airy fixed point at 2.516 K rise.
+合成 400 nm 计数将 64 盒缩至 3 盒，独立 Airy 热平衡核对温升与电流。
