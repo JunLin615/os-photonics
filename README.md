@@ -48,6 +48,9 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| What exits a guide with a cutoff or a lateral window? / 截止段开放端与侧窗 | [workflow.example open_guide and side_window](docs/tetra_vector.md) | tests/workflow_regions.py |
+| When do moving surfaces intercept short pulses? / 局部曲面与分数步截获 | [workflow.example local_camera](docs/space_coated.md) | tests/space_local.py |
+| How does a nonuniform sweep affect a frozen order? / 波长扫描与在途改约 | [workflow.example swept_wafer](docs/film_frozen.md) | tests/film_scan.py |
 | How does a detector charge an external capacitor? / 自洽电极与负载 | [workflow.example loaded_bias](docs/tetra_clock.md) | tests/tetra_loaded.py |
 | How much of a continuous beam is covered? / 连续谱角积分与缺角 | [workflow.example supplier_area](docs/supplier_phase.md) | tests/supplier_area.py |
 | Can a gate constrain another exposure? / 分块标定与门电荷反推 | [supplier_blocks.resume](docs/supplier_phase.md) | tests/supplier_blocks.py |
