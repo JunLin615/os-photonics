@@ -1,5 +1,6 @@
 """Bidirectional diffraction from bounded thin masks in an open background."""
 import json
+from .aperture_path import _basis, _dot
 import sys
 
 from .aperture_path import _path
@@ -13,14 +14,19 @@ def _sum(samples):
     return sample
 
 
-def _observe(source, emitters, probe):
+def _observe(source, emitters, probe, mask=None, peers=()):
     geometry = {k:v for k,v in probe.items() if k!="detector"}
     if set(geometry)-{"frame","dx_nm","dy_nm","shape","subcells"}:
         raise ValueError("expected bare probe grid")
     samples = []
-    for emitter in emitters:
-        _check_gap(emitter["frame"],geometry)
-        _path(source=source, **emitter, steps=[geometry], capture=samples.append)
+    for i,emitter in enumerate([*emitters,*peers]):
+        target = geometry
+        if i < len(emitters):
+            _check_gap(emitter["frame"],geometry)
+        else:
+            target = dict(geometry,subcells=1)
+        _path(source=source, **emitter, steps=[target], capture=samples.append,
+              visibility=mask(emitter) if mask else None)
     sample = _sum(samples)
     ny,nx = geometry["shape"]
     grid = [[sample(i*geometry["dx_nm"],j*geometry["dy_nm"]) for i in range(nx)] for j in range(ny)]
@@ -36,7 +42,7 @@ def _observe(source, emitters, probe):
     return data
 
 
-def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None,sensor=None):
+def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None,sensor=None,sensor_mesh=None):
     """Each probe gives a gap index, counting the number of preceding screens."""
     count = len(screens)
     if sensor is not None:
@@ -56,10 +62,42 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
     primary = dict(plane=plane,frame=frame)
     n = len(screens)
 
-    def hop(emitter,i):
+    links = [[] for _ in range(n)]
+    masks = {}
+    if sensor_mesh is not None:
+        from ._visibility import visibility
+        if (not sensor or probes or any(f["detector"] is not None or
+                f["screen"]["shape"]!=[1,1] or f["screen"].get("t")!=[0,0] for f in sensor)):
+            raise ValueError("mesh coupling requires opaque midpoint facets without probes")
+        clearance = sensor_mesh["clearance_m"]
+        if not _number(clearance) or clearance<=0:
+            raise ValueError("positive mesh clearance required")
+        for i in range(count,n):
+            a = geometries[i]["frame"]
+            for j in range(count,n):
+                b = geometries[j]["frame"]
+                delta = [x-y for x,y in zip(a["origin_nm"],b["origin_nm"])]
+                # Both centres must see the front of the other patch.
+                if (_dot(delta,_basis(a)[2])>clearance*1e9 and
+                        _dot(delta,_basis(b)[2]) < -clearance*1e9):
+                    links[i].append(j)
+
+    def mask(emitter):
+        if sensor_mesh is None:
+            return None
+        chart = emitter["frame"]
+        key = tuple(tuple(chart[k]) for k in ("origin_nm","u","v"))
+        if key not in masks:
+            masks[key] = visibility(dict(frame=chart,steps=[{}]),**sensor_mesh)
+        return masks[key][0]
+
+    def hop(emitter,i,peer=False):
         target = geometries[i]
-        _check_gap(emitter["frame"],target)
-        return _path(source=source,**emitter,steps=[target])["steps"][0]["plane"]
+        if peer:
+            target = dict(target,subcells=1)
+        else:
+            _check_gap(emitter["frame"],target)
+        return _path(source=source,**emitter,steps=[target],visibility=mask(emitter))["steps"][0]["plane"]
 
     front = [hop(primary,i) for i in range(n)]
     back = [hop(rear,i) if rear else _mix(front[i],0) for i in range(n)]
@@ -81,7 +119,8 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
         plus,minus = scatter()
         next_f,next_b = front.copy(),back.copy()
         for i in range(n):
-            # Facets form one terminal boundary. No propagation within it.
+            for j in links[i]:
+                next_f[i] = _mix(next_f[i],1,hop(minus[j],i,peer=True),1)
             for j in range(min(i,count)):
                 next_f[i] = _mix(next_f[i],1,hop(plus[j],i),1)
                 next_b[j] = _mix(next_b[j],1,hop(minus[i],j),1)
@@ -105,11 +144,11 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
     if sensor is not None:
         emitters = [primary]+plus[:count]
         readings = []
-        for geometry,facet in zip(geometries[count:],sensor):
+        for i,(geometry,facet) in enumerate(zip(geometries[count:],sensor),count):
             if facet["detector"] is None:
                 if geometry["shape"] != [1,1]:
                     raise ValueError("midpoint readout requires a single cell")
-                obs = _observe(source,emitters,geometry)
+                obs = _observe(source,emitters,geometry,mask,[minus[j] for j in links[i]])
                 obs["midpoint_W"] = obs["flux_W_m2"][0][0]*geometry["dx_nm"]*geometry["dy_nm"]*1e-18
                 readings.append(obs)
                 continue
@@ -124,6 +163,10 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
                     raise ValueError("active pixels must lie on their sensor facet")
             readings.append(obs)
         result.update(sensor_incident=readings,first_sensor_index=count)
+    if sensor_mesh is not None:
+        result.update(sensor_links=[[j-count for j in row] for row in links[count:]],
+                      visibility={k:sum(stats[k] for _,stats in masks.values())
+                                  for k in ("tested","blocked")}, clearance_m=clearance)
     json.dumps(result,allow_nan=False)
     return result
 
