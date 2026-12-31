@@ -50,7 +50,8 @@ def solve(*, source, stack, materials, recipes, targets, scenarios, tick_nm=None
         candidates.append(dict(id=recipe["id"],stack=dict(stack,layers=layers)))
     design = kernel(dict(task="design",source=source,candidates=candidates,targets=targets,
                          scenarios=scenarios,export_cases=True))
-    result = dict(source=source,tick_nm=tick_nm,details=details,design=design)
+    result = dict(status="evaluated" if design["result"]["products"] else "no_products",
+                  source=source,tick_nm=tick_nm,details=details,design=design)
     if receiver is not None:
         if "candidates" in receiver or "task" in receiver:
             raise ValueError("receiver uses exported products")
