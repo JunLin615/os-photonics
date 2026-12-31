@@ -48,6 +48,9 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How much light remains in flight? / 延迟回返、近场与热史复驱 | [workflow.example flight](docs/patch_delay.md) | tests/patch_delay.py |
+| Does contact change guided modes? / 法向惯性、滑移和分材输运 | [workflow.example impact](docs/hybrid_impact.md) | tests/hybrid_impact.py |
+| Does thermal motion affect finite pixels? / 面积积分与含噪标定 | [workflow.example pixel](docs/space_pixel.md) | tests/space_pixel.py |
 | How does a returned vector mode change absorption? / 外部复模双向回扰与热场 | [workflow.example external_return](docs/patch_return.md) | tests/patch_return.py |
 | How much heat follows a sliding guide? / 惯性支座与随动热 | [workflow.example carriage](docs/hybrid_dynamic.md) | tests/hybrid_dynamic.py |
 | Which camera pixels resolve a beat? / 非共线拍频与门限标定 | [workflow.example beat](docs/space_beat.md) | tests/space_beat.py |
