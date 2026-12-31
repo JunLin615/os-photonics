@@ -1075,6 +1075,26 @@ tests/order_split.py 合成双端净电流 (12,8) × 10⁻²⁰ A，背景每端
 [2,4] × 10⁻²⁰ A，前格分流权重 [5/8,2/3]，加入 [0.8,2] 共用
 倍率后为 [31/50,1]。多格同时改变分流方向仍受限。
 
+For arbitrary splits in multiple uncertain cells, set split_steps=4
+in masks without fixed_choices or fixed_steps. Divide each power interval
+whose response can rotate into that many bins before applying power_scale.
+This costs steps raised to the number of such rows, across all exposures.
+Within each box, project each anchor separately on the axes and all
+anchor segment normals. Allowing each anchor to reach its own support
+can only enlarge the feasible set. Take all surviving vertex maps into
+replay as **outer bounds**. For witness only, recompute the exact
+two-contact polygon with the original power intervals at a relaxed
+centroid or vertex. Witness weights are expanded, start then end with
+drift. No witness or insufficient max_systems suppresses the batch.
+A finer partition may still miss an isolated solution.
+
+多格任意分流可设 split_steps 分割各变方向格的功率区间。按锚分开投影
+构成外包，再以原功率区间核验实际混合响应。未找到见证或超预算均不回放。
+成本随变方向格总数指数增加，暂不与固定锚选项混用。
+tests/order_multisplit.py 合成两格净电流 (12,8) × 10⁻²⁰ A，共同分流
+权重解析 3/5，四分外包 [9/17,15/23]，八分 [21/37,12/19]。反转
+后格接法后覆盖解析 [2/3,1]，留出未通过。未使用实测。
+
 ### Time-invariant anchor choices / 跨时固定锚
 
 For discrete correlated map errors, pass masks an optional

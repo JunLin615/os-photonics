@@ -1194,7 +1194,7 @@ def _eliminate_scale(constraints,lo,hi):
             yield [v-w for v,w in zip(a,b)],Fraction(0)
 
 
-def _illumination_planes(mask,maps,readings,t,scale):
+def _illumination_planes(mask,maps,readings,t,scale,relax=False):
     """Separate a two-contact power zonotope from the reading rectangle."""
     from fractions import Fraction
     normals = {(1,0),(0,1)}
@@ -1202,7 +1202,7 @@ def _illumination_planes(mask,maps,readings,t,scale):
         if lo==hi:
             continue
         directions = {a/(a+b) for _,f in maps for _,a,b in [f[key]] if a+b}
-        if len(directions)>1:
+        if len(directions)>1 and not relax:
             yield from _moving_split(mask,maps,readings,t,scale,key)
             return
         for p in directions:
@@ -1332,7 +1332,67 @@ def _fixed_path(planes,family,ends,steps,budget):
     return dict(result,vertices=hull,bounds="outer")
 
 
-def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None,power_scale=None,alternatives=None,fixed_choices=None,fixed_steps=None):
+def _split_masks(planes,simplex,maps,exposures,steps,budget):
+    """Cover nonlinear power/response products by local convex supports."""
+    from fractions import Fraction
+    from itertools import combinations,product
+    n = len(maps)
+    dim = n*len(simplex)-len(simplex)
+    varying = [(i,key) for i,(mask,*_) in enumerate(exposures) for key,(lo,hi) in mask.items()
+               if lo<hi and len({a/(a+b) for _,f in maps for _,a,b in [f[key]] if a+b})>1]
+    cells = 1
+    for _ in varying:
+        cells *= steps
+        if cells>budget:
+            return dict(reason="system_budget",minimum_systems=cells)
+    def dot(a,b):
+        return sum(v*w for v,w in zip(a,b))
+    def feasible(x):
+        # Recheck with one physical segment per illuminated cell and exact
+        # facet normals for this trajectory, using the original intervals.
+        for mask,readings,t,scale in exposures:
+            w = x if t is None else [(1-t)*a+t*b for a,b in zip(x,x[n:])]
+            dark = [dot(w,c) for c in zip(*(d for d,_ in maps))]
+            factors = {k:[dot(w,c) for c in zip(*(f[k] for _,f in maps))] for k in mask}
+            if any(a[0]>b for a,b in _illumination_planes(mask,[(dark,factors)],readings,None,scale)):
+                return False
+        return True
+
+    systems = retained = 0
+    hull = set()
+    witness = None
+    boxes = [dict(mask) for mask,*_ in exposures]
+    for bins in product(range(steps if varying else 1),repeat=len(varying)):
+        for (i,key),j in zip(varying,bins):
+            lo,hi = exposures[i][0][key]
+            h = (hi-lo)/steps
+            boxes[i][key] = lo+j*h,lo+(j+1)*h
+        outer = list(planes)
+        for box,(_,readings,t,scale) in zip(boxes,exposures):
+            outer.extend(_illumination_planes(box,maps,readings,t,scale,relax=True))
+        systems += math.comb(len(outer),dim)
+        if systems>budget:
+            return dict(reason="system_budget",minimum_systems=systems)
+        vertices = set()
+        for active in combinations(outer,dim):
+            x = _intersection([*simplex,*active])
+            if x is not None and all(dot(a,x)<=b for a,b in outer):
+                vertices.add(tuple(x))
+        if vertices:
+            retained += 1
+            hull.update(vertices)
+            if witness is None:
+                center = tuple(sum(col)/len(vertices) for col in zip(*vertices))
+                witness = next((list(map(str,x)) for x in [center,*sorted(vertices)] if feasible(x)),None)
+    result = dict(systems=systems,power_boxes=cells,retained_boxes=retained)
+    if not hull:
+        return dict(result,reason="inconsistent_masks")
+    if witness is None:
+        return dict(result,reason="no_verified_trajectory")
+    return dict(result,vertices=hull,bounds="outer",witness=dict(weights=witness))
+
+
+def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None,power_scale=None,alternatives=None,fixed_choices=None,fixed_steps=None,split_steps=None):
     """Intersect mixed-illumination standards with a convex family of whole detectors."""
     from fractions import Fraction
     from itertools import combinations
@@ -1346,6 +1406,10 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
         alternatives = [[] for _ in anchors]
     if len(alternatives)!=len(anchors):
         raise ValueError("provide one list of alternate maps per anchor")
+    if split_steps is not None:
+        if (type(split_steps)!=int or split_steps<1 or fixed_steps is not None or fixed_choices is not None):
+            raise ValueError("use positive split_steps without fixed anchor options")
+        raw["split_steps"] = split_steps
     if fixed_steps is not None:
         if (fixed_choices is not None or type(fixed_steps)!=int or fixed_steps<1 or
                 not any(alternatives) or any(len(g)>1 for g in alternatives)):
@@ -1396,6 +1460,9 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
     powers = {}
     columns = "exposure wavelength_nm side x_nm y_nm distance_nm absorbed_W".split()
     intervals = "absorbed_W_error" in (csv.DictReader(io.StringIO(powers_csv)).fieldnames or [])
+    exposures = []
+    if split_steps is not None and not intervals:
+        raise ValueError("split_steps requires absorbed_W_error")
     if intervals:
         columns.append("absorbed_W_error")
     for r in _csv_rows(powers_csv,columns):
@@ -1471,9 +1538,12 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
             joint.append((lo,hi,values))
             planes.extend([(values,hi/lower),([-v for v in values],-lo/upper)])
         if intervals:
-            planes.extend(_illumination_planes(mask,maps,readings,
-                          time(row["time"]) if drift is not None else None,
-                          (lower,upper) if power_scale is not None else None))
+            t = time(row["time"]) if drift is not None else None
+            scale = (lower,upper) if power_scale is not None else None
+            if split_steps is not None:
+                exposures.append((mask,readings,t,scale))
+            else:
+                planes.extend(_illumination_planes(mask,maps,readings,t,scale))
             continue
         # Eliminate the shared scale. Each lower bound must fit both upper bounds.
         # Cross multiplication also covers zero channel response without division.
@@ -1482,8 +1552,11 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
     if powers:
         raise ValueError("pair each mask with one exposure reading")
     evidence = dict(anchor_index=family)
-    if fixed_steps is not None:
-        path = _fixed_path(planes,family,ends,fixed_steps,max_systems)
+    if fixed_steps is not None or split_steps is not None:
+        if fixed_steps is not None:
+            path = _fixed_path(planes,family,ends,fixed_steps,max_systems)
+        else:
+            path = _split_masks(planes,simplex,maps,exposures,split_steps,max_systems)
         if "reason" in path:
             return unresolved(**path)
         count = path.pop("systems")
