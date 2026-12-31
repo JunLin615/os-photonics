@@ -272,3 +272,35 @@ This is an arithmetic control only.
 前膜总吸收由逐层结果求和，独立校验应查看两面的净能流残差。
 测试用微弱消光极限的正弦驻波分别核对各小段热源、节点总和及关于出射面的
 一阶矩。边界能流残差可能大于极小吸收本身。
+
+### Held spectra and interacting errors / 留出光谱与误差交互
+
+```sh
+python -I -m os_photonics --python-example plate_residual | python -I -m os_photonics.plate_residual
+```
+
+Use plate_residual.solve with a finite plate, a UTF-8 holdout_csv string
+and metadata for spectra.read_spectrum with hard absolute errors. Supply
+material_id and thickness_nm for both faces' layers. Two sourced indices
+maps provide alternative film constants. Each CSV row centers a rectangular
+response of full widths width_nm and width_deg, uniform per nm and degree.
+Use two [wavelength,angle] midpoint counts in grids. Unpolarized rows
+average s and p powers. Do not fit to the holdout. Save the full request
+with study.record to retain the original CSV text.
+
+Each measured channel receives eight predictions. The baseline uses zero
+coherence, the first grid and first material set. Effects are signed changes
+from switching each factor and inclusion-exclusion interaction terms.
+For example, subtract both single changes from the joint change to obtain
+the two-factor interaction. Adding all seven terms to baseline recovers
+the final prediction. residual_range subtracts the observed interval from
+that prediction. These are scenario contrasts. They do not establish the
+cause of disagreement or bound the remaining quadrature error.
+
+两面膜层按材料编号与厚度输入，两组有来源的材料表对应相同几何。
+留出 CSV 采用 spectra 的绝对误差列，按中心波长和外角的全宽矩形响应积分，
+非偏振取 s、p 等权。将相干度从零换为指定值、加密谱角网格、替换材料，
+逐项列出相对基准的变化及全部交互差。测量误差单列，残差为末项预测减观测。
+这只量化给定方案的差异，不能确定偏差原因或证明网格已收敛。运行
+python -BI tests/plate_residual.py 核对独立相干递推和更换留出值后的盲算。
+合成示例单独加密改变反射率约 0.00000128，相干与加密交互却有 0.05804。
