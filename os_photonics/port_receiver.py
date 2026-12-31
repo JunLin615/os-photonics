@@ -1,4 +1,4 @@
-"""Apply an exported modal circuit to discrete lines. Standalone, standard library only."""
+"""Apply an exported modal circuit to discrete lines. Standalone. Optional feedback requires NumPy."""
 import argparse
 from fractions import Fraction
 import json
@@ -662,13 +662,89 @@ def heat(*, report, heat_fraction, **request):
                 covered_sections=sections,grids=[s["grid"] for s in sections] if receiver["status"]=="computed" else None)
 
 
+def feedback(*, report, load, load_source, load_gauges=None, max_condition, **request):
+    """Close a passive return network on exported modes. Other fields stay open."""
+    import numpy as np
+    if (not _number(max_condition) or max_condition<1 or
+            not isinstance(load_source,str) or not load_source.strip()):
+        raise ValueError("supply a load source and finite condition limit >= 1")
+    free = solve(report=report,**request)
+    channels,planes = request["channels"],request["reference_planes_nm"]
+    n = len(channels)
+    # Validate the return's registration and response metadata even at gaps.
+    solve(report=load,**dict(request,source=load_source,gauges=load_gauges))
+
+    def indexed(model,gauges):
+        if gauges is not None:
+            model = _registered(model,gauges,channels,planes)
+        return {_frequency(row["frequency_Hz"]):row for row in model["samples"]+model["uncovered"]}
+
+    def matrix(row):
+        m = np.array([_vector(v,n) for v in row["S"]])
+        if row["passive"] is not True or np.linalg.norm(m,2)>1+1e-7:
+            raise ValueError("require passive device and return matrices")
+        return m
+
+    def pairs(v):
+        return [[float(z.real),float(z.imag)] for z in v]
+
+    devices = indexed(report,request.get("gauges"))
+    loads = indexed(load,load_gauges)
+    lines,checks = [],[]
+    for src,base in zip(request["lines"],free["lines"]):
+        f = _frequency(src["frequency_Hz"])
+        check = dict(frequency_Hz=str(f),status=base["status"],source_power=base["incident_power"])
+        checks.append(check)
+        if base["status"]!="computed":
+            continue
+        target = loads.get(f)
+        if target is None or target["status"]!="solved":
+            check.update(status="missing_load",reason="not_sampled" if target is None else target["status"])
+            continue
+        s,r = matrix(devices[f]),matrix(target)
+        rhs = np.array(_vector(src["incident"],n))
+        system = np.eye(n)-r@s
+        singular = np.linalg.svd(system,compute_uv=False)
+        # Include absolute amplification so even a scalar pole is screened.
+        scale = max(1.,float(singular[0]))
+        check.update(min_singular=float(singular[-1]),scale=scale)
+        if singular[-1]<=0 or singular[-1]<scale/max_condition:
+            check.update(status="unresolved_return")
+            continue
+        a = np.linalg.solve(system,rhs)
+        b = s@a
+        returned = r@b
+        lines.append(dict(frequency_Hz=str(f),incident=pairs(a)))
+        check.update(incident=pairs(a),returned=pairs(returned),outgoing=pairs(b),
+                     residual_norm=float(np.linalg.norm(a-rhs-returned)),
+                     return_power=_power(returned),net_load_power=_power(b)-_power(returned),
+                     source_cross_power=float(2*np.vdot(rhs,returned).real),
+                     net_device_power=_power(a)-_power(b))
+    covered = solve(report=report,**dict(request,lines=lines)) if lines else None
+    complete = len(lines)==len(checks)
+    if covered:
+        matched = {_frequency(row["frequency_Hz"]):row for row in covered["lines"]}
+        for check,base in zip(checks,free["lines"]):
+            if check["status"]=="computed" and "windows_W" in base:
+                reading = matched[_frequency(check["frequency_Hz"])]["windows_W"]
+                check["window_delta_W"] = {k:reading[k]["total"]-v["total"]
+                                           for k,v in base["windows_W"].items()}
+    return dict(status="computed" if complete else "partial" if lines else "unresolved",
+                load_source=load_source,free=free,checks=checks,max_condition=max_condition,
+                covered_receiver=covered,loaded_lines=lines if complete else None,
+                uncovered_source_power=fsum(q["source_power"] for q in checks if q["status"]!="computed"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, nargs="?", help="circuit report in place of inline report")
     parser.add_argument("--heat-fraction",type=float,help="evaluate saved hybrid section heat")
     parser.add_argument("--interpolate",action="store_true",help="check held frequencies for S interpolation")
     parser.add_argument("--gates",action="store_true")
+    parser.add_argument("--feedback",action="store_true",help="close a passive modal return with NumPy")
     args = parser.parse_args()
+    if args.feedback and (args.gates or args.interpolate or args.heat_fraction is not None):
+        parser.error("close returns before applying other readers")
     if args.gates and (args.interpolate or args.heat_fraction is not None):
         parser.error("gate exact ensembles separately")
     if args.interpolate and args.heat_fraction is not None:
@@ -679,7 +755,7 @@ def main():
             if "report" in request:
                 raise ValueError("supply report only once")
             request["report"] = json.loads(args.report.read_text(encoding="utf8"))
-        output = ((gates if args.gates else interpolate if args.interpolate else solve)(**request) if args.heat_fraction is None
+        output = ((feedback if args.feedback else gates if args.gates else interpolate if args.interpolate else solve)(**request) if args.heat_fraction is None
                   else heat(**request,heat_fraction=args.heat_fraction))
         print(json.dumps(output, allow_nan=False))
     except (OSError, ValueError, ZeroDivisionError, OverflowError, KeyError, TypeError) as exc:
