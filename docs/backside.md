@@ -304,3 +304,24 @@ cause of disagreement or bound the remaining quadrature error.
 这只量化给定方案的差异，不能确定偏差原因或证明网格已收敛。运行
 python -BI tests/plate_residual.py 核对独立相干递推和更换留出值后的盲算。
 合成示例单独加密改变反射率约 0.00000128，相干与加密交互却有 0.05804。
+
+For an independent two-dimensional line scan, add response with source,
+kind (synthetic, measured or fitted), matching instrument and text.
+Use CSV header wavelength_bin,angle_bin,weight. Number equal-width bins
+from zero in ascending wavelength and angle over the same full widths.
+Include each pair exactly once, including zero response. Nonnegative
+integrated weights are normalized together. One response translates with
+every center. A zero width allows only one bin. No independent wavelength
+and angle factorization is assumed.
+
+grids now counts midpoint samples **per bin**. The uniform and calibrated
+predictions share evaluations at identical points, sent in batches of at
+most batch_size (default 128). The fourth factor response gives sixteen
+predictions and fifteen contrasts. Neither scan uncertainty nor truncation
+outside the declared widths is included.
+
+独立谱角响应 CSV 按等宽二维格给积分权重，编号从零递增，缺格拒绝。
+全部工况平移同一线型。每格按 grids 细分，均匀响应与标定响应复用求解。
+运行上述测试，合成斜向权重 7、0、2、1 的独立递推 T=0.74140026，
+单独替换响应改变 0.00003905，与相干交互改变 −0.06840。
+测量容差仍单列，未估计响应标定误差和谱外贡献。

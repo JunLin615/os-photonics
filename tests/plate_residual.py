@@ -39,3 +39,25 @@ for i,n in enumerate((2,2.08)):
         expected = 1-fsum(airy(n,600+5*((a+.5)/count-.5),30+2*((b+.5)/count-.5),p)
                           for a,b,p in points)/(2*count**2)
         assert abs(item["predictions"][label]-expected)<1e-12
+
+scan = "wavelength_bin,angle_bin,weight\r\n1,1,1\r\n0,1,0\r\n1,0,2\r\n0,0,7\r\n"
+profile = dict(instrument="box",source="test scan",kind="synthetic",text=scan)
+job.update(response=profile,batch_size=17,grids=[[1,1],[2,2]])
+out = solve(**job)
+item, = out["comparisons"]
+assert out["response"]["shape"]==[2,2] and len(item["effects"])==15
+pts = product(range(4),range(4),"sp")
+def weighted(a,b,p):
+    return (1-airy(2.08,600+5*((a+.5)/4-.5),30+2*((b+.5)/4-.5),p))*[[7,0],[2,1]][a//2][b//2]
+expected = fsum(weighted(*point) for point in pts)/80
+print(expected,item["effects"]["response"],item["effects"]["coherence+response"])
+assert abs(expected-item["residual"]-.8)<1e-12
+assert abs(expected-fsum(item["effects"].values())-item["predictions"]["baseline"])<1e-12
+for invalid in [dict(profile,instrument="wrong"),dict(profile,text=scan.replace("1,1,1\r\n","")),
+                dict(profile,text=scan+"1,1,1\n")]:
+    try:
+        solve(**dict(job,response=invalid))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(invalid)
