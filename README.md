@@ -49,7 +49,7 @@ Keep private archives local.
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
 | Can a native optical path return light to a hot guide? / 原生光路和热态回扰 | [port_load.optics, trace, thermal, validate](docs/port_load.md) | tests/port_load.py with OS Optics and OS Physics, tests/port_validation.py |
-| How do ports rotate in space? / 空间弯扭端口与热源 | [space_guide.solve and heat](docs/space_guide.md) | tests/space_guide.py |
+| How do ports rotate in space? / 空间弯扭端口与热源 | [space_guide.solve, heat and space_grid.project](docs/space_guide.md) | tests/space_guide.py, tests/space_grid.py with OS Physics |
 | How do two incident waves reach a hot plane? / 双向源与热态截面 | [yee3d.sheet_drives and plane_readout](docs/yee3d.md) | tests/yee_plane_source.py, tests/yee_plane_hot.py |
 | How do fabrication variants compare with shared calibration? / 共用标定与工艺对比 | [film_instrument.calibrate and compare](docs/film_instrument.md) | tests/film_instrument.py |
 | Does a passive return change steady heating? / 带载波导热平衡 | [hybrid_loop.solve modal_return](docs/hybrid_facet.md) and [port_receiver.feedback](docs/touchstone.md) | tests/guide_loaded_heat.py with OS Physics and tests/guide_load.py |
