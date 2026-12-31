@@ -123,3 +123,44 @@ def local_sheet(front, back, forward, reverse):
     return dict(front_W=float(f.sum()),back_W=float(b.sum()),
                 forward_W=float(t.sum()),reverse_W=float(r.sum()),
                 signed_loss_W=float(loss.sum()),pixel_loss_W=loss.tolist())
+
+
+def angular_sheet(front, back, forward, reverse, shape):
+    """Finite-window tangential fields with propagating spectral admittance."""
+    import numpy as np
+    ny,nx = np.shape(front["ex"])[:2]
+    if (not isinstance(shape,list) or len(shape)!=2 or
+            any(type(i)!=int or i<n for i,n in zip(shape,(ny,nx)))):
+        raise ValueError("screen FFT must cover all pixels")
+    n = front.get("n",1)
+    wave = front["wavelength_nm"]/n
+    u,v = np.meshgrid(np.fft.fftfreq(shape[1],front["dx_nm"])*wave,
+                      np.fft.fftfreq(shape[0],front["dy_nm"])*wave)
+    w2 = 1-u*u-v*v
+    keep = w2>0
+    w = np.sqrt(np.maximum(0,w2))
+    area = front["dx_nm"]*front["dy_nm"]*1e-18
+    scale = area*n/(2*376.730313)
+    omitted = {}
+
+    def pair(plane,key):
+        raw = np.array([plane["ex"],plane["ey"]])
+        e = (raw[...,0]+1j*raw[...,1])*plane["field_unit_v_m"]
+        a = np.fft.fft2(e,s=shape,axes=(-2,-1))
+        total = np.linalg.norm(a)
+        omitted[key] = float(np.linalg.norm(a[:,~keep])/total) if total else 0.
+        # Tangential admittance maps E to Z0/n (Hy,-Hx) for a +z wave.
+        longitudinal = np.divide(u*a[0]+v*a[1],w,out=np.zeros_like(a[0]),where=keep)
+        y = w*a+np.array([u,v])*longitudinal
+        return e,np.fft.ifft2(y)[:,:ny,:nx]
+
+    def flux(e,h):
+        return scale*np.sum((e*h.conj()).real,axis=0)
+
+    f,b,t,r = [pair(p,key) for p,key in zip((front,back,forward,reverse),
+                                            ("front","back","forward","reverse"))]
+    loss = flux(f[0]+r[0],f[1]-r[1])-flux(t[0]+b[0],t[1]-b[1])
+    return dict(fft_shape=shape,omitted_norm_fraction=omitted,
+                front_W=float(flux(*f).sum()),back_W=float(flux(*b).sum()),
+                forward_W=float(flux(*t).sum()),reverse_W=float(flux(*r).sum()),
+                signed_loss_W=float(loss.sum()),pixel_loss_W=loss.tolist())
