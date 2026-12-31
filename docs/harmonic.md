@@ -196,3 +196,17 @@ mapping and periodicity, not a prediction for a suspended structure.
 一个跨周期热导连接，后面恒温。对照平移四分之一周期前后的温度场，
 同时检验总功率、两层功率及深度一阶矩。合成热学介质在光学空隙中也
 有相同热导率，不能推断悬空条纹的真实温升。
+
+## Dispersive heating / 色散热源
+
+Binary layers accept the same [Lorentz terms](yee2d.md#lorentz-dispersion--洛伦兹色散).
+For the case there, use
+`solve(dict(case, task="harmonic", courant=.68, spacing_nm=20, absorption=dict(source="synthetic", incident_W_m2=1000, length_y_m=.001, center_m=[0,0,0])))`.
+conductivity_S_m includes equivalent pole loss at the lattice frequency.
+Use courant=0 for the continuous-time limit. The synthetic checks in
+tests/yee_dispersion.py give summed absolute cell flux errors below
+1.4e−20 W for both polarizations. This tests internal consistency only.
+
+二元层可用同一组洛伦兹振子。沿用所链接算例，按上述调用读取热源。
+conductivity_S_m 包含离散等效振子损耗，连续时间极限用 courant=0。
+两种偏振的合成逐格通量绝对残差之和均小于 1.4e−20 W，仅表示内部一致性。

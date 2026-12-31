@@ -1,4 +1,5 @@
 'use strict'
+const ade=require('./yeeMaterial.cjs')
 
 // Vacuum incidence at fixed transverse Bloch wavenumber. U is Ey (s) or Z0 Hy (p).
 // V and W are the z and x face fields, staggered half a step.
@@ -46,13 +47,14 @@ function grid(model,h) {
   const L=(end+1)*N
   const U=array(L), V=array(L), W=array(L)
   const Ui=B && array(L), Vi=B && array(L), Wi=B && array(L)
-  const eps=array(L).fill(1), sigma=array(L)
+  const eps=array(L).fill(1), sigma=array(L), ohmic=array(L)
   const xplus=array(N), xminus=array(N)
   for (let x=0;x<N;x++) {
     xplus[x]=x===N-1 ? 1-N : 1
     xminus[x]=x===0 ? N-1 : -1
   }
-  const layer=[]
+  const layer=[], terms=new Map()
+  let poleCount=0
   let z0=first
   for (const [l,profile] of profiles.entries()) {
     const z1=z0+Math.round(profile.thickness_nm/h)
@@ -61,7 +63,13 @@ function grid(model,h) {
       for (let x=0;x<N;x++) {
         const material=profile.at(x,N), i=z*N+x
         eps[i]=material.n**2
-        sigma[i]=Z0*material.sigma_S_m*h*1e-9
+        ohmic[i]=Z0*material.sigma_S_m*h*1e-9
+        sigma[i]=Z0*ade.response(material,w,pi*dt).sigma*h*1e-9
+        if (material.lorentz.length) {
+          poleCount+=material.lorentz.length
+          check(poleCount*(tm ? 4 : 1)*steps<=8e7,'Oscillator step budget exceeded')
+          terms.set(i,material.lorentz)
+        }
       }
     }
     z0=z1
@@ -69,16 +77,25 @@ function grid(model,h) {
   // Average tangential electric material values on a shared face.
   const off=(first-1)*N, cells=(D+1)*N
   function electric(next) {
-    const update=array(L).fill(S), damp=array(L).fill(1), loss=[]
+    const update=array(L).fill(S), damp=array(L).fill(1), loss=[], sites=[]
     for (let i=off;i<off+cells;i++) {
       const j=next(i)
       const e=(eps[i]+eps[j])/2, g=(sigma[i]+sigma[j])/2
-      const b=S*g/2
+      let b=S*g/2
+      if (terms.has(i) || terms.has(j)) {
+        const adjacent=i===j ? [i] : [i,j]
+        const oscillators=adjacent.flatMap(u=>ade.poles(terms.get(u)??[],S*h,1/adjacent.length))
+        // Only the Ohmic part uses the ordinary conductivity update.
+        // sigma[] above includes pole loss for spectral power accounting.
+        b=S*(ohmic[i]+ohmic[j])/4
+        for (const t of oscillators) b+=t.drive/2
+        sites.push({i,scale:1/(e+b),terms:oscillators,old:0,oldi:0})
+      }
       update[i]=S/(e+b)
       damp[i]=(e-b)/(e+b)
       if (g) loss.push({i,j,g,re:0,im:0})
     }
-    return {update,damp,loss}
+    return {update,damp,loss,sites}
   }
   const eu=tm ? null : electric(i=>i)
   const ev=tm ? electric(i=>i+N) : null
@@ -178,6 +195,10 @@ function grid(model,h) {
         }
       }
     }
+    if (tm && poleCount) {
+      ade.advance(ev.sites,V,Vi)
+      ade.advance(ew.sites,W,Wi)
+    }
     for (let z=lo+1;z<hi;z++) {
       const base=z*N
       for (let x=0;x<N;x++) {
@@ -192,6 +213,7 @@ function grid(model,h) {
         U[i]=tm ? U[i]+S*curl : eu.damp[i]*U[i]+eu.update[i]*curl
       }
     }
+    if (!tm && poleCount) ade.advance(eu.sites,U,Ui)
     for (let x=0;x<N;x++) U[src*N+x]+=pulse
     function accumulate(e,field,imag) {
       for (const p of e.loss) {
@@ -235,15 +257,7 @@ module.exports = function yee2d(request) {
     'Require s/p, signed angle within (-90,90) and vacuum ports')
   check(Number.isInteger(extra_pad) && extra_pad>=0 && Number.isFinite(cycles) && cycles>=12 &&
     cycles<=128 && courant<=1/Math.SQRT2,'Invalid geometry, time window or 2D Courant number')
-  function material({n,sigma_S_m=0}) {
-    check(Number.isFinite(n) && n>=1 && Number.isFinite(sigma_S_m) && sigma_S_m>=0,
-      'Expected real dielectric index >=1 and nonnegative conductivity')
-    const im=Z0*sigma_S_m*wavelength_nm*1e-9/(2*pi)
-    const a=Math.sqrt((n*n+Math.hypot(n*n,im))/2)
-    const index=[a,im/(2*a)]
-    check(wavelength_nm>=8*spacing_nm*Math.hypot(...index),'Resolve shortest wavelength')
-    return {n,sigma_S_m,index}
-  }
+  const material=m=>ade.material(m,wavelength_nm,spacing_nm)
   const layered=layers!==undefined
   check(!layered || (Array.isArray(layers) && layers.length &&
     ['thickness_nm','shift_nm','fill','ridge','groove','segments'].every(k=>request[k]===undefined)),

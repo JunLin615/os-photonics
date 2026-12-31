@@ -1,4 +1,5 @@
 'use strict'
+const ade=require('./yeeMaterial.cjs')
 
 // Frequency-domain control for the 2D Yee stencil. This is the exact
 // outgoing lattice problem at one frequency, without a finite pulse.
@@ -29,15 +30,7 @@ module.exports = function harmonic(model,h,S) {
   if (layers!==undefined && (!Array.isArray(layers) || !layers.length ||
       [d,model.fill,model.shift_nm,model.ridge,model.groove].some(v=>v!==undefined)))
     throw new RangeError('Choose either layers or one flat profile')
-  function material({n,sigma_S_m=0}={}) {
-    if (!Number.isFinite(n) || n<1 || !Number.isFinite(sigma_S_m) || sigma_S_m<0)
-      throw new RangeError('Require dielectric n>=1 and nonnegative conductivity')
-    const im=Z0*sigma_S_m*w*1e-9/(2*pi)
-    const r=Math.sqrt((n*n+Math.hypot(n*n,im))/2)
-    const index=[r,im/(2*r)]
-    if (!(w>=8*dx*Math.hypot(...index))) throw new RangeError('Resolve shortest wavelength')
-    return {n,sigma_S_m,index}
-  }
+  const material=m=>ade.material(m,w,dx)
   let depth=0
   const profiles=(layers??[model]).map(({thickness_nm:t,fill,shift_nm=0,ridge,groove})=>{
     const B=Math.round(fill*N)
@@ -75,7 +68,8 @@ function solve(model,h,S) {
     const width=Math.round(fill*N), start=width===N || !width ? 0 : Math.round((N-width)/2+shift_nm/h)
     const row=array(N,x=>{
       const m=at ? at(x,N) : ((x-start)%N+N)%N<width ? ridge : groove
-      return [m.n*m.n,Z0*m.sigma_S_m*h*1e-9*Math.cos(om)/k,m.sigma_S_m]
+      const {real,sigma}=ade.response(m,w,om)
+      return [real,Z0*sigma*h*1e-9*Math.cos(om)/k,sigma]
     })
     for (let z=0;z<Math.round(thickness_nm/h);z++) {
       media.push(row)

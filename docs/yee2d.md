@@ -223,3 +223,53 @@ and the discrete harmonic control. All remain unresolved at 0.01.
 | +21 | p | 0.001562 | 0.005348 | 0.001729 | 0.021159 |
 | −21 | s | 0.005777 | 0.019072 | 0.018816 | 0.035444 |
 | −21 | p | 0.001844 | 0.005748 | 0.001729 | 0.021825 |
+
+## Lorentz dispersion / 洛伦兹色散
+
+~~~python
+from os_photonics import solve
+a = dict(n=1.1, lorentz=[[.22, 380, .4], [.1, 290, .3]], sigma_S_m=1400)
+b = dict(n=1, lorentz=[[.3, 420, .5]])
+layers = [dict(thickness_nm=t, shift_nm=s, fill=.5, ridge=m, groove={"n":1})
+          for t, s, m in [(80, -80, a), (120, 120, b)]]
+case = dict(wavelength_nm=520, period_nm=640, spacing_nm=40, angle_deg=15,
+            layers=layers, polarization="s")
+out = solve(dict(case, task="yee2d", cycles=18, harmonic_check=True))["result"]
+print(out["status"], out["reasons"], out["fine"]["layer_absorption"])
+~~~
+
+Every ridge, groove or segment may add **lorentz**, a list of positive
+[strength, resonance_nm, gamma_over_omega0] triples. Each adds
+strength / (1 − u² − i u gamma_over_omega0), u = resonance_nm / wavelength_nm,
+to the background relative permittivity n² plus Ohmic loss. equivalent_device
+uses this continuum formula at the requested wavelength.
+
+The pulse advances polarization and current at each electric site by the
+trapezoidal rule with the mean electric drive. TM faces retain both sets
+of poles with half weight. Limit 80 million pole steps per grid, counting
+four sites per TM cell. For the matching lattice and spectral absorption
+use Ω = 2 tan(ωΔt/2)/Δt for the material, giving equivalent conductivity
+σ + ε₀ Ω Im χ(Ω). This is single-frequency dissipation inferred from field
+spectra. The transit estimate uses background n and excludes group delay.
+Check longer windows and smaller steps for weak damping or fast poles.
+
+每个脊、槽或分段可附加 lorentz 正数三元组列表，依次为强度、共振真空波长
+nm、阻尼率除以共振角频率。在背景 n² 与电导项之上累加上述极化率。
+时域按梯形法耦合极化、电流与电场，TM 两侧各保留各自半权振子。
+每网格最多八千万振子步，TM 每格计四个位置。等效器件采用连续公式，
+同格时谐解和单频谱吸收采用上述离散等效电导。穿越估计仅计背景 n，
+不含群延迟。弱阻尼或快振子需另查长时窗与细步长。
+
+Installed check with NumPy, `python -I tests/yee_dispersion.py`. Synthetic
+18 cycles, 40/20 nm grids, independent continuum index evaluation and M=14
+RCWA. The 480 nm control fills both layers uniformly at normal incidence.
+All four remain unresolved at 0.01 including spatial differences.
+合成双层，480 nm 为两层满填正入射，520 nm 为上述斜入射。表中逐层吸收
+与逐级复振幅为相对独立 RCWA 的最大绝对差。四项均有空间未决。
+
+| nm | pol | layer vs RCWA | amplitude vs RCWA | pulse vs lattice |
+|---|---|---|---|---|
+| 480 | s | 0.004830 | 0.007227 | 1.18e−10 |
+| 480 | p | 0.002128 | 0.006702 | 1.31e−10 |
+| 520 | s | 0.009885 | 0.009063 | 0.010495 |
+| 520 | p | 0.002662 | 0.005129 | 0.001032 |
