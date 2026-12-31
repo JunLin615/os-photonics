@@ -1407,3 +1407,46 @@ photoelastic sources, index and heat checks / 合成包层换位、逐薄片归�
 `python -BI tests/guide_joint_masks.py` uses an affine tilt to check the
 197.5–202.5 nm mixed slab and the reversed-tilt gap without OS Physics.
 无需 OS Physics 的仿射倾斜对照还检查了混合薄片和反向倾斜的轴向空隙。
+
+### Different finite hosts and thermal cells / 异包层与分材热格
+
+For hybrid_loop.solve add these settings to a two-section transverse
+project with holes or padding in each section. Keep thermal.k_W_mK
+as the positive scalar conductivity of the surrounding bench medium.
+
+```json
+{"transverse":true, "finite_clad":[[1.54,0.003],[1.61,0.005]],
+ "section_k_W_mK":[[2,4],[3,5]]}
+```
+
+finite_clad supplies a cold [n,k] per original section, applied only to
+finite host columns. materials[].clad can supply independent thermo-optic
+slopes. For a direct geometric partition give hybrid_solid.relief_stack
+the same finite_clad with sweep=True. In a moving stack use relief_sweep.
+All swept sections must share guide.n_clad and k_clad for the infinite
+background and exposed ends. A single axial slab has one infinite
+exterior, even if its finite columns belong to several sections. Only the
+occupied axial span is retained. Loss beyond the mapped grid stays separate.
+
+The independent section_k_W_mK option gives positive scalar [core,host]
+conductivities per section without thermal leads. At each iteration use
+the actual column overlap volumes and fill uncovered fractions with the
+background. Inspect mapping.thermal_mix for x-fast section_fractions
+(section, then core or host, then cell), background_fraction and k_W_mK.
+The arithmetic volume mixture approximates parallel conduction in cut
+cells. Resolve interfaces on the grid for strong normal gradients.
+Axial slicing repeats both inputs per slice.
+
+在 hybrid_loop.solve 的 settings 中使用上例。各段需有孔或填充柱。
+finite_clad 给每段有限包层冷态折射率和消光系数，可叠加各自的热光律。
+直接分段用 hybrid_solid.relief_stack 的 finite_clad 和 sweep=True。
+移动接缝用 relief_sweep。混合薄片只能有一个无限外部介质，须共用
+guide.n_clad 和 k_clad，端面空位也归背景。只保留芯区占据的轴向范围。
+可独立给 section_k_W_mK 每段芯、包层导热率及 thermal.k_W_mK 背景
+导热率，单位 W/(m K)，不含引线反馈。每次按柱与热格交叠体积作算术
+平均，适合并联近似，界面法向梯度大时需解析界面。见 mapping.thermal_mix。
+
+Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_finite_clad.py` with
+OS Physics a403e35a8b0c92edafcd54cd4e042b11e58c1270. Synthetic swapped
+hosts at 311.63852 and 303.31471 K, checked against a geometric cold
+mixture and a thermal replay / 合成换位包层、冷态几何占比与热格复算。

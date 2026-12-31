@@ -359,6 +359,8 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=
                         raise ValueError("incomplete column coverage")
                     for entry in column:
                         entry[1] /= norm
+                summary["column_volume_m3"] = [math.prod(section["grid"]["spacing_m"])
+                                               *section["grid"]["shape"][2]]*len(columns)
                 if "cell_volume_m3" in section["grid"]:
                     dv = np.asarray(section["grid"]["cell_volume_m3"]).reshape(-1,len(columns))
                     summary["column_volume_m3"] = dv.sum(axis=0).tolist()
@@ -403,18 +405,20 @@ def _update_index(layer,key,loss,law,weights,temperature_K,t):
     layer[loss] = layer.get(loss,0)+delta*law["dk_dK"]
 
 
-def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None, transverse=False, lead_materials=None, lead_transverse=False):
+def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None, transverse=False, lead_materials=None, lead_transverse=False, finite_clad=None):
     """Compute a fresh band from temperatures on the original geometry."""
-    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics,transverse,lead_materials,lead_transverse)
+    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics,transverse,lead_materials,lead_transverse,finite_clad)
 
 
-def _columns(layer,section,law,temperature_K):
+def _columns(layer,section,law,temperature_K,host=None):
     weights = section.get("column_weights")
     if not weights:
         raise ValueError("assemble with column_weights=True for transverse feedback")
     temperatures,indices = [],[]
     for region,column in zip(section["column_regions"],weights):
         local = dict(layer)
+        if host is not None and region=="clad":
+            local.update(guide=dict(local["guide"],n_clad=host[0]),k_clad=host[1])
         key,loss = "n_"+region,"k_"+region
         rule = law.get("clad") if region=="clad" else {k:v for k,v in law.items() if k!="clad"}
         t = math.fsum(temperature_K[i]*w for i,w in column)
@@ -427,7 +431,7 @@ def _columns(layer,section,law,temperature_K):
     return temperatures
 
 
-def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechanics=None,transverse=False,lead_materials=None, lead_transverse=False):
+def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechanics=None,transverse=False,lead_materials=None, lead_transverse=False, finite_clad=None):
     """Re-evaluate internal cores at volume-mean temperatures, optionally including leads."""
     from .hybrid_band import solve
     from copy import deepcopy
@@ -439,6 +443,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
             or any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in temperature_K)
             or not isinstance(materials,list) or len(materials)!=len(layers)):
         raise ValueError("require complete thermal mapping, positive grid temperatures and one law per layer")
+    if finite_clad is not None and len(finite_clad)!=len(layers):
+        raise ValueError("one finite host per section")
     if type(transverse) is not bool or (transverse and params["polarization"]!="both"):
         raise ValueError("transverse feedback requires both sectors")
     swept = mechanics is not None and mechanics.get("relief_sweep",False)
@@ -446,6 +452,13 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
     clad_means = [None]*len(layers)
     means = []
     for layer,section,law in zip(layers,mapping["sections"],materials):
+        finite = None
+        if finite_clad is not None:
+            from .hybrid_solid import finite_columns
+            finite = finite_clad[section["index"]]
+            actual = layer.pop("column_index",None)
+            if not transverse or actual!=finite_columns(layer,finite):
+                raise ValueError("cold columns must match the prescribed finite cladding")
         if "column_index" in layer:
             raise ValueError("thermal feedback requires cold core and clad indices without column_index")
         if not section.get("core_weights"):
@@ -454,7 +467,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
         means.append(t)
         law = dict(law)
         if transverse:
-            columns.append(_columns(layer,section,law,temperature_K))
+            columns.append(_columns(layer,section,law,temperature_K,finite))
         if "clad" in law:
             weights = section.get("clad_weights")
             if not weights:
@@ -464,7 +477,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
             # In swept sections update only finite host columns. Leave
             # the infinite exterior and vacated core cells at the cold index.
             host = law.pop("clad")
-            if not (swept and transverse):
+            if finite is None and not (swept and transverse):
                 _update_index(layer,"n_clad","k_clad",host,weights,temperature_K,tc)
         _update_index(layer,"n_core","k_core",law,section["core_weights"],temperature_K,t)
     if expansion_per_K is not None:
@@ -601,9 +614,41 @@ def _relief_mapping(mapping):
     mapping.update(slabs=slabs,sections=[summary])
 
 
+def conductivities(mapping,profile,background,pairs):
+    """Volume-average scalar conductivities over occupied and exposed bench cells."""
+    from .open_facet import _positive
+    if (not _positive(background) or not pairs
+            or any(len(row)!=2 or not all(map(_positive,row)) for row in pairs)):
+        raise ValueError("supply positive background and [core,clad] conductivities")
+    grid = mapping["grid"]
+    size = math.prod(grid["shape"])
+    volume = math.prod(grid["spacing_m"])
+    weights = np.zeros((len(pairs),2,size))
+    for i,slab in enumerate(mapping["sections"]):
+        for j,(column,v,label) in enumerate(zip(slab["column_weights"],slab["column_volume_m3"],
+                                                slab["column_regions"])):
+            region = int(label=="clad")
+            owner = i if profile is None else profile["clad_sections" if region else "column_sections"][i][j]
+            if owner<0:
+                continue
+            for cell,w in column:
+                weights[owner,region,cell] += v*w/volume
+    remainder = 1-weights.sum(axis=(0,1))
+    if remainder.min() < -1e-9:
+        raise ValueError("overlapping materials on the thermal grid")
+    # If coverage closes above one by roundoff, renormalize the occupied
+    # fractions together instead of adding negative background conductivity.
+    weights /= np.maximum(1.,1-remainder)
+    remainder = np.maximum(0.,remainder)
+    conductivity = background*remainder+np.einsum("ij,ijk->k",pairs,weights)
+    return dict(k_W_mK=conductivity.tolist(),background_fraction=remainder.tolist(),
+                section_fractions=weights.tolist(),section_k_W_mK=pairs,background_k_W_mK=background)
+
+
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
            expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False,
-           follow_solid_m=None, surface_patches=None, lead_materials=None, lead_transverse=False, **receiver):
+           follow_solid_m=None, surface_patches=None, lead_materials=None, lead_transverse=False,
+           finite_clad=None, section_k_W_mK=None, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -641,6 +686,10 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             lead_K[side] = dict(core=law["reference_K"])
             if "clad" in law:
                 lead_K[side]["clad"] = law["clad"]["reference_K"]
+    if section_k_W_mK is not None:
+        if (not transverse or len(section_k_W_mK)!=len(materials) or "k_W_mK" not in thermal
+                or lead_K):
+            raise ValueError("use transverse, background k_W_mK and one conductivity pair per section without leads")
     report = cold
     history = []
     previous_grid = previous_columns = previous_lead_columns = None
@@ -652,12 +701,17 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
                            include_leads=bool(lead_K),**receiver)
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
+        properties = thermal
+        if section_k_W_mK is not None:
+            mix = conductivities(mapping,report.get("relief"),thermal["k_W_mK"],section_k_W_mK)
+            mapping["thermal_mix"] = mix
+            properties = dict(thermal,k_W_mK=mix["k_W_mK"])
         if partitioned:
             if "relief" in report:
                 _joint_mapping(mapping,report["relief"],len(materials),transverse)
         elif moving_faces:
             _relief_mapping(mapping)
-        problem = dict(kind="thermal",grid=dict(mapping["grid"],**thermal))
+        problem = dict(kind="thermal",grid=dict(mapping["grid"],**properties))
         if surface_patches is not None:
             from .hybrid_solid import surface_baths
             baths = surface_baths(target=target,solid=mechanics["solid"],
@@ -665,7 +719,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             problem["convection"] = baths["convection"]
         result = solve(problem)
         # Update the sampling weights with the geometry but always start from cold dimensions.
-        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics,transverse,lead_materials,lead_transverse)
+        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics,transverse,lead_materials,lead_transverse,finite_clad)
         means = update["mean_K"]
         residual = max(abs(x-y) for x,y in zip(means,temperatures))
         if use_clad:

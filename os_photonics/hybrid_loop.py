@@ -20,9 +20,19 @@ def solve(*, band, receiver, settings, physics_source, axial_slices=None):
     if axial_slices is not None:
         from .hybrid_solid import slices
         split = slices(band=band,mechanics=settings["mechanics"],materials=settings["materials"],
-                       counts=axial_slices)
+                       counts=axial_slices,finite_clad=settings.get("finite_clad"),
+                       section_k_W_mK=settings.get("section_k_W_mK"))
         band = split.pop("band")
         settings = dict(settings,**split)
+    if settings.get("finite_clad") is not None:
+        from .hybrid_solid import finite_columns
+        layers = band["parameters"]["layers"]
+        hosts = settings["finite_clad"]
+        if not settings.get("transverse") or len(hosts)!=len(layers):
+            raise ValueError("use transverse and one finite host per section")
+        columns = [dict(layer,column_index=finite_columns(layer,host))
+                   for layer,host in zip(layers,hosts)]
+        band = dict(band,parameters=dict(band["parameters"],layers=columns))
     cold = hybrid_band.solve(**band)
     result = hybrid_heat.steady(cold=cold,**settings,**receiver)
     result.update(physics_source=physics_source,output_drive=None,output_power=None)
