@@ -556,3 +556,43 @@ intervals and need not reach their endpoints together. Optical fields remain fix
 tests/order_band.py 独立枚举 1296 组顶点并计暗流，合成玻璃差分范围
 约 [−6.429, 3.114] × 10⁻¹⁹ A。tests/order_arrays.py 中光功率留出仍通过，
 制造场景电流窗口转未决。缺真实标定，不涵盖光学误差。
+
+### Transverse coverage and current shifts / 横向求积覆盖与电流归因
+
+For a finite-array job in `order_process.arrays`, replace the explicit R/T
+node lists with, for example,
+
+```python
+job["quadrature"] = dict(disk=dict(edges_K=[1,1.5,1.8],radial=2,sectors=4,tolerance_A=1e-18))
+result = order_process.arrays(report, **job)
+```
+
+Both faces use the same dimensionless transverse disk. Put boundaries at
+the exterior light circles to separate propagating and evanescent inputs.
+`order_process.disk(edges_K=[1,1.5,1.8], radial=2, sectors=4)` also returns
+the nodes alone. From zero to each successive radius use equal-area rings,
+midpoints in squared radius and uniform azimuth starting at +x. Avoid
+grazing orders. For the audit give at least two increasing positive radii
+and even positive counts. With N full nodes, each face and wavelength
+uses 1.5 N distinct points at each harmonic cutoff, reusing responses with
+new weights where possible.
+
+In each scenario's readout, coverage reports the sampled maximum radius
+and propagating and evanescent input weights by wavelength and face.
+Inspect probes for three recalculations, removing the outer annulus,
+halving radial density, or halving azimuthal count. shifts_A is full
+minus probe at each harmonic level, as [nominal] or [nominal, low, high]
+with calibration bounds. Compare separately with harmonic_change and
+offsets_A. If a change exceeds the disk tolerance, statuses differ or a
+solve is unresolved, keep current validation unresolved. For a passing
+window every sampled interval must fit, including those of the probes.
+These finite differences neither bound unsampled tails nor isolate all
+interactions. They do not include detector cell size or model error.
+
+给出按真空波数归一的正半径边界。各环按面积等分，在半径平方中点取样，
+方位从 +x 均分。双侧各波长分别报告传播及倏逝输入权重。主盘与去外圈、
+径向减半、方位减半三组分别比较，在两种谐波截断下检查标称及标定上下限。
+tests/order_disk.py 合成玻璃用独立 TE/TM 方位解析平均及相同径向节点，
+差分 −1.59826 × 10⁻¹⁹ A。主盘减三组差分依次为 +3.598、−6.033、
++4.179 × 10⁻²² A。宽系统窗口通过，窄留出跨界未决。未证连续谱收敛、
+阵列离散或真实仪器误差。
