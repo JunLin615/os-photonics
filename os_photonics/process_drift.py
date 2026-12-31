@@ -16,6 +16,30 @@ def _pair(v):
     return a, b
 
 
+def _valid(meter,row):
+    t = _number(row["time_s"])
+    if "valid_s" not in meter:
+        return True
+    lo,hi = _pair(meter["valid_s"])
+    return lo<=t<=hi
+
+
+def check_windows(meters,lots,repeats):
+    """Check all acquisitions before screening any material hypothesis."""
+    by_id = {m["id"]:m for m in meters}
+    def check(meter,row):
+        if not _valid(meter,row):
+            raise ValueError(f'{meter["id"]} acquisition outside valid_s at {row["time_s"]} s')
+    for meter in meters:
+        for ref in meter["references"]:
+            check(meter,ref)
+    for lot in lots:
+        for name,row in lot["readings"].items():
+            if "time_s" in row:
+                for sample in [row]+repeats.get((lot["id"],name),[]):
+                    check(by_id[sample["instrument"]],sample)
+
+
 def _strip(row, span):
     t, c, e = map(_number, (row["time_s"], row["counts"], row["error_counts"]))
     if e < 0:
@@ -211,6 +235,9 @@ def forecast(meters, training, repeats, held, queries, steps):
                 or query["row"] not in spans.get(query["lot"],{})):
             raise ValueError("specify a shared meter, holdout lot, row and time_s")
         meter = instruments[query["instrument"]]
+        if not _valid(meter,query):
+            predictions.append(dict(query,counts=None,reason="outside_valid_s",valid_s=meter["valid_s"]))
+            continue
         t = _number(query["time_s"])
         span = spans[query["lot"]][query["row"]]
         if span is None:

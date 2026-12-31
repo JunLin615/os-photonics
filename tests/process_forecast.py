@@ -48,3 +48,24 @@ for coarse,fine in zip(run()[1],predictions):
     a,b = coarse["counts"]
     c,d = fine["counts"]
     assert a<=c<=d<=b
+
+raw["holdout"]["text"] = held
+study["forecast_steps"] = 32
+M,N = study["shared_instruments"]
+M["valid_s"],N["valid_s"] = [-10,20],[-15,30]
+status,windows = run()
+assert status=="feasible" and windows[:2]==predictions[:2]
+assert windows[-1]["counts"] is None and windows[-1]["reason"]=="outside_valid_s"
+assert process_lots.solve(**study)["meter_domains"][1]["valid_s"]==[-15,30]
+for obj,key,change in [(N,"valid_s",[-15,29]),(M,"valid_s",[-9,20]),
+                       (raw,"text",train.replace("a2,M,0","a2,M,21")),
+                       (raw,"text",train.replace("zero,M,0","zero,M,-11")),
+                       (M,"valid_s",[5,3])]:
+    previous,obj[key] = obj[key],change
+    try:
+        run()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(change)
+    obj[key] = previous

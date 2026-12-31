@@ -827,3 +827,19 @@ the whole path. Missing required polarizations remain uncovered.
 0.25–0.36、p 为 0.81–0.90，联合检查膜系、目录单端功率和 30° 路径。
 201 个相位、两端膜通量与四组反射率角点给出的功率均在 0.5756–176.164 µW
 内。删除所需 s 样本则整条路径列为未覆盖。
+
+### Drift validity / 仪器有效时段
+
+On a shared instrument give valid_s as inclusive first and last seconds
+relative to the same origin as time_s. Cite the calibration in source.
+Every standard, training sample and held acquisition including repeats
+must lie within its own meter window. An invalid acquisition raises before
+fitting. Out-of-range forecasts return counts null and reason outside_valid_s
+without discarding valid forecasts. Inspect meter_domains for source
+and window. A null window preserves the legacy unchecked domain.
+
+共用仪器可给 valid_s 闭区间，秒数与 time_s 同原点。逐仪器检查标准、
+训练、留出及重复采集，越界拒绝拟合。越界预报单列空计数与原因。
+meter_domains 记录各自来源及时段，未给时段仍需自行核实。运行
+`python -BI tests/process_forecast.py`，合成 M 表 −10 至 20 秒，N 表
+−15 至 30 秒，端点可用，M 的 −20 秒预报不再外推。
