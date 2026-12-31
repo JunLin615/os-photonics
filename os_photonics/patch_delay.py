@@ -10,9 +10,11 @@ from . import open3d, yee_stack
 from .yee_modes import _complex
 
 
-def _prepare(job):
+def _prepare(job,link=None):
     dt = _real(job["step_s"])
-    if type(job["delay_steps"])!=int or job["delay_steps"]<1:
+    if link is not None:
+        link.prepare(job,dt/2)
+    elif type(job["delay_steps"])!=int or job["delay_steps"]<1:
         raise ValueError("positive integer delay_steps required")
     lines = job["case"]["lines"]
     for line in lines:
@@ -52,7 +54,7 @@ def _flight(queue,step,count):
     return (queue+[[step["coarse_outgoing_sqrt_W"],fine]])[-count:]
 
 
-def _energy(history,queue,dt):
+def _energy(history,queue,dt,link=None):
     def integral(k):
         return math.fsum(dt*r[k] for step in history for r in step["ledger"]["lines"])
     def thermal(k):
@@ -60,26 +62,30 @@ def _energy(history,queue,dt):
     e = {k+"_J":integral(k+"_W") for k in
          ("source","reflected","negative_z","positive_z","mapped","omitted","balance","flight_change")}
     e.update(stored_J=thermal("stored_J"),environment_J=thermal("environment_J"),
-             thermal_residual_J=thermal("imbalance_J"),
-             in_flight_J=math.fsum(dt*float(np.sum(abs(_complex(x))**2))
-                                    for _,fine in queue for x in fine))
+             thermal_residual_J=thermal("imbalance_J"))
+    if link is not None:
+        e.update(link.energy(queue,dt))
+    else:
+        e["in_flight_J"] = math.fsum(dt*float(np.sum(abs(_complex(x))**2))
+                                    for _,fine in queue for x in fine)
     e["residual_J"] = e["source_J"]-math.fsum(e[k+"_J"] for k in
-        ("reflected","negative_z","positive_z","omitted","stored","environment","in_flight"))
+        ("reflected","negative_z","positive_z","omitted","stored","environment","in_flight"))-e.get("dispersive_J",0.)
     return e
 
 
-def _run(job,directory=None,pairs=None,initial=None):
+def _run(job,directory=None,pairs=None,initial=None,link=None):
     if pairs is not None and (type(pairs)!=int or pairs<1):
         raise ValueError("pairs must be a positive integer")
     job = json.loads(json.dumps(job,allow_nan=False))
-    mesh = _prepare(job)
+    mesh = _prepare(job,link)
     _,cold,tets,ids = mesh
     valid = np.array([job["laws"][i]["valid_K"] for i in ids])
     def inside(T):
         return bool(((T[tets]>=valid[:,0,None])&(T[tets]<=valid[:,1,None])).all())
     dt = job["step_s"]/2
-    count = job["delay_steps"]*2
-    state = dict(segment=0,tick=0,depth=0,node_K=[_real(t) for t in job["initial_node_K"]],flight=[])
+    count = job["delay_steps"]*2 if link is None else None
+    state = dict(segment=0,tick=0,depth=0,node_K=[_real(t) for t in job["initial_node_K"]],
+                 flight=[] if link is None else link.empty())
     if len(state["node_K"])!=len(cold):
         raise ValueError("one initial temperature per node")
     history,attempts = [],[]
@@ -88,7 +94,8 @@ def _run(job,directory=None,pairs=None,initial=None):
         if tick==job["intervals"][segment]["steps"]:
             segment,tick = segment+1,0
         return dict(segment=segment,tick=tick,depth=0,node_K=b["end_K"],
-                    flight=_flight(_flight(queue,a,count),b,count))
+                    flight=(_flight(_flight(queue,a,count),b,count) if link is None else
+                            link.advance(queue,a,b)))
     if directory is not None:
         for _,_,m in p1._checkpoints(directory,job):
             a,b = m["history"]
@@ -99,9 +106,13 @@ def _run(job,directory=None,pairs=None,initial=None):
             attempts.extend(m["attempts"])
     def report(status,**extra):
         sampling = dict(pitch_nm=job["case"]["pitch_nm"],window=job.get("window"),
-                        delay_s=count*dt,half_step_s=dt)
+                        half_step_s=dt)
+        if link is None:
+            sampling["delay_s"] = count*dt
+        else:
+            sampling["paths"] = link.paths
         return dict(status=status,state=state,history=history,attempts=attempts,
-                    energy=_energy(history,state["flight"],dt),sampling=sampling,
+                    energy=_energy(history,state["flight"],dt,link),sampling=sampling,
                     grid_refinement_verified=False,temporal_refinement_verified=False,**extra)
     while state["segment"]<len(job["intervals"]):
         s,tick,queue = state["segment"],state["tick"],state["flight"]
@@ -109,9 +120,14 @@ def _run(job,directory=None,pairs=None,initial=None):
         T = np.asarray(state["node_K"])
         if not inside(T):
             return report("outside_temperature_range")
-        early,late = queue[:2] if len(queue)==count else (None,None)
+        if link is None:
+            early,late = queue[:2] if len(queue)==count else (None,None)
+        else:
+            early,late = link.arrivals(queue)
         def sample(temp,drive):
             first,evolve,fields = p1._freeze(mesh,job,s,temp,external=drive)
+            if link is not None:
+                link.receive(first,fields,tets)
             first["coarse_outgoing_sqrt_W"] = [
                 r["coarse"]["ports"]["outgoing_sqrt_W"] for r in fields[1]]
             return first,evolve,fields
@@ -183,7 +199,7 @@ def redrive(directory,*,intervals,destination=None):
 def probe(filename,index,line,*,cells):
     """Read an accepted half-step, sampling the total and scattered vacuum near fields."""
     data = patch_motion.read(filename,index,line=line)
-    if "delay_steps" not in data["job"]:
+    if "delay_steps" not in data["job"] and "paths" not in data["job"]:
         raise ValueError("delayed external archive required")
     occupied = {tuple(x) for x in data["cells"]}
     if not 1<=len(cells)<=128 or any(
