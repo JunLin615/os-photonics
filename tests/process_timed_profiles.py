@@ -58,7 +58,9 @@ with TemporaryDirectory() as work:
         a,b = knot["weights"]["a"]
         assert a<=w<=b and b-a<.00056
     checks = [dict(q,time_s=t) for t in (5,7.5,10,11)]
-    out = process_files.remeasure(done,"timed",checks,windows=[[308,308],None,[174,174],None])
+    out = process_files.remeasure(done,"timed",checks,windows=[[308,308],None,[174,174],None],
+                                  max_product_splits=1,lp_limits=dict(max_solves=10))
+    assert out["product_usage"]["splits"]<=1
     assert out["conditioning"]["profile_times_s"]==[0,5,10]
     # The midpoint shares both knot powers, including their optical uncertainty.
     assert out["predictions"][1]["counts"]==[241,241]
@@ -82,3 +84,17 @@ assert prediction["counts"]==[250,250]
 assert remeasure(*args,windows=[[251,251]]) is None
 repeat["C","cal"] = [read(1,0)]
 assert remeasure(*args)[0]["counts"]==[0,1000]
+
+# Calibrator fixes a=b=1/2 at both times. A dark b channel and a zero
+# first witness force a static zero, but the unsplit LP permits 500.
+lots[0]["readings"].update(cal=read(0,500),witness=read(0,0))
+repeat["C","cal"] = [read(1,500)]
+region["lots"]["C"]["profile_fractions"]["witness"]["b"] = [0,0]
+assert remeasure(*args)[0]["counts"]==[0,500]
+for steps in (1,3):
+    usage = dict(limit=steps,splits=0,relaxed_extrema=0)
+    band = remeasure(*args,product_usage=usage)[0]["counts"]
+    print(usage,band)
+    assert band==[0,500/2**steps] and usage["relaxed_extrema"]==1
+usage = dict(limit=1,splits=0,relaxed_extrema=0)
+assert remeasure(*args,windows=[[400,400]],product_usage=usage) is None
