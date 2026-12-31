@@ -1433,3 +1433,14 @@ tests/yee_feedback.py checks a scalar series, independent node equations,
 interval work, substrate boundary translation and repeated modal returns.
 合成端子例中匹配与回反净输入约为 0.36873 和 0.38551 J/Hz。上述对照未解决
 弱损窄峰、近零交叉项、时频比较或 PML 误差，见 #1990。
+
+For repeated terminations use `yee_feedback.terminate(bank=bank, **network)`
+or JSON `--terminate`. Supply the result of yee_stack.freeze and the same
+network arguments as loaded, omitting case and windows. The terminal
+order is bank.payload.state.names. On computed status, pass the returned
+mixtures directly to yee_stack.reweight. This avoids re-solving the
+material and evaluating any unrequested windows. Keep bank_sha256
+alongside the weights and use only with the same bank.
+已有分层存档时按保存的激励顺序给出引线网络。terminate 校验存档并返回
+匹配和回反两组复权重，仅 computed 状态可重配。请按存档摘要绑定复权重，
+勿跨频或跨设备使用。
