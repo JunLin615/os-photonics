@@ -45,10 +45,14 @@ def _audit(packet):
     return floors
 
 
-def build(request, input_x=None, source=None):
+def build(request, input_x=None, source=None, wavelengths_nm=None):
     """Generate a JSON-compatible response and one independent holdout."""
     from . import solve
     case = deepcopy(request)
+    if wavelengths_nm is not None:
+        if input_x is not None or source is not None:
+            raise ValueError("use the patch source and p,s basis")
+        return _spectrum(case, wavelengths_nm)
     if case.get("task") == "array_patch":
         receivers = case.pop("receivers", None)
         if (not isinstance(receivers, list) or len(receivers) != 1 or input_x is not None
@@ -86,10 +90,19 @@ def build(request, input_x=None, source=None):
         raise ValueError("expected transverse real unit input_x")
     y = [k[i-2]*input_x[i-1]-k[i-1]*input_x[i-2] for i in range(3)]
     basis = [list(input_x), y]
-    h = sqrt(.5)
-    probes = [(1, 0), (0, 1), (h, h), (h, h*1j), (.6, -.48-.64j)]
+    probes = _probes()
     results = [item["result"] for item in solve([
         dict(case, device=dict(dev, polarization=_electric(basis, x, y0))) for x, y0 in probes])]
+    return _reduce(case, source, basis, results)
+
+
+def _probes():
+    h = sqrt(.5)
+    return [(1, 0), (0, 1), (h, h), (h, h*1j), (.6, -.48-.64j)]
+
+
+def _reduce(case, source, basis, results):
+    probes = _probes()
     if any(r["status"] != "computed" for r in results):
         return dict(status="unresolved", request=case, source=source, probes=results)
 
@@ -244,7 +257,95 @@ def aperture_bounds(packet, collected_range_W, source):
                 mode=extrema(mode))
 
 
+def _wavelength(w):
+    return type(w) in (float, int) and isfinite(w) and w > 0
+
+
+def _spectrum(case, wavelengths):
+    from . import solve
+    collection = case.get("support", {}).get("collection", {})
+    if (case.get("task") != "array_patch" or not collection.get("receive")
+            or "stokes" in collection or {"wavelength_nm", "jones", "operation"} & case.keys()):
+        raise ValueError("provide support.collection.receive without fixed wavelength, drive or operation")
+    if (not wavelengths or not all(map(_wavelength, wavelengths))
+            or len(set(wavelengths)) != len(wavelengths)):
+        raise ValueError("expected distinct positive wavelengths")
+    rows = []
+    for w in wavelengths:
+        try:
+            results = solve([dict(case, wavelength_nm=w, operation="finite",
+                                  jones=[_pair(x), _pair(y)]) for x,y in _probes()])
+            probes = []
+            for item in results:
+                r = item["result"]
+                f = r.get("finite", {})
+                c = f.get("collection", {})
+                port = c.get("receive", {})
+                status = next((v.get("status", "missing_collection") for v in (r,c,port)
+                               if v.get("status") != "computed"), "computed")
+                report = dict(status=status, diagnostics=[v.get("diagnostics") for v in (f,c,port)],
+                              reason=r.get("reason"), warnings=r["warnings"])
+                if status == "computed":
+                    scale = case["irradiance_W_m2"]*1e-18
+                    report.update(collected_W=scale*c["collected_nm2"],
+                                  selected_W=scale*c["selected_nm2"],
+                                  mode_sqrt_W=port["signal_sqrt_W"])
+                probes.append(report)
+            basis = [r["incident"][key] for key in ("p_axis", "s_axis")]
+            row = _reduce(dict(wavelength_nm=w), case["source"], basis, probes)
+            row.update(kind="subvoxel_polarization", indices_at_wavelength=r.get("indices_at_wavelength", {}),
+                       warnings=r["warnings"], interface_z_nm=r["interface_z_nm"])
+        except ValueError as exc:
+            row = dict(status="error", error=str(exc))
+        rows.append(dict(row, wavelength_nm=w))
+    valid = [r["wavelength_nm"] for r in rows if r["status"] == "computed"]
+    return dict(kind="supported_patch_spectrum", patch=case, rows=rows,
+                status="computed" if len(valid)==len(rows) else "partial" if valid else "unavailable",
+                valid_wavelengths_nm=valid, basis_order=["p", "s"], phase="exp(-iwt)",
+                reference_origin_nm=[0,0,0], interpolation=False)
+
+
+def read_spectrum(packet, wavelength_nm, angle_deg, azimuth_deg, ensemble):
+    """Exact fixed-incidence lookup. Only the coupled mode enters these ports."""
+    if packet.get("kind") != "supported_patch_spectrum" or not _wavelength(wavelength_nm):
+        raise ValueError("expected supported patch spectrum and positive wavelength")
+    case = packet["patch"]
+    meta = dict(wavelength_nm=wavelength_nm, angle_deg=angle_deg, azimuth_deg=azimuth_deg)
+    if angle_deg != case.get("angle_deg", 0) or azimuth_deg != case.get("azimuth_deg", 0):
+        return dict(meta, status="outside_domain")
+    matches = [r for r in packet["rows"] if r["wavelength_nm"] == wavelength_nm]
+    if not matches:
+        return dict(meta, status="outside_domain")
+    row, = matches
+    if row["status"] != "computed":
+        return dict(meta, status=row["status"], diagnostics=row)
+    if (wavelength_nm not in packet["valid_wavelengths_nm"]
+            or row["request"] != dict(wavelength_nm=wavelength_nm)):
+        raise ValueError("inconsistent wavelength domain")
+    states = [(p, complex(*x), complex(*y)) for p,x,y in ensemble]
+    if row["kind"] != "subvoxel_polarization":
+        raise ValueError("unexpected supported response")
+    result = replay(dict(row, kind="cubepolar"), states)
+    request = case["support"]["collection"]["receive"]
+    reference = complex(*request["reference_sqrt_W"])
+    frames = []
+    for t in request["phase_rad"]:
+        ref = reference*complex(cos(t), sin(t))
+        plus = minus = beat = 0.
+        for p,x,y in states:
+            m = _response(row, x, y)[2]
+            plus += p*abs(m+ref)**2/2
+            minus += p*abs(m-ref)**2/2
+            beat += p*2*(m*ref.conjugate()).real
+        frames.append(dict(phase_rad=t, plus_W=plus, minus_W=minus, balanced_W=beat))
+    return dict(meta, status="computed", collected_W=result["collected_W"],
+                selected_W=result["selected_W"], signal_W=result["mode_W"],
+                mean_signal_sqrt_W=result["mean_mode_sqrt_W"], frames=frames)
+
+
 def _read(packet, query):
+    if packet.get("kind") == "supported_patch_spectrum":
+        return read_spectrum(packet, **query)
     if set(query) == {"ensemble"}:
         states = [(p, complex(*x), complex(*y)) for p,x,y in query["ensemble"]]
         return replay(packet, states)
