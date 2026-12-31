@@ -87,6 +87,19 @@ def solve(*, source, modes, calibration, observations, response=None, criterion=
             equivalent[j].append(None if missing or back else
                                  fsum(r["relative_DN_per_W"]*p for r, p in zip(records, values)))
     status = "partial" if missing or negative else "covered"
+    result = dict(source=source, status=status, geometry=geometry, modes=records,
+                  response=response, missing_modes=missing, backflow=negative,
+                  signed_pixel_W=signed, signed_active_W=fsum(map(fsum, signed)),
+                  equivalent_pixel_W=equivalent)
+    return _compare(result, calibration, observations, criterion)
+
+
+def _compare(result, calibration, observations, criterion):
+    """Use the calibration-time material geometry to infer DN per watt."""
+    geometry = result["geometry"]
+    ny, nx = geometry["shape"]
+    source, status = result["source"], result["status"]
+    equivalent = result["equivalent_pixel_W"]
     metric = {k+"_m": [x/1e9 for x in geometry[k+"_nm"]] for k in ("center", "pitch", "active")}
     prediction = dict(source=source, status=status, shape=[ny, nx], pixel_W=equivalent,
                       pixel_coverage=[[1]*nx for _ in range(ny)], **metric)
@@ -98,10 +111,7 @@ def solve(*, source, modes, calibration, observations, response=None, criterion=
         calibration, observations, files = attach(calibration, observations, [ny, nx])
         check = kernel(dict(task="pixelcal", prediction=prediction, calibration=calibration,
                             observations=observations))["result"]
-    result = dict(source=source, status=status, geometry=geometry, modes=records,
-                  response=response, missing_modes=missing, backflow=negative,
-                  signed_pixel_W=signed, signed_active_W=fsum(map(fsum, signed)),
-                  equivalent_pixel_W=equivalent, comparison=check)
+    result["comparison"] = check
     if files:
         result["csv_records"] = files
     if criterion is not None:

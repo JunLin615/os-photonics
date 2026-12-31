@@ -26,6 +26,7 @@ def _records():
             shape=[1,3], dx_nm=400, dy_nm=400, gap_nm=1500, subcells=16)),
         "aperture_return": ("solve", "aperture_return", _aperture_return()),
         "aperture_fringe": ("solve", "finite_aperture", _aperture_fringe()),
+        "camera_readout": ("solve", "camera_readout", _camera_readout()),
         "aperture_camera": ("solve", "finite_aperture", _aperture_camera()),
         "aperture_tiles": ("solve", "finite_aperture", dict(path=_aperture(),first=[0,0],shape=[1,1])),
         "aperture_path": ("solve", "finite_aperture", _aperture()),
@@ -414,6 +415,7 @@ def guide(name=None):
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("coating_record","coating_lot","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","fiber_lines","fiber_trace","path_ports","open_path","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+    catalog["camera_readout"]["requires_node"] = True
     catalog["aperture_camera"]["requires_node"] = True
     catalog["coating_manifest"]["requires_node"] = True
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
@@ -680,6 +682,16 @@ def _aperture_fringe():
     a, b = _aperture(), _aperture()
     b["steps"][0]["mask"] = [[[0, 1]]]
     return dict(source="synthetic quadrature arms", paths=[a, b], coherence=[0, .5])
+
+
+def _camera_readout():
+    case = _aperture_camera()
+    case.update(source="synthetic displaced cell powers", samples_per_axis=2,
+                geometry=dict(shape=[1,1],pitch_nm=[200,200],active_nm=[200,200],center_nm=[0,0]),
+                modes=[dict(id="green",wavelength_nm=500,signed_W=[1e-12]*4),
+                       dict(id="red",wavelength_nm=600,signed_W=[.8e-12]*4)],
+                criterion=dict(holdout_ids=["blind"],max_chi2=4))
+    return case
 
 
 def _aperture_camera():
