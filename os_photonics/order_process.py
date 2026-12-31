@@ -134,6 +134,23 @@ def _combination(axes,weights):
     return changes
 
 
+def _propagate(coordinates,steps,slopes,low,high):
+    # Propagate upper bounds along each grid line in both directions.
+    # The resulting minimum of weighted L1 cones tests all pairs.
+    labels = {tuple(p[a] for a in slopes):k for k,p in coordinates.items()}
+    upper = high.copy()
+    for j,axis in enumerate(slopes):
+        for sign in (1,-1):
+            for point in sorted(labels,key=lambda x:sign*x[j]):
+                index = round(point[j]*steps)-sign
+                previous = point[:j]+(index/steps,)+point[j+1:]
+                if previous in labels:
+                    k = labels[point]
+                    upper[k] = min(upper[k],upper[labels[previous]]+slopes[axis]/steps)
+    conflicts = [k for k in low if low[k]>upper[k]]
+    return upper,conflicts
+
+
 def continuous(*,axes,steps,max_cases,envelopes=None,**job):
     """Cover an affine process box and separate conditional bounds from node evidence."""
     from itertools import product
@@ -185,19 +202,7 @@ def continuous(*,axes,steps,max_cases,envelopes=None,**job):
             # Either estimate at a node must enclose the physical value within error.
             low = {k:max(v)-error for k,v in values.items()}
             high = {k:min(v)+error for k,v in values.items()}
-            # Propagate upper bounds along each grid line in both directions.
-            # The resulting minimum of weighted L1 cones tests all pairs.
-            labels = {tuple(p.values()):k for k,p in coordinates.items()}
-            upper = high.copy()
-            for j,axis in enumerate(axes):
-                for sign in (1,-1):
-                    for point in sorted(labels,key=lambda x:sign*x[j]):
-                        index = round(point[j]*steps)-sign
-                        previous = point[:j]+(index/steps,)+point[j+1:]
-                        if previous in labels:
-                            k = labels[point]
-                            upper[k] = min(upper[k],upper[labels[previous]]+slopes[axis]/steps)
-            conflicts = [k for k in low if low[k]>upper[k]]
+            upper,conflicts = _propagate(coordinates,steps,slopes,low,high)
             if conflicts:
                 check.update(reason="inconsistent_envelope",conflicts=conflicts)
                 continue
@@ -319,14 +324,19 @@ def _window(readout, key, interval):
         return "fail"
     if readout["status"]!="within_tolerance":
         return "unresolved"
+    a,b = _sampled(readout,key)
+    if low<=a and b<=high:
+        return "pass"
+    if b<low or a>high:
+        return "fail"
+    return "unresolved"
+
+
+def _sampled(readout,key):
     levels = [readout]+([readout["original"]] if "original" in readout else [])
     endpoints = [x for mesh in levels for r in [mesh,*mesh.get("probes",{}).values()]
                  for level in ("readings","coarse") for x in _range(r,level,key)]
-    if low<=min(endpoints) and max(endpoints)<=high:
-        return "pass"
-    if max(endpoints)<low or min(endpoints)>high:
-        return "fail"
-    return "unresolved"
+    return [min(endpoints),max(endpoints)]
 
 
 def _range(readout,level,key):
@@ -455,7 +465,7 @@ def octants(report):
     for name,d in report["designs"].items():
         scenarios = {k:dict(readout=index(v["readout"],True)) for k,v in d["scenarios"].items()}
         designs[name] = dict(optical=d["optical"],scenarios=scenarios)
-    return dict(status="computed",parent_distribution="uniform",mesh=deepcopy(report["mesh"]),designs=designs,
+    return dict(status="computed",parent_distribution="uniform",process=report.get("process"),mesh=deepcopy(report["mesh"]),designs=designs,
                 detector=detector,quadrature=deepcopy(report["quadrature"]))
 
 
@@ -611,7 +621,10 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=Non
         designs[name] = dict(optical=optical,current=validation,system=system,
                              scenarios=scenarios,comparisons=evidence,
                              status=_decision([optical,validation,system]))
-    return dict(status="computed",estimate=budget,mesh=mesh,designs=designs,grid=grid,quadrature=quadrature,detector=detector,
+    process = None
+    if "continuous" in report:
+        process = {k:report[k] for k in ("axes","steps","coordinates","continuous","envelopes")}
+    return dict(status="computed",process=process,estimate=budget,mesh=mesh,designs=designs,grid=grid,quadrature=quadrature,detector=detector,
                 required=required,holdouts=holdouts,errors=errors,accepted=[k for k,v in designs.items() if v["status"]=="pass"])
 
 
@@ -979,7 +992,9 @@ def replay(report,*,batches,holdouts_csv,required):
                 system = _decision(list(windows.values()))
                 # Keep repeated electronic results compact. Original optical records stay in report.
                 keep = ("status","readings","coarse","bounds","offsets_A","shifts_A","missing_knots_nm","vertex_readings","mesh_change")
-                scenarios[key] = dict(windows=windows,current=current,system=system,comparisons=evidence,
+                sampled = ({k:_sampled(result,k) for k in result["readings"]}
+                           if result["status"]=="within_tolerance" else None)
+                scenarios[key] = dict(sampled_A=sampled,windows=windows,current=current,system=system,comparisons=evidence,
                                       readout={k:result[k] for k in keep if k in result},
                                       status=_decision([system,current]))
             status = _decision([design["optical"]]+[v["status"] for v in scenarios.values()])
@@ -988,16 +1003,83 @@ def replay(report,*,batches,holdouts_csv,required):
     return dict(status="computed",results=outputs,batches=batches,required=required,holdouts_csv=holdouts_csv)
 
 
+def currents(report,*,envelopes,**request):
+    """Require continuous process coverage for current windows and both overload limits."""
+    process = report.get("process")
+    if not process or set(envelopes)-set(request["batches"]):
+        raise ValueError("require arrays from continuous and registered batch envelopes")
+    result = replay(report,**request)
+    axes,steps = process["axes"],process["steps"]
+    coords = process["coordinates"]
+    expected = (2*steps+1)**len(axes)
+    points = {tuple(row[a] for a in axes) for row in coords.values()}
+    if (len(coords)!=expected or len(points)!=expected or
+            any(abs(v)>1 or round(v*steps)/steps!=v for point in points for v in point)):
+        raise ValueError("require complete process lattice")
+
+    def check(samples,key,window,model):
+        if model is None:
+            return dict(status="unresolved",reason="missing_envelope")
+        slopes = model["slope_A"]
+        error = _real(model["error_A"],False)
+        if (not model["source"].strip() or error<0 or set(slopes)!=set(axes)
+                or any(_real(x,False)<0 for x in slopes.values())):
+            raise ValueError("attribute nonnegative current error and slopes for all axes")
+        if any(row["sampled_A"] is None for row in samples.values()):
+            return dict(status="unresolved",reason="node_coverage")
+        bounds = {label:r["sampled_A"][key] for label,r in samples.items()}
+        _,conflicts = _propagate(coords,steps,slopes,{k:a-error for k,(a,b) in bounds.items()},
+                                 {k:b+error for k,(a,b) in bounds.items()})
+        if conflicts:
+            return dict(status="unresolved",reason="inconsistent_envelope",conflicts=conflicts)
+        lo,hi = window
+        def outside(a,b):
+            return (lo is not None and b<lo) or a>hi
+        witnesses = [k for k,(a,b) in bounds.items() if outside(a-error,b+error)]
+        radius = math.fsum(slopes.values())/(2*steps)
+        lower = min(a for a,b in bounds.values())-error-radius
+        upper = max(b for a,b in bounds.values())+error+radius
+        passed = (lo is None or lower>=lo) and upper<=hi
+        return dict(status="fail" if witnesses else "pass" if passed else "unresolved",
+                    grid_radius_A=radius,covered_A=[lower,upper],witnesses=witnesses,window_A=window)
+
+    for name,batch in request["batches"].items():
+        group = result["results"][name]
+        models = envelopes.get(name,{})
+        if set(models)-set(group["designs"]):
+            raise ValueError("unregistered continuous design")
+        limits = {}
+        for k in ("positive","negative"):
+            values = {c[k]["limit_A"] for c in batch.get("joint",[batch])}
+            if len(values)!=1:
+                raise ValueError("require common contact limits across joint maps")
+            limits[k+"_A"] = [None,values.pop()]
+        for design,d in group["designs"].items():
+            samples = d["scenarios"]
+            if set(samples)!=set(coords):
+                raise ValueError("incomplete process readout")
+            model = models.get(design,{})
+            windows = {k:check(samples,k,v,model.get(k)) for k,v in request["required"].items()}
+            contacts = {k:check(samples,k,v,model.get(k)) for k,v in limits.items()}
+            states = [d["optical"],process["continuous"][design]["status"]]
+            states.extend(row["current"] for row in samples.values())
+            states.extend(row["status"] for row in [*windows.values(),*contacts.values()])
+            d.update(sampled_status=d["status"],status=_decision(states),continuous=windows,contacts=contacts)
+        group["sampled_accepted"] = group["accepted"]
+        group["accepted"] = [k for k,v in group["designs"].items() if v["status"]=="pass"]
+    return dict(result,process=process,envelopes=envelopes)
+
+
 if __name__=="__main__":
     if len(sys.argv)==1 or sys.argv[1:]==["continuous"]:
         result = (solve if len(sys.argv)==1 else continuous)(**json.load(sys.stdin))
     else:
         import argparse
         parser = argparse.ArgumentParser()
-        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks","patch","octants"])
+        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks","patch","octants","currents"])
         parser.add_argument("report")
         args = parser.parse_args()
-        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks,"patch":patch,"octants":octants}[args.operation]
+        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks,"patch":patch,"octants":octants,"currents":currents}[args.operation]
         with open(args.report,encoding="utf8") as f:
             result = run(json.load(f),**json.load(sys.stdin))
     json.dump(result,sys.stdout,allow_nan=False)

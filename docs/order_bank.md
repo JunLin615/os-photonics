@@ -890,3 +890,33 @@ Previously accepted windows may therefore become unresolved.
 半格分别接到正负端，粗格差分零，细格 5.88565 × 10⁻²⁴ A，对照
 弱吸收解析 5.88561 × 10⁻²⁴ A。格内变化限为解析差值一半时未决。
 这检验合成收集图，不是实测，也不证明进一步细化已收敛。
+
+### Continuous current screening / 连续工艺电流
+
+Use continuous → arrays → optional octants → currents. For the last
+step use the replay request plus envelopes[batch][design][reading],
+each like {"source":"translation symmetry and assumed solver error",
+"error_A":1e-26,"slope_A":{"move":0}}. Include positive_A and negative_A
+even for a difference-only requirement. Joint maps must share contact
+limits. Use the currents CLI like replay. Only currents checks between
+nodes. Old archives lacking process coordinates require regeneration.
+
+Per node take the hull over harmonic levels, probes, calibration
+extrema and pitches. Assume true readings lie inside that hull expanded
+by error_A, and absolute changes per normalized axis are bounded by
+slope_A throughout the box for every calibration. Check feasibility
+of these intervals with the axis bounds, then expand global extrema by
+the sum of slopes divided by twice steps. A node entirely outside the
+requested window even with error is a failure witness. Missing models,
+inconsistent bounds and overlap remain unresolved. These assumptions
+must include model discrepancy. Ordinary holdout comparisons stay at
+their measured nodes with original tolerances. Supply separate evidence
+per scenario and keep the optical shortlist and its source data.
+
+连续光功率筛选后由 arrays 保留工艺坐标，currents 在 replay 请求上
+增加逐批、逐设计、逐读数的误差及变化率依据。先合并每点两档谐波、
+探针、格距及标定范围，再加节点模型误差和半格变化量。正负触点分别
+检查过载，留出仍按各点原容差。tests/order_currents.py 以均匀玻璃
+横移 ±30 nm 和独立矩阵核算单节点返回场，差分约 −1.582325 × 10⁻¹⁹ A。
+给定零斜率和 10⁻²⁶ A 误差时通过，缺负端依据、放大差分或负端变化率时
+未决。实测及连续角谱截断误差不在此合成对照内。
