@@ -237,8 +237,12 @@ def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,
     with session() as run:
         for cell in data["cells"]:
             box = models[cell["model"]]["process_boxes"][cell["index"]]
-            updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps,columns,illumination_vertices,
-                                   lateral,max_star_updates)
+            try:
+                updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps,columns,
+                                       illumination_vertices,lateral,max_star_updates)
+            except pt._UnresolvedReturn as exc:
+                updated = None
+                report = dict(model=cell["model"],index=cell["index"],status="unresolved",reason=str(exc))
             reports.append(report)
             if updated:
                 cells.append(updated)

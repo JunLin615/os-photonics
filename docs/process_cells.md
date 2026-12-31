@@ -276,7 +276,8 @@ order. Each step deposits heat before following its chosen R or T
 output. Discard the other output. Paths and separate visits add
 incoherently. Do not duplicate shared prefixes by listing both branches.
 Only the initial step can have two mutually coherent inputs. There
-is no coherent return cavity between devices.
+is no coherent return between devices in ordinary step lists. For a
+linear cavity use the separate path configuration below.
 
 For each coherence mode, take the first column of the accumulated
 Jones product after the basis turn, together with the opposite input
@@ -503,3 +504,47 @@ Y sunk, independent dense balances and Airy iteration at nominal
 thickness give 2.58901 and 0.748215 K in the first layers and a
 703.667 µW weak-probe equivalent transmission for 1 mW normalization.
 合成双区独立矩阵与光学迭代对照，另核厚度区间两端、断热及预算。
+
+### Coherent return chains / 片间相干回耦
+
+For process_table.trace, replay and process_feedback.solve use e.g.
+
+~~~python
+ray = dict(wavelength_nm=600,angle_deg=0,polarization="jones")
+link = dict(amplitude=[0,1],forward_deg=0,reverse_deg=0)
+path = dict(power_W=.001,jones=[[1,0],[0,0]],
+            steps=[dict(channel=d+".front.R",ray=ray) for d in "XY"],
+            cavity=dict(output="T",links=[link]))
+~~~
+
+Supply a single Jones input. Each step identifies the upstream
+reflection channel of a paired device and its local incident ray.
+The reader finds both sides and both transmissions. Between successive
+registered reference planes specify the complex one-way amplitude
+[real,imag] common to both directions and the two local basis rotations.
+Use a passive link, no other incident paths or branches in that launch.
+Link loss escapes the modeled devices. The caller matches spatial modes.
+Choose R at the entrance or T at the exit for a detector. In heating
+lists include the chain once regardless of output. Both selections
+generate identical loads. Only a linear chain is modeled.
+
+Starting at the exit, let L map downstream outgoing fields back to
+the same port. With rear reflection B and forward transmission T,
+the outgoing map is (I−BL)⁻¹T. Pass the effective reflection upstream
+and then evaluate both incident fields per device with the original
+bilateral heat basis. Internal powers can exceed launch power.
+Bound the inverse perturbation by r/[s(s−r)] where r bounds the
+loop error and s is the nominal smallest singular value of I−BL.
+If s≤r, the detector path is uncovered, trace raises ArithmeticError
+and the thermal calculation reports unresolved.
+
+逐片给上游侧反射通道及局部光线，各段给参考面之间的单程复幅和
+正反转角。单侧琼斯输入，末端选 R 或 T，加热列表只列一次，逐片按
+双向入射总场计算热量。相邻片之间全阶相干回波可使内功率超过入射
+功率。逆矩阵未能包围时，探测列作未覆盖，单独 trace 抛算术异常，
+整机热态保留未决。仅处理串联片，段内损失不计入片热。
+
+Run python -BI tests/process_cavity.py. At one synthetic gap phase,
+independent Airy summation gives 142.032 µW return, 691.492 µW
+transmission and 56.217 plus 110.259 µW film losses at 1 mW.
+合成对照另核偏振转角、加工区间两端和热态逆矩阵未决。
