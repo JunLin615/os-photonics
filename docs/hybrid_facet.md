@@ -485,3 +485,26 @@ continuous branch identification or interpolation follows from this check.
 次序交换。比较最优与次优分配的总投影平方差，同一简并块内置换不计。
 低于给定间隔时不导出该频点。不同本征值不混合，同时检查最小子空间重叠。
 tests/hybrid_crossing.py 注入已知置换与拆分检验端口及热源，并非真实交叉实测。
+
+### Thermally constrained guide / 自热约束联算
+
+With both engines installed run `python -I examples/guide_clamp_loop.py`.
+Pass mechanics to hybrid_heat.return_band or steady on an unstrained cold
+band. Supply a linear solid without delta_K, stress_free_K, groups, laws,
+strain_kind and tolerance_m as in the example. No expansion_per_K may be
+added. At each iteration integrate on the moved optical geometry, solve
+steady conduction on the fixed bench grid and sample temperatures at
+reference vertices by cell-centre trilinear interpolation with constant
+half-cell edge extensions. All vertices must lie inside the grid within
+tolerance_m. The displacement solve always starts from the reference mesh.
+Inspect returned.nodal_K, solid, mechanical and report.solid_projection.
+For follow_exit=True check both section means and full grid change over
+at least two iterations. Fixed receivers return moved_exit when needed.
+Inspect mechanical residual separately. Small deformation only. No moving
+thermal boundary, stress-dependent absorption law or stability guarantee.
+
+合成双频约束波导以冷态为参考，热网格固定，按移动后的芯区重映射功率。
+参考节点按热格中心三线性插值，外半格取最近中心值，不接受网格外节点。
+应力自由温度另给，受约束位移与自由膨胀不能叠加。随动接收机至少比较两轮
+全网格与段均温，固定接收机保留出口移动状态。检查机械残差与热平衡。
+此例只给正应变光弹系数，未模拟剪切光弹、移动热边界和应力相关损耗。

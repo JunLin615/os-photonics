@@ -108,3 +108,30 @@ def return_band(**request):
     report = solve(band=request["band"],sections=projection["sections"])
     report["solid_projection"] = projection
     return report
+
+
+def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, **projection):
+    """Sample bench cell temperatures at reference vertices and solve a linear solid."""
+    from os_physics import solve as physics
+    from itertools import product
+    if (grid["frame"]!="bench" or "delta_K" in solid or not math.isfinite(stress_free_K)
+            or stress_free_K<=0 or set(projection)-{"groups","laws","tolerance_m","strain_kind","zero_shear_below"}):
+        raise ValueError("require bench grid, stress-free K and a solid without delta_K")
+    shape = np.array(grid["shape"])
+    values = _array(temperature_K,(math.prod(grid["shape"]),)).reshape(tuple(shape),order="F")
+    pitch = np.asarray(grid["spacing_m"])
+    xyz = np.asarray(solid["nodes_m"])-grid["origin_m"]
+    tol = projection["tolerance_m"]
+    if np.any(xyz < -tol) or np.any(xyz > pitch*shape+tol):
+        raise ValueError("solid vertex outside thermal grid")
+    fractional = np.clip(xyz/pitch-.5,0,shape-1)
+    base = fractional.astype(int)
+    part = fractional-base
+    nodal = np.zeros(len(base))
+    for corner in product((0,1),repeat=3):
+        ids = np.minimum(base+corner,shape-1)
+        nodal += np.prod(np.where(corner,part,1-part),axis=1)*values[tuple(ids.T)]
+    body = dict(solid,delta_K=(nodal-stress_free_K).tolist())
+    result = physics(body)
+    report = return_band(band=band,solid=body,result=result,**projection)
+    return dict(report=report,solid=body,mechanical=result,nodal_K=nodal.tolist())
