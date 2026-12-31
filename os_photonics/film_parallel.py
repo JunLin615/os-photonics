@@ -35,12 +35,51 @@ def _resources(lot,q):
     return result
 
 
+def stations(schedule,meters):
+    """Each automated selector owns a disjoint set of instruments."""
+    owners = {}
+    for name,station in schedule.get("stations",{}).items():
+        instruments = station["instruments"]
+        cost,delay = station["switch_cost"],station["switch_s"]
+        if ("parallel" not in schedule or not name.strip() or not isinstance(instruments,list)
+                or station["active"] not in instruments or not _number(delay) or delay<0
+                or type(cost)!=int or cost<0):
+            raise ValueError("invalid parallel selector, active meter or switching penalty")
+        for key in instruments:
+            if key in owners or key not in meters:
+                raise ValueError("each selector requires distinct registered meters")
+            owners[key] = name
+    return owners
+
+
 def choose(conflicts,boxes,quotes,budget,horizon,partitions,schedule):
     """Minimize the worst remaining conflict weight across joint reading bins."""
     from .film_yield import _scale
     parallel = schedule["parallel"]
     if type(parallel)!=int or parallel<1:
         raise ValueError("parallel must count positive operator slots")
+    owners = stations(schedule,boxes[0]["gain"]["meters"])
+
+    def switches(keys):
+        ready = {}
+        changes = []
+        for k in sorted(keys,key=lambda k:slots[k][0]):
+            meter = quotes[k][1].get("instrument")
+            if meter not in owners:
+                continue
+            name = owners[meter]
+            spec = schedule["stations"][name]
+            end,previous = ready.get(name,(schedule["start_s"],spec["active"]))
+            start,finish = slots[k]
+            if previous!=meter:
+                start -= spec["switch_s"]
+                changes.append(dict(station=name,before=k,previous=previous,active=meter,
+                                    slot_s=[start,slots[k][0]],cost=spec["switch_cost"]))
+            if start<end:
+                return None
+            ready[name] = finish,meter
+        return changes
+
     slots = {}
     resources = {}
     outcomes = {}
@@ -76,6 +115,12 @@ def choose(conflicts,boxes,quotes,budget,horizon,partitions,schedule):
                 cost = sum(quotes[k][1]["cost"] for k in keys)
                 if cost>budget or not feasible(keys):
                     continue
+                changes = switches(keys)
+                if changes is None:
+                    continue
+                cost += sum(change["cost"] for change in changes)
+                if cost>budget:
+                    continue
                 # Marginal forecasts are a conservative planning cover. Actual
                 # receipts refit shared gain strips inside each process cell.
                 states = {frozenset(range(len(boxes)))}
@@ -84,5 +129,8 @@ def choose(conflicts,boxes,quotes,budget,horizon,partitions,schedule):
                 worst = max(fsum(w for i,j,w in conflicts if i in s and j in s) for s in states)
                 best = min(best,(worst,cost,max(slots[k][1] for k in keys),keys))
     worst,cost,end,keys = best
-    return dict(selected=list(keys),slots_s={k:slots[k] for k in keys},cost=cost,
+    design = dict(selected=list(keys),slots_s={k:slots[k] for k in keys},cost=cost,
                 end_s=end,conflict_weight=current,worst=worst,remaining=budget)
+    if owners:
+        design["switches"] = switches(keys)
+    return design
