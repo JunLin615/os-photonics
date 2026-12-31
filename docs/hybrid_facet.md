@@ -1845,3 +1845,75 @@ the last grid receives 96.338 nW. Cropping the hot target in x misses
 leaves 1 W uncovered. 对独立 500 nm 长无损圆芯直段，以开口端本征值
 的解析传播矩阵作对照，d 从 2 到 4 时透射差谱范数从 0.12239 到 0.03619，
 尚未收敛。上述数字仅为合成对照，未验证实测精度或无限弯曲泄漏。
+
+### Open spacers, port changes and lead motion / 开放间隙、换模与引线位移
+
+```python
+from os_photonics import hybrid_band, hybrid_fiber
+fiber = dict(hybrid_fiber.example(),frequencies_Hz=["194e12","130e12"])
+band = hybrid_fiber.band(**dict(fiber,retain=[2,2]))
+host = dict(core_nm=[1,1],n_core=1,n_clad=1)
+band["parameters"]["layers"].insert(1,dict(
+    guide=host,length_nm=180,continuous_orders=[32,48]))
+rows = hybrid_band.solve(**band)["samples"]
+print([(r["status"],r.get("native_port_counts")) for r in rows])
+left = hybrid_fiber.band(**dict(fiber,entrance_n=1.4,
+    left_load=dict(orders=[48,64],gap_nm=95,gap_n=1),
+    subspaces=[[],[2,1,1,2]],retain=[0,2]))
+```
+
+Use band for the stated slice counts and solve for the doubled-slice check.
+left_load is the outward counterpart of radiation_load on a homogeneous
+left exterior. Supply entrance_n at the station interface or supply a
+uniform left guide directly to hybrid_facet. Keep a guided launch end.
+Both loads support angular windows in the same transverse axes.
+
+For a planar homogeneous lossless spacer with optical thickness below half a
+vacuum wavelength, continuous_orders gives radial and even azimuthal orders.
+The spacer replaces propagation through discrete cladding modes. For each
+plane wave the inward E responses to the two signed H traces have diagonal
+iZ cot(u) and off-diagonal −iZ csc(u), u=k₀dβ, with axial index β,
+Z=1/β for radial H and β/n² for azimuthal H. Pair equal |β| across
+grazing for the principal value. The outgoing residue π/(2k₀d) on the radial
+H difference contributes a positive radiation form gapN (zero-based layer
+index in the cascade including any finite left lead). Its absorption is
+zero. This is lateral escape in a projected boundary model. It depends on
+the transverse basis and need not be a separately observable detector
+power. Refine both quadratures and the Hermite space. Separate spacers
+with guide layers. No swept faces or spacer heat grids.
+
+With retain and subspaces together, give the complete groups at the
+highest frequency. Retain a prefix of whole groups per end. Each must
+match exactly one contiguous union of whole native eigenspaces within
+the minimum cosine criterion, with no reuse. Inspect native_port_counts,
+anchor_port_counts, other_guided and n_eff_matrix. Rejected rows stay
+uncovered. This option keeps the port-count stability check across trials
+but does not certify transverse convergence or perform the full untrimmed
+subspaces refinement comparison.
+
+In hybrid_loop settings, add lead_expansion_per_K keyed like lead_materials.
+Each triple gives free width, height and length expansion per kelvin at
+the lead core mean temperature relative to its reference. Rectangular
+finite leads expand outward from the device faces on a fixed thermal grid.
+Allow margin on the grid and use follow_exit only for a drive following
+the moving reference planes. No simultaneous constrained mechanics or
+strain-optic tensor for these leads.
+
+band 按原切片生成请求，solve 另做加倍检查。左端给 entrance_n 与
+left_load，保留另一侧导模入射。两端角窗均按向外极角与固定横轴。
+平面、均匀、无损、光厚小于半波的间隙可给径向和偶数方位积分阶数。
+间隙两面磁场在连续角谱中共同决定电场，掠射奇点两侧配对求主值，
+出射留数按两端径向磁场差计入 gapN 侧向辐射，N 从含有限左引线的
+级联第零层起算。该功率随投影基改变，不能直接当作独立探测器读数。
+间隙之间需隔导波段，暂不接扫掠面和间隙热网。
+
+同时给 retain 和 subspaces 时，以最高频的完整分组为锚，只保留各侧
+前若干完整组。按最小主角余弦门限匹配本频连续完整本征空间的并集，
+歧义、重复、缺组仍未覆盖。记录本频和锚点端口数、其余导模功率与
+有效折射率矩阵。仍检查三次横向试算端口数，需另做保留组横向收敛检查。
+引线自由热应变按芯区均温及参考温度差乘宽、高、长三个膨胀系数。
+从器件两端向外移动参考面，固定热网需留余量，只有跟随移动端面的
+驱动才设 follow_exit。暂不含引线受约束力学及光弹张量。
+
+Synthetic checks / 合成检查：tests/hybrid_open_gap.py and
+tests/hybrid_regroup.py. Run after installation with python -BI.

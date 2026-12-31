@@ -18,7 +18,8 @@ def example():
 
 
 def _bands(*, source, frequencies_Hz, n_core, n_clad, stations, slices, scale_nm, terms,
-          subspaces, min_overlap, substrate_n=None, radiation_load=None, windows=()):
+          subspaces, min_overlap, substrate_n=None, radiation_load=None, windows=(),
+          entrance_n=None, left_load=None, retain=None):
     """Prepare coarse and refined requests using identical open ends."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -40,6 +41,11 @@ def _bands(*, source, frequencies_Hz, n_core, n_clad, stations, slices, scale_nm
 
     params = dict(left=guide(stations[0]),right=guide(stations[-1]),scale_nm=scale_nm,
                   terms=terms,polarization="both")
+    if (entrance_n is None)!=(left_load is None) or (entrance_n is not None and substrate_n is not None):
+        raise ValueError("use entrance_n with left_load and retain at least one guided end")
+    if entrance_n is not None:
+        params.update(left=dict(core_nm=[1,1],n_core=entrance_n,n_clad=entrance_n),
+                      left_load=left_load)
     if substrate_n is not None:
         params.update(right=dict(core_nm=[1,1],n_core=substrate_n,n_clad=substrate_n),
                       radiation_load=radiation_load)
@@ -53,11 +59,18 @@ def _bands(*, source, frequencies_Hz, n_core, n_clad, stations, slices, scale_nm
                 w = t*t*(3-2*t)
                 section = guide([(1-w)*x+w*y for x,y in zip(a,b)])
                 layers.append(dict(guide=section,length_nm=(b[0]-a[0])/steps))
-        return dict(parameters=dict(params,layers=layers),source=source,
+        return dict(parameters=dict(params,layers=layers),source=source,**({"retain":retain} if retain is not None else {}),
                                  frequencies_Hz=frequencies_Hz,subspaces=subspaces,
                                  min_overlap=min_overlap,windows=windows,save_traces=True)
 
     return prepare(1),prepare(2)
+
+
+def band(**fiber):
+    """Return the requested station discretization for arbitrary band composition."""
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    return _bands(**fiber)[0]
 
 
 def thermal_band(*, fiber, divisions, rings, depth_cells, k_core, nodes=6):
@@ -118,7 +131,8 @@ def thermal_example():
 
 
 def solve(*, source, frequencies_Hz, n_core, n_clad, stations, slices, scale_nm, terms,
-          subspaces, min_overlap, substrate_n=None, radiation_load=None, windows=()):
+          subspaces, min_overlap, substrate_n=None, radiation_load=None, windows=(),
+          entrance_n=None, left_load=None, retain=None):
     """Return a hybrid_band report on doubled axial sampling with per-line changes."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
