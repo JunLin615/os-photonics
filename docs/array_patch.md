@@ -868,3 +868,24 @@ an independent comparison with both hemisphere fluxes and cross terms.
 单位为瓦每球面度的平方根，沿用界面原点的相干接收球面波相位。
 出射 NA 从本侧法线计算，方位角由 x′ 向 y′ 增加。排除掠射，
 点采样包含入射瞳两边界。基底侧允许超临界辐射。积分需自行选取角度求积。
+
+### Complex pupil apodization / 非均匀复入瞳
+
+For subvoxel or array_patch set glass_pupil.profile_na to knots such as
+`[[0.8,0,1],[1,1,0],[1.4,2,-1]]` for the annulus above. Supply 2–32
+ascending [NA, real, imaginary] triples including both rims. The common
+Jones amplitude multiplier is linear in glass cos θ between successive
+knots. Its RMS over the incident solid angle is divided out, preserving
+the declared power_W **after** shaping. Set optional integer vortex to
+multiply by exp(i vortex φ) about +z′ from +x′ toward +y′. Resolve the
+phase with azimuth > 2|vortex| and check refinement. Supercritical
+fraction now weights incident power. Both inputs default to unity
+amplitude and zero phase. Use tests/focus_far.py to compare integrated
+background plus scattering and interference, and reverse the phase
+against a fixed coherent reference. The uniform-mode reciprocity check
+in subvoxel applies to the default illumination.
+
+玻璃侧环带在内外沿及中间各节点给出 NA、实部、虚部，按玻璃内极角
+余弦分段线性插值。用立体角均方根归一，功率指调制后入瞳瓦数。
+整数 vortex 给出绕正 z′ 轴的相位绕数，超临界比例按功率加权。
+仅支持共同复振幅，未包含随角变化的偏振图或真实物镜标定。
