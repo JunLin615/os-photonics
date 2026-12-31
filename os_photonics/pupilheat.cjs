@@ -241,3 +241,4 @@ module.exports=function pupilheat({device,origin_m,axes_bench,source,subdivision
     diagnostics:{...ref.diagnostics,clipped_W,cell_radius_m:Math.hypot(dx,dy)/2,
       max_projection_m:depth}};
 };
+module.exports.axesCheck=axesCheck;
