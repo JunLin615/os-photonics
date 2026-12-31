@@ -43,9 +43,12 @@ def _trace(box, axes, face, points):
         yield trace.ravel()
 
 
-def _basis(box, axes, face, points, uv, spots, wave):
+def _basis(box, axes, face, points, uv, spots, wave, shape):
     columns = list(_trace(box, axes, face, points))
     for spot in spots:
+        if set(spot) == {"field"}:
+            columns.append(sg._complex(spot["field"], (*shape[::-1], 2)).ravel())
+            continue
         waist = sg._real(spot["waist_nm"], (2,))
         pol = sg._complex(spot["polarization"], (2,))
         tilt = sg._real(spot.get("direction_cosines", [0,0]), (2,))
@@ -66,9 +69,9 @@ def _basis(box, axes, face, points, uv, spots, wave):
     return q, float(np.linalg.norm(a-q, 2))
 
 
-def solve(*, left, right, left_axes, right_axes, keep, pitch_nm, shape,
-          left_spots=(), right_spots=(), returns=None, incident=None, network=None):
-    """Reduce a miter to a reciprocal S block and resolve matched or loaded side ports."""
+def _aperture(*, left, right, left_axes, right_axes, keep, pitch_nm, shape,
+          left_spots=(), right_spots=()):
+    """Build reciprocal miter S and the outgoing auxiliary beam bases."""
     wave = float(sg._real(left["wavelength_nm"], ()))
     pitch = float(sg._real(pitch_nm, ()))
     nl, nr = len(left["modes"]), len(right["modes"])
@@ -85,8 +88,8 @@ def solve(*, left, right, left_axes, right_axes, keep, pitch_nm, shape,
     grid = np.meshgrid(*[(np.arange(n)-(n-1)/2)*pitch for n in shape])
     uv = np.column_stack([c.ravel() for c in grid])
     points = uv@face[:,:2].T
-    l, dl = _basis(left, a, face, points, uv, left_spots, wave)
-    r, dr = _basis(right, b, face, points, uv, right_spots, wave)
+    l, dl = _basis(left, a, face, points, uv, left_spots, wave, shape)
+    r, dr = _basis(right, b, face, points, uv, right_spots, wave, shape)
     transfer = r.conj().T@l
     nr_all, nl_all = transfer.shape
     full = np.block([[np.zeros((nl_all,nl_all)), transfer.T],
@@ -98,7 +101,16 @@ def solve(*, left, right, left_axes, right_axes, keep, pitch_nm, shape,
     retained = [*range(keep), *range(l.shape[1],l.shape[1]+keep)]
     aux = [i for i in range(len(full)) if i not in retained]
     s = full[np.ix_(retained+aux, retained+aux)]
-    m, k = len(aux), 2*keep
+    return s, names, face, dl, dr, wave, pitch, {"left": l[:, nl:].conj(), "right": r[:, nr:]}
+
+
+def solve(*, left, right, left_axes, right_axes, keep, pitch_nm, shape,
+          left_spots=(), right_spots=(), returns=None, incident=None, network=None):
+    """Reduce a miter to a reciprocal S block and resolve matched or loaded side ports."""
+    s, names, face, dl, dr, wave, pitch, _ = _aperture(
+        left=left, right=right, left_axes=left_axes, right_axes=right_axes, keep=keep,
+        pitch_nm=pitch_nm, shape=shape, left_spots=left_spots, right_spots=right_spots)
+    m, k = len(names), 2*keep
     evidence = {}
     if network is None:
         gains = np.zeros(m,complex) if returns is None else sg._complex(returns,(m,))
