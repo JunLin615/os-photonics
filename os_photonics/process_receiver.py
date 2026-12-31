@@ -164,6 +164,7 @@ def _point(job, coords, roles):
     f, *delta = coords
     factors = {a["id"]:z for a,z in zip(job.get("error_axes",[]),delta[len(job["layer_radius_nm"]):])}
     devices = {}
+    independent = iter(delta[len(job["layer_radius_nm"])+len(factors):])
     for device in job["stacks"]:
         stack = device["stack"]
         if "substrate_error" in device:
@@ -173,6 +174,8 @@ def _point(job, coords, roles):
         coatings = stack["layers"]+stack.get("back_layers",[])
         layers = [(layer["thickness_nm"]*f+(0 if axis is None else delta[axis]), _table(layer["n"]))
                   for axis, layer in zip(device["axes"],coatings)]
+        if "layer_errors_nm" in device:
+            layers = [(d+next(independent),table) for d,table in layers]
         for i, error in enumerate(device.get("index_errors", [])):
             if error is not None:
                 shift = factors[error["axis"]]*complex(error.get("delta_n",0),error.get("delta_k",0))

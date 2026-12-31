@@ -53,8 +53,9 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     used.add(id)
     return coordinates.get(id)
   }
+  const independent=[]
   let longest=0
-  for(const {id,stack,axes,unit,index_errors,substrate_error,method='reflection'} of stacks){
+  for(const {id,stack,axes,unit,index_errors,substrate_error,layer_errors_nm,method='reflection'} of stacks){
     check(['reflection','taylor'].includes(method),'Use reflection or taylor')
     if(method==='taylor'&&stack.substrate_thickness_nm===undefined)
       check(['back_layers','exit_n','coherence','alpha_power_m_inv'].every(k=>stack[k]===undefined),
@@ -66,11 +67,20 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
       check(named(unit),'Name the product unit')
       if(!units.has(unit))units.set(unit,[])
     }
+    const start=1+layer_radius_nm.length+error_axes.length+independent.length
+    if(layer_errors_nm!==undefined){
+      check(Array.isArray(layer_errors_nm)&&layer_errors_nm.length===layers.length&&
+        layer_errors_nm.every(pair)&&independent.length+layers.length<=1024,
+        'Give one independent thickness interval per coating layer (1024 total)')
+      independent.push(...layer_errors_nm)
+    }
     layers.forEach(({thickness_nm:d,bounds_nm:b},i)=>{
       const k=axes[i]
       check(k===null||(Number.isInteger(k)&&k>=0&&k<layer_radius_nm.length),'Unknown thickness axis')
       const r=k===null?0:layer_radius_nm[k]
-      check(Number.isFinite(d)&&d>=0&&pair(b)&&b[0]>=0&&inside([d*scale_range[0]-r,d*scale_range[1]+r],b),
+      const [u,v]=layer_errors_nm?.[i]??[0,0]
+      check(Number.isFinite(d)&&d>=0&&pair(b)&&b[0]>=0&&
+        inside([d*scale_range[0]-r+u,d*scale_range[1]+r+v],b),
         'Entire thickness range must meet manufacturing limits')
       longest=Math.max(longest,d)
     })
@@ -95,7 +105,13 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
         'Supply signed substrate shift on a positive finite Taylor plate')
       gap={coordinate:coordinate(substrate_error.axis),delta}
     }
-    devices.set(id,{stack,axes,unit,method,errors,layers,gap})
+    function offsets(box){
+      return axes.map((k,i)=>{
+        const shared=k===null?[0,0]:box[k+1]
+        return layer_errors_nm?shared.map((x,j)=>x+box[start+i][j]):shared
+      })
+    }
+    devices.set(id,{stack,axes,unit,method,errors,layers,gap,offsets})
   }
   check(Number.isInteger(min_pass)&&min_pass>0&&min_pass<=units.size,'Check required lot count')
   const ids=new Set(),probes=[],fit=[],verify=[],held=[]
@@ -107,7 +123,7 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     check(named(id)&&!ids.has(id)&&devices.has(device)&&
       Array.isArray(samples)&&samples.length,'Check row id, device, quantity and samples')
     ids.add(id)
-    const {stack,axes,unit,method,errors,layers,gap}=devices.get(device)
+    const {stack,axes,unit,method,errors,layers,gap,offsets}=devices.get(device)
     const loss=method==='taylor'
     const enclose=stack.substrate_thickness_nm===undefined?
       require('./batchloss.cjs'):require('./process_plate.cjs')
@@ -171,21 +187,22 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     const joint=loss&&!absolute&&channel===null?
       enclose(stack,rays,total,span,errors,gap):null
     return box=>{
+      const deltas=offsets(box)
       const thickness=loss?layers.map(({thickness_nm:d},i)=>box[0].map((f,j)=>
-        d*f+(axes[i]===null?0:box[axes[i]+1][j]))):null
+        d*f+deltas[i][j])):null
       if(joint){
         const range=joint(thickness,box)[quantity]
         check(pair(range),'Unresolved Taylor range')
         return range
       }
-      const local=errors?box:[box[0],...axes.map(k=>k===null?[0,0]:box[k+1])]
+      const local=errors?box:[box[0],...deltas]
       const values=terms.map(t=>{
         if(loss){
           const range=t.range(thickness,box)[quantity]
           check(pair(range),'Unresolved Taylor range')
           return range
         }
-        const [l,h]=t.range(local)
+        const [l,h]=t.range(local,deltas)
         return quantity==='R'?[l,h]:[1-h,1-l]
       })
       // With fixed optical bounds the normalized endpoints are linear
@@ -215,6 +232,8 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     queue[0].push([-1,1])
     size.push(resolution_nm/axis.resolution)
   }
+  queue[0].push(...independent)
+  size.push(...independent.map(()=>1))
   let visited=0,budget=false
   while(visited<queue.length){
     const box=queue[visited++],ranges=evaluate.map(f=>f(box))

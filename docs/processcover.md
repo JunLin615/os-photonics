@@ -576,3 +576,25 @@ Check acceptance for validation and decision for blind prediction.
 将单文件复制到空目录，隔离运行。合成双角双偏振重配后泄漏
 573.998–574.161 µW，与直接重算差小于 1e−14 W。250 µW 改投未采角度，
 验收由通过转未决。
+
+### Asymmetric layer tolerances / 逐层独立非对称偏差
+
+For a device in processcover, a process_lots job or a fresh system,
+give `layer_errors_nm` alongside axes, one ordered additive interval
+per front then rear coating. Use [0,0] for unchanged layers. Thickness
+is nominal times shared scale plus any linked axis shift plus this
+independent error. Their **combined** domain must fit bounds_nm.
+Each layer and each device gets a separate coordinate even when axes
+are shared. Use only shared axes for perfectly linked shifts. In box
+and receiver coordinates these extra intervals follow scale,
+layer_radius_nm axes and error_axes, in device then layer order.
+The search uses resolution_nm and accepts at most 1024 independent
+intervals in total. Independent dimensions can exhaust the box budget.
+
+在器件 axes 同级给 layer_errors_nm，先正面后背面逐层列纳米区间。
+每层在共同比例及关联偏移之外，另加独立偏差，总厚度域须在制造限值内。
+结果坐标在已有误差轴之后按器件、层依次追加。运行
+`python -BI tests/process_layers.py`，合成两层新设计按 650 µW 限值
+通过，第二层区间再偏移 15 nm 后泄漏从 638.983–641.316 µW 增至
+680.494–706.261 µW，独立读表判失败。另用 Airy 公式及独立特征矩阵
+核查双面膜的透射和有损背层吸收，未含实测。
