@@ -19,30 +19,41 @@ def _status(parts):
 def _acquire(raw, lots, meters):
     from .coating_manifest import _rows, _digest
 
-    if set(raw)!={"text","source"} or not _named(raw["source"]):
-        raise ValueError("supply raw_csv source and text")
+    split = "holdout" in raw
+    files = [("fit",raw),("holdout",raw["holdout"])] if split else [("all",raw)]
+    for role,file in files:
+        keys = {"text","source","holdout"} if role=="fit" else {"text","source"}
+        if set(file)!=keys or not _named(file["source"]):
+            raise ValueError("supply raw_csv source and text per file")
     if not meters or any("references" in m for m in meters) or any("readings" in lot for lot in lots):
         raise ValueError("supply shared meter and lot rosters without embedded readings or references")
     lots = [dict(lot,readings={}) for lot in lots]
     meters = [dict(m,references=[]) for m in meters]
     by_lot = {lot["id"]:lot for lot in lots}
     by_meter = {m["id"]:m for m in meters}
-    ids = {}
+    seen, evidence = set(), {}
     header = "acquisition,instrument,time_s,lot,row,power,counts,error_counts"
-    for line, item in _rows(raw["text"],header):
-        key, instrument = item["acquisition"], item["instrument"]
-        name, row = item["lot"], item["row"]
-        if not _named(key) or key in ids or instrument not in by_meter:
-            raise ValueError(f"invalid acquisition or instrument at line {line}")
-        ids[key] = line
-        data = {k:float(item[k]) for k in ("time_s","counts","error_counts")}
-        if not name and not row and item["power"]:
-            by_meter[instrument]["references"].append(dict(data,power=float(item["power"])))
-        elif name in by_lot and row and not item["power"] and row not in by_lot[name]["readings"]:
-            by_lot[name]["readings"][row] = dict(data,instrument=instrument)
-        else:
-            raise ValueError(f"unknown, mixed or repeated observation at line {line}")
-    return lots, meters, dict(source=raw["source"], sha256=_digest(raw["text"]), lines=ids)
+    for role,file in files:
+        ids = {}
+        for line,item in _rows(file["text"],header):
+            key, instrument = item["acquisition"], item["instrument"]
+            name, row = item["lot"], item["row"]
+            if not _named(key) or key in seen or instrument not in by_meter:
+                raise ValueError(f"invalid acquisition or instrument at line {line}")
+            seen.add(key)
+            if split and (by_lot[name]["role"] if name in by_lot else "fit")!=role:
+                raise ValueError(f"wrong acquisition split for {key}")
+            ids[key] = line
+            data = {k:float(item[k]) for k in ("time_s","counts","error_counts")}
+            if not name and not row and item["power"]:
+                by_meter[instrument]["references"].append(dict(data,power=float(item["power"])))
+            elif name in by_lot and row and not item["power"] and row not in by_lot[name]["readings"]:
+                by_lot[name]["readings"][row] = dict(data,instrument=instrument)
+            else:
+                raise ValueError(f"unknown, mixed or repeated observation at line {line}")
+        evidence[role] = dict(source=file["source"],sha256=_digest(file["text"]),lines=ids)
+    return lots, meters, evidence if split else evidence["all"]
+
 
 
 def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None):

@@ -1,4 +1,4 @@
-"""Shared affine dark drift over independent deposition process boxes."""
+"""Shared polynomial dark drift over independent deposition process boxes."""
 from fractions import Fraction
 from math import isfinite
 
@@ -39,12 +39,39 @@ def _clip(poly, a, b, c):
     return out
 
 
+def _point(bounds, planes):
+    """Incremental 3-D feasibility. A violated cut must meet its boundary."""
+    point = [pair[0] for pair in bounds]
+    prior = []
+    for normal, limit in planes:
+        if sum(a*x for a,x in zip(normal,point))>limit:
+            if not any(normal):
+                return None
+            # Solve the active equality for coordinate k. Project previous
+            # constraints and both bounds on k into the other two axes.
+            k = next(i for i,a in enumerate(normal) if a)
+            i,j = [u for u in range(3) if u!=k]
+            (a,b),(c,d) = bounds[i],bounds[j]
+            poly = [(a,c),(a,d),(b,d),(b,c)]
+            axis = [int(u==k) for u in range(3)]
+            cuts = [(axis,bounds[k][1]),([-x for x in axis],-bounds[k][0])]
+            for n,h in cuts+prior:
+                scale = n[k]/normal[k]
+                poly = _clip(poly,n[i]-scale*normal[i],n[j]-scale*normal[j],h-scale*limit)
+                if not poly:
+                    return None
+            point[i],point[j] = poly[0]
+            point[k] = (limit-normal[i]*point[i]-normal[j]*point[j])/normal[k]
+        prior.append((normal,limit))
+    return point
+
+
 def _project(meter, observations, inner):
     g, h = _pair(meter["gain_counts"])
     r, s = _pair(meter["drift_counts_s"])
     if g <= 0:
         raise ValueError("shared gain must be positive")
-    strips = [(*_pair(meter["dark_counts"]), 0, (0, 0))]
+    strips = [(*_pair(meter["dark_counts"]), Fraction(0), (Fraction(0), Fraction(0)))]
     for row in meter["references"]:
         p = row["power"]
         if not 0 <= _number(p) <= 1:
@@ -52,16 +79,31 @@ def _project(meter, observations, inner):
         strips.append(_strip(row, (p, p)))
     strips.extend(observations)
     # Each lower bound for the offset must lie below every upper bound.
-    poly = [(g,r), (g,s), (h,s), (h,r)]
-    for low, _, t, x in strips:
-        for _, high, u, y in strips:
-            poly = _clip(poly, y[1 if inner else 0]-x[0 if inner else 1], u-t, high-low)
+    def constraints():
+        for low, _, t, x in strips:
+            for _, high, u, y in strips:
+                a = y[1 if inner else 0]-x[0 if inner else 1]
+                yield (a,u-t,u*u-t*t),high-low
+
+    extra = {}
+    quadratic = 0
+    if "quadratic_counts_s2" in meter:
+        bounds = [(g,h),(r,s),_pair(meter["quadratic_counts_s2"])]
+        point = _point(bounds,constraints())
+        if point is None:
+            return None
+        gain,rate,quadratic = point
+        extra["quadratic_counts_s2"] = float(quadratic)
+    else:
+        poly = [(g,r), (g,s), (h,s), (h,r)]
+        for (a,b,_),c in constraints():
+            poly = _clip(poly,a,b,c)
             if not poly:
                 return None
-    gain, rate = poly[0]
-    offset = max(low-t*rate-x[0 if inner else 1]*gain for low, _, t, x in strips)
+        gain, rate = poly[0]
+    offset = max(low-t*rate-t*t*quadratic-x[0 if inner else 1]*gain for low, _, t, x in strips)
     return dict(id=meter["id"], gain_counts=float(gain), drift_counts_s=float(rate),
-                dark_counts=float(offset))
+                dark_counts=float(offset),**extra)
 
 
 def assess(meters, records, limit):
