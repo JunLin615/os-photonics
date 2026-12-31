@@ -25,7 +25,7 @@ Phases coincide at origin_xy_nm (default [0,0]) on the rear face.
 
 从后侧透明物镜入射，沿 +z 传播。按前端到后端顺序给各层厚度和横向、轴向折射率。
 均匀环形入瞳，后表面指定相位原点。near_nm 为层内 [x,y,z] 探针列表，
-单位 nm，按深度左闭右开，即界面归后侧层。默认计算平面层背景，可按下节添加有限体元。
+单位 nm，内界面归后侧层，最末后表面取膜内极限。默认计算平面层背景，可按下节添加有限体元。
 热反馈请用下文 steady。不能把裸层吸收直接加到透明支撑的散射结果上。
 
 For each transverse wave number, start with the outgoing or decaying
@@ -453,3 +453,17 @@ window size and midpoint sampling before interpreting it as coupling.
 未计，须检查扩窗和加密。运行 tests/focus_column_modes.py，均匀介质匹配
 模式与直接积分通量换算一致（590.602 µW），反对称模式抵消。合成弯曲膜
 tests/focus_columns.py 相对关闭力学的独立热迭代接收变化 −187.01 pW。
+
+For a rear receiver, offsets refer to the undeformed rear plane. A probe
+at exactly the full stack depth now returns the last film's interior
+trace. We append it after all slice probes, subtract the incident field
+at the displaced face and project against the outward mode. Reflect
+the auxiliary mode in z (including the longitudinal offset), reversing
+tangential H and the overlap normal. All window restrictions above
+apply to this reflected signal too. Inspect quadrature status even for
+a null reflection, since it subtracts two separately sampled fields.
+
+背侧模式偏移量以未变形后表面为基准。在末层膜内极限取切向场并扣除
+同位置入射场，翻转接收模式传播方向及外法向。近零反射要留意相消误差。
+tests/focus_column_modes.py 核对均匀介质背侧零信号和低 NA 离焦单界面
+带符号菲涅耳极限，反射振幅约 −1.973e−7 √W。
