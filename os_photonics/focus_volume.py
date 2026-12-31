@@ -248,7 +248,7 @@ def transient(*,times_s,power_scale,initial_K=None,readouts=None,**request):
     return out
 
 
-def detect(result,*,source,line,receiver,local_sqrt_W,detuning_Hz,gates_s):
+def detect(result,*,source,line,receiver,local_sqrt_W,detuning_Hz,gates_s,electronics=None):
     """Integrate a phase-locked reference and one outgoing mode at an ideal splitter."""
     from cmath import exp
     from math import pi,sin,fsum
@@ -291,5 +291,53 @@ def detect(result,*,source,line,receiver,local_sqrt_W,detuning_Hz,gates_s):
         gates.append(dict(start_s=start,end_s=end,signal_J=direct,local_J=ref,
                           plus_J=(direct+ref)/2+beat.real,minus_J=(direct+ref)/2-beat.real,
                           difference_J=2*beat.real,quadrature_J=2*beat.imag))
-    return dict(source=source,line=line,receiver=receiver,local_sqrt_W=local_sqrt_W,
-                detuning_Hz=detuning_Hz,gates=gates)
+    out = dict(source=source,line=line,receiver=receiver,local_sqrt_W=local_sqrt_W,
+               detuning_Hz=detuning_Hz,gates=gates)
+    if electronics is not None:
+        _filter(pieces,gates,local,detuning_Hz,**electronics)
+        out["electronics"] = electronics
+    return out
+
+
+def _filter(pieces,gates,local,detuning_Hz,*,bandwidth_Hz,responsivity_A_W,
+            initial_IQ_A=(0.,0.)):
+    """Common single-pole response of two alternative balanced photocurrents."""
+    from cmath import exp
+    from math import expm1, pi, sin, fsum
+    if (not 0<bandwidth_Hz<float("inf") or not 0<responsivity_A_W<float("inf")
+            or len(initial_IQ_A)!=2 or not all(map(isfinite,initial_IQ_A))):
+        raise ValueError("require positive bandwidth and responsivity and finite I/Q state")
+    rate = 2*pi*bandwidth_Hz
+    freq = -2j*pi*detuning_Hz
+    transfer = rate/(rate+freq)
+
+    def advance(state,drive,dt):
+        # Particular solution plus homogeneous transient, with the drive at local t=0.
+        x = rate*dt
+        z = freq*dt
+        decay_delta = expm1(-x)
+        carrier_delta = complex(-2*sin(z.imag/2)**2,sin(z.imag))
+        forced = drive*transfer
+        new = state*exp(-x)+forced*(carrier_delta-decay_delta)
+        mean = -decay_delta/x if x else 1.
+        carrier_mean = carrier_delta/z if z else 1.
+        charge = dt*(state*mean+forced*(carrier_mean-mean))
+        return new,charge
+
+    states = []
+    current = complex(*initial_IQ_A)
+    for left,right,signal in pieces:
+        drive = 2*responsivity_A_W*signal.conjugate()*local*exp(freq*left)
+        states.append((left,right,current,drive))
+        current,_ = advance(current,drive,right-left)
+    for gate in gates:
+        charges = []
+        for left,right,current,drive in states:
+            a,b = max(gate["start_s"],left),min(gate["end_s"],right)
+            if a>=b:
+                continue
+            at,_ = advance(current,drive,a-left)
+            last,q = advance(at,drive*exp(freq*(a-left)),b-a)
+            charges.append(q)
+        gate.update(end_IQ_A=[last.real,last.imag],
+                    integrated_IQ_C=[fsum(q.real for q in charges),fsum(q.imag for q in charges)])
