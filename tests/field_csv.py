@@ -32,3 +32,12 @@ with tempfile.TemporaryDirectory() as tmp:
     for key in ("ex", "ey", "ez"):
         for a, b in zip(out["output"][key][0], direct[key][0]):
             assert abs(complex(*a)-3*complex(*b)) < 1e-12
+
+    name = Path(tmp)/"lines.zip"
+    request = dict(utility="screen_power", arguments=guide("screen_power")["example"])
+    archive.write(name, [dict(id="lines", request=request)], source="synthetic")
+    text = subprocess.check_output([sys.executable, "-I", "-S", str(script), str(name),
+                                    "lines", "--mode", "red", "--step", "0"], text=True)
+    out = resume(**dict(case, text=text, phase="exp(-iwt)"))
+    assert out["request"]["wavelength_nm"] == 600
+    assert abs(out["output"]["diagnostics"]["incident"]["forward_W"]-.002) < 1e-15
