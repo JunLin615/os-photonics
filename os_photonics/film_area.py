@@ -2,7 +2,7 @@
 from itertools import combinations
 from math import fsum
 
-from . import film_map as fm
+from . import film_map as fm, film_profile
 from .finite_aperture import _number
 
 
@@ -26,17 +26,32 @@ def register(unit, plan):
         if (not polygon.is_valid or polygon.area<=0
                 or not box(x[0],y[0],x[-1],y[-1]).covers(polygon)):
             raise ValueError("valid contour inside the full grid required")
+    curves = None
+    if "ellipses_mm" in unit:
+        if polygon is not None:
+            raise ValueError("choose one boundary")
+        curves = film_profile.ellipses(unit["ellipses_mm"],x,y)
+    moments = []
     cells = {}
     area = []
     for bottom,top in zip(y,y[1:]):
         for left,right in zip(x,x[1:]):
             a,b,v,w = left,right,bottom,top
+            rect = a,b,v,w
+            size = (b-a)*(w-v)
+            m = [size,size/2,size/2,size/4]
+            if curves:
+                m = film_profile.curved(curves,rect)
             if polygon is not None:
                 piece = polygon.intersection(box(a,v,b,w))
-                if not piece.area:
-                    area.append(0.)
-                    continue
-                a,v,b,w = piece.bounds
+                m = film_profile.polygon(piece,rect) if piece.area else [0.]*4
+                m[0] = piece.area
+                if piece.area:
+                    a,v,b,w = piece.bounds
+            moments.append(m)
+            if not m[0]:
+                area.append(0.)
+                continue
             points = []
             for (p,q,r),(s,t,u) in frames:
                 if not all(map(_number,(p,q,r,s,t,u))) or p*t==q*s:
@@ -45,7 +60,7 @@ def register(unit, plan):
                                (abs(p)*(b-a)+abs(q)*(w-v))/2,
                                (abs(s)*(b-a)+abs(t)*(w-v))/2])
             cells[str(len(area))] = points
-            area.append(piece.area if polygon is not None else (b-a)*(w-v))
+            area.append(m[0])
     mask = unit["covered"]
     if (not unit["metrics"] or len(mask)!=len(area) or any(type(v)!=bool for v in mask)
             or not cells or not all(_number(a) and a>=0 for a in area)):
@@ -58,7 +73,12 @@ def register(unit, plan):
         ids = [b["id"] for b in receiver["bins"]]
         if not ids or len(set(ids))!=len(ids):
             raise ValueError("distinct illumination bins required")
-        if "density_by_bin" in metric:
+        nodal = "nodes_by_bin" in metric
+        if nodal:
+            profiles = metric["nodes_by_bin"]
+            if "density_by_bin" in metric or "density" in metric or set(profiles)!=set(ids):
+                raise ValueError("one vertex profile per bin required")
+        elif "density_by_bin" in metric:
             profiles = metric["density_by_bin"]
             if "density" in metric or set(profiles)!=set(ids):
                 raise ValueError("one spatial profile per bin required")
@@ -71,9 +91,12 @@ def register(unit, plan):
             if not all(map(_number,(p,l,h))) or p<=0 or not 0<=l<=h:
                 raise ValueError("invalid passive receiver")
             profile = profiles[row["id"]]
-            if len(profile)!=len(area) or any(not _number(d) or d<0 for d in profile):
+            if nodal:
+                weights = film_profile.integrate(profile,len(x),len(y),moments)
+            elif len(profile)!=len(area) or any(not _number(d) or d<0 for d in profile):
                 raise ValueError("nonnegative relative irradiance per tile required")
-            weights = [d*a for d,a in zip(profile,area)]
+            else:
+                weights = [d*a for d,a in zip(profile,area)]
             total = fsum(weights)
             if not _number(total) or total<=0:
                 raise ValueError("zero or invalid integrated illumination")
@@ -88,7 +111,22 @@ def register(unit, plan):
                 or not all(map(_number,coeff.values())) or not any(coeff.values())):
             raise ValueError("supply a named linear combination of registered currents")
         fm._score([0,0],rule["limits_A"])
+    for key,rule in unit.get("ratios",{}).items():
+        currents = unit["metrics"].keys() | unit.get("joint",{}).keys()
+        if (not key.strip() or key in currents or rule["numerator"] not in currents
+                or rule["denominator"] not in currents):
+            raise ValueError("name a ratio and two registered currents")
+        fm._score([0,0],rule["limits"])
     return cells,area,ledger
+
+
+def ratio(values,rule):
+    a,b = values[rule["numerator"]]
+    c,d = values[rule["denominator"]]
+    if c<=0:
+        return dict(status="unresolved",prediction=None,reason="nonpositive_denominator_possible")
+    extrema = [x/y for x in (a,b) for y in (c,d)]
+    return fm._score([min(extrema),max(extrema)],rule["limits"])
 
 
 def evaluate(unit,plan,registration,maps):
@@ -125,10 +163,17 @@ def evaluate(unit,plan,registration,maps):
                                  for k,c in rule["coefficients"].items()) for j in (0,1)]
         samples.append(values)
         flags = {fm._score(values[k],r["limits_A"])["status"] for k,r in rules.items()}
+        flags.update(ratio(values,r)["status"] for r in unit.get("ratios",{}).values())
         states.append("fail" if "fail" in flags else "pass" if flags=={"pass"} else "unresolved")
     metrics = {k:fm._score([min(s[k][0] for s in samples),max(s[k][1] for s in samples)],
                            r["limits_A"]) for k,r in rules.items()}
-    return dict(metrics=metrics,coverage=ledger,subcell_status=states,
+    ratios = {}
+    for name,rule in unit.get("ratios",{}).items():
+        rows = [ratio(v,rule) for v in samples]
+        bad = next((s for s in rows if s["prediction"] is None),None)
+        ratios[name] = bad or fm._score([min(s["prediction"][0] for s in rows),
+                                       max(s["prediction"][1] for s in rows)],rule["limits"])
+    return dict(metrics=metrics,ratios=ratios,coverage=ledger,subcell_status=states,
                 status=states[0] if len(set(states))==1 else "unresolved")
 
 
@@ -191,4 +236,19 @@ def contour(job):
         u["metrics"]["signal"] = dict(density_by_bin=dict(signal=[2,1,2,1],red=[1,3,1,3]),
                                       limits_A=[.00045,.0005])
         u["joint"] = dict(balance=dict(coefficients=dict(signal=1,pump=-1),limits_A=[.00022,.0004]))
+    return job
+
+
+def wafer(job):
+    """Curved, continuously illuminated parts under shared calibration."""
+    args = job["steps"][1]["arguments"]
+    args.update(reading_cells=12)
+    for u in args["units"]:
+        del u["contour_mm"]
+        u["ellipses_mm"] = [[0,0,.16,.14],[-.06,-.05,.024,.02]]
+        u["metrics"] = dict(signal=dict(nodes_by_bin=dict(signal=[4,2,1,3,2,1,1,1,2],
+                          red=[1,2,3,1,2,4,1,2,4]),limits_A=[.00045,.0005]),
+                          pump=dict(nodes_by_bin=dict(pump=[1,2,3,1,2,3,1,2,3]),
+                                    limits_A=[.00015,.000223]))
+        u["ratios"] = dict(rejection=dict(numerator="balance",denominator="pump",limits=[1.,2.]))
     return job

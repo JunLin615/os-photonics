@@ -58,3 +58,50 @@ def conditional(conflicts, boxes, quotes, budget, horizon):
                     conflict_weight=current,remaining=money)
 
     return search(frozenset(range(len(boxes))),tuple(sorted(quotes)),budget,horizon)
+
+
+def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit):
+    """Minimax conflict cover with a shared gain updated at each outcome."""
+    from .film_yield import _scale
+    if type(partitions)!=int or partitions<1:
+        raise ValueError("positive reading subdivision count required")
+
+    def search(state,keys,money,depth):
+        active = set(state)
+        current = fsum(w for i,j,w in conflicts if i in active and j in active)
+        best = (current,current,0,"")
+        branches = []
+        if current and depth:
+            for k in keys:
+                _,q = quotes[k]
+                cost,d = q["cost"],q["halfwidth"]
+                if cost>money:
+                    continue
+                predictions = {i:boxes[i]["unscaled"][k] for i in state}
+                windows = {i:_scale(q,p,state[i]) for i,p in predictions.items()}
+                a = min(l for l,h in windows.values())-d
+                b = max(h for l,h in windows.values())+d
+                # Each closed bin encloses every possible center in that bin.
+                # Union their error intervals before conditioning the gain.
+                edges = [a]+[a+(b-a)*j/partitions for j in range(1,partitions)]+[b]
+                children = []
+                rest = tuple(x for x in keys if x!=k)
+                for l,h in zip(edges,edges[1:]):
+                    row = dict(q,limits=[l-d,h+d])
+                    gains = {i:fit(state[i],p,row) for i,p in predictions.items()}
+                    gains = {i:g for i,g in gains.items() if g is not None}
+                    if not gains:
+                        continue
+                    child = search(gains,rest,money-cost,depth-1)
+                    children.append(dict(center_range=[l,h],retained=len(gains),
+                        gain=[min(g[0] for g in gains.values()),max(g[1] for g in gains.values())],
+                        selected=child["selected"],residual=child["worst"],
+                        immediate=child["conflict_weight"]))
+                score = (max(c["residual"] for c in children),
+                         max(c["immediate"] for c in children),cost,k)
+                if score<best:
+                    best,branches = score,children
+        return dict(selected=best[3] or None,worst=best[0],branches=branches,
+                    conflict_weight=current,remaining=money)
+
+    return search({i:b["gain"] for i,b in enumerate(boxes)},tuple(sorted(quotes)),budget,horizon)

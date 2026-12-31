@@ -91,22 +91,27 @@ def _summary(boxes,units,missing):
     n = len(units)+missing
     lo,hi = min(x for x,y in counts),max(y for x,y in counts)
     if "products" in boxes[0]:
+        ratios = {}
         bounds = {}
         for u in units:
             key = u["id"]
             bounds[key] = {}
+            for name in u.get("ratios",{}):
+                ranges = [b["products"][key]["ratios"][name]["prediction"] for b in boxes]
+                ratios.setdefault(key,{})[name] = (None if None in ranges else
+                    [min(x for x,y in ranges),max(y for x,y in ranges)])
             for name in boxes[0]["products"][key]["metrics"]:
                 intervals = [b["products"][key]["metrics"][name]["prediction"] for b in boxes]
                 bounds[key][name] = [min(a for a,b in intervals),max(b for a,b in intervals)]
         return dict(count=[lo,hi],fraction=[lo/n,hi/n],total=n,missing=missing,
-                    currents_A=bounds,coverage={k:v["coverage"] for k,v in boxes[0]["products"].items()})
+                    currents_A=bounds,ratios=ratios,coverage={k:v["coverage"] for k,v in boxes[0]["products"].items()})
     return dict(count=[lo,hi],fraction=[lo/n,hi/n],total=n,missing=missing,
                 currents_A={u["id"]:[min(b["current_A"][i][0] for b in boxes),
                                      max(b["current_A"][i][1] for b in boxes)]
                             for i,u in enumerate(units)})
 
 
-def _choose(boxes,units,quotes,budget,horizon=None,conditional=False):
+def _choose(boxes,units,quotes,budget,horizon=None,conditional=False,reading_cells=None):
     # Score only pairs whose entire boxes give opposite decisions.
     conflicts = []
     for a,b in combinations(range(len(boxes)),2):
@@ -114,6 +119,9 @@ def _choose(boxes,units,quotes,budget,horizon=None,conditional=False):
                      if {x,y}=={"pass","fail"})
         if weight:
             conflicts.append((a,b,weight))
+    if reading_cells is not None:
+        from .film_policy import calibrated
+        return calibrated(conflicts,boxes,quotes,budget,horizon,reading_cells,_fit)
     if conditional:
         from .film_policy import conditional as plan_next
         return plan_next(conflicts,boxes,quotes,budget,horizon)
@@ -135,7 +143,7 @@ def _choose(boxes,units,quotes,budget,horizon=None,conditional=False):
 
 def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
           divisions,budget,cost_unit,kind,source,permission,rounds=(),blind_csv=None,
-          expected_registration=None,horizon=None,conditional=False):
+          expected_registration=None,horizon=None,conditional=False,reading_cells=None):
     """Enclose registered unit counts. Replan one witness at a time."""
     frozen = dict(locals())
     for k in ("rounds","blind_csv","expected_registration"):
@@ -144,6 +152,10 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
         del frozen["horizon"]
     if type(conditional)!=bool or conditional and horizon is None:
         raise ValueError("conditional selection needs a horizon")
+    if reading_cells is None:
+        del frozen["reading_cells"]
+    elif not conditional or type(reading_cells)!=int or reading_cells<1:
+        raise ValueError("reading cells require conditional planning and a positive count")
     if not conditional:
         del frozen["conditional"]
     digest = sha256(json.dumps(frozen,sort_keys=True,allow_nan=False).encode()).hexdigest()
@@ -257,8 +269,10 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
                 raise ValueError("no feasible training for followup")
             break
         for b in boxes:
+            if reading_cells is not None:
+                b["unscaled"] = {k:read(name,q,b) for k,(name,q) in quotes.items()}
             b["probes"] = {k:_scale(q,read(name,q,b),b["gain"]) for k,(name,q) in quotes.items()}
-        design = _choose(boxes,units,quotes,budget,horizon,conditional)
+        design = _choose(boxes,units,quotes,budget,horizon,conditional,reading_cells)
         history.append(dict(design=design,retained=len(boxes),bounds=_summary(boxes,units,missing)))
         if reading is None:
             break
