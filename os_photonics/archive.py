@@ -7,6 +7,7 @@ import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from . import session
+from .project import capture, compare
 from .study import engine, _utility, replay as replay_study
 
 
@@ -30,12 +31,14 @@ def _select(result, path):
     return result
 
 
-def write(filename, rows, *, source):
+def write(filename, rows, *, source, project=None):
     """Consume mappings or JSON lines. Return a manifest after closing the ZIP."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe source and applicability")
     entries = []
     manifest = dict(schema=SCHEMA, engine=engine(), source=source, entries=entries)
+    if project is not None:
+        manifest["project"] = capture(**project)
     seen = set()
     with ZipFile(filename, "x", compression=ZIP_DEFLATED) as out:
         with ExitStack() as stack:
@@ -159,11 +162,12 @@ def replay(filename, *, atol, rtol, tolerances=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("run", "index", "read", "replay"):
+    for command in ("run", "index", "read", "replay", "environment"):
         sub = commands.add_parser(command)
         sub.add_argument("filename")
         if command == "run":
             sub.add_argument("--source", required=True)
+            sub.add_argument("--project", type=argparse.FileType("r", encoding="utf8"))
         elif command == "read":
             sub.add_argument("id")
         elif command == "replay":
@@ -179,7 +183,12 @@ def main():
             failed |= not item["ok"]
         return int(failed)
     if args.command == "run":
-        data = write(args.filename, sys.stdin, source=args.source)
+        data = write(args.filename, sys.stdin, source=args.source,
+                     project=json.load(args.project) if args.project else None)
+    elif args.command == "environment":
+        data = compare(index(args.filename))
+        print(json.dumps(data, allow_nan=False))
+        return int(data["status"] != "same")
     elif args.command == "index":
         data = index(args.filename)
     else:
