@@ -157,6 +157,8 @@ this installation.
 
 ## From coating design to a system model / 从膜系到整机
 
+[Screen deposition records against system limits / 沉积记录与整机筛选](docs/film_screen.md)
+
 [Check the same coating across receiver bands](docs/coating_batch.md) with
 `solve({"task":"guide","model":"coating_batch"})`. 从见证片拟合、工艺筛选到成品多波段联合判定。
 
