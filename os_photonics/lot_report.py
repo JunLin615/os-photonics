@@ -6,12 +6,92 @@ import json
 import sys
 
 
+def _operating(args, result):
+    """Reconstruct one shared calibration at each attained count bound."""
+    from fractions import Fraction as Q
+    from .detector_csv import calibrate
+
+    info = result.get("continuous", {})
+    if not info.get("shared_rows") or "maximum_at" not in info:
+        raise ValueError("operating currents require a feasible shared_rows study")
+    files = {"baseline": args["protocol"]["detector_files"], **(args.get("response_shapes") or {})}
+    settings = {b["id"]: b.get("detector", {}) for b in args["protocol"]["receiver"]["bands"]}
+    tables = {}
+    for shape, group in files.items():
+        for band, spec in group.items():
+            options = dict(spec)
+            table = calibrate(options.pop("text").encode("utf-8"), **options)["response_table"]
+            tables[shape, band] = table
+
+    for endpoint, count in zip(("minimum_at", "maximum_at"), result["pass_count"]):
+        point = info[endpoint]
+        drift = Q(point["drift_A"])
+        z = {(r["shape"], r["instrument"], r["dark_A"], r["raw_sha256"], r["line"]):
+             Q(r["weighted_A_per_W"]) for r in point["weighted_rows"]}
+        curves = {}
+        for (shape, band), table in tables.items():
+            spec = files[shape][band]
+            for r in table["rows"]:
+                q = r["responsivity_A_per_W"]
+                lo, hi = q if isinstance(q, list) else (q, q)
+                if lo == hi:
+                    term = Q(point["weights"][shape])*Q(lo)
+                else:
+                    term = z[shape, spec["instrument"], spec["dark_A"], table["raw_sha256"], r["line"]]
+                key = (band, r["wavelength_nm"], r["angle_deg"], r["polarization"])
+                curves.setdefault(key, []).append(term)
+        response = {key: sum(values) for key, values in curves.items() if len(values) == len(files)}
+        for unit in result["shapes"]["baseline"]["units"]:
+            case = unit.get("report")
+            if not case or not case["checks"] or unit["reason"] == "repeated_unit_spectrum":
+                continue
+            for product in case["batch"]["result"]["products"]:
+                for band in product["bands"]:
+                    if "detector" not in band:
+                        continue
+                    name, meter = band["id"], band["detector"]
+                    config = settings[name]
+                    held = meter.get("holdout", {})
+                    dark = Q(meter["dark_A"])+drift
+                    signal = Q(0)
+                    missing = Q(band["uncovered_W"])
+                    for ray in meter["samples"]:
+                        key = (name, ray["wavelength_nm"], ray["angle_deg"], ray["polarization"])
+                        if key in response:
+                            signal += Q(ray["output_W"])*response[key]
+                        else:
+                            missing += Q(ray["output_W"])
+                    raw = signal+dark
+                    residual = raw-Q(held["raw_A"]) if not missing and "raw_A" in held else None
+                    if held.get("saturated"):
+                        status = "fail"
+                    elif missing:
+                        status = "unresolved"
+                    elif (raw >= Q(meter["saturation_A"]) or
+                          ("min_A" in config and signal < Q(config["min_A"])) or
+                          ("max_A" in config and signal > Q(config["max_A"])) or
+                          (residual is not None and abs(residual) > Q(held["tolerance_A"]))):
+                        status = "fail"
+                    else:
+                        status = "pass"
+                    yield dict(source=result["source"], kind=result["kind"], endpoint=endpoint,
+                               count=count, weights=point["weights"], drift_A=float(drift),
+                               unit=unit["id"], product=product["id"], band=name,
+                               detector_status=status, missing_W=float(missing), dark_A=float(dark),
+                               signal_A=None if missing else float(signal),
+                               predicted_raw_A=None if missing else float(raw),
+                               saturation_A=meter["saturation_A"], observed_A=held.get("raw_A"),
+                               saturated=held.get("saturated", False) if held else None,
+                               tolerance_A=held.get("tolerance_A"),
+                               residual_A=None if residual is None else float(residual))
+
+
 def rows(saved, *, view="units"):
     """Emit one row per declared unit or retained candidate and detector band."""
     if (saved.get("schema") != "os-photonics/study/1" or
             saved["input"].get("utility") != "coating_manifest" or
-            view not in ("units", "currents")):
-        raise ValueError("expected a coating_manifest study and units or currents")
+            view not in ("units", "currents", "operating")):
+        raise ValueError("expected a coating_manifest study and units, currents or operating")
     args, result = saved["input"]["arguments"], saved["result"]
     if "materials" in result:
         grades = {u["id"]: u["status"] for u in result["units"]}
@@ -21,6 +101,9 @@ def rows(saved, *, view="units"):
                 yield dict(material=material, constants_sha256=digest, overall_lot_status=result["status"],
                            overall_low=result["pass_count"][0], overall_high=result["pass_count"][1],
                            overall_status=grades[row["unit"]], **row)
+        return
+    if view == "operating":
+        yield from _operating(args, result)
         return
     if "shapes" in result:
         grades = {u["id"]: u["status"] for u in result["units"]}
@@ -94,6 +177,6 @@ def export_csv(saved, *, view="units"):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--view", choices=("units", "currents"), default="units")
+    parser.add_argument("--view", choices=("units", "currents", "operating"), default="units")
     opts = parser.parse_args()
     sys.stdout.buffer.write(export_csv(json.load(sys.stdin), view=opts.view).encode("utf-8"))
