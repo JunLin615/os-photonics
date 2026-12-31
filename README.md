@@ -48,6 +48,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How much power is uncovered in a twisted fiber? / 高阶弯扭导模与缺频 | [workflow.example fiber](docs/hybrid_facet.md) | tests/hybrid_fiber.py and tests/hybrid_open.py |
+| Do moving scatterers and layers share heat? / 同网异质热与受约束位移 | [workflow.example assembly](docs/yee3d.md) | tests/yee_motion.py with OS Physics |
+| How does clipping a curved surface change pulse arrival? / 曲面遮挡与多段角谱延迟 | [space_paths.discover and space_comb.bench](docs/space_guide.md) | tests/space_curve.py and tests/space_train.py with OS Optics |
+| Can the same process meet all gates? / 共钟多触点与鬼像截断误差 | [workflow.example contacts and ghost_error](docs/workflow.md#coupled-checks--跨引擎联算) | tests/film_contacts.py and tests/workflow_engines.py |
+| How well do spectral modes transfer? / 跨频异格外模与留出 | [stack_templates.spectrum](docs/workflow.md#spectral-reuse-of-external-modes--异格外模跨频复用) | tests/stack_spectral.py |
 | Can shared phase drift affect two filtered exposures? / 共用漂移和动态工艺区间 | [workflow.example drift](docs/workflow.md#shared-drift--共用复漂移) | tests/workflow_drift.py with OS Optics |
 | Where does each band heat a multilayer? / 分层体热源和多谱温度回馈 | [yee_volume.band](docs/yee3d.md) | tests/yee_band.py with OS Physics |
 | Can a template exceed RAM? / 外模分带及整项复算 | [stack_templates.project](docs/workflow.md#stream-external-modes--异格模板流读与工程复算) | tests/stack_templates.py, trusted binary input |

@@ -877,3 +877,35 @@ Budget one open descriptor per sample. Each held line rereads camera tiles.
 相位参考由调用方提供。逐频检查秩、通量度量与带符号能量。独立留出必须另给
 同频的全部模式，不进入插值。预测减直接投影的差不代表带内误差界。
 运行 tests/stack_spectral.py 核对合成双频与独立 10 nm 网格及整项复算。
+
+### Coupled checks / 跨引擎联算
+
+    export OPENBLAS_NUM_THREADS=1
+    for item in fiber assembly ghost_error; do
+        python -BI -m os_photonics.workflow --example "$item" | python -BI -m os_photonics.workflow
+    done
+
+* fiber joins the station-defined open bend to port_receiver. Three
+  1 W lines drive the fifth channel. At 130 THz the requested group
+  is unavailable. Preserve the uncovered 1 W. See hybrid_facet.md.
+* assembly returns the transient two-line driven and cooling history
+  with OS Physics. Inspect each interval's mapping, including unmapped
+  heat, vacuum flux and balance. See yee3d.md for motion and refinement.
+* ghost_error compares a direct native OS Optics route with a second
+  model retaining up to two reflections. Recompute thermal feedback
+  for each bench. Both share process, calibration and downstream drift.
+  Give film_lots.solve optional contrasts mapping a name to system record
+  IDs and signed weights. All terms in each comparison must share one
+  receiver and slow clock. Multiply each raw average by its own gate
+  duration in seconds before weighting. Optimize the sum over each
+  common cell. nominal_C omits output allowances, charge_C includes
+  independent worst-case error_A for each row. Neither is an all-orders
+  error bound. Inspect midpoint_failures and branch budgets independently.
+
+三个示例均为合成。光纤示例接收第五通道，缺频单列功率。
+热学示例给出温变和冷却期间各段入网、未分配、真空通量和余额。
+鬼像示例用同一工艺与标定坐标重算两套光路的热反馈，再求逐窗电荷差。
+同一组 contrasts 仅可用同一电表同一慢时钟的设计读数，按各自窗宽和
+权重带符号求和。首窗差分之差约 11.779–11.828 aC，加入各自独立余量后
+约 8.179–15.428 aC。该范围只比较指定两种截断，不包括更高阶或实测误差。
+见 tests/workflow_engines.py。

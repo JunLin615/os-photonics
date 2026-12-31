@@ -446,13 +446,13 @@ def _rank(trials, probes, tables, records):
                 recommended=[s["id"] for s in eligible if s["score"] == best])
 
 
-def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=None, calibration=None):
+def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=None, calibration=None, contrasts=None):
     """Joint standards and witnesses, followed by frozen blind and system bands."""
     return _solve(models=models, lots=lots, meters=meters, exposures=exposures, records=records,
-                  max_cells=max_cells, hypotheses=hypotheses, calibration=calibration, cache={})
+                  max_cells=max_cells, hypotheses=hypotheses, calibration=calibration, contrasts=contrasts, cache={})
 
 
-def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypotheses=None, calibration=None):
+def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypotheses=None, calibration=None, contrasts=None):
     """Cache node responses only within a fixed study and predeclared clocks."""
     if (not lots or not meters or models.keys() != meters.keys()
             or type(max_cells) is not int or max_cells < 1):
@@ -552,6 +552,14 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
     cells = []
     parameters = []
     predictions = {r["id"]: [] for r in records if r["split"] in ("blind", "system")}
+    systems = {r["id"]:r for r in records if r["split"] == "system"}
+    comparisons = {}
+    for name, weights in (contrasts or {}).items():
+        if (not name.strip() or not weights or not weights.keys() <= systems.keys()
+                or len({(systems[k]["receiver"], systems[k]["clock_s"]) for k in weights}) != 1):
+            raise ValueError("contrast needs system rows on the same meter and clock")
+        film_instrument._array(list(weights.values()), (len(weights),))
+        comparisons[name] = dict(weights=weights, by_cell_C=[], nominal_by_cell_C=[])
     joint = {role: dict(ids=[r["id"] for r in records if r["split"] == role], cells=[])
              for role in ("system", "blind")}
     for indices in product(*(range(g["count"]) for g in grids.values())):
@@ -596,6 +604,21 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
                     region.extend([lo*g-signal-pad, signal-pad-hi*g])
             if _optimize(region, one, one) is not None:
                 check["cells"].append(len(cells))
+        for comparison in comparisons.values():
+            # Keep the common denominator. Summing separate hulls would lose
+            # cancellation of offset and shared fabrication uncertainty.
+            signal = np.zeros_like(one)
+            pad = 0.
+            for key, weight in comparison["weights"].items():
+                row = systems[key]
+                a, b = row["gate_s"]
+                g, offset = drifts[key]
+                factor = weight*(b-a)
+                signal += factor*(currents[key]-offset)
+                pad += abs(factor)*row["error_A"]
+            comparison["nominal_by_cell_C"].append(_optimize(constraints,signal,g))
+            comparison["by_cell_C"].append([_optimize(constraints,signal-pad*one,g)[0],
+                                            _optimize(constraints,signal+pad*one,g)[1]])
         parameters.append([_optimize(constraints, f, one) for f in forms.values()])
         cells.append(dict(segments=dict(zip(lots, indices)), inequalities=np.array(constraints).tolist()))
         for row in records:
@@ -634,6 +657,11 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
                      "outside" if all(y < a or x > b for x, y in ranges) else "overlap")
             bands[key] = dict(split=row["split"], interval_A=[lo, hi], charge_C=[lo*duration, hi*duration],
                               by_cell_A=ranges, check=check)
+    if comparisons:
+        for comparison in comparisons.values():
+            comparison.update(charge_C=hull(comparison["by_cell_C"]),
+                              nominal_C=hull(comparison["nominal_by_cell_C"]))
+        report["contrasts"] = comparisons
     report["joint"] = {}
     for role, check in joint.items():
         if check["ids"]:

@@ -11,6 +11,10 @@ _OPERATIONS = {
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates"),
+    "hybrid_fiber": ("solve",),
+    "hybrid_band": ("solve",),
+    "hybrid_facet": ("solve","drive"),
+    "yee_assembly": ("transient","steady","refine"),
     "film_campaign": ("solve",),
     "yee_volume": ("resolve", "project", "steady", "band"),
     "yee_feedback": ("solve", "connect", "loaded", "terminate"),
@@ -472,6 +476,41 @@ def campaign_example():
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
+    if operation == "fiber":
+        from . import hybrid_fiber
+        case = hybrid_fiber.example()
+        case["frequencies_Hz"].append("130e12")
+        def first(key):
+            return {"$result":["fiber","samples",0,key]}
+        read = dict(report={"$result":["fiber"]},source="synthetic",
+                    channels=first("channels"), reference_planes_nm=first("reference_planes_nm"),
+                    phase={"$result":["fiber","phase"]},power_unit="W",
+                    lines=[dict(frequency_Hz=f,incident=[[0,0]]*4+[[1,0]]+[[0,0]]*7)
+                           for f in case["frequencies_Hz"]])
+        return dict(steps=[dict(id="fiber",call="hybrid_fiber.solve",arguments=case),
+                           dict(id="receiver",call="port_receiver.solve",arguments=read)])
+    if operation == "assembly":
+        from . import yee_assembly
+        return dict(steps=[dict(id="pulse",call="yee_assembly.transient",
+                                arguments=yee_assembly.example())])
+    if operation == "ghost_error":
+        from copy import deepcopy
+        job = example("contacts")
+        coarse = deepcopy(job["steps"][0])
+        coarse["id"] = "direct"
+        for channel in coarse["arguments"]["channels"]:
+            channel["discovery"]["max_reflections"] = 0
+        job["steps"].insert(1,coarse)
+        spec = job["steps"][-1]["arguments"]["study"]
+        spec["exposures"]["direct"] = deepcopy(spec["exposures"]["assembled"])
+        spec["exposures"]["direct"]["feedback"]["bench"] = {"$result":["direct"]}
+        spec["contrasts"] = {}
+        for row in spec["records"][-2:]:
+            key = row["id"]
+            spec["records"].append(dict(row,id=key+"_direct",exposure="direct"))
+            spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
+        job["outputs"]["direct"] = {"$result":["direct","comb"]}
+        return job
     if operation == "contacts":
         job = example("drift")
         spec = job["steps"][-1]["arguments"]["study"]
