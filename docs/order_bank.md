@@ -811,6 +811,39 @@ tests/order_layout.py 在玻璃上以两种弱吸收材料拼片，独立展开�
 核对两档吸收与上半空间散射 6.54549、6.35018 × 10⁻²⁰ W，再读合成光电流。
 相同求解器核配准，非实测。未计直达镜面光。
 
+### Focused total-field ports / 聚焦总场端口
+
+To include the specular background self-consistently in patch, switch
+all lines to a [glass-side focus](subvoxel.md) and each objective to a
+coherent receive mode, for example
+
+~~~python
+lines = [dict(wavelength_nm=600, node_index=0, polarization="x",
+              glass_pupil=dict(source="synthetic",power_W=1e-6,
+                               na=1.4,inner_na=.8,origin_xy_nm=[9,15]))]
+objectives = dict(reflection=dict(na=1.4,inner_na=.8,analyzer=[1,0,0],
+    receive=dict(source="synthetic",reference_sqrt_W=[1e-4,0],phase_rad=[0])))
+~~~
+
+The zero-based bank node provides optical constants at that wavelength.
+Keep the periodic shortlist as a separate screen. This illumination enters
+from the substrate, with x unchanged and y,z reversed relative to the patch.
+It has no corresponding plane-wave deficit comparison. Use the focused
+source power and transported polarization, default x. Each mode uses the
+same phase origin convention as subvoxel. selected_W contains signal_W
+after adding the bare interface field, before mixing with the external
+reference. Overlapping modes need not partition flux. Inspect beam.receivers
+under finite for empty, scattered, interference and reference frames.
+An empty patch stays unresolved. Do not supply background in photocurrent.
+Check current changes separately from the tile absorption test.
+
+玻璃侧聚焦从基板入射，材料取自同波长的存档节点，坐标相对样片绕 x 轴
+转半圈。周期名单仅作初筛，不能直接比较平面波亏损。各单模先叠加空界面
+背景，再用信号功率读电流，禁止重复添加背景。外参考仅供相移帧分析。
+tests/order_focus.py 合成 1 µW 入射时反射模式约 71.8783 nW，另一接收
+孔径与照明无交集，空背景与交叉项为零。核对两档能量收支、入射加倍
+与电流判定。未做实测或任意光束校验。
+
 ### Detector voxel refinement / 探测器体元细化
 
 Pass optional mesh to arrays and estimate, with max_unknowns (positive
