@@ -63,6 +63,7 @@ def conditional(conflicts, boxes, quotes, budget, horizon):
 def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit):
     """Minimax conflict cover with a shared gain updated at each outcome."""
     from .film_yield import _scale
+    from .film_drift import project
     if type(partitions)!=int or partitions<1:
         raise ValueError("positive reading subdivision count required")
 
@@ -93,8 +94,9 @@ def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit):
                     if not gains:
                         continue
                     child = search(gains,rest,money-cost,depth-1)
+                    projected = [project(g,dict(time_s=q.get("time_s",0))) for g in gains.values()]
                     children.append(dict(center_range=[l,h],retained=len(gains),
-                        gain=[min(g[0] for g in gains.values()),max(g[1] for g in gains.values())],
+                        gain=[min(g[0] for g in projected),max(g[1] for g in projected)],
                         selected=child["selected"],residual=child["worst"],
                         immediate=child["conflict_weight"]))
                 score = (max(c["residual"] for c in children),

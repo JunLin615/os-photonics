@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can a calibration change which witness to buy? / 全片工艺与共享漂移 | [workflow.example drift_wafer](docs/film_drift.md) | tests/film_drift.py |
 | How much light remains in flight? / 延迟回返、近场与热史复驱 | [workflow.example flight](docs/patch_delay.md) | tests/patch_delay.py |
 | Does contact change guided modes? / 法向惯性、滑移和分材输运 | [workflow.example impact](docs/hybrid_impact.md) | tests/hybrid_impact.py |
 | Does thermal motion affect finite pixels? / 面积积分与含噪标定 | [workflow.example pixel](docs/space_pixel.md) | tests/space_pixel.py |
