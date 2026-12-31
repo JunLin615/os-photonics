@@ -185,3 +185,16 @@ def transient(*,case,source,nodes,bath_K,tolerance_K,times_s,power_scale,capacit
                               balance_J=heat-stored-sink,case=state["case"],power_scale=scale.tolist()))
         rise = updated
     return report
+
+
+def run(**request):
+    """Installed JSON and archive entry for stationary and gated histories."""
+    if "times_s" in request:
+        return transient(**request)
+    return steady(**request)
+
+
+if __name__=="__main__":
+    import json
+    import sys
+    json.dump(run(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
