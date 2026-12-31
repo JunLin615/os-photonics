@@ -6,7 +6,7 @@ import sys
 from . import session
 
 
-def solve(*, source, dx_nm, dy_nm, steps, modes, n=1):
+def solve(*, source, dx_nm, dy_nm, steps, modes, n=1, cameras=None):
     """Specify incident watts per mode over one period, with a common screen train."""
     if not isinstance(source, str) or not source.strip() or not isinstance(modes, list) or not modes:
         raise ValueError("describe source and supply a nonempty mode list")
@@ -64,8 +64,63 @@ def solve(*, source, dx_nm, dy_nm, steps, modes, n=1):
     status = "partial" if any(p.get("status") == "partial" for p in planes) else "covered"
     result = dict(source=source, status=status, shape=shape, planes=planes, modes=records,
                   incident_W=math.fsum(m["power_W"] for m in records))
+    if cameras is not None:
+        if not isinstance(cameras, list) or not cameras:
+            raise ValueError("expected a nonempty list of camera checks")
+        result["cameras"] = [compare(result, **camera) for camera in cameras]
+        if any(c["missing_modes"] for c in result["cameras"]):
+            result["status"] = "partial"
     json.dumps(result, allow_nan=False)
     return result
+
+
+def compare(result, *, step, calibration, observations, response=None):
+    """Apply an independently supplied relative DN/W curve at one detector."""
+    from . import solve as kernel
+
+    if type(step) is not int or not 0 <= step < len(result["planes"]):
+        raise ValueError("invalid step")
+    if "pixel_W" not in result["planes"][step]:
+        raise ValueError("step needs a detector")
+    reference = calibration["wavelength_nm"]
+    gain = {reference: 1.}
+    if response is not None:
+        if (not isinstance(response.get("source"), str) or not response["source"].strip()
+                or response.get("kind") not in ("synthetic", "measured", "fitted")
+                or response.get("instrument") != calibration["instrument"]):
+            raise ValueError("supply matching response provenance")
+        for wavelength, factor in response["relative_DN_per_W"]:
+            if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (wavelength, factor))
+                    or wavelength <= 0 or factor < 0 or wavelength in gain):
+                raise ValueError("expected distinct non-reference wavelengths and nonnegative gains")
+            gain[wavelength] = factor
+    plane = result["planes"][step]
+    missing, factors = [], []
+    for mode in result["modes"]:
+        d = mode["unit_diagnostics"]["planes"][step]["detector"]
+        factor = gain.get(mode["wavelength_nm"])
+        if factor is None:
+            missing.append(mode["id"])
+        else:
+            factors.append((factor * mode["field_unit_v_m"]**2, d["pixel_W"]))
+
+    def expected(y, x):
+        if missing or plane["pixel_W"][y][x] is None:
+            return None
+        if any(weight and values[y][x] < 0 for weight, values in factors):
+            raise ValueError("signed backflow cannot be used as camera power")
+        return math.fsum(weight*values[y][x] for weight, values in factors)
+
+    ny, nx = d["shape"]
+    pixels = [[expected(y, x) for x in range(nx)] for y in range(ny)]
+    geometry = {key+"_m": [v/1e9 for v in d[key+"_nm"]] for key in ("center", "pitch", "active")}
+    prediction = dict(source=result["source"], shape=d["shape"], **geometry,
+                      status="missing_response" if missing else plane["status"],
+                      pixel_W=pixels, pixel_coverage=plane["pixel_coverage"])
+    comparison = kernel(dict(task="pixelcal", prediction=prediction,
+                             calibration=calibration, observations=observations))["result"]
+    return dict(step=step, z_nm=plane["z_nm"], missing_modes=missing, response=response,
+                equivalent_pixel_W=pixels, comparison=comparison)
 
 
 if __name__ == "__main__":
