@@ -543,3 +543,20 @@ record remains replayable but cannot be exported as a steady result.
 记录，默认包含热网格、温度、固体输入、应力位移、残差、端口与接收功率。
 末次导热的输入与回读光学态相差一次迭代，不能假定完全相同。缺依赖和未收敛
 均须看物理状态。只读取可信文件，摘要用于检查意外损坏。
+
+### Embedded cores / 非贴体芯区
+
+Pass clip=True in hybrid_solid.project, return_band or the loop mechanics
+settings with SciPy installed. Supply candidate host tetrahedra for each
+section. The same cell can cut more than one section. The convex intersection
+uses the four barycentric and six local box half-spaces. Integrate affine
+motion on each clipped face and piecewise constant stress, strain and cell
+thermal correction by volume. Inspect cell_overlap_m3 pairs (index, m³).
+Both face and volume checks still apply. A non-overlapping valid host mesh
+is required. Near-degenerate intersections may be unresolved. This does
+not make a heterogeneous host resolve the actual core stiffness.
+
+可按段指定可能切入芯区的线性四面体，允许一个单元跨段。以局部矩形的六面
+和四面体半空间求交，面上积分线性位移，按交叠体积平均应力、应变和整单元
+温升修正。仍检查六面与总体积，不检测宿主网格自交。tests/guide_overlap.py
+对照旋转双段的仿射场与 6、48 个宿主单元，缺覆盖拒绝。
