@@ -48,6 +48,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can a receiver change the selected batch? / 整机约束与成品留出 | [workflow.example receiver_batch and witness_batch](docs/design.md) | tests/film_batch_receiver.py, tests/film_selection.py |
+| Which paired shots passed? / 配对与缺测 | [workflow.example clock_log](docs/workflow.md) | tests/film_clocks.py |
+| How much heat reaches a deeper grid? / 深层热网与约束 | [workflow.example support_grid](docs/rcwa.md) | tests/patch_support.py |
+| Do hot contacts reopen? / 导波接触与再分离 | [workflow.example contact](docs/hybrid_facet.md) | tests/hybrid_contact.py |
+| Where is the next moving plane? / 旋转、逐面截获与续算 | [workflow.example transit, resume_transit and resume_motion](docs/space_guide.md) | tests/space_transit.py, tests/workflow_resume.py |
 | Where does finite illumination heat a lossy support? / 有限照明与局部温变 | [workflow.example finite_beam and hot_beam](docs/rcwa.md) | tests/patch_beam.py, 16.06 nW outside thermal window / 热窗外未映射 |
 | Do bonded spacers transmit thermal force? / 多间隙共用固体 | [workflow.example bonded](docs/hybrid_facet.md) | tests/hybrid_shared.py |
 | What remains in flight after a path moves? / 光路移动与在途能量 | [workflow.example motion](docs/space_guide.md) | tests/space_motion.py |

@@ -1203,3 +1203,17 @@ process bound. Earlier midpoint discrepancies remain in study_status.
 逐门边缘分布仅取完整事件，原始配对用于逐节点联合门限。缺门及整次缺测均列出，
 计划内通过率上下界分别假定缺测全败或全过。示例为合成数据，保留中点误差，
 不外推总体置信度。使用实测须声明来源与许可，日志可留在本地。
+
+### Resume an instrument / 仪器断点接续
+
+Pipe `--example resume_transit` or `--example resume_motion` to the workflow
+CLI. Each example stops after the first frame and passes just the checkpoint
+through the selected spool to the second step. For separate processes, keep
+the original job and save the paused checkpoint in JSON. Set resume on the
+same solver arguments and remove stop_at. Use transit for individual plane
+hits or motion for thermal frame updates. Their checkpoints are distinct.
+The contact and support_grid examples use the optional Physics installation.
+
+两个示例分别传递逐面截获的在途复场和逐帧热网状态。跨进程时保留原输入，
+取暂停结果中的 checkpoint 原样传给 resume 并移去 stop_at。两种状态不可互换。
+contact 与 support_grid 示例需安装 Physics。

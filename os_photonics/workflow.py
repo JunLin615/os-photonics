@@ -11,6 +11,8 @@ _OPERATIONS = {
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates", "echoes"),
+    "patch_support": ("solve",),
+    "space_transit": ("solve",),
     "patch_beam": ("solve","steady"),
     "space_motion": ("solve",),
     "space_network": ("solve",),
@@ -489,7 +491,15 @@ def campaign_example():
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
-    physical = {"motion":("space_motion","space_motion.solve"),
+    if operation in ("resume_transit","resume_motion"):
+        setup = example(operation[7:])["steps"][0]
+        paused = dict(setup,id="pause",arguments=dict(setup["arguments"],stop_at=1))
+        setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
+        return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
+    physical = {"transit":("space_transit","space_transit.solve"),
+                "contact":("hybrid_contact","hybrid_loop.solve"),
+                "support_grid":("patch_support","patch_support.solve"),
+                "motion":("space_motion","space_motion.solve"),
                 "bonded":("hybrid_shared","hybrid_loop.solve"),
                 "finite_beam":("patch_beam","patch_beam.solve"),
                 "hot_beam":("patch_beam","patch_beam.steady"),
