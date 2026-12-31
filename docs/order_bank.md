@@ -94,3 +94,28 @@ manufactured Jones orders with python -I tests/order_etch.py.
 双周期制造情景可逐层移动内部列界与行界，外端固定。三段结构两边界
 分别偏移 −b 与 b，中心增宽 2b。整层位移另计。最小线宽按分区逐段
 筛查，包括同材料相邻格。只允许整条直线移动，不能单独移动局部边。
+
+### Correlated tolerances / 连续相关公差
+
+Use order_domain.solve with the order_process inputs replacing scenarios by
+modes and points. Each named mode supplies a list of layer perturbations.
+Multiply each list by one independent real coordinate in [−1,1] and sum.
+Each point supplies all coordinates by name. Holdouts refer to point names.
+For example, run `python -I tests/order_domain.py` after installation.
+
+For an interval between two edges, subtract their slopes for each mode
+before summing absolute slopes. This gives the full affine radius and an
+attaining corner for each thickness or partition width. limits reports
+the largest common coordinate scale in [0,1] satisfying these rules, null
+if nominal fails. exact_scale uses decimal-rational arithmetic. Optical
+calculations remain floating point at listed points only. candidates
+requires full-box geometric compliance and sampled optical acceptance.
+Check sampled.validation separately. No continuous optical bound or
+yield estimate is implied.
+
+用 modes 替代离散情景，逐项给出整套层偏差。每项由一个独立的
+[−1,1] 实数统一缩放，所有项叠加。points 指定光学复算点。
+先相减相邻边界的同源系数，再累加绝对值，给出每段的全域宽度范围、
+取最小值的角点与按十进制有理数求得的共同允许倍率。示例中两项单独
+通过，联合作用使中段缩至 124 nm，130 nm 限制仅允许 5/6 倍。
+光学仍按指定点浮点复算，留出另看 sampled.validation，不能推断连续光学通过。
