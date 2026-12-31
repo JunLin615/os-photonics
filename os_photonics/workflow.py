@@ -11,6 +11,9 @@ _OPERATIONS = {
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates", "echoes"),
+    "space_network": ("solve",),
+    "rcwa_patch_stack": ("solve",),
+    "patch_thermal": ("steady",),
     "space_dynamic": ("solve",),
     "rcwa_patch": ("solve","expose"),
     "rcwa": ("conical",),
@@ -482,6 +485,14 @@ def campaign_example():
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
+    physical = {"supported":("rcwa_patch_stack","rcwa_patch_stack.solve"),
+                "hot_patch":("patch_thermal","patch_thermal.steady"),
+                "mounted":("hybrid_leads","hybrid_loop.solve"),
+                "zones":("space_network","space_network.solve")}
+    if operation in physical:
+        module,call = physical[operation]
+        args = import_module("."+module,__package__).example()
+        return dict(steps=[dict(id="case",call=call,arguments=args)],outputs={"$result":["case"]})
     if operation == "regroup":
         job = example("fiber")
         case = job["steps"][0]["arguments"]

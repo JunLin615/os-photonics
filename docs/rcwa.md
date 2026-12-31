@@ -413,3 +413,30 @@ first Born backscatter, equivalent vacuum spacer references, vacuum finite
 body and probe interference. 双周期示例吸热 1.03729e−10 W，归一平衡残差
 1.25e−9。已核法向导纳、一阶弱散射、真空间隙参考面、真空有限体与
 探头干涉，未证网格收敛。
+
+### Patch temperature return / 有限条阵列温度回读
+
+Use workflow --example hot_patch with NumPy, SciPy and OS Physics
+4862671c18c468db0846ba8eb2bf9dbadef81f23. patch_thermal.steady assumes
+transparent support, steady illumination and full local conversion of patch
+absorption to heat. Use a bench grid in metres with prescribed conductivity
+and boundary conditions. origin_m locates the optical coordinate origin in
+that frame, with parallel axes. Each piece generates uniform heat. Exact box
+overlaps give both fractions of watts into cells and cell temperature weights
+back to pieces. Incomplete coverage halts the loop, even for transparent pieces.
+
+For each zero-based layer and segment named in laws, average temperature
+over its volume across all periods. Add (dn_per_K + i dk_per_K) times the
+change from reference_K to the input index. valid_K applies to that mean.
+Unlisted segments stay fixed. Each iteration solves the entire array.
+Inspect used_K, proposal_K, mapping powers and unrelaxed maximum residual.
+Optical quadrature failure stops before the thermal solve. Convergence
+does not certify spatial resolution, a unique equilibrium or thermal stability.
+See tests/patch_thermal.py for an independent resistance chain.
+
+用透明分层支撑，假设阵列吸热全部局部转热。origin_m 给光学原点在
+同向热网坐标中的米制位置，热导和边界独立输入。按分片交叠体积双向
+传递功率和温度，缺格即停。按从零起的层和材料段索引跨周期求体均温，
+相对参考温度线性更新复折射率，未列段固定。适温范围针对均温。
+按未松弛最大残差判停，求积失败不送热。几何固定，未计局部温差
+导致的周期间失配，仍需检查格距、稳定性和多解。
