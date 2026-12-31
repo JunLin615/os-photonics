@@ -190,7 +190,7 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     stored = np.zeros(len(cells))
 
     if heat is not None:
-        if (not cells or not isinstance(heat,dict) or set(heat)!={"origin_m","end_steps","fractions"}
+        if (not cells or not isinstance(heat,dict) or set(heat)-{"clock"}!={"origin_m","end_steps","fractions"}
                 or len(heat["origin_m"])!=3 or not all(map(real,heat["origin_m"]))
                 or len(heat["fractions"])!=len(cells)
                 or any(not real(f) or not 0<=f<=1 for f in heat["fractions"])):
@@ -198,6 +198,16 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         ends = heat["end_steps"]
         if (not ends or ends[-1]!=steps or any(type(k)!=int or k<=j for j,k in zip([0]+ends,ends))):
             raise ValueError("use strictly increasing positive heat endpoints through steps")
+        if "clock" in heat:
+            clock = heat["clock"]
+            if not isinstance(clock,dict) or set(clock)!={"times_s","pulse_starts_s"}:
+                raise ValueError("require thermal times_s and pulse_starts_s")
+            ticks,starts = clock["times_s"],clock["pulse_starts_s"]
+            if (len(ticks)<2 or not starts or not all(map(real,ticks)) or not all(map(real,starts))
+                    or any(b<=a for a,b in zip(ticks,ticks[1:]))
+                    or starts[0]<ticks[0] or ticks[-1]-starts[-1]<steps*dt
+                    or any(b-a<steps*dt for a,b in zip(starts,starts[1:]))):
+                raise ValueError("cover complete, separate pulses on an increasing thermal clock")
         xyz = np.array([c["ijk"] for c in cells])
         start = xyz.min(axis=0)
         extent = xyz.max(axis=0)-start+1
@@ -445,9 +455,31 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     if save_fields:
         result.update(E_V_m=[x.tolist() for x in e],H_A_m=[x.tolist() for x in h])
     if heat is not None:
+        count = 1
+        if "clock" in heat:
+            # Keep optical bins relative to the pulse. Adding a femtosecond
+            # to a large absolute time could erase entire bins.
+            count = len(starts)
+            energy_density = np.zeros((len(ticks)-1,int(extent.prod())))
+            j = 0
+            for start_s in starts:
+                for a,b,row in zip(times,times[1:],generation):
+                    while ticks[j+1]-start_s<=a:
+                        j += 1
+                    while True:
+                        end = ticks[j+1]-start_s
+                        overlap = min(end,b)-max(ticks[j]-start_s,a)
+                        energy_density[j] += np.asarray(row)*overlap
+                        if end>=b:
+                            break
+                        j += 1
+            generation = (energy_density/np.diff(ticks)[:,None]).tolist()
+            times = ticks
         log = dict(source=source,frame="bench",times_s=times,law="hold",generation_W_m3=generation)
         result["heat"] = dict(grid=thermal,generation_history=dict(optical=log),
-                              heat_J=float(previous@heat["fractions"]),fractions=heat["fractions"])
+                              heat_J=count*float(previous@heat["fractions"]),fractions=heat["fractions"])
+        if "clock" in heat:
+            result["heat"].update(pulse_starts_s=starts,single_pulse_J=result["heat"]["heat_J"]/count)
     if wavelengths_nm is not None:
         if not pad:
             raise ValueError("infinite lattice comparison requires an open boundary")
