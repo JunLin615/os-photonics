@@ -649,3 +649,43 @@ common frame. The returned gauges record the supplied maps.
 Run `python -BI tests/port_gauges.py` for an affine synthetic matrix,
 standalone -IS interpolation, two-sided coherent heat and invalid maps.
 合成仿射矩阵在 194 THz 留点差 1.78×10⁻¹⁶，另核双端相干热源和无效变换。
+
+### Nonorthogonal modal coordinates / 非正交模态坐标
+
+```sh
+python -I -m os_photonics --python-example port_metric | python -I -m os_photonics.port_metric
+python -BI tests/port_metric.py
+```
+
+For external full-rank modes use NumPy and `port_metric.solve`. At each
+frequency give the coefficient map b = S a, and Hermitian positive definite
+incident_gram and outgoing_gram in the same channel order. Entries are
+[real,imag]. Power is a†Gᵢa or b†Gₒb in W or W/m, with exp(-iwt), positive
+power in each travel direction and no incoming/outgoing cross term.
+Use zero overlap between distinct physical ports, including all distinct
+reference planes. Evanescent, indefinite and singular metrics are unsupported.
+
+Ordered Cholesky gives G = R†R with upper triangular R and positive diagonal.
+The saved incident_to_power and outgoing_to_power take coefficients to
+orthogonal amplitudes. Labels prefixed with power: depend on the supplied
+order. Preserve native field phase and ordering over frequency or register
+the resulting orthogonal frames before interpolation. A factor condition
+number above max_condition withholds S. Otherwise max_power_gain is the
+squared largest singular value of Rₒ S Rᵢ⁻¹. The passive flag compares it
+to 1 + gain_tolerance and leaves gain visible even on failure.
+
+Pass the result to `port_receiver.solve` for offline replay in the new
+basis. For original coefficients use `port_metric.apply(report=report,
+lines=[dict(frequency_Hz="193e12", incident=[[1,0],[0,.5]])])` at solved
+samples. Read native_outgoing as coefficients only. The test checks sums
+against direct complex field superpositions on three synthetic samples.
+
+外部求解器逐频提供系数散射矩阵和入、出两个厄米正定功率矩阵，复数用
+[实,虚]。沿各自传播方向取正功率，单位 W 或 W/m，时间约定 exp(-iwt)。
+不同物理端口间重叠置零。要求入、出之间无净功率交叉项，暂不支持倏逝、
+不定或奇异度量。按输入通道顺序作正对角上三角分解，两个换基矩阵把
+系数变成正交功率波。任一因子的条件数超 max_condition 则不给该频点
+散射矩阵。归一化后最大奇异值平方超过 1 + gain_tolerance 会标记非无源。
+跨频插值前须统一场相位和次序或配准正交基。正交表可离线交给
+port_receiver，原坐标用上面的 apply 在已解频点驱动。native_outgoing
+是系数，不能直接对其模方求和。测试独立叠加三分量合成复场核对功率。
