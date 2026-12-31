@@ -348,3 +348,47 @@ heat grid. Read received cell_J in heating.generation_history.optical.
 各材料均温。光学记录保留原网格，接收端另列逐格焦耳。上述错位合成例
 热量按 1:3:1:3 分配（相对总能误差小于 1e−12），含接触热阻，第二脉冲
 前均温从 301.75 K 升至 304.913 K，绝热总储能与两次输入相符。
+
+## Offline plane spectra / 离线截面复场
+
+~~~python
+from os_photonics.yee3d import record, project
+with open("planes.bin","xb") as stream:
+    result = record(case, planes=[dict(axis="y",index=1)], output=stream)
+with open("planes.bin","rb") as stream:
+    maps = project(stream,wavelengths_nm=[450.,600.])
+~~~
+
+record performs a complete solve. Use a fresh binary file and keep it
+only on success. For trusted local data only. The first NumPy .npy
+array contains a JSON string with schema yee-planes-1, full request
+(including drives), planes and dt_s. Then one float64 .npy per step
+per plane, in that order, shape [4,nu,nv] with components Eu, Ev, Hu,
+Hv. Allow 32 bytes per sampled cell per step plus headers. Planes span
+the physical box at cell index + ½ pitch along the positive normal.
+Axes (u,v,normal) are cyclic xyz. Average the four parallel E edges
+and two H faces to each cell centre. Average consecutive E levels
+(initially zero) to H time (j+½)dt. This filters high spatial and
+temporal frequencies.
+
+Reopen to change wavelengths without a new solve. project integrates
+each finite record against exp(+i 2π f t) dt at strict positive
+sub-Nyquist frequencies. E_V_s_m and H_A_s_m use [line][u or v
+component][u index][v index][real,imaginary]. Storage in RAM scales
+with planes times requested lines. flux_J integrates signed normal
+Poynting over time and area. One-sided flux_J_Hz uses twice the real
+part of the area integral of Ẽ × H̃* along the normal. This includes
+interference and backward waves. It is an interpolated diagnostic,
+without any separation of incident and scattered fields. Compare
+time windows and spatial resolution independently.
+
+record 从零场完整计算，使用新文件，仅保留成功结果。首个 .npy 含版本、
+完整输入（含驱动）、平面及时间步长的 JSON 字符串。随后按时间步、平面
+顺序写入四分量，每格每步 32 字节另计头部。仅加载可信档案。按正法向
+格号取整片格心，(u,v,法向) 为 xyz 循环排列。四边电场、两面磁场各自
+平均至格心，电场再平均到磁场半步，高频会衰减。可重新打开档案，在
+正频率奈奎斯特限内任选波长，按初始零时刻正指数积分。输出依次按谱线、
+切向分量、u、v、实虚对排列。通量有正负，单边谱含因子二，未分离入射、
+散射和反向波。tests/yee_planes.py 三轴合成外存 PML 截面与逐步全场插值
+及逆 FFT 的复场相对差小于 1e−13，补直流项后有符号通量满足 Parseval
+对照。仍需单独检查插值、离散及时间窗。

@@ -136,6 +136,90 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
     return result
 
 
+def record(request, *, planes, output):
+    """Stream cell-centred tangential E and H to a fresh binary file."""
+    import numpy as np
+    shape = request["shape"]
+    if not planes or not hasattr(output,"write"):
+        raise ValueError("supply planes and a fresh binary stream")
+    for p in planes:
+        if (set(p)!={"axis","index"} or p["axis"] not in ("x","y","z")
+                or type(p["index"])!=int or not 0<=p["index"]<shape["xyz".index(p["axis"])]):
+            raise ValueError("require normal axis and a cell index in the physical box")
+    previous = {}
+
+    def sample(step,e,h,pad,dt):
+        if step==0:
+            header = dict(schema="yee-planes-1",request=request,planes=planes,dt_s=dt)
+            np.save(output,np.array(json.dumps(header,allow_nan=False)),allow_pickle=False)
+        for number,p in enumerate(planes):
+            i = "xyz".index(p["axis"])
+            u,v = (i+1)%3,(i+2)%3
+
+            def centre(field,j,electric):
+                # Four parallel edges for E or two opposite faces for H.
+                values = []
+                for offset in product(*[(0,1) if (k!=j)==electric else (0,) for k in range(3)]):
+                    key = [slice(pad+a,pad+a+n) for a,n in zip(offset,shape)]
+                    key[i] = pad+p["index"]+offset[i]
+                    tile = field[j][tuple(key)]
+                    values.append(tile.T if u>v else tile)
+                return np.mean(values,axis=0)
+
+            end = np.stack([centre(e,j,True) for j in (u,v)])
+            mid = .5*(previous.get(number,0.)+end)
+            previous[number] = end
+            fields = np.stack([*mid,centre(h,u,False),centre(h,v,False)])
+            if not np.isfinite(fields).all():
+                raise ValueError("nonfinite plane sample")
+            np.save(output,fields,allow_pickle=False)
+
+    return _solve(**request,observe=sample)
+
+
+def project(stream, *, wavelengths_nm):
+    """Recover complex pulse spectra and signed plane flux without replaying Yee."""
+    import numpy as np
+    header = json.loads(np.load(stream,allow_pickle=False).item())
+    if header["schema"]!="yee-planes-1":
+        raise ValueError("unknown Yee plane archive")
+    dt,request = header["dt_s"],header["request"]
+    lines = np.asarray(wavelengths_nm)
+    if (lines.ndim!=1 or not len(lines) or lines.dtype.kind not in "fiu"
+            or not np.isfinite(lines).all() or np.any(lines*1e-9<=2*C*dt)):
+        raise ValueError("use finite positive sub-Nyquist vacuum wavelengths")
+    phase = 2*np.pi*C*dt/(lines*1e-9)
+    area = (request["pitch_nm"]*1e-9)**2
+    planes,accum = [],[]
+    for p in header["planes"]:
+        i = "xyz".index(p["axis"])
+        u,v = (i+1)%3,(i+2)%3
+        planes.append(dict(p,basis=["xyz"[u],"xyz"[v]],flux_J=0.))
+        accum.append(np.zeros((len(lines),4,request["shape"][u],request["shape"][v]),complex))
+    for step in range(request["steps"]):
+        weights = dt*np.exp(1j*(step+.5)*phase)
+        for plane,a in zip(planes,accum):
+            f = np.load(stream,allow_pickle=False)
+            if f.shape!=a.shape[1:] or f.dtype!=np.float64 or not np.isfinite(f).all():
+                raise ValueError("invalid Yee plane sample")
+            plane["flux_J"] += float(dt*area*np.sum(f[0]*f[3]-f[1]*f[2]))
+            for row,weight in zip(a,weights):
+                row += weight*f
+    if stream.read(1):
+        raise ValueError("unexpected data after plane archive")
+
+    def pairs(a):
+        return np.stack((a.real,a.imag),axis=-1).tolist()
+
+    for plane,a in zip(planes,accum):
+        cross = a[:,0]*a[:,3].conj()-a[:,1]*a[:,2].conj()
+        plane.update(E_V_s_m=pairs(a[:,:2]),H_A_s_m=pairs(a[:,2:]),
+                     flux_J_Hz=(2*area*cross.real.sum(axis=(1,2))).tolist())
+    result = dict(request=request,dt_s=dt,wavelengths_nm=lines.tolist(),planes=planes)
+    json.dumps(result,allow_nan=False)
+    return result
+
+
 def advance(request, *, resume=None, stop_step=None, output=None):
     """Run a prefix to a caller-owned binary stream, or finish a saved solve."""
     import hashlib
@@ -154,7 +238,7 @@ def advance(request, *, resume=None, stop_step=None, output=None):
 
 def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False,
            vacuum_padding=None, absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None,
-           disk=False, checkpoint=None):
+           disk=False, checkpoint=None, observe=None):
     try:
         import numpy as np
     except ModuleNotFoundError as exc:
@@ -552,6 +636,8 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
             for slab in slabs(len(loss)):
                 loss[slab] += average(field[slab.start:slab.stop+(i!=0)]**2,i)
             del field,mid,delta,rhs
+        if observe is not None:
+            observe(step,e,h,pad,dt)
         if heat is not None and step+1==ends[len(generation)]:
             cumulative = loss[sites]*sigma[sites]*dt*dx**3+damping
             duration = times[len(generation)+1]-times[len(generation)]
