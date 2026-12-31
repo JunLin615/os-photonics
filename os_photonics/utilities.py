@@ -17,6 +17,13 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "workflow": ("solve","workflow",dict(steps=[
+            dict(id="path",call="space_guide.frames",arguments=dict(
+                points_nm=[[0,0,0],[0,0,200],[300,0,200]],up=[0,1,0])),
+            dict(id="heat",call="space_guide.heat",arguments=dict(
+                frames={"$result":["path"]},cells=[dict(segment=1,center_nm=[0,0,150],
+                size_nm=[80,80,100],power_W=2e-6)]))],
+            outputs={"$result":["heat"]})),
         "sheet_edges": ("solve","finite_aperture",dict(
             wavelength_nm=600,n=1,frame=dict(origin_nm=[0,0,0],u=[1,0,0],v=[0,1,0]),
             sheets=[dict(kind="synthetic",source="strip",pitch_nm=[120,120],
@@ -547,6 +554,7 @@ def guide(name=None):
     catalog["sheet_open"]["requires_python_packages"] = ["numpy"]
     catalog["sheet_heat"]["requires_python_packages"] = ["numpy","scipy"]
     catalog["open_heat"]["requires_python_packages"] = ["numpy"]
+    catalog["workflow"]["requires_python_packages"] = ["numpy"]
     catalog["yee3d"]["requires_python_packages"] = ["numpy"]
     catalog["open3d"]["requires_python_packages"] = ["numpy"]
     catalog["rcwa"]["requires_python_packages"] = ["numpy"]
