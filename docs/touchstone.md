@@ -1,4 +1,4 @@
-# Two-port file to circuit / 双端口文件到级联
+# Modal S-parameter file to circuit / 模式端口文件到级联
 
 Install OS Photonics and Node.js 18+ on PATH. The parser alone needs
 only Python. Run this offline without a checkout.
@@ -154,3 +154,40 @@ coordinates. Never infer a continuous band from adjacent exported rows.
 至少一行匹配，未匹配行保留 input_S，移面结果为空。器件误差界不传播到级联。
 导出仅含可用频点，需另存请求、报告、参考面和误差证据。命令行拒绝覆盖。
 用 export 元数据及原文件读回，按计算结果处理，不当作原始测量。
+
+## Multiple propagating modes / 多传播模
+
+```sh
+python -I -m os_photonics.touchstone --export cascade.s4p examples/touchstone/converter.s4p examples/touchstone/converter.s4p < examples/touchstone/modes.json
+python -I tests/touchstone_modes.py
+```
+
+Use read_snp and export_snp for 1–32 named channels per device.
+Each mode is a separate port. Give the ordered labels and plane
+positions on both axes. A circuit can have up to 64 total and 32
+external channels. The CLI export suffix must match that external count.
+For Version 1.0 S data the two-port order above is special. For N≥3
+start each matrix row on a new line and split into groups of four
+pairs, last group possibly shorter. Only the first line per matrix
+includes the frequency. One-port rows contain only frequency and S11.
+Supply complete matrices, including any mode conversion and return
+channels. No inference of missing entries, mode identity or orientation.
+
+The synthetic example connects two nonreciprocal mixers with TE0 and
+TE1 paths. Both mixers apply the same forward rotation with cosine 0.8
+and sine 0.6. Reverse amplitude gain is 0.5 per mixer. For unit L0
+incidence, propagation factors a and b give R0 = 0.64a − 0.36b and
+R1 = 0.48(a+b). At 193 THz R1 ≈ 0.2870 − 0.4077i. The requested
+194 THz is absent from both files. Changing both guide thicknesses
+to 561 nm additionally removes the complete 193 THz matrix because
+TE1 is cut off. These are ideal matched paths without radiation coupling.
+The supplied mixer is an assumed model for testing the connection,
+not a prediction for changed waveguide geometry.
+
+多模时每个正交传播模式对应一个端口，按两轴相同顺序给出通道名和参考面。
+单器件 1–32 通道，电路共至多 64 个，外部至多 32 个，导出扩展名按外部
+通道数指定。三端口及以上按行读写，每行最多四对数值，剩余另起行，只有
+第一行带频率。矩阵必须完整，模式与相位需自行对齐。合成例串联两个转换器，
+接两条独立 TE 路径。194 THz 两文件均无数据。若同时将厚度改为 561 nm，
+193 THz 的 TE1 截止，整张矩阵不再可用。未计辐射耦合，改变导模参数后
+继续使用同一转换器仅用于接口验证。

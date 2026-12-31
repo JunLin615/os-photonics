@@ -1,0 +1,15 @@
+{
+  "components": [
+    {"source": "synthetic nonreciprocal mixer", "kind": "synthetic", "channels": ["L0","L1","a0","a1"],
+     "reference_planes_nm": [0,0,2000,2000], "phase": "exp(-iwt)", "basis": "orthogonal_power_waves"},
+    {"source": "synthetic second mixer", "kind": "synthetic", "channels": ["b0","b1","R0","R1"],
+     "reference_planes_nm": [12000,12000,14000,14000], "phase": "exp(-iwt)", "basis": "orthogonal_power_waves"}
+  ],
+  "links": [
+    {"source": "synthetic TE0", "channels": ["a0","b0"],
+     "slab": {"n_core": 2, "n_clad": 1.45, "thickness_nm": 700, "polarization": "TE", "order": 0, "length_nm": 10000}},
+    {"source": "synthetic TE1", "channels": ["a1","b1"],
+     "slab": {"n_core": 2, "n_clad": 1.45, "thickness_nm": 700, "polarization": "TE", "order": 1, "length_nm": 10000}}
+  ],
+  "frequencies_Hz": ["193e12","194e12","195e12"]
+}
