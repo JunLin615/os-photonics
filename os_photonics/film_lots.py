@@ -31,6 +31,11 @@ def _trajectory(exposure, scenario):
     answer = space_feedback.solve(film=dict(**exposure["film"], **scenario), **options)
     if answer["status"]!="converged":
         raise ValueError("unresolved feedback: "+answer["status"])
+    if "comb" in bench:
+        history = [dict(time_s=h["time_s"], bench=dict(emitted=h["bench"]["emitted"]),
+                        residual=h["residuals_sqrt_W"][-1]) for h in answer["history"]]
+        return dict(status="converged", history=history, comb=bench,
+                    linked={i for port in options["ports"] for i in port["modes"]})
     history = [dict(time_s=h["time_s"], received=h["bench"]["received"],
                     residual=h["residuals_sqrt_W"][-1])
                for h in answer["history"]]
@@ -62,10 +67,54 @@ def _read(model, rays, row, references):
     return readout["current_A"]
 
 
-def _gate(result, model, row, references=None):
+def _comb_gate(result, model, row):
+    """One calibrated, phase-locked optical path to a square-law detector."""
+    from . import space_comb
+    from .space_guide import _complex, _pairs
+    bench = result["comb"]
+    detector = row.get("detector", {})
+    if ("reference" in row or "footprint" in row or "comb" not in model
+            or set(detector) != {"analyzers", "plane"}):
+        raise ValueError("comb requires analyzers and a calibrated plane without added reference")
+    cal = model["comb"]
+    waves = [ch["wavelength_nm"] for ch in bench["comb"]]
+    if (list(cal["wavelengths_nm"]) != waves or not cal["source"].strip()
+            or not cal["plane"].strip() or cal["plane"] != detector["plane"]
+            or len(detector["analyzers"]) != len(waves)):
+        raise ValueError("match calibrated comb plane, wavelength order and analyzer count")
+    response = film_instrument._array(cal["responsivity_A_W"], (len(waves),))
+    phase = film_instrument._array(cal["phase_rad"], (len(waves),))
+    dark = float(film_instrument._array(model["dark_A"], ()))
+    if min(response) < 0 or max(response) <= 0:
+        raise ValueError("need nonnegative responsivities and one sensitive carrier")
+    scale = float(max(response))
+    analyzers = []
+    for i, (_, start, n, m) in enumerate(space_comb._groups(bench)):
+        v = _complex(detector["analyzers"][i], (m,))
+        if np.linalg.norm(v) > 1+1e-12 or result["linked"].intersection(range(start+n, start+n+m)):
+            raise ValueError("require passive analyzers on unlinked collect modes")
+        # gates takes the Hermitian projection. Pull out a common A/W
+        # scale so that the effective optical analyzer remains passive.
+        analyzers.append(_pairs(v*np.sqrt(response[i]/scale)*np.exp(-1j*phase[i])))
+    window = dict(gate_s=row["gate_s"], analyzers=analyzers)
+    gate, = space_comb.gates(bench=bench, history=result["history"], windows=[window])
+    a, b = gate["gate_s"]
+    charge = gate["energy_J"]*scale+dark*(b-a)
+    return dict(current_A=charge/(b-a), charge_C=charge, dark_C=dark*(b-a),
+                pair_C=(np.asarray(gate["pair_J"])*scale).tolist(),
+                carrier_C=(np.asarray(gate["carrier_J"])*scale).tolist(),
+                beat_C=gate["beat_J"]*scale, intervals=gate["intervals"])
+
+
+def _gate(result, model, row, references=None, details=None):
     """Integrate right-endpoint currents, clipping both partial bins."""
     if result["status"] != "converged":
         raise ValueError("unresolved thermal trajectory")
+    if "comb" in result:
+        gate = _comb_gate(result, model, row)
+        if details is not None:
+            details.setdefault(row["id"], []).append(gate)
+        return gate["current_A"]
     start, stop = _interval(row["gate_s"])
     if "linked" in result:
         if "footprint" in row or "detector" not in row or not 0 <= start < stop <= result["history"][-1]["time_s"]:
@@ -167,7 +216,7 @@ def _mesh(grid):
 
 def _table(grid, rows, models, exposures):
     samples = {r["id"]: [] for r in rows}
-    residuals = {}
+    residuals, details = {}, {}
     nodes = np.asarray(grid["nodes"])
     vertices = [s["vertices"] for s in grid["simplices"]]
     for x in np.vstack([nodes, nodes[vertices].mean(axis=1)]):
@@ -183,7 +232,7 @@ def _table(grid, rows, models, exposures):
                 cache[e] = _trajectory(exposures[e], scenario)
                 if "linked" in cache[e]:
                     residuals.setdefault(e, []).append(max(h["residual"] for h in cache[e]["history"]))
-            samples[row["id"]].append(_gate(cache[e], models[row["receiver"]], row, references))
+            samples[row["id"]].append(_gate(cache[e], models[row["receiver"]], row, references, details))
     tables = {}
     for row in rows:
         values = np.array(samples[row["id"]])
@@ -191,6 +240,9 @@ def _table(grid, rows, models, exposures):
         mismatch = values[len(nodes):]-endpoints[vertices].mean(axis=1)
         tables[row["id"]] = dict(current_A=endpoints.tolist(), midpoint_delta_A=mismatch.tolist(),
                                  within_allowance=bool(np.all(abs(mismatch) <= row["error_A"])))
+        if row["id"] in details:
+            tables[row["id"]]["comb_nodes"] = details[row["id"]][:len(nodes)]
+            tables[row["id"]]["comb_response"] = models[row["receiver"]]["comb"]
         if row.get("exposure") in residuals:
             tables[row["id"]]["max_feedback_residual_sqrt_W"] = max(residuals[row["exposure"]])
     return tables
