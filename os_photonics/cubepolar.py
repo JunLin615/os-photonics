@@ -45,10 +45,36 @@ def _audit(packet):
     return floors
 
 
-def build(request, input_x, source):
+def build(request, input_x=None, source=None):
     """Generate a JSON-compatible response and one independent holdout."""
     from . import solve
     case = deepcopy(request)
+    if case.get("task") == "array_patch":
+        receivers = case.pop("receivers", None)
+        if (not isinstance(receivers, list) or len(receivers) != 1 or input_x is not None
+                or source is not None or "jones" in case or "operation" in case
+                or "support" in case or "iterative" in case):
+            raise ValueError("provide one patch receiver and use the patch source and p,s basis")
+        detector = receivers[0]
+        keys = {"axis", "x_axis", "distance_m", "size_m", "reference_W", "analyzer",
+                "reference_phase_rad", "wavefront", "nodes", "rtol"}
+        if not isinstance(detector, dict) or set(detector) - keys:
+            raise ValueError("use receiver geometry and a fixed reference without device or irradiance")
+        models = solve(dict(case, operation="build"))["result"]
+        if models["status"] != "built":
+            return dict(status=models["status"], reason=models["reason"], patch=request)
+        device = models["finite_model"]
+        if device is None:
+            raise ValueError("polarization export needs an occupied patch")
+        del device["polarization"]
+        probe = dict(detector, task="cubereceiver", device=device,
+                     irradiance_W_m2=case["irradiance_W_m2"])
+        packet = build(probe, models["incident"]["p_axis"], case["source"])
+        packet.update(patch=deepcopy(request), basis_order=["p", "s"],
+                      phase="exp(-iwt)", reference_origin_nm=[0, 0, 0])
+        return packet
+    if input_x is None:
+        raise ValueError("provide a transverse input_x for cubereceiver")
     dev = case["device"]
     k = dev.get("direction", [0, 0, 1])
     if case.get("task") != "cubereceiver" or "polarization" in dev or case.get("mode_goal"):

@@ -307,6 +307,13 @@ def _records():
         "additivity": ("solve","additivity",dict(
             source="synthetic",reference="relative flux",wavelength_nm=525,
             equal_incoherent=True,unsaturated=True,knots=[[1,.005,0]],apparent_T=[.5])),
+        "cubepolar": ("build","array_patch",dict(request=dict(
+            task="array_patch",source="synthetic isolated two-layer patch",
+            pixel_nm=35,wavelength_nm=532,periods=[2,1],angle_deg=-17,azimuth_deg=27,
+            layers=[dict(indices=[[[1.6,.04],1]]),dict(indices=[[1,1.45]])],
+            missing=[[1,0,0]],irradiance_W_m2=1000,
+            receivers=[dict(axis=[0,0,1],x_axis=[1,0,0],distance_m=.1,
+                            size_m=[.001,.001],reference_W=1e-16,nodes=4)]))),
         "standing": ("bounds","cubewave",dict(
             source="synthetic",axis=[0,0,1],ratio=1.,visibility=.5,
             device=dict(task="cubewave",pitch_nm=4,wavelength_nm=640,
@@ -343,7 +350,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("field_csv","screen_power","touchstone","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("cubepolar","field_csv","screen_power","touchstone","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
