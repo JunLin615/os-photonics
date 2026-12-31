@@ -10,7 +10,8 @@ _OPERATIONS = {
     "kernel": ("vectorchannel", "film", "supplier_receiver", "beam", "design", "coating_batch"),
     "film_feedback": ("solve", "screen", "conduction"),
     "space_field": ("solve", "register"),
-    "film_array": ("design", "solve", "screen"),
+    "film_array": ("design", "solve", "screen", "fit"),
+    "yee_remote": ("solve", "receive"),
     "receiver_store": ("write", "detect", "project"),
     "yee_current": ("solve",),
     "port_receiver": ("feedback", "solve"),
@@ -318,6 +319,46 @@ def example(operation):
                                 arguments=film_array.design_example())],
                     outputs={k:{"$result":["design",k]} for k in ("status","violations","hot")},
                     select_spool=True, spool_bytes=1000000)
+    if operation == "instrument":
+        from . import film_array
+        from os_optics import builders as b
+        from os_optics.contracts import ProjectSnapshot
+        # The native laser supplies the pose only. A prescribed ideal relay
+        # sends the two transmitted components into one pixel in local x,y.
+        design = film_array.transient_example()
+        patch = ["design","hot","reports","nominal","thermal","part","history"]
+        wave = design["study"]["exposures"]["part"]["patches"]["left"]["states"][0]["wavelength_nm"]
+        splitter = b.pbs("split", position=(.01,0,20), normal=(.8,.6,0))
+        chief = (splitter.pose.to_pose().rotation.T @ [1.,0.,0.]).tolist()
+        bench = ProjectSnapshot(components=(
+            b.laser("input", wavelength_nm=wave, position=(0,0,20), direction=(1,0,0)),
+            splitter), observations=tuple(
+                b.observation_plane(k, position=(x,0,20), normal=(1,0,0))
+                for k,x in (("front",.02),("rear",.03))))
+        pixel = dict(pitch_nm=300, shape=[1,1])
+        windows = [dict(pixel, anchor=["component","input"])] + [
+            dict(pixel, anchor=["observation",k], local_axes=[[1,0,0],[0,-1,0],[0,0,-1]])
+            for k in ("front","rear")]
+        poses = dict(project=bench.model_dump(mode="json", by_alias=True), windows=windows,
+                     wavelength_nm=wave, screens=[dict(pixel, anchor=["component","split"],
+                     scattering="splitter", chief_local=chief)])
+        steps = [dict(id="design", call="film_array.design", arguments=design),
+                 dict(id="poses", call="space_field.register", arguments=poses)]
+        outputs = dict(design={"$result":["design","status"]},
+                       qualification={"$result":["design","hot","point_status"]},
+                       violations={"$result":["design","violations"]},
+                       fits={"$result":["design","hot","fits"]})
+        for name,i in (("on",1), ("cool",2)):
+            left = patch+[i,"patches","left"]
+            sp = [{"$result":left+["fields",0,"outgoing",j]} for j in (2,3)]
+            field = dict(wavelength_nm=wave, windows={"$result":["poses","windows"]},
+                         screens={"$result":["poses","screens"]}, drive=[], iteration={},
+                         illumination=[[[sp]], None, None])
+            steps.append(dict(id=name, call="space_field.solve", arguments=field))
+            outputs[name] = dict(time_s={"$result":patch+[i,"time_s"]},
+                                 temperature_K={"$result":left+["temperature_K"]},
+                                 transmitted_sqrt_W=sp, field={"$result":[name]})
+        return dict(steps=steps, outputs=outputs, select_spool=True, spool_bytes=1000000)
     if operation == "splitter":
         from os_optics import builders as b
         from os_optics.contracts import ProjectSnapshot
