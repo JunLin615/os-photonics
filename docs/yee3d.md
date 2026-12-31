@@ -626,16 +626,16 @@ A material jump can mix frequencies. Use directions only on stationary,
 homogeneous lossless receiver regions. No incident subtraction is implied.
 
 Budget four complex arrays per plane, gate and line plus output conversion.
-There is no time stack or checkpoint for these accumulators. Use record
-without plane_readout for restartable fixed-material archives.
+Use advance for fixed-material checkpoints including the accumulators, or
+record without plane_readout for fixed-material raw archives.
 
 在 solve 或 train 的光学输入中给 plane_readout。保存原始输入，返回的
 request 仅保留来源与几何、步数。每个完整脉冲按半开区间分窗，不给则取
 整段。沿用离线截面位置、单位与符号。以脉冲起点为相位零点，取半步磁场
 及同一步两端电场均值。切换步末取跳变前值，下一步初取跳变后值。分段
 复场及有符号时域能量可相加，谱通量含干涉项。仅在定常均匀无损区做方向
-分解，未扣入射。每截面每窗每谱线需四张复数图及输出转换内存，不支持
-断点。tests/yee_plane_hot.py 联用 OS Physics e719253b，三轴冷态与外存一致。
+分解，未扣入射。每截面每窗每谱线需四张复数图及输出转换内存，定常材料可用
+advance 保存断点。tests/yee_plane_hot.py 联用 OS Physics e719253b，三轴冷态与外存一致。
 合成两脉冲以四边探针和电位移连续独立核对切换前后两条谱线，z 截面
 有符号能量分别为 4.489 和 2.196 fJ。此为离散插值诊断，非实测。
 
@@ -676,3 +676,52 @@ enforced incoming field or one-way boundary.
 边心半步注入，window 可逐步乘实数窗。有限孔径、时窗及散射会改变实场，
 不保证单向。tests/yee_plane_source.py 合成双谱三轴反解两侧偏振，另验有限
 格两面净通量方向与离散收支。不能据此确认实物照明精度。
+
+### Hot checkpoints and streamed replay / 热态断点与流式重读
+
+~~~python
+from os_photonics.yee3d import train, project_train
+# args includes feedback=True and request.plane_readout, with > 2 steps
+with open("first.npy","wb") as a, open("hot.npz","wb") as out:
+    paused = train(**args,stop_at=(0,2),output=out,plane_stream=a)
+if paused["status"] == "paused":
+    with open("rest.npy","wb") as b, open("hot.npz","rb") as saved:
+        result = train(**args,resume=saved,plane_stream=b)
+    if result["status"] == "computed":
+        with open("first.npy","rb") as a, open("rest.npy","rb") as b:
+            for pulse in project_train([a,b],readouts=dict(
+                    blue=dict(wavelengths_nm=[450.]),
+                    early=dict(wavelengths_nm=[525.,600.],gates=[[0,2]]))):
+                print(pulse["pulse_index"],pulse["readouts"]["blue"]["gates"][0]["planes"][0]["flux_J"])
+~~~
+
+Use the same JSON-compatible inputs throughout. Stop inside a pulse at a
+zero-based pulse index and a completed step count in [1, steps−1]. For
+intermediate jobs supply both a seekable input and a separate new output.
+The train checkpoint (yee3d-train-1) stores the optical state, receiver
+sums, temperature and result history including prior pulses. Large
+save_fields outputs therefore increase checkpoint size and JSON memory.
+The last switched coefficients are restored without another displacement
+jump, even if the heat source has since advanced on a finer clock.
+
+Optional plane_stream writes a fresh binary segment per job. The first
+NPY scalar is a JSON header (yee-train-planes-1) giving schedule and
+half-open absolute optical step range excluding cooling. Then one float64
+array per step and plane follows the record conventions. Stream all
+segments in order. Exhaust the iterator to check completeness. Each
+pulse resets the phase clock and yields its own named gate maps with a
+shared schedule. Additional readouts reuse samples in one pass, keeping
+only the current pulse's accumulators and output in the reader. Changing
+illumination or material needs a new simulation. Discard partial files
+after failure. These archives contain input designs and assume trusted
+storage.
+
+反馈模式下固定整份可序列化输入。stop_at 依次为从零计的脉冲序号与脉冲内
+已走步数（至少一步，未到末步）。中段同时读可定位的旧断点、写新断点。
+保存场、接收累积、温度及此前结果，导出全场将增加断点与 JSON 内存。
+恢复最近切换的系数，不重复改变电位移。可选 plane_stream 每段写新文件，
+首项为含完整工况、跳过冷却的全局半开步区间的 JSON，随后按步、截面依次
+写与 record 同约定的数组。按序读完才能检查完整性，失败时弃用残档。
+每脉冲独立相位，一遍流读多组谱窗，仅累积当前脉冲。改变入射或介质须重算。
+tests/yee_train_restart.py 以合成双脉冲、色散、PML、分块外存及更细热源时钟
+七次暂停，续算全结果对照连续解，独立核对绝热热容收支，换谱窗重读对照重算。
