@@ -770,3 +770,9 @@ See `python -I tests/sensor_links.py`.
 端部余量，双方中心均超出该法向余量的相向分片按中心点传播反射场。
 sensor_links 是遮挡前的候选，计数含多轮。仅限不透明面，不联算挡体
 发热、边缘电流或近接奇异修正。直接调用需在台架坐标给出完整遮挡网格。
+
+Optional source plane.active_nm = [width,height] activates only the
+central rectangle of each emitting pixel. The phase and amplitude are
+constant inside, zero elsewhere. Retain the original pitches. Check with
+`python -I tests/emitter_rectangles.py` against an explicitly gapped grid.
+源面可给 active_nm，按原节距排布、仅对中心矩形积分。子格在矩形内均分。

@@ -140,3 +140,49 @@ def subpixel(native, *, source, incident_xy, shape, z_nm=0):
                 fill_factor=native.fill_factor,pitch_nm=[px,py],fringing_um=native.fringing_um,
                 transverse_mean_square=total,retained_mean_square=kept,
                 omitted_fraction=None if not total else 1-kept/total,request=job)
+
+
+def device_plane(document, *, source, pitch_mm, fill_factor, normal_incidence):
+    """Convert a single polarized OS Optics LCOS DEVICE_PLANE to finite emitting rectangles."""
+    import numpy as np
+    from .finite_aperture import _number, _pair
+
+    settings = document["settings"]
+    if (document["analysis"]!="MODULATOR_FIELD" or not document["execution"]["complete"]
+            or settings["request"]["output"]["kind"]!="DEVICE_PLANE"
+            or settings["power_normalization"]["absolute"]!="KNOWN"
+            or normal_incidence is not True or not isinstance(source,str) or not source.strip()
+            or not _pair(pitch_mm) or min(pitch_mm)<=0
+            or not _number(fill_factor) or not 0<fill_factor<=1):
+        raise ValueError("require a complete normal-incidence device plane and calibrated active geometry")
+    watts, = [q["value"] for q in document["quantities"] if q["quantity_id"]=="delivered_power_W"
+              and q["state"]=="KNOWN" and q["unit"]=="W"]
+    data = document["arrays"]["device_plane"]
+    x,y = [np.asarray(data[k],float) for k in ("x_mm","y_mm")]
+    dx,dy = pitch_mm
+    if ("field_a" not in data or "subpixel_aa" in data or
+            any(axis.ndim!=1 or not axis.size or not np.isfinite(axis).all() or
+                not np.allclose(np.diff(axis),pitch,rtol=1e-6,atol=1e-12)
+                for axis,pitch in ((x,dx),(y,-dy)))):
+        raise ValueError("expected LCOS pixel centres in native row order")
+
+    def component(key):
+        raw = data[key]
+        re,im = [np.asarray(raw[k],float) for k in ("re","im")]
+        if re.shape!=(1,len(y),len(x)) or im.shape!=re.shape:
+            raise ValueError("require one polarized source at pixel resolution")
+        return (re+1j*im)[0,::-1]
+
+    ex,ey = component("field_x"),component("field_y")
+    integral = float(np.sum(abs(ex)**2+abs(ey)**2)*dx*dy*fill_factor)
+    if not _number(watts) or watts<=0 or not 0<integral<float("inf"):
+        raise ValueError("need positive known delivered power and nonzero finite field")
+    # Normalize the rectangle approximation in vacuum by the plane-wave impedance.
+    unit = (2*376.730313*watts*1e6/integral)**.5
+    plane = dict(ex=_pairs(ex),ey=_pairs(ey),field_unit_v_m=unit,
+                 wavelength_nm=settings["wavelength_nm"],dx_nm=dx*1e6,dy_nm=dy*1e6,
+                 active_nm=[p*1e6*fill_factor**.5 for p in pitch_mm])
+    frame = dict(origin_nm=[float(x[0])*1e6,float(y[-1])*1e6,0],u=[1,0,0],v=[0,1,0])
+    return dict(identity=document["identity"],issues=document["issues"],delivered_W=watts,
+                sampled_relative_power=integral,fill_factor=fill_factor,
+                emitter=dict(source=source,plane=plane,frame=frame))

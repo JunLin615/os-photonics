@@ -132,3 +132,25 @@ three propagated orders by separate midpoint integration.
 遗漏比例只针对横向场均方，不能当作热量或功率误差界。示例三维指向矢
 包含横向耦合，电极无缝，光学开口率 0.9，柱内局部光学不含横向传播。
 需分别加密指向矢网格、子像元与传播级次。
+
+### Finite LCOS output / 有限液晶阵列
+
+With OS Optics edf7a9e and OS Optics LC fa6ce19 installed, run
+`python -I examples/lc_array.py`. This creates a synthetic temporary project,
+reopens the verified run and imports DEVICE_PLANE via lc_exchange.device_plane.
+Use the complete JSON result, the model's [x,y] pitch_mm and area fill_factor,
+and confirm normal_incidence=True. Supply a single polarized beam in vacuum,
+pixel sampling and known delivered watts. Verify these assumptions against the
+project. Pixel rows reverse into +Y, +Z points out. The active inner rectangle
+is centred and scaled by sqrt(fill_factor) on both axes. Outside the reported
+region assume darkness. The reconstructed constant fields are normalized
+by the reported delivered watts with peak plane-wave impedance. Retain the
+engine identity, issues, phase reference and original project. An absolute
+interferometric phase and exact integrated diffracted flux are not implied.
+Check centre-field agreement and propagation subdivisions separately.
+
+原生 LC 模型经 Optics 项目核验后读回复场，指定模型节距与面积填充率，
+仅用于真空法向单束已知偏振及瓦数的像元中心采样。按输出功率归一化，
+反转行序使坐标沿正 Y，向正 Z 传播。有效区内场取常数，间隙和区外置零。
+保留原项目、相位参考和问题记录。点采样高斯与原生孔径矩的误差见 #1990，
+不能据此声称绝对相位或衍射功率已校准。
