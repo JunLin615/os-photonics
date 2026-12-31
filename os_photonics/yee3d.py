@@ -55,6 +55,54 @@ def _overlaps(request, xyz, substrate):
     return weights,dx**3/math.prod(h)
 
 
+def _material_table(law,cell,reference,low,high,real):
+    """Validate absolute material knots once, keeping pole identity by position."""
+    from bisect import bisect_right
+
+    source = law.get("source")
+    rows = law["table"]
+    if (set(law)!={"table","source"} or not isinstance(source,str) or not source.strip()
+            or not isinstance(rows,list) or len(rows)<2):
+        raise ValueError("provide a sourced material table with at least two knots")
+    keys = {"epsilon_r","sigma_S_m"}
+    if "lorentz" in cell:
+        keys.add("lorentz")
+    temperatures = []
+    for row in rows:
+        if (set(row)!=keys|{"temperature_K"} or not real(row["temperature_K"])
+                or row["temperature_K"]<=0 or not real(row["epsilon_r"]) or row["epsilon_r"]<1
+                or not real(row["sigma_S_m"]) or row["sigma_S_m"]<0
+                or len(row.get("lorentz",[]))!=len(cell.get("lorentz",[]))):
+            raise ValueError("give absolute passive properties and preserve pole count at each knot")
+        for pole in row.get("lorentz",[]):
+            if (set(pole)!={"omega_rad_s","gamma_s_inv","delta_epsilon"}
+                    or not all(map(real,pole.values())) or pole["omega_rad_s"]<=0
+                    or pole["delta_epsilon"]<=0 or pole["gamma_s_inv"]<0):
+                raise ValueError("invalid Lorentz table knot")
+        temperatures.append(row["temperature_K"])
+    if (temperatures[0]>low or temperatures[-1]<high
+            or any(a>=b for a,b in zip(temperatures,temperatures[1:]))
+            or reference not in temperatures
+            or any(rows[temperatures.index(reference)][k]!=cell[k] for k in keys)):
+        raise ValueError("ordered knots must cover valid_K and match the reference cell at reference_K")
+
+    def evaluate(t):
+        if not temperatures[0]<=t<=temperatures[-1]:
+            raise ValueError("temperature outside material table")
+        i = min(bisect_right(temperatures,t),len(rows)-1)
+        a,b = rows[i-1],rows[i]
+        weight = (t-temperatures[i-1])/(temperatures[i]-temperatures[i-1])
+
+        def blend(left,right,key):
+            return (1-weight)*left[key]+weight*right[key]
+
+        hot = dict(cell,epsilon_r=blend(a,b,"epsilon_r"),sigma_S_m=blend(a,b,"sigma_S_m"))
+        if "lorentz" in cell:
+            hot["lorentz"] = [{k:blend(p,q,k) for k in p} for p,q in zip(a["lorentz"],b["lorentz"])]
+        return hot
+    return evaluate
+
+
 def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
           pulses, integrator="backward_euler", substrate=None,
           feedback=False, sample_s=(), source_steps=()):
@@ -85,7 +133,11 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
             or state.shape!=(math.prod(shape),) or not np.all((state>=low)&(state<=high))
             or len(slopes)!=len(cells) or not pulses):
         raise ValueError("require valid kelvin range, initial grid, slopes and pulse schedule")
-    for row,cell in zip(slopes,cells):
+    tables = {}
+    for i,(row,cell) in enumerate(zip(slopes,cells)):
+        if "table" in row:
+            tables[i] = _material_table(row,cell,reference_K,low,high,real)
+            continue
         if "lorentz" in row:
             if (len(row["lorentz"])!=len(cell.get("lorentz",[]))
                     or any(set(law)!={"omega_rad_s","gamma_s_inv","delta_epsilon"}
@@ -114,7 +166,10 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
 
     def properties(material):
         hot = []
-        for cell,temperature,law in zip(cells,material,slopes):
+        for i,(cell,temperature,law) in enumerate(zip(cells,material,slopes)):
+            if i in tables:
+                hot.append(tables[i](float(temperature)))
+                continue
             rise = float(temperature)-reference_K
             hot.append(dict(cell,epsilon_r=cell["epsilon_r"]+rise*law["epsilon_r_K_inv"],
                             sigma_S_m=cell["sigma_S_m"]+rise*law["sigma_S_m_K"]))
@@ -126,12 +181,16 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
     runs = []
     result = dict(source=request["source"],status="computed",pulses=runs,
                   sampled_peak_K=float(state.max()),heat_J=0.)
+    if tables:
+        result["material_tables"] = [dict(cell_index=i,**slopes[i]) for i in tables]
     for pulse in pulses:
         material = state[sites] if substrate is None else weights @ state
         hot = properties(material)
         drives = [dict(d,J_A_m2=[j*pulse["current_scale"] for j in d["J_A_m2"]])
                   for d in request["drives"]]
         run = dict(pulse,initial_K=state.tolist(),material_K=material.tolist())
+        if tables:
+            run["initial_cells"] = hot
         runs.append(run)
 
         def refresh(native,a,b,density):

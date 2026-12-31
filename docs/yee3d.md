@@ -499,3 +499,21 @@ weighted by the edge volume share. Damping heats only during integration.
 换段保持极化及其速度，储能跳变计入外部调制功。合成两步解析核对
 python -BI tests/yee_poles.py 得调制功 4.20144e−19 J、热量 7.17000e−16 J、
 采样峰温 305.736 K，另查双极点收支。实际材料温变关系需外部依据。
+
+### Absolute thermal tables / 温变材料表
+
+In train, replace any one slopes entry by a source string and table array
+in the same object. Each row gives temperature_K, epsilon_r, sigma_S_m and
+the same ordered lorentz poles as the cell, with absolute parameters.
+Include the exact reference cell at reference_K. Use increasing positive
+kelvin knots spanning valid_K. Parameters interpolate linearly between
+knots on the material clock, keeping each pole identity through crossings.
+No extrapolation or change of pole count. Inspect material_tables and
+each pulse's initial_cells, then optical.changes for within-pulse jumps.
+
+可逐格混用斜率和绝对材料表。表项含 source、table，每行给温度和上述全部
+绝对参数，按固定极点顺序逐段线性插值。温度严格递增并覆盖有效区间，必须
+包含与输入材料相同的参考点。运行 python -BI tests/yee_table.py 联用
+Physics a403e35a8b0c92edafcd54cd4e042b11e58c1270。合成两步算例首段升温
+4.544 K，跨过 301 K 转折，调制功约 −4.248 fJ，另核对等效跳变电场。
+采样峰值不能保证连续峰值，表格来源和拟合误差由调用方核实。
