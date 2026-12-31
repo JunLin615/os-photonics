@@ -9,6 +9,9 @@ def reflected_pupil(batch, *, sites, surface_center_mm, power_W, focal_length_m,
     """Build a coatedpupil request from one import_batch record."""
     if batch["task"] != "tolerance" or len(batch["scenarios"]) != 1:
         raise ValueError("expected a single deposition batch")
+    if any(key in batch for key in ("substrate_thickness_nm", "back_layers", "coherence",
+                                    "exit_n", "alpha_power_m_inv")):
+        raise ValueError("coatedpupil supports front coatings on semi-infinite substrates only")
     scenario = batch["scenarios"][0]
     if set(scenario) != {"id", "points"} or scenario["id"] != batch["provenance"]["batch"]:
         raise ValueError("use an unmodified import_batch scenario")

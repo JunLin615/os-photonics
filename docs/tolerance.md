@@ -74,6 +74,18 @@ d_actual[i] = d[i] × (1 + batch.relative + point.relative)
               + batch.delta_nm[i] + point.delta_nm[i]
 ```
 
+Optional material_relative works independently on batch and point.
+In the expression above replace each relative term by
+(1 + relative) × (1 + material_relative[label]) − 1 for that level,
+using zero for a missing label. Both deposition faces share labels.
+Batch and point increments remain additive about nominal. Earlier
+tolerance versions ignored material_relative. Replay affected inputs.
+
+可在批次或点位设置 material_relative。上式各自的相对项替换为
+(1 + relative) × (1 + 对应材料相对变化) − 1，未列变化为零，前后膜
+共用材料标签。两级仍按相对标称的增量相加。旧版 tolerance 忽略材料
+相对变化，相关结果需重新计算。
+
 Each point supplies x_mm and y_mm on the coating plane in a common
 user-defined local frame. The default point is the origin. Weights
 are positive (default 1), normalized within the scenario, and represent
