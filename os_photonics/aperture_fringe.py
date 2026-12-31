@@ -1,6 +1,6 @@
 """Cross flux of two monochromatic finite paths on a registered array."""
 import json
-from math import fsum
+from math import fsum, pi, sin, cos
 import sys
 
 from .aperture_path import _path
@@ -13,6 +13,10 @@ def read(response, coherence):
         raise ValueError("expected complex coherence with magnitude at most one")
     if response["schema"] != "aperture_fringe/1":
         raise ValueError("expected aperture_fringe/1")
+    return _evaluate(response, [coherence]*response["shape"][0], coherence)
+
+
+def _evaluate(response, factors, coherence):
     a, b = response["individual_W"]
     c, s = response["real_W"], response["imag_W"]
     rows, cols = response["shape"]
@@ -20,14 +24,38 @@ def read(response, coherence):
             any(len(grid) != rows or any(len(row) != cols or not all(map(_number, row))
                                           for row in grid) for grid in (a, b, c, s))):
         raise ValueError("invalid pixel response")
-    cross = [[coherence[0]*c[j][i]+coherence[1]*s[j][i]
+    cross = [[factors[j][0]*c[j][i]+factors[j][1]*s[j][i]
               for i in range(cols)] for j in range(rows)]
     pixels = [[fsum((a[j][i], b[j][i], cross[j][i]))
                for i in range(cols)] for j in range(rows)]
     return dict(coherence=coherence, cross_W=cross, pixel_W=pixels, active_W=fsum(map(fsum, pixels)))
 
 
-def solve(*, source, paths, coherence):
+def expose(response, coherence, *, start_s, duration_s, row_delay_s=0):
+    """Average difference-frequency flux over a rectangular shutter per row."""
+    if response["schema"]!="aperture_beat/1" or not _pair(coherence) or abs(complex(*coherence))>1:
+        raise ValueError("expected beat response and valid complex coherence")
+    if not all(map(_number,[start_s,duration_s,row_delay_s])) or duration_s<=0:
+        raise ValueError("supply finite gate times with positive duration")
+    a,b = response["wavelengths_nm"]
+    if not all(_number(x) and x>0 for x in (a,b)):
+        raise ValueError("positive vacuum wavelengths required")
+    beat = 299792458e9*(a-b)/(a*b)
+    x = pi*beat*duration_s
+    envelope = sin(x)/x if x else 1.
+    factors = []
+    for j in range(response["shape"][0]):
+        center = fsum([start_s,j*row_delay_s,duration_s/2])
+        phase = -2*pi*beat*center
+        z = complex(*coherence)*envelope*complex(cos(phase),sin(phase))
+        factors.append([z.real,z.imag])
+    result = _evaluate(response,factors,coherence)
+    return dict(result,beat_Hz=beat,row_coherence=factors,start_s=start_s,duration_s=duration_s,
+                row_delay_s=row_delay_s,active_J=result["active_W"]*duration_s,
+                pixel_J=[[v*duration_s for v in row] for row in result["pixel_W"]])
+
+
+def solve(*, source, paths, coherence, gate=None):
     """Compute two quadratures of the signed, normal interference flux."""
     if (not isinstance(source, str) or not source.strip()
             or not isinstance(paths, list) or len(paths) != 2):
@@ -43,6 +71,8 @@ def solve(*, source, paths, coherence):
         setup = {k: d[k] for k in ("shape", "center_nm", "pitch_nm", "active_nm", "fine_samples_per_axis")}
         setup.update(frame=last["frame"], n=last["plane"]["n"],
                      wavelength_nm=last["plane"]["wavelength_nm"])
+        if gate is not None:
+            setup.pop("wavelength_nm")
         if geometry is not None and setup != geometry:
             raise ValueError("final medium, wavelength, detector, frame and quadrature must match")
         geometry = setup
@@ -62,9 +92,15 @@ def solve(*, source, paths, coherence):
     response = dict(geometry, schema="aperture_fringe/1", source=source,
                     individual_W=[d["pixel_W"] for d in detectors],
                     real_W=real["pixel_W"], imag_W=imag["pixel_W"])
+    if gate is None:
+        observation = read(response, coherence)
+    else:
+        response.update(schema="aperture_beat/1",wavelengths_nm=[
+            arm["steps"][-1]["plane"]["wavelength_nm"] for arm in arms])
+        observation = expose(response,coherence,**gate)
     report = dict(status="computed", source=source, arms=arms, response=response,
                   real_change_W=real["pixel_change_W"], imag_change_W=imag["pixel_change_W"],
-                  observation=read(response, coherence))
+                  observation=observation)
     json.dumps(report, allow_nan=False)
     return report
 
