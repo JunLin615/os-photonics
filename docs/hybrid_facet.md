@@ -667,3 +667,34 @@ tests representation, not convergence of the electromagnetic solution.
 覆盖窗内两种材料数值，区域名称不变，整段及各频点共用；窗外仍取无限包层。
 热反馈从未覆盖的冷态材料出发。介电常数与其倒数分别投影，吸收以相同材料
 积分。上例核对平移矩形和旋转 L 形精确分割，仍须分别检查边界及场基加密。
+
+### Transverse thermal return / 逐列光热反馈
+
+With both sectors and isotropic finite sections, add transverse=True
+to hybrid_loop settings or hybrid_heat.steady. For one update, assemble
+with keep_weights=True, column_weights=True and clad_weights=True,
+then use hybrid_heat.return_band(...,transverse=True). The x-fast
+column_K arrays include padding and holes. Each entry is the intersection
+volume mean on the bench over that whole column, including rotation.
+Use distinct axial layers for z gradients. A nested clad law changes
+cladding columns locally and uses their joint mean for the infinite
+exterior. Without it the cladding stays cold. hybrid_band also accepts
+material specifications as individual column_index entries and records
+their per-line evaluations. Do not combine transverse return with
+mechanics. Free expansion still uses the core mean.
+
+Convergence includes full grid and column changes after the first
+step. Use save_previous_grid=True for independent --audit.
+With Physics 2ff79c8 and one BLAS thread run
+`python -I tests/guide_gradient.py`. The synthetic L mask at fixed
+311 K core and cladding means changes an S component by 0.000785
+under a transverse gradient. This check also covers local dispersion,
+a rotated mapping and a separate steady thermal run. Unmapped exterior
+loss remains excluded.
+
+双扇区各向同性段可按上方选项启用逐列反馈，保留含边框及孔洞的逐列温度。
+按局部 x 最快排列，按旋转后与台架热格的交叠体积沿整列平均，纵向变化
+须另分段。clad 温变律控制各包层列，包层整体均温控制无限外部，不给该律
+时包层保持冷态。可逐列解析温变光谱并留存逐频证据。暂不接机械反馈，
+自由膨胀仍取芯区均温。第二轮起同时检查全热格与逐列残差。上述合成检查
+比较同均温梯度、旋转、局部色散及稳态归档，窗外吸收仍须单列。
