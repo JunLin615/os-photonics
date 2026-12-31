@@ -182,7 +182,38 @@ def _intersection(a,b):
     return embed, (len(axes[0])-1)*(len(axes[1])-1)
 
 
-def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids=False, **request):
+def _reference(anchor,request,cell_grids):
+    if (set(anchor)!={"source","faces","frequency_Hz"} or
+            not isinstance(anchor["source"],str) or not anchor["source"].strip()):
+        raise ValueError("supply independent anchor source, frequency_Hz and faces")
+    # Use the field-only metric of the reference. The zero placeholder
+    # never enters an exported or tracked scattering matrix.
+    n = len(request["channels"])
+    sample = dict(frequency_Hz=anchor["frequency_Hz"],faces=anchor["faces"],
+                  S=_pairs(np.zeros((n,n),complex)))
+    report = from_fields(samples=[_cell_sample(sample) if cell_grids else sample],**request)
+    if report["status"]!="solved":
+        raise ValueError("unresolved anchor flux")
+    return report["samples"][0]
+
+
+def checkpoint(report):
+    """Retain only the last good endpoint of a completed chunk for monotone continuation."""
+    row = report["samples"][-1]
+    if row["status"]!="solved":
+        raise ValueError("cannot resume across a tracking gap without a new anchor")
+    return dict(metadata={k:report[k] for k in _TRACK_KEYS},
+                endpoint={k:row[k] for k in ("frequency_Hz","faces","incident_to_power",
+                                             "outgoing_to_power")})
+
+
+_TRACK_KEYS = ("source","native_channels","reference_planes_nm","phase","power_unit",
+               "impedance_ohm","min_overlap","max_relative_error","cross_tolerance",
+               "max_condition","gain_tolerance","cell_grids","origin_Hz","anchor_source")
+
+
+def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids=False,
+          anchor=None, resume=None, **request):
     """Register samples on common face grids and transport power bases in frequency order."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -200,7 +231,26 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids
     grids = None
     previous = {}
     stopped = False
-    for row in report["samples"]:
+    first = report["samples"][0]["frequency_Hz"]
+    report.update(cell_grids=cell_grids,origin_Hz=first,anchor_source=None)
+    start = None
+    if anchor is not None:
+        if resume is not None or _frequency(anchor["frequency_Hz"])!=_frequency(first):
+            raise ValueError("anchor only at first frequency of a fresh segment")
+        start = _reference(anchor,request,cell_grids)
+        report["anchor_source"] = anchor["source"]
+        report["anchor"] = anchor
+    if resume is not None:
+        meta = resume["metadata"]
+        report.update(origin_Hz=meta["origin_Hz"],anchor_source=meta["anchor_source"])
+        if meta!={k:report[k] for k in _TRACK_KEYS}:
+            raise ValueError("checkpoint requires identical port and tracking settings")
+        start = resume["endpoint"]
+        if _frequency(start["frequency_Hz"])>=_frequency(first):
+            raise ValueError("resume strictly above the previous frequency")
+        report["resumed_after_Hz"] = start["frequency_Hz"]
+    for row in ([dict(start,status="solved")] if start is not None else [])+report["samples"]:
+        seed = start is not None and grids is None
         registered = {}
         for face in row["faces"]:
             ids = [request["channels"].index(c) for c in face["channels"]]
@@ -260,6 +310,8 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids
             maps[direction] = rotation
             row[direction+"_to_power"] = _pairs(rotation.conj().T@factor)
             row[direction+"_rotation"] = _pairs(rotation)
+        if seed:
+            continue
         if stopped:
             row.update(status="tracking_mismatch",S=None)
         else:
