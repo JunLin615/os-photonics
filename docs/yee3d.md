@@ -1263,3 +1263,89 @@ may amplify relative errors. All arrays must fit memory.
 依原脉冲起点恢复相位。校验只防误改。重建传播核和辐射求积，无需重解材料。
 仅原基列有残差，强相消时需另核。tests/stack_bank.py 用一格时延电流重解核对双窗、
 吸热和辐射。工作流另以同相模板投影正交相位激励。
+
+### Passive support, substrate and matched leads / 有损夹层、基底与匹配引线
+
+Use the optional support="passive" in yee_stack.prepare, solve or freeze.
+Default monotone requests retain the restrictions above. Run the
+following synthetic example after installation with NumPy.
+
+~~~python
+from os_photonics import yee_stack, yee_layers
+case = yee_stack.example()
+case.update(support="passive", nodes=48,
+            layers=[dict(epsilon_r=[3,.3],cells=3),dict(epsilon_r=[1.8,.2],cells=2),
+                    dict(epsilon_r=2)])
+case.pop("windows")
+bank = yee_stack.freeze(**case)
+summary, read = yee_stack.reweight(bank=bank, mixtures={"a":{"x":[1,0],"y":[0,1]}})
+print(summary["energy"]["a"])
+win = read(index=14, first=[0,0], shape=[3,3])["a"]
+print(win["receiver"])
+print(yee_layers.response(t=.61, rho=[.21,.7], layers=case["layers"]))
+print(yee_layers.poles(t=.61, layers=[dict(epsilon_r=4,cells=8),dict(epsilon_r=1.5)]))
+~~~
+
+At each frequency use scalar isotropic real permittivities or [real,
+imaginary] with real part ≥ 1, imaginary part ≥ 0, t√|ε| < 1.9. The
+last medium must be transparent (a real number). Internal order can
+vary freely. Receiver index may also lie from substrate_index through
+substrate_index + 23, with substrate_index = interface + sum(cells).
+Sources and tensor voxels stay on the vacuum side. A transmitted TM
+field keeps the local tangential amplitude and its normal component is
+scaled by p_vacuum/p_substrate. Reference retains the entire support.
+Read substrate_minus_outward_window_J_Hz as a signed difference including
+interpolation and finite area errors. It may be negative.
+
+yee_layers.response evaluates tangential reflection and transmission at
+the front and back interface nodes for TE and TM, in that order. Avoid
+critical circles and poles. For each rho, normalize layer flux drops
+and substrate flux by the absolute incident admittance times squared
+incident tangential E. For evanescent input these are coupling factors,
+not fractions of incident power. Each face uses Re[(F+B)* Y (F−B)]
+with * denoting complex conjugation. The integral for dissipative layers
+extends over the entire transverse Brillouin zone, switching from polar
+lattice momentum to Cartesian phase beyond ρ=1.92. layer_heat_J_Hz
+assumes complete local thermalization, integrated over infinite lateral
+extent. Substrate cone and supercritical terms count only propagating
+power entering the final medium.
+
+For transparent guiding layers use up to 512 finite cells. yee_layers.poles
+counts bound modes by inertia and bisects in ρ² above the substrate light
+line. TE uses nodal E with averaged permittivity, TM uses interval H with
+inverse nodal permittivity on the differences. Eliminate decaying exterior
+tails at both ends. A normalized eigenvector v of the reduced matrix A at
+a simple zero gives the boundary inverse residue |v₀|²/(vᵀA′v). Convert
+to tangential reflection in h = √(ρ²−t²), including the TM sign and
+half-cell reference shift. Integrating π times the absolute residue
+against the azimuthal source spectrum gives modal_J_Hz, summed once in
+guided_J_Hz. This lateral power is separate from both hemispheres and heat.
+Near cutoff or unresolved degeneracy the root solver may raise ArithmeticError.
+Absorbing layers have no real bound terms. Very narrow lossy peaks can be
+missed even on refinement. Inspect balance_J_Hz, repeat angular sampling
+and test the grid independently. For the example above with x alone and
+layers replaced by [dict(epsilon_r=[4,1e-5],cells=8),dict(epsilon_r=1.5)],
+the relative balance remains about 0.0038 at 32, 48 and 64 nodes. Treat
+the heat there as unresolved (#1990).
+
+To attach independent matched modes give the window named ports and
+segments, for example {"p":{"length_nm":100,"beta_nm_inv":[0.0157,0.00693]}}
+for a single port p. yee_stack.leads also accepts an existing window,
+pitch_nm, ports, segments and direction (+1 substrate, −1 vacuum).
+Require outward signed flux and an orthonormal flux Gram matrix after
+normalizing each mode. Nonorthogonality above rtol returns unresolved.
+Propagate projected amplitudes in √(J/Hz) by exp(iβL) from the window.
+Keep the residual window flux, projection difference, delivered power
+and attenuation separate. This is a prescribed receiving model with
+no return wave or junction solve. Never add lead attenuation to global
+source work. Test independently that your window represents an outgoing
+modal basis.
+
+默认仍要求透明单调介质。开启 passive 后允许任意次序的无源介电夹层，末介质
+为实数透明半空间。首个基底格起可读 24 格，正向为 +z，参考仍含分层。
+逐层热按两侧净通量差并假设全部转热，覆盖横向无限域。透明导波层用实极点
+留数独立计算横向功率，最多 512 格。有损层没有实导模项，弱损耗窄峰可能漏积，
+上例弱损耗替换后的热量仍未决。基底窗差包括离散误差，不可作吸热解释。
+外接引线用指定正交出射模和复传播常数，输出相位、衰减和末端功率，无反射回扰。
+tests/yee_layers.py 独立组装节点方程、计算逐格耗散、核对留数、真空退化和匹配
+引线。均为合成或数值对照，原 550/600 nm 与 PML 差异仍在。
