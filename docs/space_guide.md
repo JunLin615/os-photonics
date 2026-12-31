@@ -994,3 +994,84 @@ sums synthetic pulse paths and checks a two-mode matrix polynomial.
 读出范数和、再除以一减回送范数和，给出 omitted_gain_bound。
 乘输入模向量范数的时间上界即为省略回次的输出振幅上界。空值表示
 未决，另查 single_pass 光路截断与离散误差。
+
+#### Dynamic optical return / 动态光路回送
+
+Use a **one-pass** space_comb.bench, including the multi-depth bench
+above. Keep the first n routing rows for feedback and the last m for
+readout. The thermal junction replaces the fixed reinjection rule.
+See tests/space_dynamic.py for a synthetic native sag example with OS
+Optics b13db29eb43cc641a0f6746c14c2733fd69b2b44. A standalone JSON case runs with
+
+```sh
+python -BI -m os_photonics.space_dynamic --example | python -BI -m os_photonics.space_dynamic
+```
+
+Call space_dynamic.solve(**space_dynamic.example()) or supply these inputs.
+
+* bench sets carrier wavelengths in nm, mode order, reference planes
+  and polarization bases. Use complex [real, imaginary] pairs in the
+  same carrier convention exp(−iωt). Each frame gives end_s and source,
+  one n-vector in √W per carrier, constant from the previous endpoint
+  (initially zero seconds) inclusive. All optical prehistory is dark.
+* temperature_K is an increasing grid of at least two nodes. couplers
+  contains one table per carrier with a passive 2n × 2n complex matrix
+  per node. It maps [external source, arriving feedback] to [new launch,
+  unused output]. Interpolate complex entries linearly, including loss
+  from chords between phase samples. Refine the temperature grid.
+* Supply temperature_K per frame, or a single thermal object with
+  initial_K, bath_K, capacity_J_K, conductance_W_K and heat_fraction.
+  The junction uses the temperature at frame start, including for
+  returns from earlier frames. Within a frame the temperature evolves
+  by the exact lumped heat equation for each constant-power interval.
+  Only heat_fraction of junction loss heats this node. Refine frame
+  duration for the sampled optical update. A required temperature
+  outside the grid gives uncovered_temperature.
+* Optional filters lists one causal FIR per carrier before propagation.
+  Use a list of n × n matrix terms with nonnegative delay_s, or null
+  for identity. At envelope detuning Ω the transfer is the sum of
+  matrix times exp(iΩ delay_s). Include carrier phase in matrix.
+  This supports calibrated dispersion over the caller's band. It
+  does not infer broadband material response from a central index.
+* windows uses the same gates and analyzers as space_comb.gates.
+  The event queue evaluates every delayed launch change before the
+  final endpoint, with no fixed return count. Equal floating times
+  combine. A delay too small to advance the clock gives unresolved_clock.
+  max_products counts FIR × bench products and delayed matrix-vector
+  products across all carriers. unresolved_budget returns through_s
+  and the completed prefix without gates. Setup alone may exceed the cap.
+
+For each combined tap A allocate a fraction of launch power proportional
+to its spectral norm to an ideal delay (uniform for all-zero matrices).
+The sum of norms must be at most one within numerical tolerance, making
+the delayed combiner contractive by Cauchy-Schwarz. budget splits source_J
+into read_J, dump_J, junction_loss_J, bench_gap_J (allocated arrivals
+minus coherent bench output) and in_flight_J (allocated launch minus
+arrivals). This accounting realization is nonunique. Neither gap nor
+in-flight energy measures material absorption. residual_J retains signed
+roundoff. Thermal and energy sums treat different carriers incoherently.
+Only gates include coherent beats. Check physical branch coverage in
+the input bench separately. The geometry, group delays and FIR remain
+fixed, with no moving boundaries or spatial heat diffusion in the junction.
+
+用单程 space_comb.bench 的前 n 行回送、后 m 行读出。各帧从前一
+end_s（初始零秒）起左闭右开，帧前无光。source 按载频给 n 个复振幅
+[实, 虚]，单位 √W，沿用原模基、参考面与 exp(−iωt)。每个载频在
+temperature_K 各节点提供无源 2n × 2n 复矩阵 couplers，依次将外源
+与到达反馈映为新发射与闲置输出。逐项线性插值可能产生额外损耗。
+逐帧指定温度，或给单热节点初温、浴温、热容、热导与损耗转热比例。
+帧初更新耦合器，帧内逐恒功率段解析演化温度。跨帧旧光按到达帧回送。
+另核温度网格与步长，越界保留 uncovered_temperature。
+
+filters 每载频给发射后、传播前的因果有限冲激响应，空值为单位阵。
+包络偏频 Ω 下逐项累加 n × n 复矩阵乘 exp(iΩ delay_s)，矩阵含载波
+相位。须另核适用带宽。几何和原生路径延迟固定，未自动推断宽带材料
+或空间热扩散。事件队列追至末帧，浮点时刻相等才合并。max_products
+含编译与逐延迟矩阵乘积。预算不足或时钟分辨率不足分别保留
+unresolved_budget、unresolved_clock 和已算前缀，无整门结论。
+
+合成延迟项按谱范数占比分配功率，全零时均分。范数和在数值容差内
+不超过一才能给无源保证。源能量分为读出、闲置输出、结点损耗、延迟
+到达分配量与相干输出之差、尚在途分配量。后两项依赖分配模型，不能
+当成吸收。保留有符号余差。热与能量账按异频非相干，只有 windows
+门计拍频。未追迹的物理路径仍须另查。
