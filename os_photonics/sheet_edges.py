@@ -68,7 +68,7 @@ def _environment(np,media,positions,k0,rho,tm):
 
 
 def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights,
-             directions,limit,apertures,iteration,cells,blocks,depth,panels,usage,cap,beams):
+             directions,limit,apertures,iteration,cells,blocks,depth,panels,usage,cap,beams,splits):
     drive = np.zeros(len(layer),complex)
     for wave in waves:
         side = 0 if wave["side"]=="front" else -1
@@ -92,10 +92,18 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     if panels>1:
         cuts = cuts[:-1]+np.linspace(cuts[-2],cuts[-1],panels+1)[1:].tolist()
     exterior = max(media[0].real,media[-1].real)
+    if splits is not None:
+        if (not depth or not isinstance(splits,list) or not all(map(_number,splits))
+                or splits!=sorted(set(splits)) or any(not exterior<v<media.real.max() for v in splits)):
+            raise ValueError("use ordered guided splits between exterior and peak indices with contour_depth")
+        cuts = sorted(set(cuts)|set(splits))
+    bounds = [exterior,*(splits or []),cuts[-1]]
     def samples(near):
+        from bisect import bisect_right
         for lo,hi in zip(cuts,cuts[1:]):
             if lo>=exterior and not near:
                 break
+            band = bisect_right(bounds,lo)-1
             for t,w in zip(roots,weights):
                 if cap is not None and usage["angular_samples"]+len(directions)>cap:
                     raise _Exhausted
@@ -107,9 +115,9 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
                 shadow = depth and lo>=exterior
                 if shadow:
                     # Outgoing poles lie above the integration path for exp(-iwt).
-                    # Use one smooth contour over the entire evanescent interval.
-                    span = cuts[-1]-exterior
-                    v = (rho-exterior)/span
+                    # Return to the real axis between requested guided bands.
+                    span = bounds[band+1]-bounds[band]
+                    v = (rho-bounds[band])/span
                     rho -= 4j*depth*v*(1-v)
                     jac *= 1-4j*depth*(1-2*v)/span
                 measure = w*jac*pi/4*np.sin(2*angle)*rho*(k0/(2*pi))**2*2*pi/len(directions)
@@ -117,7 +125,7 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
                 test = basis(directions*(rho.conjugate()/media[0])) if shadow else f
                 for tm,d in ((True,directions),(False,directions[:,::-1]*[-1,1])):
                     response,adm,q = _environment(np,media,positions,k0,rho,tm)
-                    yield rho,measure,f*d[:,axis],response,adm,test*d[:,axis] if shadow else None,d,q
+                    yield rho,measure,f*d[:,axis],response,adm,test*d[:,axis] if shadow else None,d,q,band,tm
 
     m = len(positions)
     def background(rho,d,q,response,adm):
@@ -134,13 +142,13 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
         return incoming,(2*incoming*adm[[0,-1]])@response[:,[0,-1]].T
 
     if beams:
-        for rho,w,f,response,adm,_,d,q in samples(False):
+        for rho,w,f,response,adm,_,d,q,_,_ in samples(False):
             _,bare = background(rho,d,q,response,adm)
             drive += w*np.sum(f.conj()*bare[:,layer],axis=0)
 
     rows = [np.flatnonzero(layer==i) for i in range(len(positions))]
     if iteration is None:
-        for rho,w,f,response,_,test,_,_ in samples(True):
+        for rho,w,f,response,_,test,_,_,_,_ in samples(True):
             for i,ids in enumerate(rows):
                 operator[ids] += ((f if test is None else test)[:,ids].conj().T@f)*(w*response[i,layer])
         current = np.linalg.solve(operator,drive)
@@ -155,7 +163,7 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
             out = np.zeros_like(drive)
             for (_,_,_,ids,_),block in zip(cells,blocks):
                 out[ids] += block@vector[ids]
-            for _,w,f,response,_,test,_,_ in samples(True):
+            for _,w,f,response,_,test,_,_,_,_ in samples(True):
                 sources = np.stack([f[:,ids]@vector[ids] for ids in rows],axis=1)
                 field = sources@response[:len(rows)].T
                 for i,ids in enumerate(rows):
@@ -177,6 +185,8 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     m = len(rows)
     gap_loss = np.zeros(m-1)
     guided = 0.
+    if splits is not None:
+        channels = np.zeros((len(bounds)-1,2,len(directions)))
     incident = 0.
     # Accumulate bare, interference and total independently.
     gaps = np.zeros((3,m-1))
@@ -187,11 +197,14 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
         right = (2*h[:,m:2*m-1]-h[:,1:m])*adm[1:-1]
         return np.sum((e[:,:m-1].conj()*left-e[:,1:m].conj()*right).real,axis=0)
 
-    for rho,w,f,response,adm,test,d,q in samples(lossy or depth):
+    for rho,w,f,response,adm,test,d,q,band,tm in samples(lossy or depth):
         sources = np.stack([f[:,ids]@current[ids] for ids in rows],axis=1)
         if test is not None:
             projected = np.stack([test[:,ids]@current[ids] for ids in rows],axis=1)
-            guided += float(.5e-18*(w*np.vdot(projected,sources@response[:m].T)).real)
+            excited = sources@response[:m].T
+            guided += float(.5e-18*(w*np.vdot(projected,excited)).real)
+            if splits is not None:
+                channels[band,int(tm)] += .5e-18*(w*np.sum(projected.conj()*excited,axis=1)).real
             continue
         scattered = -sources@response.T
         scale = .5e-18*w
@@ -225,6 +238,12 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
             diagnostics[name] = dict(gap_loss_W=gaps[j].tolist(),
                 outgoing_W={k:float(v[j]) for k,v in outputs.items()},
                 collected_W={k:float(v[j]) for k,v in pupils.items()})
+    if splits is not None:
+        diagnostics["guided_channels"] = [
+            dict(interval=[float(lo),float(hi)],polarization=pol,power_W=float(values.sum()),
+                 azimuth_W=values.tolist())
+            for (lo,hi),pair in zip(zip(bounds,bounds[1:]),channels)
+            for pol,values in zip(("TE","TM"),pair)]
     if depth:
         diagnostics.update(guided_W=guided,contour_depth=depth)
     if lossy:
@@ -238,7 +257,7 @@ class _Exhausted(Exception):
 
 def solve(*,frame,wavelength_nm,n,sheets,waves=None,beams=None,radial_nodes,azimuth_nodes,evanescent_limit,
           max_unknowns=None,media_n=None,collection_na=None,iteration=None, gap_k=None, contour_depth=None,
-          tail_panels=1,max_angular_samples=None):
+          tail_panels=1,max_angular_samples=None,guided_splits=None):
     """Compute edge currents, radiation into each half space and registered heat."""
     try:
         import numpy as np
@@ -282,7 +301,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves=None,beams=None,radial_nodes,azim
                     max_angular_samples=max_angular_samples,**usage)
     if max_angular_samples is not None and (tail_panels+2)*radial_nodes*azimuth_nodes>max_angular_samples:
         return exhausted()
-    layered = bool(beams) or tail_panels>1 or contour_depth is not None or gap_k is not None or iteration is not None or media_n is not None or collection_na is not None
+    layered = guided_splits is not None or bool(beams) or tail_panels>1 or contour_depth is not None or gap_k is not None or iteration is not None or media_n is not None or collection_na is not None
     media = np.asarray([n]*(len(sheets)+1) if media_n is None else media_n)
     if (len(media)!=len(sheets)+1 or not all(_number(v) and v>0 for v in
             ([n] if media_n is None else media_n)) or media[0]!=n
@@ -335,7 +354,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves=None,beams=None,radial_nodes,azim
             answer = _layered(
                 np,media,positions,k/n,layer,axis,basis,waves or [],operator,roots,weights,
                 directions,evanescent_limit,pupils,iteration,cells,blocks,contour_depth,
-                tail_panels,usage,max_angular_samples,beams)
+                tail_panels,usage,max_angular_samples,beams,guided_splits)
         except _Exhausted:
             return exhausted()
         if isinstance(answer,dict):
@@ -455,6 +474,9 @@ def refine(*,request,factor,quadrature,tolerance_W):
                         change = (sum(abs(v-prior[k]) for k,v in values.items()) if isinstance(values,dict)
                                   else sum(abs(v-u) for v,u in zip(values,prior)))
                         changes[name][kind+"_"+key] = change
+            if "guided_channels" in result:
+                changes[name]["guided_l1_W"] = sum(abs(a["power_W"]-b["power_W"])
+                    for a,b in zip(result["guided_channels"],previous["guided_channels"]))
             if "guided_W" in result:
                 changes[name]["guided_W"] = result["guided_W"]-previous["guided_W"]
             if "gap_scattered_loss_W" in result:
