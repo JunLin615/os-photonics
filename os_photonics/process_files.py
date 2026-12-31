@@ -96,13 +96,17 @@ def write(destination, studies, *, source, previous=None, max_bytes=None, projec
     return archive.write(destination,rows,source=source,project=project,prepare_request=prepare)
 
 
-def receiver(filename, name, system):
+def receiver(filename, name, system, *, conditioning=None):
     """Export one standalone table and its specified illumination without rerunning the study."""
     saved = archive.read(filename,name)
     if saved["input"].get("utility")!="process_lots":
         raise ValueError("expected a process_lots record")
     jobs = saved["input"]["arguments"].get("systems") or []
-    for job,report in zip(jobs,saved["result"].get("systems",[])):
+    result = saved["result"]
+    if conditioning is not None:
+        from .process_lots import posterior
+        result = posterior(result,stage=conditioning)
+    for job,report in zip(jobs,result.get("systems",[])):
         if job["id"]==report["id"]==system and "table" in report:
             return dict(table=report["table"],rows=report.get("expanded_rows",job["rows"]))
     raise ValueError("no exported table for that system")
@@ -128,12 +132,13 @@ if __name__=="__main__":
     export.add_argument("filename")
     export.add_argument("name")
     export.add_argument("system")
+    export.add_argument("--conditioning",choices=("joint","before_followup"))
     args = parser.parse_args()
     try:
         if args.command=="estimate":
             print(json.dumps(estimate(args.descriptor,name=args.name,previous=args.previous,max_bytes=args.max_bytes)))
         elif args.command=="receiver":
-            print(json.dumps(receiver(args.filename,args.name,args.system),allow_nan=False))
+            print(json.dumps(receiver(args.filename,args.name,args.system,conditioning=args.conditioning),allow_nan=False))
         else:
             manifest = write(args.destination,args.study,source=args.source,
                              previous=args.previous,max_bytes=args.max_bytes,

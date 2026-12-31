@@ -662,7 +662,8 @@ def _score(table, rows, grades, process=None):
             grades.append("pass" if inside else "unresolved" if possible else "fail")
     decision = grades[0] if data["confirmed"] and grades and len(set(grades))==1 else "unresolved"
     return dict(id=data["id"],channels=channels,decision=decision,transfer=data["transfer"],
-                acceptance=decision if data["transfer"]=="feasible" else "unresolved")
+                acceptance=decision if data["transfer"]=="feasible" else "unresolved",
+                **({"conditioning":data["conditioning"]} if "conditioning" in data else {}))
 
 
 
@@ -733,7 +734,8 @@ def plan(*, table, rows, options):
             narrowed.append(dict(m,ranges=ranges))
         subset = dict(data,models=narrowed)
         prediction = read(table=dict(data=subset,sha256=_digest(subset)),rows=rows)
-    return dict(baseline=baseline,counts=counts,blind_pass=best,lowest_unresolved=uncertain,
+    label = "conditioned_pass" if "conditioning" in data else "blind_pass"
+    return dict(baseline=baseline,counts=counts,**{label:best},lowest_unresolved=uncertain,
                 prediction=prediction,
                 accepted=best if data["transfer"]=="feasible" else None)
 
@@ -785,7 +787,8 @@ def replay(*, bundle, rows, calibration_budget=False):
     scope = "continuous" if enclosed else "points" if exact else "centers"
     return dict(id=base["id"],scope=scope,cells=entries,
                 transfer=base["transfer"],decision=decision,
-                acceptance=decision if base["transfer"]=="feasible" else "unresolved")
+                acceptance=decision if base["transfer"]=="feasible" else "unresolved",
+                **({"conditioning":base["conditioning"]} if "conditioning" in base else {}))
 
 
 if __name__=="__main__":

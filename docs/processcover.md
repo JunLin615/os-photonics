@@ -1314,3 +1314,39 @@ estimate 在无 Node 时也可预估。逐行按最大盒数（默认 1023）×�
 合成联合谱角例含 73,656 批次和 24,552 整机单位，合计 98,208，整批预算
 196,415 只够一份。该量不含校准优化、内存、耗时与档案大小。max_bytes
 另限本次新输入，预估不替代数据校验及内核单例上限。
+
+### Conditioned system predictions / 联合证据后的整机预测
+
+```python
+from os_photonics import process_lots
+blind = process_lots.solve(**completed_raw_study)
+updated = process_lots.posterior(blind)
+print(blind["acceptance"], updated["conditioning"], updated["acceptance"])
+```
+
+For a completed raw study, retain every material and scan pair with a
+feasible or possible joint explanation. Drop a material only if all its
+scans are excluded. Recombine fresh design power ranges and exported
+table rows over those materials, keeping every new process box. Only
+confirmed feasibility enables a decision. This consumes the holdout.
+Independent validation of the updated model needs new data. Evidence
+constrains the material and instrument hypotheses. The system's own
+illumination is still specified separately.
+
+Use `stage="before_followup"` to inspect the intermediate result when
+calibration_ranges was enabled with followup. Supply `conditioning="joint"`
+or `"before_followup"` to process_film.bind or process_files.receiver,
+or use
+`python -BI -m os_photonics.process_files receiver held.zip one fresh --conditioning joint`.
+The standalone reader reports conditioning including acquisition hashes
+and material-specific scan choices. A layer control plan reports
+conditioned_pass for these tables. Default exports keep the blind models.
+
+在完整原始研究结果上调用 posterior，保留各材料下联合可行及未决的线型。
+若某材料全部线型均排除才剔除该材料。整机重新合并功率范围并筛选表格，
+保留新工艺的全部盒和独立照明。无已证可行解则不下结论。该预测已使用留出，
+再次独立验证需要新数据。开启 calibration_ranges 且有补采时可查
+before_followup 中间结果。双侧膜系绑定和离线导表显式选 conditioning，
+默认仍用原盲算。读表标明阶段、采集摘要、材料与线型。合成
+`tests/process_posterior.py` 保留原盲算两种材料与未决判定，联合证据只余
+n=2，1 mW 入射透射 640 µW，独立读表与单盒绑定均通过。补测矛盾则无预测。

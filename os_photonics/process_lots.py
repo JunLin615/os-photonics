@@ -315,6 +315,70 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     return result
 
 
+def posterior(result, *, stage="joint"):
+    """Condition fresh systems on a completed raw study, preserving the blind result."""
+    from .process_table import _digest
+    if ("raw_csv" not in result or result["status"]=="awaiting_holdout"
+            or stage not in ("before_followup","joint")):
+        raise ValueError("choose joint or before_followup on a completed raw study")
+    key = "shared_"+stage
+    retained = {}
+    for model in result["models"]:
+        if model["status"]=="excluded":
+            continue
+        cases = model.get("profiles",{None:model})
+        eligible = {}
+        for name,case in cases.items():
+            if case["status"]=="excluded":
+                continue
+            if case.get(key) is None:
+                raise ValueError("before_followup requires calibration_ranges and followup readings")
+            status = case[key]["status"]
+            if status!="excluded":
+                eligible[name] = status
+        if eligible:
+            entry = dict(status="feasible" if "feasible" in eligible.values() else "possible")
+            if "profiles" in model:
+                entry["profiles"] = eligible
+            retained[model["id"]] = entry
+    confirmed = any(m["status"]=="feasible" for m in retained.values())
+    status = ("feasible" if confirmed else "possible" if retained else
+              "excluded" if result["retained"] else "no_training_model")
+    info = dict(stage=stage,retained=retained)
+    if "protocol_sha256" in result:
+        info["protocol_sha256"] = result["protocol_sha256"]
+    for field in ("fit","holdout","followup","standards","certificates","profiles"):
+        if field=="followup" and stage=="before_followup":
+            continue
+        if field in result["raw_csv"]:
+            info[field+"_sha256"] = result["raw_csv"][field]["sha256"]
+    if "sha256" in result["raw_csv"]:
+        info["raw_sha256"] = result["raw_csv"]["sha256"]
+    if "profile_set" in result["raw_csv"]:
+        info["profile_set_sha256"] = {k:v["sha256"] for k,v in result["raw_csv"]["profile_set"].items()}
+    systems = []
+    for system in result.get("systems",[]):
+        reports = [m for m in system["models"] if m["model_id"] in retained]
+        decision = _decision([m["decision"] for m in reports]) if confirmed else "unresolved"
+        view = dict(system,models=reports,decision=decision,channels=[])
+        for i,channel in enumerate(system["channels"]):
+            spans = [m["ranges_W"][i] for m in reports]
+            band = [min(a for a,b in spans),max(b for a,b in spans)] if spans else None
+            view["channels"].append(dict(channel,predicted_W=band))
+        if "table" in system:
+            table = system["table"]
+            data = table["data"]
+            if table["sha256"]!=_digest(data):
+                raise ValueError("changed blind table")
+            data = dict(data,confirmed=confirmed,transfer=status,
+                        models=[m for m in data["models"] if m["id"] in retained],
+                        conditioning=info)
+            view["table"] = dict(data=data,sha256=_digest(data))
+        systems.append(view)
+    return dict(status=status,conditioning=info,systems=systems,
+                acceptance={s["id"]:s["decision"] for s in systems})
+
+
 def _predict(candidates,system,confirmed,transfer,job):
     """Independent fresh process boxes. Score all channels on each common box."""
     def power(x):
