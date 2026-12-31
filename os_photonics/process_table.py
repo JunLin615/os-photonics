@@ -440,7 +440,7 @@ def _paths(row,domain,ports,converters,partners,calibrations,transmission):
                modes[0][1] if len(modes)==1 else dict(modes=modes)),weight
 
 
-def _coherent(path,row,domain,ports,converters,partners,calibrations):
+def _coherent(path,row,domain,ports,converters,partners,calibrations,visits=None):
     """Compile one coherent path, retaining missing branches."""
     current = "limits_A" in row
     fields = {"power_W","steps"}
@@ -502,6 +502,10 @@ def _coherent(path,row,domain,ports,converters,partners,calibrations):
             if value is None:
                 route = None
             else:
+                if visits is not None:
+                    rear = (u,v) if j==0 else (0,0)
+                    visits.append((step["channel"],(wave,ray["angle_deg"]),
+                                   tuple(a for a,_ in matrix),rear,error))
                 nominal,radius = value
                 # Telescoping products of contractions bound the net field error.
                 error += radius
@@ -803,13 +807,17 @@ def _heat_weights(launch):
     mu = _scalar(launch.get("coherence",[1,0]))
     if abs(mu)>1 or "coherence" in launch and "counter_jones" not in launch:
         raise ValueError("use two inputs for coherence with modulus at most one")
+    return power,_probe_weights(front,rear,mu)
+
+
+def _probe_weights(front,rear,mu):
     weights = []
     for x,y in zip(front,rear):
         # Q(x,y) has cross term 2 Re(conj(x) mu y H12).
         z = x.conjugate()*mu*y
         shift = z.real+z.imag
         weights.extend((abs(x)**2-shift,abs(y)**2-shift,2*z.real,2*z.imag))
-    return power,weights
+    return weights
 
 
 def reheat(*,bundle,illuminations):
@@ -831,20 +839,78 @@ def reheat(*,bundle,illuminations):
             film = films.get(device,{})
             if i>=len(film.get("heat_basis",())):
                 raise ValueError("missing heat_basis for selected device or sample")
-            probes = film["heat_basis"][i]
-            count = len(film["stack"]["layers"])
-            totals = groups.setdefault(device,dict(layer_W=[0]*count,layer_ranges_W=[[0,0] for _ in range(count)]))
-            for j in range(count):
-                terms = [(w,b["center"][j],b["ranges"][j]) for w,b in zip(weights,probes)]
-                center = fsum(w*v for w,v,_ in terms)
-                lo = fsum(w*(a if w>=0 else b) for w,_,(a,b) in terms)
-                hi = fsum(w*(b if w>=0 else a) for w,_,(a,b) in terms)
-                totals["layer_W"][j] += power*max(0,min(1,center))
-                totals["layer_ranges_W"][j][0] += power*max(0,min(1,lo))
-                totals["layer_ranges_W"][j][1] += power*max(0,min(1,hi))
+            _add_load(groups,device,film,i,power,weights,0,1)
         cells.append(dict(model=cell["model"],index=cell["index"],loads=groups))
     base = data["base"]
     return dict(id=base["id"],transfer=base["transfer"],kind="simulated",cells=cells,
+                **({"conditioning":base["conditioning"]} if "conditioning" in base else {}))
+
+
+def _add_load(groups,device,film,i,power,weights,error,incident):
+    probes = film["heat_basis"][i]
+    count = len(film["stack"]["layers"])
+    totals = groups.setdefault(device,dict(layer_W=[0]*count,layer_ranges_W=[[0,0] for _ in range(count)]))
+    for j in range(count):
+        terms = [(w,b["center"][j],b["ranges"][j]) for w,b in zip(weights,probes)]
+        center = fsum(w*v for w,v,_ in terms)
+        lo = fsum(w*(a if w>=0 else b) for w,_,(a,b) in terms)
+        hi = fsum(w*(b if w>=0 else a) for w,_,(a,b) in terms)
+        # For each physical realization the layer dissipation amplitude
+        # is a contraction. Upstream field variation adds at most error.
+        if error and any(probe["ranges"][j][1] for probe in probes):
+            lo = max(0,sqrt(max(0,lo))-error)**2
+            hi = (sqrt(max(0,hi))+error)**2
+        totals["layer_W"][j] += power*max(0,min(1,center))
+        totals["layer_ranges_W"][j][0] += power*max(0,min(1,lo))
+        totals["layer_ranges_W"][j][1] += power*max(0,min(incident,hi))
+
+
+def _trace_cell(cell,paths):
+    channels,errors,lookup = [],{},{}
+    for film in cell["films"]:
+        for j,c in enumerate(film["converters"]):
+            channels.append(c)
+            errors[c["id"]] = [e[j] for e in film["process_radii"]]
+            for i,sample in enumerate(c["samples"]):
+                key = sample["wavelength_nm"],sample["angle_deg"]
+                lookup[c["id"],key] = film,c,i
+    optical = _converters(dict(domain=[],converters=channels),errors)
+    groups,outputs = {},[]
+    for path in paths:
+        if "jones" not in path:
+            raise ValueError("give Jones paths with exact wavelengths and angles")
+        center,lo,hi = 0,0,0
+        for probability,mode in _modes(path):
+            visits = []
+            route,watts = _coherent(mode,{},{},{},*optical[:3],visits=visits)
+            if route is None:
+                raise ValueError("missing sampled ray in heating path")
+            power = watts*probability
+            for name,key,x,y,error in visits:
+                film,c,i = lookup[name,key]
+                if "heat_basis" not in film:
+                    raise ValueError("enable heat_basis for each visited device")
+                if c["side"]=="rear":
+                    x,y = y,x
+                incident = min(1,(sqrt(fsum(abs(z)**2 for z in x+y))+error)**2)
+                _add_load(groups,c["device"],film,i,power,_probe_weights(x,y,1),error,incident)
+            matrix,_,_ = route[0]
+            center += power*fsum(abs(a)**2 for a,_ in matrix)
+            a,b = _bounds(route,[])
+            lo += power*a
+            hi += power*b
+        outputs.append(dict(power_W=center,range_W=[lo,hi]))
+    return dict(model=cell["model"],index=cell["index"],loads=groups,outputs=outputs)
+
+
+def trace(*,bundle,paths):
+    """Follow one selected output per visit, adding absorbed power at every film."""
+    data = bundle["data"]
+    if data["format"]!="process-films-2" or bundle["sha256"]!=_digest(data) or not paths:
+        raise ValueError("give intact continuous bundle and Jones paths")
+    base = data["base"]
+    return dict(id=base["id"],transfer=base["transfer"],kind="simulated",
+                cells=[_trace_cell(cell,paths) for cell in data["cells"]],
                 **({"conditioning":base["conditioning"]} if "conditioning" in base else {}))
 
 
@@ -852,5 +918,5 @@ if __name__=="__main__":
     request = json.load(sys.stdin)
     run = attach if "converters" in request or "observations" in request else plan if "options" in request else read
     if "bundle" in request:
-        run = reheat if "illuminations" in request else replay
+        run = trace if "paths" in request else reheat if "illuminations" in request else replay
     json.dump(run(**request),sys.stdout,allow_nan=False)
