@@ -552,14 +552,14 @@ with a common −3 dB corner and optional initial currents (default zero).
 Analytic propagation starts at t=0 and continues across closed shutters.
 Each gate adds end_IQ_A and integrated_IQ_C, the latter divided by gate
 duration gives mean currents. Optical energies are unchanged. No
-saturation, mismatch or shot noise is modeled.
+saturation or shot noise is modeled.
 
 在 readout 加入上述 electronics，可输入两种本振相位对应的初始电流，
 默认均为零。双端响应度相同，差分电流经过一阶低通，带宽为 −3 dB 频率。
 电子状态从零时刻连续演进，任意重叠或乱序门控只读取末端电流和积分电荷。
 tests/focus_bandwidth.py 用独立双端光功率和 SciPy 分段积分对照。合成
 85 MHz 带宽、250 MHz 拍频，关光后 2 ns 仍有 −47.09、−24.52 µA。
-未计饱和、失配或散粒噪声，无实测标定。
+未计饱和或散粒噪声，无实测标定。
 
 ### Three-dimensional support / 三维有限支撑
 
@@ -609,3 +609,19 @@ The factor two also applies at zero frequency.
 差频与电路暂态。即使参考频率为零也保留因子二。上述独立光学正交
 通道不参与解调。tests/focus_bandwidth.py 的合成 250 MHz 参考相位
 0.21 rad，6–8 ns 暗门得到 13.037、110.216 µA，逐门与微分方程积分对照。
+
+### Common-mode leakage / 共模泄漏
+
+Within electronics, responsivity_A_W may also be a pair [plus,minus].
+The input to the common pole becomes R₊P₊ − R₋P₋ + dark_difference_A
+for either phase. The optional signed offset defaults to zero. Include
+these parameters' provenance in the readout source. The model assumes
+constant gains and offset, equal arm bandwidth and a balanced splitter.
+A dark signal gate can still contain local oscillator leakage and
+filter memory, including their contribution to demodulated_XY_A.
+
+双端响应度可分别输入，按正端、负端排列，另可输入正端减负端的恒定
+暗电流差。光学能量不变。双臂带宽相同，理想等分光。合成测试
+tests/focus_imbalance.py 取 0.86、0.63 A/W，100 µW 本振及 −1 µA
+暗差，信号关断 3 µs 后实电流约 10.5001 µA。逐端计算功率后独立积分
+核对电流、门电荷和解调量，无实测标定。

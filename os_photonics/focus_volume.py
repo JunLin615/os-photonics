@@ -321,28 +321,31 @@ def detect(result,*,source,line,receiver,local_sqrt_W,detuning_Hz,gates_s,electr
 
 
 def _filter(pieces,gates,local,detuning_Hz,*,bandwidth_Hz,responsivity_A_W,
-            initial_IQ_A=(0.,0.),mixer=None):
+            initial_IQ_A=(0.,0.),mixer=None,dark_difference_A=0.):
     """Common single-pole response of two alternative balanced photocurrents."""
     from cmath import exp
     from math import expm1, pi, sin, fsum
-    if (not 0<bandwidth_Hz<float("inf") or not 0<responsivity_A_W<float("inf")
+    pair = (responsivity_A_W if isinstance(responsivity_A_W,(list,tuple))
+            else (responsivity_A_W,responsivity_A_W))
+    if (not 0<bandwidth_Hz<float("inf") or not isfinite(dark_difference_A)
+            or len(pair)!=2 or not all(0<r<float("inf") for r in pair)
             or len(initial_IQ_A)!=2 or not all(map(isfinite,initial_IQ_A))):
         raise ValueError("require positive bandwidth and responsivity and finite I/Q state")
     rate = 2*pi*bandwidth_Hz
     freq = -2j*pi*detuning_Hz
     transfer = rate/(rate+freq)
 
-    def advance(state,drive,dt):
+    def advance(state,drive,dc,dt):
         # Particular solution plus homogeneous transient, with the drive at local t=0.
         x = rate*dt
         z = freq*dt
         decay_delta = expm1(-x)
         carrier_delta = complex(-2*sin(z.imag/2)**2,sin(z.imag))
         forced = drive*transfer
-        new = state*exp(-x)+forced*(carrier_delta-decay_delta)
+        new = state*exp(-x)-dc*decay_delta+forced*(carrier_delta-decay_delta)
         mean = -decay_delta/x if x else 1.
         carrier_mean = carrier_delta/z if z else 1.
-        charge = dt*(state*mean+forced*(carrier_mean-mean))
+        charge = dt*(state*mean+dc*(1-mean)+forced*(carrier_mean-mean))
         return new,charge
 
     if mixer is not None:
@@ -357,33 +360,37 @@ def _filter(pieces,gates,local,detuning_Hz,*,bandwidth_Hz,responsivity_A_W,
         # (exp(z)-1)/z with stable zero-frequency and short-gate limits.
         return (expm1(z.real)+exp(z.real)*complex(-2*sin(z.imag/2)**2,sin(z.imag)))/z
 
-    def mix(state,drive,start,dt):
+    def mix(state,drive,dc,start,dt):
         # Multiply twice the real filtered current by the complex RF reference.
         tone = drive*transfer
-        transient = 2*(state-tone).real
+        transient = 2*(state-tone-dc).real
         return dt*exp(reference*start+phase)*(
-            transient*mean_exp((reference-rate)*dt)
+            2*dc.real*mean_exp(reference*dt)
+            +transient*mean_exp((reference-rate)*dt)
             +tone*mean_exp((reference+freq)*dt)
             +tone.conjugate()*mean_exp((reference-freq)*dt))
 
     states = []
     current = complex(*initial_IQ_A)
     for left,right,signal in pieces:
-        drive = 2*responsivity_A_W*signal.conjugate()*local*exp(freq*left)
-        states.append((left,right,current,drive))
-        current,_ = advance(current,drive,right-left)
+        # Both alternative optical phases have equal common-mode power.
+        common = (abs(signal)**2+abs(local)**2)/2
+        dc = ((pair[0]-pair[1])*common+dark_difference_A)*(1+1j)
+        drive = sum(pair)*signal.conjugate()*local*exp(freq*left)
+        states.append((left,right,current,drive,dc))
+        current,_ = advance(current,drive,dc,right-left)
     for gate in gates:
         charges,mixed = [],[]
-        for left,right,current,drive in states:
+        for left,right,current,drive,dc in states:
             a,b = max(gate["start_s"],left),min(gate["end_s"],right)
             if a>=b:
                 continue
-            at,_ = advance(current,drive,a-left)
+            at,_ = advance(current,drive,dc,a-left)
             local_drive = drive*exp(freq*(a-left))
-            last,q = advance(at,local_drive,b-a)
+            last,q = advance(at,local_drive,dc,b-a)
             charges.append(q)
             if mixer is not None:
-                mixed.append(mix(at,local_drive,a,b-a))
+                mixed.append(mix(at,local_drive,dc,a,b-a))
         if mixer is not None:
             width = gate["end_s"]-gate["start_s"]
             gate["demodulated_XY_A"] = [fsum(q.real for q in mixed)/width,
