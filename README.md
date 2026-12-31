@@ -48,6 +48,10 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can I read local fields without the solver? / 四面体按频、按块及坐标独立读场 | [tetra_store and tetra_reader](docs/tetra_store.md) | tests/tetra_store.py |
+| What radiates from a magnetic inclusion? / 张量电磁与外表投影 | [tetra_wave.prepare and tetra_radiation.solve](docs/tetra_radiation.md) | tests/tetra_radiation.py |
+| Where does a loaded terminal dissipate power? / 反射端口、载流子与热网 | [workflow.example tetra_network](docs/tetra_network.md) | tests/tetra_network.py |
+| How do different end meshes couple? / 异格截面与异频曝光 | [workflow.example tetra_guide](docs/tetra_guide.md) | tests/tetra_guide.py |
 | Can imported tetrahedra share optical fields, distributed ports and heat? / 贴体多材料光热与端口 | [tetra](docs/tetra_device.md) | tests/tetra_device.py, NumPy + SciPy |
 | Can two spectrometers share a wafer campaign? / 多仪器时谱标定与冻结补采 | [workflow.example instrument_wafer](docs/film_frozen.md) | tests/film_frozen.py, examples/read_wafer.py |
 | Does distributed heating change a loaded detector? / 外网热回馈与有限负载 | [workflow.example heated_circuit](docs/patch_feedback.md) | tests/patch_feedback.py |

@@ -40,7 +40,7 @@ divide total cell W by eight. Plan memory before repeating globally.
 
 tetra_device.solve takes the second step's arguments after mesh substitution.
 Each region has a source string, constant thermal conductivity and a passive
-scalar epsilon_r[temperature index][vacuum wavelength index][real, imaginary].
+epsilon_r[temperature index][vacuum wavelength index], each sample a complex pair or a 3×3 tensor of pairs with consistent shape per region.
 Interpolation is bilinear in K and nm on strictly increasing axes. A singleton
 axis supports only that value. Cell means outside the table raise ValueError.
 Supply peak xyz complex pairs in A/m² per named region (others zero) or one
@@ -50,7 +50,7 @@ defines the phase for exp(−iωt). All absorption thermalizes, spread uniformly
 within each tetrahedron, plus optional nonnegative background_W per cell.
 
 材料表按温度、真空波长、实虚分量排列，双线性插值，单点轴仅支持该值，
-单元均温越界拒算。标明来源及恒定导热参数。按区给外加峰值复电流密度，
+单元均温越界拒算。各区温谱节点统一给复标量或三阶方阵实虚对，标明来源及恒定导热参数。按区给外加峰值复电流密度，
 未列区取零，也可逐单元给三分量。相同波长相干叠加，异色仅加平均热。
 按外加电流定相。全部吸收按单元均匀转热，可叠加逐单元背景功率 W。
 
@@ -100,3 +100,12 @@ The latter subdivides each original axis interval into 1, 2, 3 pieces.
 Absorption is 163.94, 187.60, 194.26 nW. The grid difference remains material
 even with iteration error below 3e−10 K. See #1990.
 安装后用上述脚本核对解析输入及网格差。固定点残差很小仍有明显空间误差。
+
+For fixed source waves use [loaded feedback](tetra_network.md).
+See [sweep files](tetra_store.md) for detached cell and point reads.
+固定入波热迭代及按需读场见上述指南。安装后可直接生成带载和导波输入。
+
+~~~sh
+python -I -m os_photonics.workflow --example tetra_network | python -I -m os_photonics.workflow
+python -I -m os_photonics.workflow --example tetra_guide | python -I -m os_photonics.workflow
+~~~
