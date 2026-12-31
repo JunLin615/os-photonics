@@ -1268,3 +1268,23 @@ and `tetra_vector.trace` for [PEC junctions](tetra_vector.md),
 `tetra_transport.step` for [charge transport](tetra_clock.md) and
 `supplier_phase.joint` for [coherent passivity](supplier_phase.md).
 以上操作可直接使用各 Python 接口的同名 JSON 参数，物理限制与单独调用一致。
+
+### Region and time inputs / 谱角区域与时间输入
+
+    python -BI -m os_photonics.workflow --example side_window > window.json
+    python -BI -m os_photonics.workflow < window.json
+
+Use a fresh file. Edit the mesh axes and region labels together, keeping
+one label per brick. The second step consumes the first step's labelled
+tetrahedra. Vary mode counts and mesh independently before using radiated_W.
+For a separate flanged termination use open_guide. See [vector ports](tetra_vector.md).
+Both require NumPy and SciPy. Other installed inputs include local_camera
+for [local pulses](space_coated.md), supplier_area for [power surfaces](supplier_phase.md),
+loaded_bias for [loaded electrodes](tetra_clock.md) and swept_wafer for
+a small [instrument scan](film_frozen.md). With an existing flexible order
+use film_frozen.amend in a new request. Supply the independently saved
+expected_prediction before reading any held target.
+
+用新文件保存输入。侧窗第一步按格生成带标签四面体，第二步引用网格。
+同步修改轴坐标与分区，分别核查模数和格距。开放端另用 open_guide。
+其余输入为独立工程，扫描仅小网格。改约须另取已冻结摘要，待结不可读盲值。

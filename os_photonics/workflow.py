@@ -10,7 +10,7 @@ _OPERATIONS = {
     "tetra_bias": ("step","expose"),
     "tetra_clock": ("simulate",),
     "tetra_transport": ("step",),
-    "tetra_vector": ("modes", "synthesize", "project", "step", "junction", "trace", "cascade", "radiate"),
+    "tetra_vector": ("modes", "synthesize", "project", "step", "junction", "trace", "cascade", "radiate", "sidewall"),
     "space_registration": ("map_heat", "thermal_step", "thermal_network"),
     "space_spectrum": ("solve", "response"),
     "tetra_mesh": ("load", "box", "validate", "refine"),
@@ -25,7 +25,7 @@ _OPERATIONS = {
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates", "echoes"),
-    "film_frozen": ("update","check","rebook"),
+    "film_frozen": ("update","check","rebook","amend"),
     "patch_feedback": ("solve","response"),
     "hybrid_flow": ("solve",),
     "space_coated": ("solve",),
@@ -544,6 +544,26 @@ def example(operation):
         paused = dict(setup,id="pause",arguments=dict(setup["arguments"],stop_at=1))
         setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
         return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
+    if operation == "side_window":
+        axes = [[i*length/n for i in range(n+1)] for length,n in ((750,6),(325,3),(450,4))]
+        mesh = dict(axes_nm=axes,regions=[[["core"]*4 for _ in range(3)] for _ in range(6)])
+        args = dict(mesh={"$result":["geometry"]},n={"core":1.5},frequency_Hz=200e12,
+                    count=3,evanescent_count=3,incident_sqrt_W=[[1,0],[0,0]],
+                    opening="xmax",radiation=dict(exterior_n=1.))
+        return dict(steps=[dict(id="geometry",call="tetra_mesh.box",arguments=mesh),
+                           dict(id="case",call="tetra_vector.sidewall",arguments=args)],
+                    outputs={"$result":["case"]})
+    if operation == "open_guide":
+        lead = dict(rectangle=dict(width_nm=750,height_nm=325,cells_xy=[8,3]),
+                    frequency_Hz=200e12,count=4,n=1.5)
+        args = dict(sections=[lead,dict(lead,n=.8,evanescent_count=1)],lengths_nm=[211],
+                    radiation=dict(exterior_n=1.2),incident_sqrt_W=[[1,0]])
+        return dict(steps=[dict(id="case",call="tetra_vector.cascade",arguments=args)],
+                    outputs={"$result":["case"]})
+    if operation == "local_camera":
+        from .space_inputs import local_example
+        return dict(steps=[dict(id="case",call="space_spectrum.solve",arguments=local_example())],
+                    outputs={"$result":["case"]})
     if operation == "loaded_bias":
         from .tetra_bias import loaded_example
         return dict(steps=[dict(id="case",call="tetra_bias.expose",arguments=loaded_example())],
@@ -742,6 +762,17 @@ def example(operation):
             spec["records"].append(dict(row,id=key+"_direct",exposure="direct"))
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
+        return job
+    if operation == "swept_wafer":
+        job = example("instrument_wafer")
+        args = job["steps"][1]["arguments"]
+        args.update(width_nm=[20,20],divisions=dict(A=1,B=1,common=1),units=args["units"][:1])
+        args["schedule"].update(parallel=2,flexible=True)
+        for name,lot in args["lots"].items():
+            lot["blind"] = lot["blind"][:1]
+            lot["candidates"] = [dict(lot["training"][0],id=name,cost=1,halfwidth=.01,
+                time_s=6,duration_s=4,integrate_gain=True,scan_halfwidth_nm=.001,
+                range_nm=[530,534],scan=[[0,531,0],[2,532,1],[4,533,2]])]
         return job
     if operation == "instrument_wafer":
         from .film_frozen import example as multi
