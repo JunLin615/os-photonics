@@ -1217,3 +1217,23 @@ The contact and support_grid examples use the optional Physics installation.
 两个示例分别传递逐面截获的在途复场和逐帧热网状态。跨进程时保留原输入，
 取暂停结果中的 checkpoint 原样传给 resume 并移去 stop_at。两种状态不可互换。
 contact 与 support_grid 示例需安装 Physics。
+
+### Paired shot uncertainty / 成对样本抽样误差
+
+Pipe `python -BI -m os_photonics.workflow --example clock_confidence` into
+`python -BI -m os_photonics.workflow` with SciPy and the clock_log dependencies.
+Use film_clocks.confidence only for iid planned shots and fixed nodes, transfer
+functions and joint rules selected independently of the offsets. Correlation
+within a shot is unrestricted. Invert a binomial tail for definite passes and
+another for definite failures among **all** planned shots. A missing gate may
+hide either outcome, even under selective loss. Monotonicity encloses the
+latent Clopper–Pearson interval. Each tail uses (1−confidence_level)/(2 ×
+node count) so the intervals cover all listed nodes simultaneously by the
+union bound. No interpolation, classifier calibration, repeated looks or
+serial drift is covered. The synthetic example illustrates the calculation
+and retains the original midpoint_mismatch.
+
+仅在计划各次采集独立同分布、工艺节点、响应函数与联合规则独立预定时声明
+iid_planned_shots_fixed_rules。同次多门可相关。缺门分别按全败、全过取外界，
+按节点和双尾均分误差预算，保证离散节点同时覆盖。计划内比例照列。
+示例仅演示算法，原中点超差仍在，未计连续网格、模型误差、时漂或重复查看后停采。

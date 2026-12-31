@@ -39,9 +39,10 @@ _OPERATIONS = {
     "stack_store": ("expose", "project", "summary", "detect", "external", "heat"),
     "stack_experiment": ("network",),
     "space_feedback": ("solve",),
-    "film_clocks": ("ingest","replay"),
+    "film_clocks": ("ingest","replay","confidence"),
     "film_lots": ("solve","joint_jitter"),
     "film_grid": ("solve","recipes"),
+    "film_map": ("solve",),
     "film_batch": ("solve","select","validate"),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
     "yee_remote": ("solve", "receive"),
@@ -649,6 +650,13 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "mapped_batch":
+        from .film_map import example as map_example
+        from .film_batch import receiver_example
+        return dict(steps=[dict(id="design",call="film_batch.select",arguments=receiver_example()),
+                           dict(id="audit",call="film_map.solve",
+                                arguments=dict(map_example(),plan={"$result":["design","best"]}))],
+                    outputs={k:{"$result":[k]} for k in ("design","audit")})
     if operation == "receiver_batch":
         from .film_batch import receiver_example
         job = example("witness_batch")
@@ -679,6 +687,13 @@ def example(operation):
         from .film_grid import recipe_example, route_example
         return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=route_example() if operation=="routes" else recipe_example())],
                     outputs={"$result":["case"]})
+    if operation == "clock_confidence":
+        job = example("clock_log")
+        job["steps"].append(dict(id="intervals",call="film_clocks.confidence",
+            arguments=dict(replay={"$result":["counts"]},confidence_level=.95,
+                           sampling="iid_planned_shots_fixed_rules")))
+        job["outputs"] = {k:{"$result":[k]} for k in ("counts","intervals")}
+        return job
     if operation == "clock_log":
         job = example("jitter")
         gates = ["assembled","late"]

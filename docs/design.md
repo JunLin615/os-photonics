@@ -544,3 +544,40 @@ narrow neighborhoods only.
 逐个沉积方案、逐个保留标定假设重建双面膜厚，共用同一实际层序。
 通道残余误差需逐项给定，不能把分通道区间端点当作同时可达。
 示例只覆盖两个窄区间，未覆盖整个信号波段。
+
+### Spatial transfer and line shape / 跨片转移和光谱仪线型
+
+Run the installed standard-library workflow outside the checkout.
+
+```sh
+python -BI -m os_photonics.workflow --example mapped_batch | python -BI -m os_photonics.workflow
+```
+
+Call film_map.solve with a frozen film_batch.select best plan and the other
+keywords from film_map.example(). For each plate and named site, positions_mm
+lists chamber [x,y] coordinates after registration at **each layer**, front
+then back in stack order. Include flips explicitly. Each material's fields
+[a,b,c,r] multiplies the scheduled drifted thickness by
+a+b x+c y+r(x²+y²) in mm coordinates. Inspect bounds_violations separately.
+No interpolation between sites or extrapolated yield is implied.
+
+For each finite hypothesis use gauge and meter [positive gain, additive zero]
+in nm and power fraction respectively. Spectra use front incidence, local
+plane waves, and the plate coherence settings. Each kernel_nm pair shifts
+both vacuum wavelength edges by its signed offset and weights that interval
+by its positive mass. Supply normalized masses and normalized incoherent
+spot powers. Each shifted band uses film_accept.check bounds. A known
+reference stack and tracked witness records can reject hypotheses. Partial
+interval overlap stays unresolved and retained. The blind product spectra
+and currents never select a schedule or hypothesis. current_A uses the named
+receiver's own analyzed bins without spectrometer blur. design_status tests
+the receiver specification separately from the held ammeter interval.
+Save plan, source, permission, observations and raw acquisition files.
+
+每片每点按前膜、背膜的光学层序逐层登记沉积时的腔内毫米坐标，翻面需另给坐标。
+各材料用常数、横纵斜率及径向二次项调整排程厚度，另列超工艺界的点。
+仪表增益和零点与离散线型共同筛选，谱线偏移单位 nm，光斑及谱线权重各自归一，
+局部平面波功率非相干相加。标准片和见证片只排除确定不相容假设，区间交叠未决保留。
+成品谱和电流独立判定。合成例两种面内分布均符合见证片，径向项预测的电流
+满足设计下限却不符合电流留出。限所列点及谱窗，未含连续线翼、片间衍射、
+完整信号带或实测良率。独立递推见 tests/film_batch_map.py。
