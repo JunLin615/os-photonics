@@ -5,13 +5,15 @@ from .focus_loss import _channel, _epsilon
 
 
 def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch):
-    if not cells or not pitch or not 0 < pitch < float("inf"):
+    if cells is None and pitch is None:
+        cells,pitch = [],1
+    elif not cells or not pitch or not 0 < pitch < float("inf"):
         raise ValueError("supply nonempty cells and positive pitch_nm")
-    if not any(et.imag or ez.imag for et,ez,d in layers) and any(
+    if cells and not any(et.imag or ez.imag for et,ez,d in layers) and any(
             max(et.real,ez.real)>max(host,rear)**2 for et,ez,d in layers):
         raise ValueError("possible transparent guided poles, use array_patch")
     xyz = np.asarray([c["center_nm"] for c in cells],float)
-    if (xyz.shape!=(len(cells),3) or not np.isfinite(xyz).all()
+    if cells and (xyz.shape!=(len(cells),3) or not np.isfinite(xyz).all()
             or np.min(xyz[:,2])<pitch/2
             or any(set(c)!={"center_nm","n"} for c in cells)):
         raise ValueError("supply cell n and center_nm xyz entirely in front")
@@ -35,6 +37,22 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
     inner,na = pupil.get("inner_na",0),pupil["na"]
     x0,y0 = pupil.get("origin_xy_nm",[0,0])
     omega = 2*pi*(np.sqrt(1-(inner/rear)**2)-np.sqrt(1-(na/rear)**2))
+    modes = []
+    if "modes" in pupil:
+        for term in pupil["modes"]:
+            order = term.get("order",0)
+            exponent = term.get("exponent",0)
+            x,y,z = term.get("offset_nm",[0,0,0])
+            re,im = term["amplitude"]
+            ax,ay = (complex(*z) for z in term["jones"]) if "jones" in term else (a,b)
+            if (set(term)-{"order","exponent","offset_nm","amplitude","jones"}
+                    or not abs(abs(ax)**2+abs(ay)**2-1)<1e-10
+                    or not isinstance(order,int) or not np.isfinite([x,y,z,re,im,exponent]).all()
+                    or exponent<0):
+                raise ValueError("supply finite pupil terms with integer order and nonnegative exponent")
+            modes.append((order,exponent,x,y,z,complex(re,im),ax,ay))
+        if not modes:
+            raise ValueError("supply nonempty modes")
     cuts = sorted({0,inner,na,host,rear})
     # Align forward and reverse samples including both exterior faces.
     samples = [[0,*xs,d] for xs,(_,_,d) in zip(depths,layers)]
@@ -45,9 +63,10 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
         t = (nodes+1)*pi/4
         s,ds = np.sin(t)**2,np.sin(2*t)*g*pi/4
         rings = [(x+(y-x)*s,(y-x)*ds) for x,y in zip(cuts,cuts[1:])]
-        scale = np.log1p(26/(k*xyz[:,2].min()*cuts[-1]))
-        tail = cuts[-1]*np.exp(scale*s)
-        rings.append((tail,tail*scale*ds))
+        if cells:
+            scale = np.log1p(26/(k*xyz[:,2].min()*cuts[-1]))
+            tail = cuts[-1]*np.exp(scale*s)
+            rings.append((tail,tail*scale*ds))
         q,dq = (np.concatenate(c) for c in zip(*rings))
         v,w = (np.sqrt(m*m-q*q+0j) for m in (rear,host))
         weight = q*dq/(2*pi*count)
@@ -56,6 +75,22 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
         X,Y = q[:,None]*C,q[:,None]*S
         illum = np.where((q>inner)&(q<na),2*pi/(v*np.sqrt(rear*omega)),0)
         amp = illum[:,None]*np.exp(-1j*k*(X*x0+Y*y0))
+        norm = 1.
+        if modes:
+            seen = (q>inner)&(q<na)
+            ax,ay = np.zeros_like(amp),np.zeros_like(amp)
+            for m,e,x,y,z,c,jx,jy in modes:
+                phase = m*phi-k*(X[seen]*x+Y[seen]*y+v[seen,None].real*z)
+                wave = amp[seen]*c*(q[seen,None]/na)**e*np.exp(1j*phase)
+                ax[seen] += jx*wave
+                ay[seen] += jy*wave
+            norm = float((weight*v.real)@np.sum(abs(ax)**2+abs(ay)**2,axis=1))
+            if not 0 < norm < float("inf"):
+                raise ValueError("vanishing or unresolved coherent pupil")
+            ax /= np.sqrt(norm)
+            ay /= np.sqrt(norm)
+        else:
+            ax,ay = amp*a,amp*b
         rhs = np.zeros(len(bare),complex)
         matrix = bare.copy()
         traces = []
@@ -64,7 +99,7 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
             rs,ts,up = _channel(np,layers,samples,q,w,v,k,rear,host,tm)
             rf,tf,down = _channel(np,layers[::-1],reverse,q,v,w,k,host,rear,tm)
             # TM amplitudes use magnetic sign for both directions.
-            inc = amp*((a*C+b*S) if tm else (b*C-a*S))
+            inc = (ax*C+ay*S) if tm else (ay*C-ax*S)
             transverse = np.ones_like(X)
             plus = np.stack([w[:,None]*C,w[:,None]*S,-q[:,None]*transverse],axis=2)/host if tm else (
                 np.stack([-S*transverse,C*transverse,0*transverse],axis=2))
@@ -117,6 +152,6 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
                         row = np.array([np.sum(ph*r) for r in f])*2*pi/rear
                         fields[idx] = (j,row+fields[idx][1] if tm else row)
                 start += size+1
-        return np.array([R,T,*layers_A,*heat]),fields
+        return np.array([R,T,*layers_A,*heat]),fields,norm
 
     return integrate

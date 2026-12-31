@@ -26,7 +26,7 @@ Phases coincide at origin_xy_nm (default [0,0]) on the rear face.
 从后侧透明物镜入射，沿 +z 传播。按前端到后端顺序给各层厚度和横向、轴向折射率。
 均匀环形入瞳，后表面指定相位原点。near_nm 为层内 [x,y,z] 探针列表，
 单位 nm，按深度左闭右开，即界面归后侧层。默认计算平面层背景，可按下节添加有限体元。
-不含热反馈、涡旋或非均匀入瞳。不能把裸层吸收直接加到透明支撑的散射结果上。
+不含热反馈。不能把裸层吸收直接加到透明支撑的散射结果上。
 
 For each transverse wave number, start with the outgoing or decaying
 front wave. Transfer tangential electric and magnetic fields backward,
@@ -124,3 +124,45 @@ layer states and O(MN² + N³) work. Start with small clusters.
 层内探针给出相干总场。合成测试 `python -BI tests/focus_scatter.py`
 对照透明极限的独立 array_patch、两有损层的局部能流散度及拆层不变性。
 只检角谱加密和功率闭合，近接触空间离散、窄峰和尾项仍需另验。
+
+## Coherent vector pupils / 相干矢量多焦点与涡旋
+
+~~~python
+from os_photonics.focus_loss import solve
+from os_photonics.utilities import guide
+
+case = guide("focus_loss")["example"]
+case["glass_pupil"].update(radial=32, azimuth=24, modes=[
+    dict(amplitude=[1,0], order=3, exponent=2),
+    dict(amplitude=[0,1], offset_nm=[0,0,80])])
+case.update(near_nm=[[60,-15,-43]])
+print(solve(**case, pitch_nm=30, cells=[dict(n=[1.5,.03], center_nm=[0,0,30])]))
+~~~
+
+With or without cells, specify a nonempty glass_pupil.modes list.
+For each term supply complex amplitude [real,imaginary]. Optional
+integer order m and nonnegative real exponent e default to zero.
+Each term uses the global unit Cartesian jones unless given its own
+unit jones. Before projection into the ray basis multiply that pair by
+
+    amplitude × (q / na)^e × exp(i m φ − i k₀ [q (x cos φ + y sin φ) + v z])
+
+where q is the transverse wave number in k₀ units, φ runs from +x
+toward +y and v = √(rear_n² − q²). offset_nm = [x,y,z] defaults
+to zero relative to origin_xy_nm on the rear face. A positive z moves
+the reference focus forward in uninterrupted rear medium.
+
+Sum the vectors coherently. pupil_mean_square is the solid-angle
+average squared norm of this sum, before scaling to the specified
+total power_W. Both angular refinement indicators include relative
+change of this normalization. A vanishing sampled sum is rejected.
+Use enough azimuth samples to resolve all angular orders and their
+differences, including translations and polarization projections.
+Severe aliasing or near cancellation can fool two grids.
+
+各项可独立指定单位琼斯向量、复振幅、方位阶数、径向幂次和相对位移。
+先相干叠加再按总功率归一化。独立光源需分别计算后叠加功率。
+运行 `python -BI tests/focus_modes.py`。例中径向 20 点时变化约 5.4×10⁻⁶，
+保留未决；32 点通过原 10⁻⁶ 判据。三阶涡旋使轴上单点为暗点，
+有限尺寸吸收体需另做空间细分。另以两相反圆偏振涡旋合成径向偏振，
+核对轴上仅剩纵向电场。

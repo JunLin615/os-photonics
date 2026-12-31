@@ -52,7 +52,7 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
     power,na,inner = p["power_W"],p["na"],p.get("inner_na",0)
     radial,azimuth = p.get("radial",10),p.get("azimuth",16)
     x0,y0 = p.get("origin_xy_nm",[0,0])
-    if (set(p)-{"power_W","na","inner_na","radial","azimuth","origin_xy_nm","source"}
+    if (set(p)-{"power_W","na","inner_na","radial","azimuth","origin_xy_nm","source","modes"}
             or not isinstance(source,str) or not source.strip() or not support_layers
             or not all(isfinite(x) for x in (wavelength_nm,power,host_n,rear_n,tolerance,x0,y0))
             or min(wavelength_nm,power,host_n,tolerance)<=0 or not 0<=inner<na<=rear_n
@@ -128,15 +128,15 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
             B,D = p[index]
             index += 1
             flux.append(mean((E*H.conj()+D*B.conj()).real/v))
-        return np.array([R,T,*np.diff(flux)]),fields
+        return np.array([R,T,*np.diff(flux)]),fields,1.
 
-    if cells is not None or pitch_nm is not None:
+    if cells is not None or pitch_nm is not None or "modes" in p:
         from .focus_scatter import coupled
         integrate = coupled(np,layers,depths,probes,k,rear_n,host_n,p,a,b,cells,pitch_nm)
-    budget,fields = integrate(2*radial,2*azimuth,.5)
+    budget,fields,norm = integrate(2*radial,2*azimuth,.5)
     def delta(other):
-        values,rows = other
-        return max([float(np.max(abs(values-budget)))]+[
+        values,rows,other_norm = other
+        return max([abs(other_norm/norm-1),float(np.max(abs(values-budget)))]+[
             float(np.linalg.norm(row-ref)) for (_,row),(_,ref) in zip(rows,fields)])
     dr = delta(integrate(radial,2*azimuth,.5))
     da = delta(integrate(2*radial,azimuth,.125))
@@ -158,6 +158,8 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
                   tolerance=tolerance,rows=rows)
     if cells is not None:
         result["cell_absorbed_W"] = (power*budget[2+len(layers):]).tolist()
+    if "modes" in p:
+        result["pupil_mean_square"] = norm
     json.dumps(result,allow_nan=False)
     return result
 
