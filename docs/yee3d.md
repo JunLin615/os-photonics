@@ -95,3 +95,29 @@ independent linear system and lossless storage to damped neighbours.
 为正，阻尼非负。隐式中点法联立边电场与振子，共边四格各占四分之一。
 总储能已含振子可逆储能，耗散只含欧姆损耗与阻尼。单存电磁场不足以续算。
 需按极点时间尺度独立检验步长。上述测试含首步独立线性系统及无损储能对照。
+
+## Compact open approximation / 紧凑开放近似
+
+Instead of vacuum_padding set `absorber={"layers":7,"strength":12}`.
+Extend each side by L layers of vacuum terminated by PEC. Add equal
+electric and magnetic decay rates at their respective staggered sites,
+summed over axes. At fractional depth u use strength × c u³/(L dx).
+Both updates use midpoint damping. absorber_J integrates the two squared
+midpoint fields times their respective vacuum coefficients and rates.
+It enters balance_J separately from dissipated_J. Magnetic storage uses
+the loss-free prediction of the next half step in its cross product.
+Storage for fields scales as the padded volume independent of duration,
+plus one time series per drive and probe and local pole states.
+
+This isotropic graded layer reflects oblique waves and can disturb
+reactive fields. Leave a vacuum gap and vary it, thickness, strength,
+pitch and duration. The absorbed energy is an algorithm diagnostic.
+In tests/yee3d_open.py the two-probe relative trace difference against
+14 layers changes from 1.267 (closed) to 0.0468 and 0.00758 (3 and 7).
+These differences do not bound the error against infinite space.
+
+与真空外扩二选一。每侧 L 格等阻抗渐变层，按电磁各自交错位置取三次
+衰减率，各轴相加。中点耗散 absorber_J 独立记账，不作材料热源或远场功率。
+磁储能交叉项用无阻尼预测。场内存只随扩展体积增长，另存探针、源时序和
+局部振子。斜入射仍反射，近场可能受扰。需改变真空间隔、层数、强度、
+步长和时窗对照。上述合成探针差值仅比较有限厚度，不保证无限域精度。
