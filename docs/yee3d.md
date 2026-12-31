@@ -238,3 +238,22 @@ lattice at 420 and 600 nm from 0.00539 and 0.00759 to 0.00182 and
 离散层仍需检查厚度、外壁、掠入射和倏逝成分。仅边带存记忆，续算档含
 此状态。absorber_J 为等效电磁流对中点场所做有符号功，含可逆交换，不能
 转热。上列局域脉冲对照包括截窗效应，不保证所有入射角的离散反射上界。
+
+## Independent pulse train / 独立脉冲列
+
+Optionally set heat.clock with increasing times_s (thermal interval
+edges) and pulse_starts_s (starts of identical, nonoverlapping
+single-pulse records in seconds). The clock must contain each entire
+record. Integrate the piecewise constant optical heat bins by overlap,
+using time relative to each start. Set generation to zero elsewhere.
+The heat log and heat_J cover the train, single_pulse_J gives its unit
+energy. Optical fields and work still describe one pulse. This assumes
+fields have decayed between pulses and material properties are unchanged.
+Refine thermal bins to resolve temperature peaks. Do not superpose
+coherent excitations this way.
+
+heat.clock 内用 times_s 给热学时间分段边界，pulse_starts_s 给每个相同脉冲
+的开始秒数。要求记录完整、不重叠。按相对脉冲时间积分各段重合部分，
+间隙补零。热源日志和 heat_J 对应全列，single_pulse_J 和光学结果对应单次。
+仅适用场已衰减且材料不变的独立脉冲，峰温仍需热时钟加密。tests/yee_heat.py
+用 Physics 6a50c6a 逐格核对合成双脉冲，第二次延迟十秒，保留飞秒段能量。
