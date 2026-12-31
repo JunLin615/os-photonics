@@ -278,3 +278,7 @@ diagnostics.host 给出相位折射率、每 nm 的导数和群折射率。数�
 总储能约 1.48750×10⁻³¹ J，除以上表面功率得到群渡越时间 1.65106 fs。
 一般有限孔径、干涉场或倏逝场不能据此推断传播时间。倏逝场可储能而无轴向
 实功率。这里没有执行时域脉冲传播。
+
+For a finite vector array pass [detector](screens.md#vector-detector-planes--矢量探测面)
+inside vector_flux alongside field_unit_v_m. Read result.vector_flux.detector.
+有限像元阵列放在 vector_flux.detector，坐标、覆盖和单位同多面薄屏。

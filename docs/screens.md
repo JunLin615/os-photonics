@@ -80,3 +80,41 @@ absolute detector watts.
 安装后在仓库运行上述命令，指定新文件名。四个合成波长分别经过厚度渐变膜
 和软光阑。按末面轴上振幅模方排序，仅取回首位算例，读取中间面并复算。
 离散排序不代表连续谱最优，也不能直接给出探测器瓦数。
+
+## Vector detector planes / 矢量探测面
+
+```python
+from os_photonics import solve
+sensor = dict(shape=[1,3], center_nm=[0,0], pitch_nm=[100,200])
+r = solve(dict(task="screens", wavelength_nm=600, n=1.5, dx_nm=200, dy_nm=200,
+               ex=[[[0,0]]], ey=[[[0,1]]], field_unit_v_m=2,
+               steps=[dict(gap_nm=100, save=True, detector=sensor),
+                      dict(mask=[[[0.5,0]]], gap_nm=100, detector=sensor)]))["result"]
+for plane in r["diagnostics"]["planes"]:
+    print(plane["forward_W"], plane["detector"])
+```
+
+Set the common peak electric scale in V/m. Each optional detector observes
+the step exit without changing the fields. shape is [rows,columns] up to
+256 each. Pairs for center, pitch and optional active_nm (defaults to pitch)
+are x,y. Center the array relative to the first sample at (0,0), increasing
+with column and row. Only one period from −pitch_field/2 to
+(N−1/2) pitch_field on each axis counts. The synthetic coverage fractions
+are [0.5,1,0.5]. Halving the amplitude quarters the power.
+
+pixel_covered_flux_W integrates (E × H*)z / 2 over each covered active
+rectangle using the Fourier difference orders of the propagated field.
+covered_flux_W sums these complex pairs. Real parts are signed net watts,
+imaginary parts are reactive. pixel_W and active_W give real watts only
+for fully covered pixels and arrays respectively (coverage tolerance 1e−12).
+Check forward_W over the whole period against incident and inspect closure_W.
+These probes model neither detector backaction nor quantum efficiency.
+Use save for phase, and sum mode diagnostics with the supplied incoherent
+weights when using coherence. Check sampling and window dependence.
+
+统一给出峰值电场标度 V/m。各步出口可放无扰探测面，行列数分别上限 256，
+阵列中心、节距、有效尺寸按 x,y 输入，缺省全填充。首样点为原点，边界外延
+半个采样间距，超出这一周期不回卷。按傅里叶差频逐像元积分复坡印廷通量，
+实部为有符号净瓦数，虚部为无功分量。示例覆盖率为半、全、半，振幅减半后
+功率为四分之一。覆盖不全时完整读数为 null，另给已覆盖部分。未模拟探测器
+反作用与量子效率。相位用 save 保存，非相干模式的通量按各自权重相加。

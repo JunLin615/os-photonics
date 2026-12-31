@@ -71,16 +71,19 @@ function coating(map, wavelength_nm, host) {
 }
 
 module.exports = function screens(input) {
-  keys(input,['task','wavelength_nm','dx_nm','dy_nm','n','field','ex','ey','steps']);
+  keys(input,['task','wavelength_nm','dx_nm','dy_nm','n','field','ex','ey','steps','field_unit_v_m']);
   const {wavelength_nm,dx_nm,dy_nm,n,field,ex,ey,steps}=input;
   if (!Array.isArray(steps) || !steps.length) throw Error('expected nonempty steps');
   const geometry={wavelength_nm,dx_nm,dy_nm,n};
   let current={field,ex,ey};
-  const incident=waves({...geometry,...current,z_nm:0}).diagnostics;
+  const {field_unit_v_m}=input;
+  const flux=field_unit_v_m===undefined?undefined:{field_unit_v_m};
+  const {diagnostics:incident,vector_flux:start}=waves({...geometry,...current,z_nm:0,vector_flux:flux});
+  if (start) incident.forward_W=start.forward_w;
   const planes=[], saved=[];
   let z=0;
   for (const [i,step] of steps.entries()) {
-    keys(step,['mask','jones','film_map','gap_nm','save']);
+    keys(step,['mask','jones','film_map','gap_nm','save','detector']);
     const {jones,film_map,gap_nm,save=false}=step;
     if (typeof save!=='boolean' || [step.mask,jones,film_map].filter(v=>v!==undefined).length>1)
       throw Error('expected boolean save and at most one screen per step');
@@ -94,7 +97,15 @@ module.exports = function screens(input) {
       const output=apply(pixels,jones!==undefined?jones:mask,jones!==undefined);
       Object.keys(next).forEach((k,c)=>{ next[k]=output.map(row=>row.map(p=>p[c])); });
     }
-    const {diagnostics,...fields}=waves({...geometry,...next,z_nm:gap_nm});
+    if (step.detector!==undefined&&!flux) throw Error('detector needs field_unit_v_m');
+    const {diagnostics,vector_flux,...fields}=waves({...geometry,...next,z_nm:gap_nm,
+      vector_flux:flux && {...flux,detector:step.detector}});
+    if (vector_flux) {
+      const {forward_w,detector,closure_w}=vector_flux;
+      diagnostics.forward_W=forward_w;
+      diagnostics.closure_W=closure_w;
+      if (detector) diagnostics.detector=detector;
+    }
     z+=gap_nm+(film ? film.report.depth_nm : 0);
     if (!Number.isFinite(z)) throw Error('axial distance overflow');
     planes.push({step:i,z_nm:z,...diagnostics,...(film ? {film_map:film.report} : {})});
