@@ -261,3 +261,20 @@ Use the original report because the Touchstone file contains only S.
 tests/hybrid_spectrum.py 从保存的双频报告重算双向相干入射与非相干频间和。
 2.5 µW 输入，所选段吸收 46.918 nW，窗外 12.447 nW，窗内八成转热
 27.577 nW。另加缺测线后 1.25 µW 未覆盖，保留已算部分，整批网格为空。
+
+## One thermal grid for several sections / 分段共同热网格
+
+Use hybrid_heat.assemble with the same keywords as band, replacing index
+by target with frame="bench", shape, origin_m and spacing_m. All layers
+need shape. Exact axis-aligned overlap fractions integrate piecewise
+uniform heat on the target grid. core_fraction gives the mapped volume
+fraction of optical cores. Choose thermal materials independently. Check
+all sections for optical window tails and quadrature errors. The grid
+is withheld for missing frequencies or incomplete coverage of any sampled
+box (per-axis fraction discrepancy above 1e−10). Check covered_heat_W
+and uncovered_sections. Rebinning can change the power centroid.
+
+tests/hybrid_assemble.py 核对两段错位体积、裁切及缺频。联装 Physics 后运行
+examples/bend_heat.py。合成双频 S 弯映入同一 4×4×6 网格，转热 19.377 nW。
+给定统一导热率，出口平均温升 0.05408 K，与接收网格功率深度矩相符。
+只对网格内分片常量作交叠积分，未补光学窗外吸收。不同材料混合律需自行给定。

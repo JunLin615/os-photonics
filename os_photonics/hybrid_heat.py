@@ -129,3 +129,70 @@ def band(*, report, index, heat_fraction, **receiver):
                      quadrature_delta_W=math.fsum(p["quadrature_delta_W"] for p in pieces))
     return dict(receiver=result,status=result["status"],covered=total,
                 grid=total["grid"] if result["status"]=="computed" else None)
+
+
+def _map(section, target):
+    source = section["grid"]
+    fractions = []
+    complete = True
+    for i in range(3):
+        width = source["spacing_m"][i]
+        a = source["origin_m"][i] + width*np.arange(source["shape"][i]+1)
+        b = target["origin_m"][i] + target["spacing_m"][i]*np.arange(target["shape"][i]+1)
+        if not (np.all(np.diff(a)>0) and np.all(np.diff(b)>0)):
+            raise ValueError("unresolved bench coordinates")
+        upper = np.minimum(b[1:,None],a[None,1:])
+        lower = np.maximum(b[:-1,None],a[None,:-1])
+        matrix = np.maximum(upper-lower,0)/width
+        if np.max(abs(matrix.sum(axis=0)-1)) > 1e-10:
+            complete = False
+        fractions.append(matrix)
+
+    def project(values):
+        x,y,z = fractions
+        cells = np.asarray(values).reshape(source["shape"][::-1])
+        return np.einsum("ai,bj,ck,kji->cba",x,y,z,cells,optimize=True).ravel()
+
+    heat = project(section["heat_W"])
+    core = project([float(r=="core") for r in section["regions"]])
+    return heat, core*(math.prod(source["spacing_m"])/math.prod(target["spacing_m"])), complete
+
+
+def assemble(*, report, heat_fraction, target, **receiver):
+    """Conservatively transfer sampled sections to one bench grid, including S-bends."""
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    if (set(target) != {"frame","origin_m","shape","spacing_m"} or target["frame"]!="bench"
+            or any(not isinstance(target[name],list) or len(target[name])!=3
+                   for name in ("origin_m","shape","spacing_m"))
+            or any(type(n) is not int or n<=0 for n in target["shape"])
+            or any(type(x) not in (float,int) or not math.isfinite(x)
+                   for x in target["spacing_m"]+target["origin_m"])
+            or min(target["spacing_m"])<=0):
+        raise ValueError("supply bench grid with three positive counts and pitches and finite origin")
+    layers = report["tables"][0]["parameters"].get("layers")
+    if not layers or any("shape" not in layer for layer in layers):
+        raise ValueError("sample every finite layer with shape")
+    heat = np.zeros(math.prod(target["shape"]))
+    core = np.zeros_like(heat)
+    missing = []
+    summaries = []
+    for index in range(len(layers)):
+        data = band(report=report,index=index,heat_fraction=heat_fraction,**receiver)
+        section = data["covered"]
+        if section is None:
+            return dict(status="uncovered",grid=None,receiver=data["receiver"])
+        mapped, fraction, complete = _map(section,target)
+        if not complete:
+            missing.append(index)
+        heat += mapped
+        core += fraction
+        summaries.append(dict(index=index,heat_W=math.fsum(section["heat_W"]),
+                              mapped_W=math.fsum(mapped),outside_W=section["outside_W"],
+                              flux_loss_W=section["flux_loss_W"],quadrature_delta_W=section["quadrature_delta_W"]))
+    status = "partial" if missing or data["status"]!="computed" else "mapped"
+    volume = math.prod(target["spacing_m"])
+    return dict(status=status,sections=summaries,uncovered_sections=missing,
+                uncovered_incident_W=data["receiver"]["uncovered_incident_power"],
+                covered_heat_W=heat.tolist(),core_fraction=core.tolist(),
+                grid=dict(target,generation_W_m3=(heat/volume).tolist()) if status=="mapped" else None)
