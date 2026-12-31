@@ -348,7 +348,10 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
                     total = dict(finite_W=math.fsum(r["levels"][1]["finite"]["absorption_W"] for r in results),
                                  periodic_W=math.fsum(r["periodic_W"][1] for r in results))
                 scenarios[label] = dict(lines=results,status="within_tolerance" if total else "unresolved",**total)
-    return dict(status="computed",job=job,solves=solves,designs=designs)
+    process = None
+    if "continuous" in report:
+        process = {k:report[k] for k in ("axes","steps","coordinates","continuous","envelopes")}
+    return dict(status="computed",job=job,solves=solves,designs=designs,process=process)
 
 
 def _dark_fit(waves,*,standards_csv,limit_A,window_A,tolerance_A):
@@ -359,13 +362,17 @@ def _dark_fit(waves,*,standards_csv,limit_A,window_A,tolerance_A):
     lo,hi = (_real(v,False) for v in window_A)
     if not 0<=lo<=hi<=limit_A or _real(tolerance_A,False)<0:
         raise ValueError("require window within detector range and nonnegative mesh tolerance")
+    if standards_csv is None:
+        return dict(reason="missing_calibration")
     forms = {w:([(F(0),F(0))],[]) for w in waves}
     left,right = F(0),limit
     cols = "wavelength_nm power_W power_error_W current_A current_error_A".split()
     for r in _csv_rows(standards_csv,cols):
         wave,p,e,i,h = (F(r[k]) for k in cols)
-        if float(wave) not in forms or min(p,e,h)<0:
-            raise ValueError("match wavelength and give nonnegative power and error radii")
+        if min(p,e,h)<0 or wave<=0:
+            raise ValueError("give positive wavelength, nonnegative power and error radii")
+        if float(wave) not in forms:
+            return dict(reason="standard_outside_grid")
         if i+h>limit:
             return dict(reason="possible_reference_overload")
         lower,upper = forms[float(wave)]
@@ -497,7 +504,7 @@ def _contrast(values,fits,waves,*,coefficients,window_A,tolerance_A):
     return dict(status=status,current_ranges_A=bounds,mesh_bound_A=mesh)
 
 
-def photocurrent(report,*,channels,source,kind,background=None,contrasts=None):
+def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,envelopes=None):
     """Read independent objective currents from a two-pitch finite patch archive."""
     if (report["status"]!="computed" or not channels or not source.strip()
             or kind not in ("synthetic","measured","fitted")):
@@ -543,6 +550,11 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None):
                 status = "fail"
         return dict(status=status,signals_A=signals,current_A=currents,mesh_change_A=delta)
 
+    process = report.get("process")
+    if envelopes is not None and (not process or set(envelopes)-set(report["designs"])):
+        raise ValueError("use finite patches from continuous and registered design envelopes")
+    if process:
+        coords,check = _current_checker(process)
     designs = {}
     for design,scenarios in report["designs"].items():
         rows = {}
@@ -553,8 +565,36 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None):
             states = [v["status"] for v in (*values.values(),*signed.values())]
             rows[label] = dict(status=_decision(states),channels=values,contrasts=signed)
         designs[design] = dict(status=_decision([v["status"] for v in rows.values()]),scenarios=rows)
+        if process:
+            model = (envelopes or {}).get(design,{})
+            checks = {}
+            states = [process["continuous"][design]["status"]]
+            for group,specs in (("channels",channels),("contrasts",contrasts)):
+                checks[group] = {}
+                if set(model.get(group,{}))-set(specs):
+                    raise ValueError("unregistered reading envelope")
+                for key,spec in specs.items():
+                    samples = {}
+                    for label,r in rows.items():
+                        item = r[group][key]
+                        span = None
+                        mesh = item.get("mesh_change_A",item.get("mesh_bound_A",0))
+                        if "reason" not in item and mesh<=spec["tolerance_A"]:
+                            v = item.get("current_ranges_A")
+                            currents = [x for pair in v for x in pair] if v else item["current_A"]
+                            span = {key:[min(currents),max(currents)]}
+                        samples[label] = dict(sampled_A=span)
+                    bound = model.get(group,{}).get(key)
+                    value = (check(samples,key,spec["window_A"],bound) if set(samples)==set(coords)
+                             else dict(status="unresolved",reason="incomplete_lattice"))
+                    checks[group][key] = value
+                    states.append(value["status"])
+            entry = designs[design]
+            entry.update(sampled_status=entry["status"],continuous=checks,status=_decision(states))
+    accepted = [k for k,v in designs.items() if v["status"]=="pass"]
     return dict(status="computed",designs=designs,channels=channels,source=source,kind=kind,
-                objectives=job["objectives"],lines=job["lines"],fits=fits,background=background,contrasts=contrasts)
+                objectives=job["objectives"],lines=job["lines"],fits=fits,background=background,
+                contrasts=contrasts,process=process,envelopes=envelopes,accepted=accepted)
 
 
 def _decision(states):
@@ -1352,12 +1392,7 @@ def replay(report,*,batches,holdouts_csv,required):
     return dict(status="computed",results=outputs,batches=batches,required=required,holdouts_csv=holdouts_csv)
 
 
-def currents(report,*,envelopes,**request):
-    """Require continuous process coverage for current windows and both overload limits."""
-    process = report.get("process")
-    if not process or set(envelopes)-set(request["batches"]):
-        raise ValueError("require arrays from continuous and registered batch envelopes")
-    result = replay(report,**request)
+def _current_checker(process):
     axes,steps = process["axes"],process["steps"]
     coords = process["coordinates"]
     expected = (2*steps+1)**len(axes)
@@ -1392,6 +1427,16 @@ def currents(report,*,envelopes,**request):
         return dict(status="fail" if witnesses else "pass" if passed else "unresolved",
                     grid_radius_A=radius,covered_A=[lower,upper],witnesses=witnesses,window_A=window)
 
+    return coords,check
+
+
+def currents(report,*,envelopes,**request):
+    """Require continuous process coverage for current windows and both overload limits."""
+    process = report.get("process")
+    if not process or set(envelopes)-set(request["batches"]):
+        raise ValueError("require arrays from continuous and registered batch envelopes")
+    result = replay(report,**request)
+    coords,check = _current_checker(process)
     for name,batch in request["batches"].items():
         group = result["results"][name]
         models = envelopes.get(name,{})

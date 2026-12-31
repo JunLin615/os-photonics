@@ -1099,3 +1099,32 @@ treated independently. No simultaneous beamsplitter loss is assumed.
 差分消去暗流，各通道仍独立检查饱和和窗口。tests/order_contrast.py
 合成正交检偏器各自电流范围重叠，联合差分两档合计范围为
 [−2.117,−0.9335] × 10⁻²⁶ A，过载风险保留未决。
+
+### Finite currents across fabrication / 有限片连续制造联判
+
+After continuous → patch → photocurrent, the patch archive carries
+the fabrication lattice. For those archives photocurrent automatically
+checks the entire box. Old patch archives without process coordinates
+remain sampled only. Recompute them for continuous screening. Give
+envelopes[design]["channels"][name] and, if requested,
+envelopes[design]["contrasts"][name] with source, error_A and slope_A
+as in currents above. Attribute separate bounds to each reading.
+Assume the hull of both pitches and all calibration and blank cases,
+expanded by error_A, covers each true node current. Include uncertainty
+in modeling the finite beam and detector. Global slopes must also cover
+intermediate geometries that cannot be registered to the finite grid.
+
+Inspect sampled_status and continuous separately. accepted requires the
+optical screen and every current window over the box. A missing model,
+unresolved patch or mesh, incomplete calibration or unsupported standard
+wavelength leaves that check unresolved. Give standards_csv=null to
+explicitly record missing calibration along with the detector limit and
+window. Never extrapolate a calibration to a new line.
+
+连续制造后 patch 保存工艺格点，photocurrent 同时检查各通道与差分。
+逐项给模型误差和全域变化率，格点只需两档格距与标定范围的外包加误差
+覆盖真值。未给依据时保留采样结果，全域未决。tests/order_finite_box.py
+在玻璃上平移缺片阵列 ±30 nm，合成 1 pW 入射。按平移对称、假定
+10⁻²⁸ A 模型误差，差分外包约 [−7.157,−3.011] × 10⁻²⁷ A。
+改用每单位 4 × 10⁻²⁷ A 变化率即未决。缺标定、波长超域和未解节点
+亦未决。未验证真实工艺和探测器。
