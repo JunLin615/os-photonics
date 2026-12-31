@@ -312,6 +312,13 @@ def _predict(candidates,system,confirmed,transfer,job):
             raise ValueError("need finite nonnegative watts")
         return x
 
+    extra = {}
+    if "profiles" in system:
+        from .process_protocol import profiles
+        system = system.copy()
+        file = system.pop("profiles")
+        system,extra["profiles"] = profiles(system,file,system=True)
+        extra["expanded_rows"] = system["rows"]
     spec = deepcopy(system)
     name = spec.pop("id")
     export = spec.pop("export_table",False)
@@ -380,7 +387,6 @@ def _predict(candidates,system,confirmed,transfer,job):
     for i,c in enumerate(channels):
         spans = [m["ranges_W"][i] for m in reports]
         c["predicted_W"] = [min(a for a,b in spans),max(b for a,b in spans)] if spans else None
-    extra = {}
     if export:
         from .process_table import pack
         extra["table"] = pack(system,tables,confirmed,transfer,job["source"],job["kind"])

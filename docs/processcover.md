@@ -1218,3 +1218,37 @@ on the receiver and study. Retain the original inputs for failed rows.
 新档只包含本次提交项。输入字节上限不含旧档和求解内存。逐项核对状态与
 整机验收，保留私有原件和可信清单。安装后运行 python -BI tests/process_files.py，
 合成案例移走训练文件仍可接入留出、整档复算，独立标准库读出由未决变为通过。
+
+### Joint pupil scans / 联合谱角扫描
+
+In `process_lots.solve`, `raw_csv.profiles` or each `profile_set` file may
+include an absolute signed incidence angle (degrees, strictly between
+−90 and 90) in every bin. Each pair within a profile is unique.
+Use integrated incoherent weights for just the listed pairs.
+
+```csv
+profile,wavelength_nm,angle_deg,weight,relative_response
+pupil,430,0,2,
+pupil,430,65,1,
+pupil,900,65,5,
+```
+
+For observe, prospective and target rows use `profile="pupil"` and
+`samples=[dict(weight=1,polarization="s")]`. Omit angle on these samples
+only with a joint file. Keep relative_response blank for power targets.
+For fresh systems give the design its own `profiles` file object with
+source, kind and text, and replace weight by total power_W in each sample.
+This is incident illumination, so also leave relative_response blank.
+The power splits in proportion to integrated weights. Reuse the same
+file explicitly only if both distributions match. Exported receiver rows
+are already expanded. See `tests/process_joint_scan.py` for local files,
+a frozen holdout, independent oblique Airy check and standalone reader.
+
+在原始 profiles 或各候选线型文件逐格给有符号绝对入射角（度，严格在
+−90 与 90 之间），每个线型的波长和角度组合唯一。只用列出的非相干积分
+权重，行样本省略角度。训练、留出、补测和工艺目标均可按名称引用。
+整机另给 profiles 文件对象，按比例分配各偏振样本的总 power_W。工艺目标和
+整机照明的 relative_response 留空，只有照明与仪器分布相同时才显式复用文件。
+合成空气中 75 nm、n=2 单膜 s 光独立 Airy 反射率 0.613886，若误用边缘分布
+乘积则为 0.626331。移走扫描文件后，归档留出和独立读表得到 1 mW 入射下
+透射 386.114 µW。未推断缺失谱角格、相干性或真实线型误差。
