@@ -34,7 +34,7 @@ module.exports = function patch({
   const supported=support!==undefined
   if (supported) {
     const keys=['n','gap_nm','panels','azimuth_nodes','feedback_steps','feedback_rtol',
-      'quadrature_rtol','rtol','max_iterations','restart','collection']
+      'quadrature_rtol','rtol','max_iterations','restart','collection','collections']
     check(support && typeof support==='object' && Object.keys(support).every(k=>keys.includes(k)) &&
       (support.gap_nm===0 || positive(support.gap_nm)) && [nodes,polar_nodes,rtol,receivers,iterative].every(v=>v===undefined),
       'Use a nonnegative gap_nm and subvoxel settings under support alone')
@@ -42,6 +42,11 @@ module.exports = function patch({
     const n=Array.isArray(glass) && glass.length===2 && glass[1]===0?glass[0]:glass
     check(positive(n) && n>=background_n && n<=4*background_n,
       'Use transparent support n from one to four times the background index')
+    if (support.collections!==undefined)
+      check(support.collection===undefined && Array.isArray(support.collections) &&
+        support.collections.length>0 && support.collections.length<=16 &&
+        support.collections.every(c=>c && (!c.receive || c.receive.irradiance_W_m2===irradiance_W_m2)),
+        'Provide 1..16 collections with the patch irradiance instead of collection')
     check(!support.collection?.receive || support.collection.receive.irradiance_W_m2===irradiance_W_m2,
       'Use the same irradiance for support collection and patch')
     support={...support,n}
@@ -283,6 +288,16 @@ module.exports = function patch({
     if (result.receivers.some(r=>r.status!=='computed')) result.warnings.push('receiver_unresolved')
   }
   const {moments,...summary}=solved
+  if (support?.collections) {
+    if (periodic) {
+      const {annulus}=require('./patch_aperture.cjs')
+      result.periodic.collections=support.collections.map(c=>
+        annulus(c,result.periodic.orders,result.footprint_W,finite))
+      result.warnings.push('periodic_total_and_finite_scattered_power_differ')
+    }
+    if (solved.collections?.some(c=>c.status!=='computed' || (c.receive && c.receive.status!=='computed')))
+      result.warnings.push('receiver_unresolved')
+  }
   if (periodic && support?.collection) {
     result.periodic.collection=require('./patch_aperture.cjs').annulus(
       support.collection,result.periodic.orders,result.footprint_W,finite)

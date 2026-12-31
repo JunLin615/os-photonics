@@ -927,3 +927,20 @@ positivity. These are numerical enclosures without directed rounding.
 1.000214，即可在给定误差内匹配第一种分布的标称两次读数。
 此歧义允许两种解释对应不同的未知时钟和增益。不能外推到已知
 同一时钟的配对实验。脚本用均匀加热的稳态抛物线作独立检查。
+
+## Several objectives / 多个物镜
+
+For one incident plane wave set collections to 1–16 collection
+objects in place of collection. The returned collections are in
+request order. They reuse the same dipoles, interface feedback and
+far-field spectrum evaluator. Inspect status on each collection and
+its optional receive port. Use one irradiance across all receive
+ports and heat. Use separate solves for basis and focused input.
+Overlap is allowed, so never assume that reported powers partition
+the scattered light. See [array patch](array_patch.md) for a two-sided
+example with a periodic comparison.
+
+单平面波可将 collection 改为含 1 至 16 项的 collections，复用偶极、
+界面反馈与远场谱求值器，结果与请求同序。逐项检查收集及可选接收
+端口的状态。各端口与热源共用辐照度。基矢检验和聚焦输入另算。
+孔径可能重叠，功率不一定可加。
