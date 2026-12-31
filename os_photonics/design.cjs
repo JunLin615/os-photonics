@@ -35,23 +35,16 @@ module.exports = function design({candidates,targets,scenarios=[],allowed_materi
     const all=stack.layers.concat(stack.back_layers??[]);
     const evaluate=plate ? require('./backside.cjs') : film;
     let prepared;
-    const cases = conditions.map(({id:condition,relative=0,delta_nm,material_relative={}})=>{
-      required(material_relative && typeof material_relative==="object" &&
-        !Array.isArray(material_relative) && Object.entries(material_relative).every(([k,x])=>
-          named(k) && all.some(layer=>label(layer)===k) && Number.isFinite(x) && x>=-1),
-        "expected relative thickness changes for existing material labels");
-      required(Number.isFinite(relative) && relative>=-1 && (delta_nm===undefined ||
-        (Array.isArray(delta_nm) && delta_nm.length===all.length &&
-        delta_nm.every(Number.isFinite))),"invalid thickness variation");
+    const cases = conditions.map(scenario=>{
+      const condition=scenario.id;
+      const {deposit}=require("./process_case.cjs")(all,scenario);
       const violations = [];
       const layers = all.map((l,i)=>{
         const {thickness_nm:d,bounds_nm:b} = l;
         const name=label(l);
         required(Number.isFinite(d) && d>=0 && Array.isArray(b) && b.length===2 &&
           b.every(Number.isFinite) && b[0]>=0 && b[0]<=b[1],"invalid process bounds");
-        const drift=Object.prototype.hasOwnProperty.call(material_relative,name) && named(name)
-          ? material_relative[name] : 0;
-        const thickness_nm = d*(1+relative)*(1+drift)+(delta_nm?.[i]??0);
+        const thickness_nm = deposit(d,i);
         required(Number.isFinite(thickness_nm),"nonfinite thickness");
         if (thickness_nm<b[0] || thickness_nm>b[1] ||
           (allowed_materials && !allowed_materials.includes(name))) violations.push(i);

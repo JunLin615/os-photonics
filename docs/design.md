@@ -49,7 +49,7 @@ print([(p["design_id"], p["condition"], p["meets_limits"]) for p in lots])
 Each material label in a scenario must occur in every design. Both faces
 share its fractional thickness change. Apply the common relative factor,
 then the material factor, then the layer offset in nm. Missing changes are
-zero. Use this option with design. Refinement including exchange rejects
+zero. [Refinement](refine.md) including exchange supports positive
 material-specific scales.
 
 With `export_cases`, products follow input order then scenario order with
@@ -68,7 +68,7 @@ receiver limits. No lot clears both checks. The receiver uses discrete
 
 `material_relative` 按材料标签给两面各层共用的厚度相对变化，每个设计须包含
 所列材料。先乘共用因子再乘材料因子，最后加逐层纳米偏移，未设变化默认为零。
-用 design 评估，refine 含 exchange 暂不支持此项。
+refine 含 exchange 也支持正的材料比例因子。
 启用 `export_cases` 后按候选及场景输入顺序导出工艺合规成品，标称在先，
 编号为设计和场景的 JSON 二元组。其他场景工艺违规或本场景光学不达标均不
 影响本场景导出。淘汰记录见 evaluated，原排名仍要求全场景工艺合规。

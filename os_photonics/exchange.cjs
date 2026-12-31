@@ -1,4 +1,5 @@
 'use strict'
+const processCase=require('./process_case.cjs')
 const design=require('./design.cjs')
 const check=(v,msg)=>{if(!v)throw Error(msg)}
 const layers=s=>s.layers.concat(s.back_layers??[])
@@ -22,13 +23,16 @@ module.exports=function exchange(input,refine,compile) {
   const roots=[{id:'nominal'},...scenarios]
   const active=scenarios.slice(),ids=new Set(roots.map(c=>c.id))
   let serial=0
-  const signature=c=>JSON.stringify([c.relative??0,c.delta_nm??Array(n).fill(0)])
+  const signature=c=>{
+    const {scale,offsets}=processCase(layers(stack),c)
+    return JSON.stringify([scale,offsets])
+  }
   const known=new Set(roots.map(signature))
   function trial(c,signs) {
     let id
     do {id='offset-'+(++serial)} while(ids.has(id))
     ids.add(id)
-    return {id,relative:c.relative??0,delta_nm:r.map((v,i)=>(c.delta_nm?.[i]??0)+v*signs[i])}
+    return {id,relative:c.relative??0,material_relative:c.material_relative,delta_nm:r.map((v,i)=>(c.delta_nm?.[i]??0)+v*signs[i])}
   }
   function append(c) {
     if(known.has(signature(c)))return
@@ -56,7 +60,7 @@ module.exports=function exchange(input,refine,compile) {
     const tested=res.quantized?.training??res.training
     const trials=[],seen=new Set(known)
     for(const c of roots) {
-      const x=d.map((v,i)=>v*(1+(c.relative??0))+(c.delta_nm?.[i]??0))
+      const x=d.map(processCase(layers(stack),c).deposit)
       for(const t of specs) {
         const gradients=t.rows.map(fn=>fn(x).gradient)
         const options=t.reduction==='mean'?[d.map((_,i)=>gradients.reduce(

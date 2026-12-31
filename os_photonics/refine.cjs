@@ -1,4 +1,5 @@
 'use strict'
+const processCase=require('./process_case.cjs')
 const design=require('./design.cjs')
 const slope=require('./slope.cjs')
 const lossSlope=require('./lossslope.cjs')
@@ -65,17 +66,17 @@ function refine({stack,source,targets,scenarios=[],allowed_materials,
   const initial=audit(stack,targets)
   check(initial.process_compatible,'Expected a feasible starting process')
   const bounds=layers.map(l=>l.bounds_nm.slice())
-  const cases=[{},...scenarios].map(({relative=0,delta_nm=[]})=>{
-    const scale=1+relative
-    check(scale>0,'Positive deposition scales required')
+  const cases=[{},...scenarios].map(scenario=>{
+    const c=processCase(layers,scenario)
+    check(c.scale.every(v=>Number.isFinite(v)&&v>0),'Positive deposition scales required')
     bounds.forEach((b,i)=>{
-      const [lo,hi]=layers[i].bounds_nm, offset=delta_nm[i]??0
+      const [lo,hi]=layers[i].bounds_nm, offset=c.offsets[i], scale=c.scale[i]
       // Leave a small inward margin for roundoff at transformed limits.
       const d=layers[i].thickness_nm
       b[0]=Math.max(b[0],Math.min(d,(lo-offset)/scale+1e-10))
       b[1]=Math.min(b[1],Math.max(d,(hi-offset)/scale-1e-10))
     })
-    return {scale,delta_nm}
+    return c
   })
   const specs=targets.map(t=>{
     const total=t.samples.reduce((s,v)=>s+v.weight,0)
@@ -86,20 +87,19 @@ function refine({stack,source,targets,scenarios=[],allowed_materials,
   function evaluate(x) {
     evaluations++
     const terms=[]
-    for (const {scale,delta_nm} of cases) {
-      const d=x.map((v,j)=>v*scale+(delta_nm[j]??0))
+    for (const {scale,deposit} of cases) {
+      const d=x.map(deposit)
       for (const t of specs) {
         const average=t.reduction==='mean'
         const mean={margin:0,g:new Float64Array(n)}
         for (const {fn,weight} of t.samples) {
           const {value,gradient}=fn(d)
           const margin=t.sign*(value-t.limit)
-          const factor=t.sign*scale
           if (average) {
             mean.margin+=weight*margin
-            for (let i=0;i<n;i++) mean.g[i]+=weight*factor*gradient[i]
+            for (let i=0;i<n;i++) mean.g[i]+=weight*t.sign*scale[i]*gradient[i]
           } else {
-            for (let i=0;i<n;i++) gradient[i]*=factor
+            for (let i=0;i<n;i++) gradient[i]*=t.sign*scale[i]
             terms.push({margin,g:gradient})
           }
         }
@@ -151,8 +151,8 @@ function refine({stack,source,targets,scenarios=[],allowed_materials,
   if (quantum_nm!==undefined) {
     check(Number.isFinite(quantum_nm) && quantum_nm>0,'Expected positive quantum')
     const ticks=bounds.map(([lo,hi],i)=>{
-      const allowed=tick=>cases.every(({scale,delta_nm})=>{
-        const d=tick*quantum_nm*scale+(delta_nm[i]??0)
+      const allowed=tick=>cases.every(({deposit})=>{
+        const d=deposit(tick*quantum_nm,i)
         return d>=layers[i].bounds_nm[0] && d<=layers[i].bounds_nm[1]
       })
       let a=Math.ceil(lo/quantum_nm), b=Math.floor(hi/quantum_nm)
@@ -174,8 +174,14 @@ function refine({stack,source,targets,scenarios=[],allowed_materials,
 }
 
 module.exports=input=>{
-  check((input.scenarios??[]).every(s=>s.material_relative===undefined),
-    'Use design for material_relative scenarios. Refinement assumes a common scale.')
-  return input.exchange===undefined?refine(input):
+  const {export_cases=false,source,targets,allowed_materials}=input
+  check(typeof export_cases==='boolean','expected boolean export_cases')
+  const result=input.exchange===undefined?refine(input):
     require('./exchange.cjs')(input,refine,compile)
+  if (export_cases) {
+    const stack=result.quantized?.stack??result.stack
+    result.products=design({source,targets,allowed_materials,export_cases,
+      scenarios:result.scenarios??input.scenarios,candidates:[{id:'selected',stack}]}).products
+  }
+  return result
 }
