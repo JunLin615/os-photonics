@@ -560,3 +560,19 @@ not make a heterogeneous host resolve the actual core stiffness.
 和四面体半空间求交，面上积分线性位移，按交叠体积平均应力、应变和整单元
 温升修正。仍检查六面与总体积，不检测宿主网格自交。tests/guide_overlap.py
 对照旋转双段的仿射场与 6、48 个宿主单元，缺覆盖拒绝。
+
+### Local cladding feedback / 分段包层热反馈
+
+Run `python -I tests/guide_local.py` with Physics 2ff79c8 and one BLAS thread.
+Add a nested `clad` law to any section material in hybrid_loop settings
+or hybrid_heat.steady. It has the same form as a core law (bounded slopes
+or the reference of a temperature table). Supply transverse padding.
+For a single return pass `keep_weights=True, clad_weights=True` to assemble.
+Each axial layer gets separate volume means in the core and padded exterior.
+All contributing thermal cells must lie within the corresponding table or
+slope domain. Convergence includes every enabled mean. Leads stay fixed.
+
+每个轴向分段可在芯区材料参数中增加同格式的 clad 包层温变律。须提供非零
+padding，按台架热格交叠体积分别求均温并检查各格温域，保留分段温度和
+独立归档。无限包层折射率以有限窗内均温近似，窗外损耗仍另列。分段加密和
+扩窗需另核，未解段内横向梯度。膨胀仍用芯区温度，外端固定。
