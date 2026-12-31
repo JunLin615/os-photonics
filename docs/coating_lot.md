@@ -456,3 +456,32 @@ instrument evidence.
 有理数基于已舍入输入，适合小规模。安装后运行 tests/lot_blend.py。合成两件
 均要求混合比例约一半，各需约 40 和 80 微安漂移，故最多一件通过。真实
 联合误差范围需外部标定。
+
+### Independent constraints on the blend / 共同参数的独立标定
+
+Run after installation with two new filenames.
+
+```sh
+python -I examples/lot_transfer.py first.zip later.zip
+python -I -m os_photonics.archive replay later.zip --atol 0 --rtol 0
+```
+
+Use continuous.references for a band-to-reference mapping or add new
+bands in supplement via blend_references. Use the detector CSV format
+with baseline dark and saturation, and fixed endpoint responses.
+Each independent reading admits all blend and drift pairs for which
+some input wattage within its absolute bounds predicts raw current
+within its absolute bounds. All exposures must agree at the same
+pair. Spectral and polarization keys must match exactly. Missing,
+rejected or inconsistent references leave acceptance unresolved.
+Check continuous.references.status and gaps. Verify independence of
+acquisitions separately. The example records synthetic CSV inputs,
+supplements the archive with an independent reference and two optical
+holdouts, then removes the temporary folder and replays both ZIPs.
+
+运行上例时用两个新文件名。参考曝光放在 continuous.references，后续可用
+blend_references 按波段增补。复用探测器 CSV 格式及原暗底、饱和阈值。
+两端谱形给定，参考功率和电流均允许独立绝对误差，在同一混合比例和暗漂
+下逐行求交。缺匹配、拒收或矛盾均保留未决，另核实采集独立性。合成两件
+初始通过数 [0,2]，独立参考约束后 [2,2]。两次光谱留出单独报告，未参与
+标定或通过数判定。删除临时输入后两份 ZIP 均可复算。

@@ -34,3 +34,19 @@ assert replay(saved, atol=0, rtol=0)["matches"]
 assert supplement(saved)["arguments"] == job
 job["exposure_files"][0] = job["exposure_files"][0].replace(".00080",".00076").replace(".00064",".00060")
 assert solve(**job)["pass_count"] == [0,2]
+
+header = "wavelength_nm,angle_deg,polarization,reference_W,raw_A,abs_error_A,abs_error_W\n"
+pump = "400,0,s,.001,.001165,.0000001,.0000001\n"
+signal = "1200,0,s,.001,.000915,.0000001,.0000001\n"
+ref = dict(meter, source="independent synthetic", text=header+pump+signal)
+job["continuous"]["references"] = dict(pump=ref)
+saved = record(dict(utility="coating_manifest", arguments=job), source="synthetic")
+assert saved["result"]["pass_count"] == [2,2]
+assert saved["result"]["continuous"]["references"]["status"] == "compatible"
+assert replay(saved, atol=0, rtol=0)["matches"]
+ref["text"] = header + pump + signal.replace(".000915", ".0011")
+bad = solve(**job)
+assert bad["continuous"]["references"]["status"] == "inconsistent"
+assert bad["pass_count"] == [0,2] and bad["status"] == "unresolved"
+ref["text"] = header + pump + signal.replace("1200", "1300")
+assert solve(**job)["continuous"]["references"]["status"] == "unresolved"
