@@ -48,6 +48,9 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How does a moving scatterer heat across colors? / 三轴形变与多色场档 | [workflow.example moving_body](docs/rcwa.md) | tests/patch_motion.py |
+| Does a repositioned waveguide still couple? / 导波错位再配对 | [workflow.example slide](docs/hybrid_facet.md) | tests/hybrid_slide.py |
+| What reaches a moving imaging array? / 多曲面回程与像元电荷 | [workflow.example imaging](docs/space_guide.md) | tests/space_imaging.py |
 | Which witness changes product acceptance? / 连续跨批反演及良率 | [workflow.example lot_yield](docs/design.md) | tests/film_yield.py |
 | How do buried faces move in a finite scatterer? / 有限体埋面随动 | [workflow.example finite_body](docs/rcwa.md) | tests/patch_body.py |
 | What radiates during contact cooling? / 接触冷却与隙口辐射 | [workflow.example cooling](docs/hybrid_facet.md) | tests/hybrid_wedge.py |
