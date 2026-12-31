@@ -144,7 +144,7 @@ def path(*, points_nm, up, boxes, modes, corners, links, incident, roll_rad=None
         audits.append((ia,ib,ab,ba))
     shared = []
     for group in fields:
-        from .space_field import _build
+        from .space_field import _build, register
         ids, windows = [], []
         for pane in group["windows"]:
             pose = dict(pane)
@@ -153,9 +153,14 @@ def path(*, points_nm, up, boxes, modes, corners, links, incident, roll_rad=None
             windows.append(dict(pose, pitch_nm=pitch,
                                 modes=sg._pairs(basis.T.reshape(-1, ny, nx, 2))))
         reserve(ids)
-        t, gain, audit = _build(windows, wave, group.get("tile", 64))
+        geometry = dict(windows=windows, screens=group.get("screens", ()))
+        if "project" in group:
+            geometry = register(project=group["project"], wavelength_nm=wave, **geometry)
+        t, gain, audit = _build(**geometry, wavelength_nm=wave, tile=group.get("tile", 64))
         if gain > 1+1e-10:
             return dict(status="unresolved_interception", max_intercept_fraction=gain)
+        if t is None:
+            return dict(status="unresolved_return")
         load[np.ix_(ids, ids)] = t
         shared.append((ids, audit))
     for network in networks:

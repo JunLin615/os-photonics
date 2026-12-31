@@ -316,3 +316,74 @@ fields 逐组指定 windows，用 bank=[角序,侧名] 代替模和间距，显�
 投影前最大功率增益超出 1+1e-10 或回路奇异则未决，另查条件数与残差。
 净驱动功率分列未截获、截获但未耦入模、已入模未回送，吸热未知，保留空值。
 上述测试用解析矩形孔径、相干相消、重叠窗、双反射镜原生回路及三弯头联调。
+
+### Two-sided screens and native poses / 双面挡片与原生位姿
+
+Use `space_field.solve` or the same JSON on stdin. This synthetic two-sided
+drive gives a dark output on the +z face by interference.
+
+```python
+import numpy as np
+from os_photonics import space_field as sf
+case = sf.example()
+a, _, b = case["windows"]
+S = np.kron([[1j, 1], [1, 1j]], np.eye(2))/np.sqrt(2)
+plate = dict(center_nm=[0,0,10000], axes=a["axes"], shape=[1,1],
+             pitch_nm=500, scattering=np.stack([S.real,S.imag],axis=-1).tolist())
+out = sf.solve(wavelength_nm=1000, windows=[a,b], screens=[plate],
+               drive=[[1,0],[0,1]], samples=True)
+print(out["screens"][0]["outgoing_W"], out["uncaptured_W"])
+```
+
+A screen uses the same frame as a window and `shape=[nx,ny]`.
+Give `scattering` as [4,4,real/imag] or [ny,nx,4,4,real/imag].
+Each pixel maps incident columns to outgoing rows in face order +z then
+−z, each using the **same** local x,y components on both faces. Diagonal
+2×2 blocks reflect and off-diagonal blocks transmit. Supply a contraction
+for arbitrary coherent drives. A symmetric matrix gives reciprocal
+scattering. The free-space leg ends at the first intercept. All subsequent
+legs use the reradiated vector field, including multiple returns. Windows
+take priority, then screens in list order. Only the sampled rectangle is
+modeled. Transmission through a unit patch still diffracts from its finite
+sampled extent. Refine spatial and phase sampling and enlarge patches.
+
+S now includes closed screen propagation. The gain check precedes screen
+feedback and covers all pixel drives. Inspect `screen_condition` and
+`screen_residual_sqrt_W`. `screens` reports W per face and optional complex
+samples [face,y,x,polarization,real/imag]. Include `screen_deficit_W` once
+in the net drive balance above. Internal recirculation cancels. A deficit
+can include unmodeled channels. Dense memory scales quadratically and
+factorization cubically in external modes plus four times screen pixels.
+Use small screens. Tiling limits pair quadrature alone.
+
+For OS Optics install the version tested above. Add `project` (a
+ProjectSnapshot or its JSON object) to solve or a space_link.path field
+group. Replace each center and axes with `anchor=["component",instance_id]`
+or `["observation",observation_id]`. Optional `offset_mm` and `local_axes`
+act in this local frame. To reverse an observation use diag(1,−1,−1).
+`space_field.register(project=...,windows=...,screens=...,wavelength_nm=...)`
+returns reusable nm geometry. Only specified patches participate. Supply
+the modes and scattering explicitly or set `scattering="npbs"` for a
+central patch of a native constant nonpolarizing air splitter in band.
+This uses equal forward and reverse coefficients with scalar native phases,
+in the normal-incidence tangential convention. Keep incidence paraxial
+for that approximation. No native ray tracing or aperture completion
+is implied. See tests/space_native.py for a four-anchor CLI round trip.
+
+上例从两侧相干照明，+z 面相消。挡片 shape 按列行，复散射阵为 4×4
+或按行列逐像元指定，每个数用实虚对。行出列入，先 +z 面再 −z 面，
+两面均用同一局部 x、y，主对角块反射、交叉块透射。任意相干输入不得
+放大，互易时矩阵对称。直达传播截止到首次截获，按挡片出射场继续绕射
+及多次回返。重叠按外窗再挡片的顺序取首个，单位透射仍限有限采样面。
+检查加密和扩窗。S 含片间回返，增益在闭环前核对，查看条件数与残差。
+逐面功率及可选复场按面、行、列、偏振、实虚排列。净驱动功率另计一次
+screen_deficit_W，内部往返抵消，缺额不能推断吸热。外模数加四倍挡片
+像元数为稠密维度，内存平方、分解立方增长，宜用小窗。
+
+solve 或导波 fields 组可传 OS Optics 的 project 对象或 JSON，以 anchor
+指定组件或观测面，offset_mm 和 local_axes 为局部偏移及旋转。register
+可先导出 nm 位姿。仅包含明确指定的矩形区域，无自动追迹或扩口径。
+npbs 仅采用带内、居中、空气中常系数非偏振片，按法向切向基和标量相位
+双向对称近似，限近轴。安装后运行 tests/space_screens.py 核对双片级数、
+重叠和偏振转换，tests/space_native.py 与 tests/space_link.py 核对原生
+位姿、分光和三弯头回路。这些对照均为合成输入。

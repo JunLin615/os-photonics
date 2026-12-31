@@ -95,3 +95,24 @@ deficit += sum(shared["native"][0][key] for key in
 np.testing.assert_allclose(deficit,1.09-np.linalg.norm(matrix(shared["outgoing"]))**2,atol=1e-13)
 assert np.linalg.norm(matrix(shared["S"])-matrix(space_link.path(**path,links=[],networks=[network])["S"])) > 1e-9
 print("posed field deficit", deficit, shared["residual_sqrt_W"])
+
+# Shared guide banks referenced to native poses with a thin transmitting stop.
+bench = ProjectSnapshot(components=(
+    b.laser("A", wavelength_nm=lam,position=(0,0,0),direction=(1,0,0)),
+    b.npbs("B", position=(.01,0,0),normal=(1,0,0))),
+    observations=(b.observation_plane("C",position=(.02,0,0),normal=(1,0,0)),))
+group = dict(project=bench, windows=[
+    dict(bank=[0,"right"],anchor=["component","A"]),
+    dict(bank=[2,"left"],anchor=["observation","C"],local_axes=np.diag([1,-1,-1]).tolist())],
+    screens=[dict(anchor=["component","B"], pitch_nm=450, shape=[4,4],
+                  scattering=pairs(.7*np.roll(np.eye(4),2,axis=0)))])
+masked = space_link.path(**path, links=[], fields=[group])
+audit = masked["fields"][0]
+assert audit["screen_deficit_W"] > 0
+np.testing.assert_allclose(audit["screen_deficit_W"],
+                           .51*sum(audit["screens"][0]["incident_W"]), atol=1e-14)
+deficit = audit["uncaptured_W"] + audit["screen_deficit_W"]
+deficit += sum(w["unresolved_mode_W"] for w in audit["windows"])
+deficit += sum(item["unmatched_W"] for item in masked["bends"])+sum(masked["unlinked_W"].values())
+np.testing.assert_allclose(deficit,1.09-np.linalg.norm(matrix(masked["outgoing"]))**2,atol=1e-13)
+print("masked", deficit, audit["screen_deficit_W"], audit["screen_residual_sqrt_W"])
