@@ -139,3 +139,46 @@ def trace(*, network, channels, reference_planes_nm, tolerance_nm, outgoing):
                 returned=records(channels, r), unlaunched_W=power(b)-power(u),
                 network_deficit_W=power(u)-power(v), uncollected_W=power(v)-power(r),
                 contract_hash=report["samples"][0]["contract_hash"])
+
+
+def validate(*, knots, temperature_K, held, refined, report, max_condition, **drive):
+    """Follow a held load through the same feedback problem at three resolutions."""
+    import numpy as np
+    from .port_receiver import feedback
+    if drive["power_unit"] != "W":
+        raise ValueError("validation uses watts")
+    reg = _registration(drive["channels"], drive["reference_planes_nm"])
+    args = dict(temperature_K=temperature_K, channels=reg["channels"],
+                reference_planes_nm=reg["reference_planes_nm"])
+    if any(k["temperature_K"] == temperature_K for k in knots):
+        raise ValueError("reserve a separate temperature")
+    models = {"table": thermal(knots=knots, **args)}
+    for label, model in (("held", held), ("refined", refined)):
+        models[label] = thermal(knots=[dict(temperature_K=temperature_K, load=model)], **args)
+    runs = {k:feedback(report=report, load=v, load_source=k, max_condition=max_condition,
+                       **drive) for k,v in models.items()}
+    entries = {k:{_frequency(r["frequency_Hz"]):r for r in v["samples"]}
+               for k,v in models.items()}
+    n = len(reg["channels"])
+    lines = []
+    for i, src in enumerate(drive["lines"]):
+        f = _frequency(src["frequency_Hz"])
+        checks = {k:v["checks"][i] for k,v in runs.items()}
+        line = dict(frequency_Hz=str(f), status="incomplete",
+                    states={k:v["status"] for k,v in checks.items()})
+        lines.append(line)
+        if any(v["status"] != "computed" for v in checks.values()):
+            continue
+        line.update(status="computed")
+        for label, left, right in (("interpolation","table","held"),
+                                   ("refinement","held","refined"), ("total","table","refined")):
+            a, b = checks[left], checks[right]
+            u, v = (np.array(_vector(z["outgoing"], n)) for z in (a,b))
+            x, y = (_matrix(entries[k][f]["S"], n, n) for k in (left,right))
+            line[label] = dict(operator_norm=float(np.linalg.norm(x-y, 2)),
+                               outgoing_error_sqrt_W=float(np.linalg.norm(u-v)),
+                               channel_delta_W=(abs(u)**2-abs(v)**2).tolist(),
+                               net_load_delta_W=a["net_load_power"]-b["net_load_power"],
+                               net_device_delta_W=a["net_device_power"]-b["net_device_power"])
+    return dict(status="computed" if all(x["status"]=="computed" for x in lines) else "incomplete",
+                temperature_K=temperature_K, lines=lines, runs=runs)
