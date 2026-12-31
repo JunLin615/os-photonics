@@ -90,7 +90,107 @@ def _tighten(bands, rays, rows, index, equations, bounds):
                             interval[i] = value
 
 
-def solve(*, table, gains, observations, rays, meters=(), blocks=1, passes=8):
+def _interpolate(rows, index, rays, patches):
+    """Bilinear power and optionally lifted phase on explicitly licensed cells."""
+    from itertools import product
+    additions = {}
+    for patch in patches:
+        axes = [tuple(map(_number,patch[k])) for k in ("wavelength_nm","angle_deg")]
+        (a,b),(c,d) = axes
+        error = _number(patch["error_fraction"])
+        if not (0<a<b and -90<c<d<90 and error>=0 and patch["source"].strip()):
+            raise ValueError("invalid interpolation domain or bound")
+        tail = _key(dict(patch,wavelength_nm=a,angle_deg=c))[2:]
+        corners = [rows[index[(w,t)+tail]] for w,t in product(*axes)]
+        if "turns" in patch:
+            turns = patch["turns"]
+            e = _number(patch["error_rad"])
+            if (len(turns)!=4 or any(type(x)!=int for x in turns) or e<0 or
+                    not all(r["phase"] for r in corners)):
+                raise ValueError("require four measured phases, integer lifts and error")
+        elif "error_rad" in patch:
+            raise ValueError("supply phase lifts")
+        for w,t in dict.fromkeys((r["wavelength_nm"],r["angle_deg"]) for r in rays):
+            key = (w,t)+tail
+            if key in index or not (a<=w<=b and c<=t<=d):
+                continue
+            if key in additions:
+                raise ValueError("ambiguous overlapping interpolation domains")
+            u,v = (w-a)/(b-a),(t-c)/(d-c)
+            weights = [(1-u)*(1-v),(1-u)*v,u*(1-v),u*v]
+            def mean(values):
+                return math.fsum(x*y for x,y in zip(weights,values))
+            lo,hi = [mean(r["fraction"][i] for r in corners) for i in (0,1)]
+            phase = None
+            if "turns" in patch:
+                phase = dict(phase_rad=mean(r["phase"]["phase_rad"]+math.tau*k
+                                            for r,k in zip(corners,turns)),
+                             error_rad=e+mean(r["phase"]["error_rad"] for r in corners))
+            additions[key] = dict(wavelength_nm=w,angle_deg=t,polarization=tail[0],
+                                  output=tail[1],quantity=tail[2],phase=phase,
+                                  fraction=[max(0.,lo-error),min(1.,hi+error)],
+                                  source=patch["source"])
+    return additions
+
+
+def _feedback(bands, results, rays, meters, bounds, passes):
+    # Use one current variable per illumination, shared across all time gates.
+    values = bounds.copy()
+    equations = []
+    for i,(ray,result) in enumerate(zip(rays,results)):
+        values[("I",i)] = tuple(ray["R_A_W"]*r+ray["T_A_W"]*t for r,t in
+                                zip(result["reflected_W"],result["transmitted_W"]))
+    for name,band in bands.items():
+        for field in ("current_A","charge_C"):
+            terms = {("I",i):1. if field=="current_A" else ray["duration_s"]
+                     for i,ray in enumerate(rays) if ray["band"]==name}
+            terms = {k:v for k,v in terms.items() if v}
+            if terms:
+                equations.append((terms,None,band[field]))
+    exact = True
+    for meter in meters:
+        charge = "reading_C" in meter
+        field = "charge_C" if charge else "current_A"
+        g = meter["gain"]
+        durations = meter.get("gate_s")
+        if durations is not None and (not charge or len(durations)!=len(rays)):
+            raise ValueError("gate_s requires charge and one duration per ray")
+        terms = {}
+        for i,ray in enumerate(rays):
+            if ray["band"]!=meter["band"]:
+                continue
+            dt = ray["duration_s"] if durations is None else _number(durations[i])
+            if not 0<=dt<=ray["duration_s"]:
+                raise ValueError("gate outside illumination")
+            if not charge or dt:
+                terms[("I",i)] = dt if charge else 1.
+        a,b = meter["reading_C" if charge else "reading_A"]
+        interval = bands[meter["band"]][field] if durations is None else [
+            math.fsum(w*values[k][i] for k,w in terms.items()) for i in (0,1)]
+        lo,hi = max(a*values[g][0],interval[0]),min(b*values[g][1],interval[1])
+        if lo-hi>1e-13*max(lo,hi):
+            return None
+        exact &= a*values[g][0]<=interval[0] and b*values[g][1]>=interval[1]
+        if lo<=hi:
+            interval[:] = lo,hi
+        if terms:
+            equations.append((terms,g,(a,b)))
+    if not _contract(values,equations,passes):
+        return None
+    for g in bounds:
+        bounds[g] = values[g]
+    for i,result in enumerate(results):
+        result["current_A"] = values[("I",i)]
+    for terms,g,interval in equations:
+        if g is None:
+            lo,hi = [math.fsum(w*values[k][i] for k,w in terms.items()) for i in (0,1)]
+            if max(lo,interval[0])<=min(hi,interval[1]):
+                interval[:] = max(lo,interval[0]),min(hi,interval[1])
+    return exact
+
+
+def solve(*, table, gains, observations, rays, meters=(), blocks=1, passes=8,
+          refine=False, patches=(), prefix=""):
     """Cover the feasible set by at most blocks calibration boxes."""
     if any(type(x) is not int or x<1 for x in (blocks,passes)) or not rays:
         raise ValueError("positive block and iteration counts and nonempty rays required")
@@ -105,6 +205,14 @@ def solve(*, table, gains, observations, rays, meters=(), blocks=1, passes=8):
         if not isinstance(name,str) or not name or _interval(pair)[0]<=0:
             raise ValueError("positive shared correction factors required")
         box[name] = _interval(pair)
+    if type(refine)!=bool or not isinstance(prefix,str) or set(prefix)-set("01"):
+        raise ValueError("expected boolean refine and binary prefix")
+    if refine:
+        for i,r in enumerate(channels):
+            if r["phase"] and box[i][1]:
+                phi = r["phase"]["phase_rad"]
+                width = min(math.pi,r["phase"]["error_rad"])
+                box["phase",i] = (phi-width,phi+width)
     columns = {}
     for key,i in index.items():
         columns.setdefault(key[:3],{})[i] = 1.
@@ -132,13 +240,20 @@ def solve(*, table, gains, observations, rays, meters=(), blocks=1, passes=8):
     for meter in meters:
         if meter["gain"] not in gains or meter["band"] not in {r["band"] for r in rays}:
             raise ValueError("unknown system band or gain")
-        _interval(meter["reading_A"])
+        if ("reading_A" in meter)==("reading_C" in meter):
+            raise ValueError("supply exactly one current or charge interval")
+        _interval(meter.get("reading_A",meter.get("reading_C")))
 
     def evaluate(bounds):
         if not _contract(bounds,equations,passes):
             return None
         rows = [dict(r,fraction=bounds[i]) for i,r in enumerate(channels)]
-        current = dict(table,channels=rows)
+        for i,r in enumerate(rows):
+            if ("phase",i) in bounds:
+                lo,hi = bounds["phase",i]
+                r["phase"] = dict(phase_rad=(lo+hi)/2,error_rad=(hi-lo)/2)
+        added = _interpolate(rows,index,rays,patches)
+        current = dict(table,channels=rows+list(added.values()))
         def point(w,a,drive):
             return joint(table=current,wavelength_nm=w,angle_deg=a,incident_sqrt_W=drive)
         # Check dark calibration points too. Each point has independent phases.
@@ -157,42 +272,54 @@ def solve(*, table, gains, observations, rays, meters=(), blocks=1, passes=8):
                     band.setdefault(k,[0.,0.])[i] += x
         _tighten(bands,rays,rows,index,equations,bounds)
         exact = all(a==b for a,b in bounds.values())
-        for meter in meters:
-            a,b = meter["reading_A"]
-            lo,hi = bounds[meter["gain"]]
-            interval = bands[meter["band"]]["current_A"]
-            lower,upper = max(a*lo,interval[0]),min(b*hi,interval[1])
-            if lower-upper > 1e-13*max(hi*b,interval[1]):
+        if meters:
+            consistent = _feedback(bands,results,rays,meters,bounds,passes)
+            if consistent is None:
                 return None
-            exact &= a*lo<=interval[0] and b*hi>=interval[1]
-            if lower<=upper:
-                interval[:] = lower,upper
+            exact &= consistent
+        exact &= not added
         exact &= all(a*(bounds[g][0] if g else 1) <=
                      math.fsum(c*bounds[k][0] for k,c in terms.items()) <=
                      b*(bounds[g][1] if g else 1) for terms,g,(a,b) in equations)
         known = exact and all(x["status"]=="compatible" for x in checks+results)
         return dict(status="compatible" if known else "unresolved",
                     gains={k:bounds[k] for k in gains}, fractions=[r["fraction"] for r in rows],
-                    bands=bands, rays=results)
+                    phase_rad=[bounds.get(("phase",i)) for i in range(len(rows))],
+                    interpolated=list(added.values()),bands=bands, rays=results)
 
-    pending = [box]
+    def split(bounds):
+        widths = {k:1-bounds[k][0]/bounds[k][1] for k in gains}
+        if refine:
+            for k,(a,b) in bounds.items():
+                if not isinstance(k,str):
+                    widths[k] = (b-a)/(math.tau if isinstance(k,tuple) else 1.)
+        for k in sorted(widths,key=widths.get,reverse=True):
+            a,b = bounds[k]
+            mid = a+(b-a)/2
+            if a<mid<b:
+                return [{**bounds,k:pair} for pair in ((a,mid),(mid,b))]
+        return []
+
+    # Prefix partitions the uncontracted prior so workers need no parent state.
+    for bit in prefix:
+        children = split(box)
+        if not children:
+            raise ValueError("prefix beyond available precision")
+        box = children[int(bit)]
+    pending = [(box,prefix)]
     leaves = []
     excluded = 0
     while pending:
-        bounds = pending.pop(0)
+        bounds,path = pending.pop(0)
         result = evaluate(bounds)
         if result is None:
             excluded += 1
             continue
         if len(leaves)+len(pending)+excluded+1 < blocks:
-            widths = [(1-bounds[k][0]/bounds[k][1],k) for k in gains]
-            if widths:
-                _,k = max(widths)
-                a,b = bounds[k]
-                mid = a+(b-a)/2
-                if a<mid<b:
-                    pending.extend([dict(bounds,**{k:(a,mid)}),dict(bounds,**{k:(mid,b)})])
-                    continue
+            children = split(bounds)
+            if children:
+                pending.extend((child,path+str(i)) for i,child in enumerate(children))
+                continue
         leaves.append(result)
     status = "incompatible"
     bands = {}
@@ -202,7 +329,7 @@ def solve(*, table, gains, observations, rays, meters=(), blocks=1, passes=8):
             bands[name] = {k:[f(l["bands"][name][k][i] for l in leaves)
                               for i,f in enumerate((min,max))] for k in values}
     return dict(status=status, bands=bands, excluded=excluded, blocks=leaves,
-                channel_keys=list(index))
+                channel_keys=list(index),prefix=prefix)
 
 
 def example():
