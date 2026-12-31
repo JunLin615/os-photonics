@@ -1,6 +1,7 @@
 """Reference-aligned whole-plane guide scattering at discrete frequencies."""
 from fractions import Fraction
 import json
+import math
 import sys
 
 from .hybrid_facet import np, solve as facet, _positive, _pair_complex
@@ -170,6 +171,18 @@ def _rotate(matrix, transform):
     return [list(map(_pair_complex, row)) for row in transform.conj().T @ values @ transform]
 
 
+def _move_planes(trial, wave, facets, planes):
+    """Translate all native guided inputs and outputs before reduction."""
+    distance = dict(left=facets[0]-planes[0],right=planes[1]-facets[1])
+    angles = [math.tau*p["n_eff"]*distance[p["side"]]/wave for p in trial["ports"]]
+    if not all(map(math.isfinite,angles)):
+        raise ValueError("nonfinite lead phase")
+    phase = np.exp(1j*np.array(angles))
+    matrix = np.array([[complex(*z) for z in r] for r in trial["S"]])
+    moved = phase[:,None]*matrix*phase[None,:]
+    return dict(trial,S=[list(map(_pair_complex,r)) for r in moved]),phase
+
+
 def _materials(parameters, waves):
     """Resolve per-line material inputs using the installed film conventions."""
     from . import session
@@ -231,7 +244,8 @@ def _materials(parameters, waves):
             yield local,evidence,issue
 
 
-def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None, project_waves=None):
+def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None, project_waves=None,
+          exterior_planes_nm=None):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -258,6 +272,13 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
     reference = None
     table = dict(source=source, model="hybrid_band", parameters=parameters, power_unit="W",
                  reference_ohm=str(Fraction(str(reference_ohm))))
+    if exterior_planes_nm is not None:
+        if (not isinstance(exterior_planes_nm,list) or len(exterior_planes_nm)!=2
+                or any(type(z) not in (int,float) or not math.isfinite(z) for z in exterior_planes_nm)
+                or exterior_planes_nm[0]>0
+                or exterior_planes_nm[1]<sum(t["length_nm"] for t in parameters.get("layers",[]))):
+            raise ValueError("supply exterior planes [left,right] in nm bracketing all finite sections")
+        table["exterior_planes_nm"] = exterior_planes_nm
     if assignment_gap is not None:
         table["assignment_gap"] = assignment_gap
     if retain is not None:
@@ -289,6 +310,11 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         row.update(status=report["status"], ports=trial["ports"], diagnostics=trial["diagnostics"])
         if report["status"] != "computed":
             continue
+        planes = report["reference_planes_nm"]
+        if exterior_planes_nm is not None:
+            trial,phase = _move_planes(trial,wave,planes,exterior_planes_nm)
+            row.update(facet_planes_nm=planes,native_lead_phase=list(map(_pair_complex,phase)))
+            planes = exterior_planes_nm
         signature = [d["multiplicities"] for d in trial["diagnostics"]]
         if project_waves is not None:
             anchor = hz==frequencies[0]
@@ -307,7 +333,7 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                        ports=[dict(side=s,projected_wave=i) for s,i in labels],
                        other_guided=_residual_outputs(trial,rotation))
             table.update(channels=[f"{s}{i}" for s,i in labels],
-                         reference_planes_nm=[report["reference_planes_nm"][int(s=="right")] for s,_ in labels])
+                         reference_planes_nm=[planes[int(s=="right")] for s,_ in labels])
         elif retain is not None:
             if hz==frequencies[0]:
                 reference,groups = current,signature
@@ -325,14 +351,14 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                        ports=[trial["ports"][i] for i in order],
                        other_guided=_other_outputs(trial,rotation,order))
             table.update(channels=[f"{s}{i}" for s,n in zip(("left","right"),retain) for i in range(n)],
-                         reference_planes_nm=[z for z,n in zip(report["reference_planes_nm"],retain)
+                         reference_planes_nm=[z for z,n in zip(planes,retain)
                                               for _ in range(n)])
         elif hz == frequencies[0]:
             reference = current
             groups = signature
             sides = [p["side"] for p in trial["ports"]]
             table.update(channels=[f"{s}{i}" for s in ("left","right") for i in range(sides.count(s))],
-                         reference_planes_nm=[report["reference_planes_nm"][int(s=="right")] for s in sides])
+                         reference_planes_nm=[planes[int(s=="right")] for s in sides])
             rotation, scores = np.eye(len(current)), [1.0]*len(sum(groups, []))
         elif (reference is not None and assignment_gap is not None
               and list(map(sum,signature))==list(map(sum,groups))):
@@ -356,14 +382,17 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         if min(scores) < min_overlap:
             row.update(status="weak_overlap")
             continue
+        # Radiation and Joule forms live at the facets and depend only on
+        # the launch path. S already includes both paths at this point.
+        launch = rotation if exterior_planes_nm is None else phase[:,None]*rotation
         row.update(status="solved", channels=table["channels"], power_unit="W",
                    reference_planes_nm=table["reference_planes_nm"], S=_rotate(trial["S"], rotation),
-                   radiation={k:_rotate(g,rotation) for k,g in trial["radiation"].items()},
-                   absorption=[_rotate(g,rotation) for g in trial["absorption"]])
+                   radiation={k:_rotate(g,launch) for k,g in trial["radiation"].items()},
+                   absorption=[_rotate(g,launch) for g in trial["absorption"]])
         if "volumes" in trial:
             row["volumes"] = [None if volume is None else dict(volume,
-                absorption=[_rotate(g,rotation) for g in volume["absorption"]],
-                outside=_rotate(volume["outside"],rotation)) for volume in trial["volumes"]]
+                absorption=[_rotate(g,launch) for g in volume["absorption"]],
+                outside=_rotate(volume["outside"],launch)) for volume in trial["volumes"]]
         matrix = np.array(trial["S"])
         row["passive"] = bool(np.linalg.norm(matrix[:,:,0]+1j*matrix[:,:,1], 2) <= 1+1e-7)
     count = sum(r["status"] == "solved" for r in samples)

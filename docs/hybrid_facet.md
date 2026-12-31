@@ -837,3 +837,47 @@ original real matrix format.
 只要一端用了复数对，输出映射矩阵全部使用复数对，保留格式标志。
 上述脚本在合成 280、250 THz 截止算例上用独立标准库接收端核对
 复出射、补空间功率、辐射、吸收及逐体素热量，数值对照为原生端口直接驱动。
+
+### Moving the guide reference planes / 移动导波参考面
+
+```python
+from os_photonics import hybrid_band
+from os_photonics.utilities import guide
+args = guide("hybrid_band")["example"]
+length = sum(t["length_nm"] for t in args["parameters"].get("layers", []))
+report = hybrid_band.solve(**args, exterior_planes_nm=[-370, length+690])
+print(report["tables"][0]["reference_planes_nm"])
+```
+
+Optional exterior_planes_nm gives absolute left and right z coordinates
+in nm in the bench frame. The left facet is at zero. Place both planes
+on or outside the respective facets in the uniform lossless guides.
+Omit to follow the facets. Use the returned per-channel planes in
+port_receiver. In a thermal return the supplied planes remain fixed and
+the lead lengths change with the section lengths. Reject a plane that
+would move inside a finite section. The input facet remains anchored.
+
+For exp(−iωt) each native mode gains Dⱼ = exp(i 2π n_eff,j dⱼ / λ)
+over the positive distance from reference plane to facet or vice versa.
+Read native_lead_phase in original native order and facet_planes_nm
+per solved frequency. U = local_from_reference maps waves at the new
+planes. The guided output matrix is Uᴴ D S D U. Project the remainder
+at those planes too. A mixed wave has no scalar propagation phase.
+Radiation, absorption and cell heat forms transform as (D U)ᴴ G (D U).
+Their spatial grid stays with the device. There is no external scatterer,
+radiation collection, lead loss or evanescent input at the new planes.
+
+可选 exterior_planes_nm 指定台架坐标中左右参考面的绝对 z 纳米值，须在
+各自均匀无损引线内或端面上。入口固定于零，省略此项时参考面跟随端面。
+热回算中显式指定的参考面固定，按段长更新引线距离，拒绝落入有限段内的
+参考面。接收端按返回的逐通道坐标驱动。每个原生导模按自身有效折射率
+及正传播距离积累相位，先传播再投影，补空间也在新平面计算。辐射与吸收
+二次型只计入射传播，热网格仍在器件上。未模拟外部散射体、辐射收集、
+有损引线或倏逝入射。
+
+Run `OPENBLAS_NUM_THREADS=1 python -I tests/guide_planes.py`.
+The synthetic four-to-two cutoff checks complex drives, residual outputs
+and voxel heat against native facet drives. In a uniform guide the phase
+over 1460 nm stays fixed when the internal section grows from 400 to
+420 nm. 合成变维算例核对原生驱动与接收功率、复振幅及体素热量。
+均匀波导内部分段伸长 20 nm，固定读出面之间的透射相位符合解析传播。
