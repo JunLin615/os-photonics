@@ -48,6 +48,12 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Does a passive return change steady heating? / 带载波导热平衡 | [hybrid_loop.solve modal_return](docs/hybrid_facet.md) and [port_receiver.feedback](docs/touchstone.md) | tests/guide_loaded_heat.py with OS Physics and tests/guide_load.py |
+| Where does the fixture force act? / 接触反力回施 | [hybrid_solid.contact_loads](docs/hybrid_facet.md) | tests/guide_reactions.py with OS Physics |
+| How much reaches a guide receiver? / 宽带开窗与角谱 | [hybrid_band.solve windows](docs/hybrid_facet.md) | tests/guide_band_windows.py and tests/guide_angles.py. See #1990 for flux discrepancy. |
+| What changes when both coatings vary? / 双面膜衍射与扩角窗 | [wedge_lot.solve front_map and rear_map](docs/wedge.md) | tests/wedge_both.py and tests/wedge_window.py |
+| Can multiple phase frames recover the field? / 多帧反演 | [order_process.invert_frames](docs/order_bank.md) | tests/order_invert.py |
+| How can a repeat prioritize one product? / 加权复测与盲测细分 | [process_files.plan_counts system_weights](docs/processcover.md) | tests/process_decision_counts.py and tests/process_timed_profiles.py |
 | What returns from finite deposited strips? / 背膜分区多次衍射 | [wedge_lot.solve rear_map](docs/wedge.md) | tests/wedge_map.py and tests/wedge_strips.py |
 | Do both ports share one coating? / 双路共用工艺与检偏 | [film_accept.readout](docs/design.md) | tests/film_shared.py and tests/film_retarders.py |
 | Does phase curvature meet the band limit? / 群延迟与色散 | [film_accept.check](docs/design.md) | tests/film_delay_box.py |
@@ -1236,7 +1242,7 @@ Use modest contact lists as each tile scans all requested contacts.
 细网格每轴加倍，另存 fine=False 作对照。重复节距须与子格整比。保留原始
 探测器说明和触点列表。见 tests/field_pixels.py。
 
-For arbitrary pitches use one local archive per selected active pixel.
+For arbitrary pitches use [write_pixels](docs/finite_aperture.md) for one sparse archive or detector_windows for separate files. 非整比多窗共档可用 write_pixels，见 tests/field_sparse.py。
 
     for job in aperture_tiles.detector_windows(path, pixels=[[0,0],[1,2]], A_W=.52):
         j,i = job["pixel"]
