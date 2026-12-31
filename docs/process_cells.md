@@ -645,3 +645,41 @@ Run python -BI tests/process_cavity.py. At one synthetic gap phase,
 independent Airy summation gives 142.032 µW return, 691.492 µW
 transmission and 56.217 plus 110.259 µW film losses at 1 mW.
 合成对照另核偏振转角、加工区间两端和热态逆矩阵未决。
+
+### Coherent multiport interconnect / 多端相干回耦
+
+For general branching use cavity=dict(matrix=P, output=0) on the
+same Jones paths. Each step names the near reflection channel of
+one distinct optical mode. Order the internal ports as near then
+far for each step, then append one or more external ports. Within
+each port use s,p order. P is square with complex entries [real,imag].
+Its columns receive outgoing film fields followed by incident
+external fields. Its rows return incident film fields followed by
+outgoing external fields. Drive only the first external port and
+select an external output by zero-based index. Include the network
+only once for heating, even when observing several outputs.
+For simultaneous coherent drives encode the input splitter in P.
+
+Use power waves at the registered planes. Supply all propagation
+phases, polarization rotations and couplers in P. The joint matrix
+must be passive. Missing power leaves the modeled devices. The
+caller registers modes and provides an exact matrix per sampled
+wavelength. For film scattering S and incident fields x, solve
+x = Pii S x + Pie u by eliminating one two-polarization block at
+a time. Recover both incident fields for each layer loss by back
+substitution. Any failed pivot enclosure follows the chain's
+unresolved policy. Cost can grow cubically in port count.
+
+每步代表独立空间模式的近、远两个端口，末尾追加外部端口，每端按
+s,p 排序。矩阵列接收各膜出射和外部入射，行给各膜入射和外部出射。
+外部首端驱动，output 从零指定外部输出。相干多路入射用矩阵分流，
+同一网络只计一次热。矩阵须联合无源，按采样波长给出参考面间的
+传播相位、偏振和耦合，未计连接损耗发热或矩阵误差。逐端分块消元
+并回代求双侧入射，逆未包围沿用串联未决处理。
+
+Run python -BI tests/process_mesh.py with NumPy. A synthetic balanced
+splitter feeds both films, relays the rear outputs crosswise and
+recombines reflections. Independent dense solution at 1 mW gives
+781.41 and 124.85 µW outside, 49.56 and 44.18 µW absorbed.
+The hot transfer remains possible, so acceptance stays unresolved.
+合成稠密矩阵对照及离线热态回读，制造转移未确认，验收保留未决。

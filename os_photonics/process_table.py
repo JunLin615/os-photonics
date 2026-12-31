@@ -468,16 +468,76 @@ def _feedback(loop):
     return (((1-d)/det,b/det),(c/det,(1-a)/det)),r/lower/(lower-r)
 
 
+def _mesh(config,elements,matrix,visits):
+    """Compose a passive Jones interconnect with two-sided scattering blocks."""
+    count = 2*len(elements)
+    rows = config["matrix"]
+    output = config["output"]
+    if (len(rows)%2 or type(output) is not int or not 0<=output<len(rows)//2-count
+            or any(len(row)!=len(rows) for row in rows)):
+        raise ValueError("give square s,p interconnect with an external output")
+    rows = [[_scalar(pair) for pair in row] for row in rows]
+    if not _passive(rows,0):
+        raise ValueError("require passive interconnect in joint power coordinates")
+
+    def block(i,j):
+        return tuple(tuple(row[2*j:2*j+2]) for row in rows[2*i:2*i+2]),0
+
+    zero = (((0,0),(0,0)),0)
+    # x_i = rhs_i + sum_j A_ij x_j, with the chosen output as a final sink.
+    system = []
+    rhs = []
+    for i in [*range(count),count+output]:
+        rhs.append(_product(block(i,count),(matrix,0)))
+        terms = {}
+        for k,(_,_,r,t,back_t,back_r) in enumerate(elements):
+            for j,pair in enumerate(((r,back_t),(t,back_r))):
+                link = block(i,2*k+j)
+                if link==zero:
+                    continue
+                for side,scatter in enumerate(pair):
+                    index = 2*k+side
+                    terms[index] = _add(terms.get(index,zero),_product(link,scatter))
+        system.append(terms)
+
+    # At pivot i, eliminate all repeated self returns. Preserve the row
+    # for back substitution so bilateral heating sees both incident fields.
+    for i in range(count):
+        row = system[i]
+        inverse = _feedback(row.pop(i,zero))
+        rhs[i] = _product(inverse,rhs[i])
+        system[i] = {k:_product(inverse,v) for k,v in row.items()}
+        for j in range(i+1,count+1):
+            if i not in system[j]:
+                continue
+            link = system[j].pop(i)
+            rhs[j] = _add(rhs[j],_product(link,rhs[i]))
+            for k,value in system[i].items():
+                system[j][k] = _add(system[j].get(k,zero),_product(link,value))
+    if visits is not None:
+        for i in reversed(range(count)):
+            for k,value in system[i].items():
+                rhs[i] = _add(rhs[i],_product(value,rhs[k]))
+        for k,(name,key,*_) in enumerate(elements):
+            (x,ex),(y,ey) = rhs[2*k:2*k+2]
+            visits.append((name,key,tuple(v for v,_ in x),tuple(v for v,_ in y),
+                           sqrt(ex**2+ey**2)))
+    field,radius = rhs[-1]
+    return [(field,None,radius)]
+
+
 def _cavity(path,row,converters,partners,calibrations,transmission,matrix,visits):
     """Eliminate all coherent returns from the last device to the first."""
     config = path["cavity"]
     steps = path["steps"]
-    if (set(config)!={"output","links"} or config["output"] not in ("R","T")
-            or not config["links"] or len(config["links"])+1!=len(steps)
-            or "counter_jones" in path or "jones" not in path):
-        raise ValueError("give one Jones input, R or T output and one link per gap")
+    mesh = set(config)=={"matrix","output"}
+    if "counter_jones" in path or "jones" not in path:
+        raise ValueError("give one external Jones input")
+    if not mesh and (set(config)!={"output","links"} or config["output"] not in ("R","T")
+                     or not config["links"] or len(config["links"])+1!=len(steps)):
+        raise ValueError("give R or T output and one link per gap")
     links = []
-    for link in config["links"]:
+    for link in config.get("links",[]):
         if set(link)!={"amplitude","forward_deg","reverse_deg"}:
             raise ValueError("give one-way complex amplitude and two basis rotations")
         z = _scalar(link["amplitude"])
@@ -501,6 +561,8 @@ def _cavity(path,row,converters,partners,calibrations,transmission,matrix,visits
         elements.append((name,key,converters[name][key],converters[t][key],
                          partners[name][key],partners[t][key]))
     zero = (((0,0),(0,0)),0)
+    if mesh:
+        return _mesh(config,elements,matrix,visits)
     downstream = zero
     factors = []
     for i in reversed(range(len(elements))):
