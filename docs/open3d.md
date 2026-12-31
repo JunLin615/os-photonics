@@ -257,3 +257,19 @@ thermal stability test or spatial accuracy guarantee.
 连边按零基编号。温差未松弛残差及末次求积均需通过。合成 532 nm 例接收体温度
 302.66908 K，另加 620 nm 后为 303.41398 K。测试单独消去热路节点并重新求解
 合并体逐格吸收。此处为固定有限几何和指定热导，未核空间精度与微弱反馈符号。
+
+### Array thermal readout / 阵列热反馈
+
+Use `open_heat.solve(...,backend="fft",columns=True)` with receiver_start.
+The FFT geometry and SciPy requirements above apply. Factor the fixed
+sparse conductance matrix once. Set GMRES max_iterations and linear_rtol
+inside each line. Top-level max_iterations counts thermal updates.
+Check each line's linear_converged. The returned column_received_W and
+column_one_way_W sum lines at the same trial temperature. Only the
+joint powers enter the thermal circuit. Run
+`OPENBLAS_NUM_THREADS=1 python -I tests/open_heat_fft.py`.
+
+按光谱线设置线性迭代预算，外层另设热迭代预算。稀疏热导矩阵分解一次复用。
+合成 145 格、675 条边，72 列接收 31.98688 nW，最高 303.48478 K。
+逐列核对后层散热、前后温差和吸收之和。小模型与稠密求解对照。
+这些结果仍限同一空间网格与指定热路。
