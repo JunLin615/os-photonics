@@ -421,7 +421,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
     request = dict(source=table["source"]+" (thermal return)",parameters=params,min_overlap=cold["min_overlap"],
                 frequencies_Hz=[_decimal(r["frequency_Hz"]) for r in cold["samples"]],
                 reference_ohm=float(Fraction(table["reference_ohm"])),
-                assignment_gap=table.get("assignment_gap"),retain=table.get("retain"))
+                assignment_gap=table.get("assignment_gap"),retain=table.get("retain"),
+                project_waves=table.get("project_waves"))
     if mechanics is None:
         outcome = dict(report=solve(**request))
     else:
