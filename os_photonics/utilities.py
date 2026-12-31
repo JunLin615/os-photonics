@@ -17,6 +17,12 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "sheet_open": ("solve","finite_aperture",dict(
+            source="synthetic patch",kind="synthetic",wavelength_nm=600,n=1,
+            frame=dict(origin_nm=[0,0,0],u=[1,0,0],v=[0,1,0]),pitch_nm=[120,120],
+            impedance_ohm=[[[200,20]]*2 for _ in range(2)],heat_fraction=.8,
+            waves=[dict(side="front",k_uv=[0,0],E_uv_V_m=[[1,0],[0,0]])],
+            radial_nodes=24,azimuth_nodes=48,evanescent_limit=5)),
         "sheet_heat": ("stack","finite_aperture",dict(
             front=dict(wavelength_nm=600,dx_nm=120,dy_nm=100,field_unit_v_m=1.,
                        ex=[[[1,0],[1,0],[1,0]]],ey=[[[0,0],[0,0],[0,0]]]),
@@ -523,6 +529,7 @@ def guide(name=None):
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["order_bank"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["order_process"]["requires_python_packages"] = ["numpy"]
+    catalog["sheet_open"]["requires_python_packages"] = ["numpy"]
     catalog["sheet_heat"]["requires_python_packages"] = ["numpy","scipy"]
     catalog["open_heat"]["requires_python_packages"] = ["numpy"]
     catalog["yee3d"]["requires_python_packages"] = ["numpy"]

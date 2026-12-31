@@ -957,3 +957,49 @@ stack、windows 可按前侧、各间隔、后侧给出 media_n 正实折射率�
 双向传播和磁场跃变，磁场残差乘真空阻抗。未知量较多，迭代不足时不交热源。
 运行 python -BI tests/sheet_media.py，核对均匀背景三膜图案和异质双膜
 TE、TM 独立四波解，含一侧或两侧倏逝。仍为横向周期窗，未覆盖有损间隔。
+
+### Open sheet currents / 非周期有限膜片电流
+
+```sh
+python -I -m os_photonics --python-example sheet_open | python -I -m os_photonics.sheet_open
+```
+
+With NumPy use sheet_open.solve on one finite rectangular mesh in a
+transparent host n. Supply the lower corner frame, [dx,dy] pitch_nm and
+impedance_ohm rows along v, columns along u. Each cell is a nonzero
+passive sheet impedance [real,imag] at wavelength_nm or null for a hole.
+Refine until every conductor cell touches a supported interior node.
+Set kind to synthetic, fitted or measured for the supplied impedances.
+All outputs are computed. Each coherent plane wave gives side front (+normal)
+or back (−normal), k_uv in host wave number units inside the unit disk,
+and peak tangential E_uv_V_m phasors at the origin with exp(−iωt).
+Both sides see the same tangential response on this single electric sheet.
+
+Currents use continuous bilinear hats with zero edge coefficients.
+active_ji indexes nodes from zero. The integrated local impedance uses
+the exact tensor product mass matrix. Project the outgoing electric
+reaction Z_host (I − p pᵀ)/(2 q) between the Fourier transforms of those
+hats, where p is the normalized transverse vector and q² = 1 − |p|².
+Each hat contributes dx dy times two squared sinc factors and the
+translation phase. Use uniform even azimuth_nodes and radial_nodes
+Gauss points separately in real q from 0 to 1 and imaginary magnitude
+from 0 to evanescent_limit. The Jacobian cancels the grazing denominator.
+scattered_W covers both hemispheres. extracted_W is incident work.
+heat assigns heat_fraction of integrated cell loss to each conducting
+cell footprint at its center. The dense solve is intended for small meshes.
+
+Call sheet_open.refine(request=case,factor=2,quadrature=dict(radial_nodes=40,
+azimuth_nodes=80,evanescent_limit=8),tolerance_W=0) on the example.
+It increases quadrature counts, then cutoff, then subdivides each cell
+and compares absorbed watts on common footprints plus scattered and
+extracted powers. All changes must meet the specified tolerance for
+the refined heat export. This is a sensitivity test. Edge singularities,
+spatial variation inside cells and the remaining spectral tail can matter.
+
+单层透明均匀背景，按网格左下角给坐标，列沿 u、行沿 v。每格给面阻抗实虚对，
+空洞用 null。入射方向以介质波数归一，双侧切向峰值复场均参考原点。用双线性
+帽函数与连续角谱反作用联立，边缘电流系数置零，稠密矩阵限小网格。积分含传播
+与截断倏逝谱，不引入横向周期副本。热源按格积分并保留实际足印。refine 分列
+求积、截断与空间网格变化，未达容差时无热源。变化量不能保证边缘与谱尾精度。
+运行 python -BI tests/sheet_open.py 用 SciPy 独立球坐标积分核对方形单节点
+吸收 4.491×10⁻¹⁷ W、散射 1.365×10⁻¹⁷ W，另核双侧抵消及缺角非均匀膜片。
