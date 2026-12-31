@@ -131,6 +131,58 @@ def bench(*, channels):
     return result
 
 
+def echoes(*, bench, max_returns, max_products, loop_delays_s=None):
+    """Reinject launch rows a finite number of times in a fixed linear bench."""
+    validate(bench)
+    if (type(max_returns) is not int or max_returns < 0 or
+            type(max_products) is not int or max_products < 1):
+        raise ValueError("need nonnegative max_returns and positive max_products")
+    count = len(bench["comb"])
+    extra = np.zeros(count) if loop_delays_s is None else _real(loop_delays_s, (count,))
+    if np.any(extra < 0):
+        raise ValueError("negative loop delay")
+    result = dict(windows=bench["windows"], comb=[])
+    products = 0
+    for wait, (channel, _, n, m) in zip(extra, _groups(bench)):
+        single = [(tap["delay_s"], _complex(tap["matrix"], (n+m, n)))
+                  for tap in channel["taps"]]
+        gain = sum(np.linalg.norm(a[:n], 2) for _, a in single)
+        read = sum(np.linalg.norm(a[n:], 2) for _, a in single)
+        pending = {0.: np.eye(n, dtype=complex)}
+        taps = []
+        orders = []
+        for order in range(max_returns+1):
+            if not pending:
+                break
+            products += len(pending)*len(single)
+            if products > max_products:
+                raise ValueError("max_products exceeded")
+            arrived = {}
+            for start, drive in pending.items():
+                for delay, matrix in single:
+                    t = start+delay
+                    arrived[t] = arrived.get(t, 0.)+matrix@drive
+            pending = {}
+            for t, matrix in sorted(arrived.items()):
+                if np.any(matrix[:n]):
+                    later = t+wait
+                    pending[later] = pending.get(later, 0.)+matrix[:n].copy()
+                matrix[:n] = 0.
+                taps.append(dict(delay_s=t, matrix=_pairs(matrix), returns=order))
+            remaining = sum(np.linalg.norm(a, 2) for a in pending.values())
+            orders.append(dict(returns=order, arrival_times=len(arrived),
+                               next_times=len(pending), next_norm_sum=remaining))
+        # l-infinity in time with Euclidean modal norm. Applies only to
+        # repetitions of this fixed, already truncated one-pass operator.
+        bound = remaining*read/(1-gain) if gain < 1 else None
+        result["comb"].append(dict(wavelength_nm=channel["wavelength_nm"], taps=taps,
+                                   single_pass=channel, loop_delay_s=wait,
+                                   orders=orders, max_returns=max_returns,
+                                   return_norm_sum=gain, omitted_gain_bound=bound))
+    validate(result)
+    return result
+
+
 def _groups(bench):
     start = 0
     for j, channel in enumerate(bench["comb"]):
@@ -255,4 +307,6 @@ def solve(*, windows, **job):
 
 if __name__ == "__main__":
     action = bench if sys.argv[1:] == ["--bench"] else solve
+    if sys.argv[1:] == ["--echoes"]:
+        action = echoes
     print(json.dumps(action(**json.load(sys.stdin)), allow_nan=False))

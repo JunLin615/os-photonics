@@ -946,3 +946,51 @@ mask_slices=8 和 vector=True，发现时另设 pixel_masks=True。每次 M
 方向时延。不设 mask_slices 保留旧模型。限分离、单值、无反射薄屏，
 未解近距倏逝波、边缘电流、斜面边界和实体遮挡。分别核对深度分段、
 横向采样、周期回卷和回程截断。
+
+#### Finite delayed recirculation / 有限次时延回送
+
+For a fixed linear instrument, use the first n routing rows for
+reinjection into the same n launch modes. The last m rows are the m
+terminal readouts. Compile one pass as above, then run
+
+```python
+expanded = space_comb.echoes(bench=bench, max_returns=2, max_products=10000,
+                             loop_delays_s=[1e-14])
+energies = space_comb.gates(bench=expanded, history=history, windows=windows)
+```
+
+The example has one optical carrier. Supply a nonnegative extra
+envelope delay per carrier or omit for zero. Include carrier phase,
+loss, mode conversion and any combiner factors in routing. Use an
+external launch history **before** recirculation. No thermal evolution
+or nonlinear device acts within this loop. For a changing film use
+the original space_feedback history instead.
+
+For each pass split tap A into launch B and readout D. Start with the
+identity at time zero. For each pending matrix P at s, accumulate AP
+at s plus the tap delay. Emit DP with zeroed launch rows. Feed BP to
+the next pass after the extra delay. Equal floating times sum within
+a pass. The expansion includes the direct pass and up to max_returns
+repetitions. max_products caps matrix products across carriers and
+passes. Both input and result must pass the existing sum-of-norms
+test. Inspect single_pass for the underlying optical truncations.
+
+orders reports the sum Q of spectral norms still queued per pass.
+For b = sum of norms of B below one, omitted_gain_bound is
+Q times the sum of norms of D divided by (1−b) after the last pass.
+Multiply by the maximum input modal vector norm over time to bound
+the omitted output amplitude norm in this discrete operator. A null
+bound leaves the tail unresolved. This excludes untraced optical
+branches and sampling errors. Run `python -BI -m os_photonics.space_comb --echoes`
+with the keyword object on stdin. tests/space_echoes.py independently
+sums synthetic pulse paths and checks a two-mode matrix polynomial.
+
+固定线性仪器可将 routing 前 n 行回送到发射模，后 m 行作读出。上述
+单频示例保留直达和两次回送。loop_delays_s 按载频给额外包络延迟，
+默认零。载波相位、损耗、合束和混模系数须计入 routing。history
+给回送前外源，环内不更新热态或非线性器件。各次按延迟累加矩阵积，
+同次浮点时刻相同才合并，输出发射行清零。max_products 限全部频率
+总乘积数。原始与展开后都核无源充分条件。末次待回送矩阵范数和乘
+读出范数和、再除以一减回送范数和，给出 omitted_gain_bound。
+乘输入模向量范数的时间上界即为省略回次的输出振幅上界。空值表示
+未决，另查 single_pass 光路截断与离散误差。
