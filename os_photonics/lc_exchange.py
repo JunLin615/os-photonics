@@ -151,10 +151,10 @@ def _planes(document, *, source, pitch_mm, fill_factor, normal_incidence):
     if (document["analysis"]!="MODULATOR_FIELD" or not document["execution"]["complete"]
             or settings["request"]["output"]["kind"]!="DEVICE_PLANE"
             or settings["power_normalization"]["absolute"]!="KNOWN"
-            or normal_incidence is not True or not isinstance(source,str) or not source.strip()
+            or type(normal_incidence) is not bool or not isinstance(source,str) or not source.strip()
             or not _pair(pitch_mm) or min(pitch_mm)<=0
             or not _number(fill_factor) or not 0<fill_factor<=1):
-        raise ValueError("require a complete normal-incidence device plane and calibrated active geometry")
+        raise ValueError("require a complete polarized device plane and calibrated active geometry")
     watts, = [q["value"] for q in document["quantities"] if q["quantity_id"]=="delivered_power_W"
               and q["state"]=="KNOWN" and q["unit"]=="W"]
     data = document["arrays"]["device_plane"]
@@ -176,7 +176,23 @@ def _planes(document, *, source, pitch_mm, fill_factor, normal_incidence):
     ex,ey = component("field_x"),component("field_y")
     if ex.shape!=ey.shape:
         raise ValueError("mismatched polarization arrays")
-    integral = float(np.sum(abs(ex)**2+abs(ey)**2)*dx*dy*fill_factor)
+    summary = document["arrays"].get("summary",{})
+    beams = summary.get("beams",[])
+    directions = [b["directions"]["specular"] for b in beams]
+    if normal_incidence:
+        if any(abs(d[0])+abs(d[1])>1e-10 for d in directions):
+            raise ValueError("oblique native beam requires normal_incidence=False")
+        directions = [[0.,0.,1.]]*len(ex)
+    if (len(directions)!=len(ex) or any(len(d)!=3 or not all(map(_number,d))
+            or d[2]<=0 or np.hypot(*d[:2])>=1 or abs(np.linalg.norm(d)-1)>1e-9
+            for d in directions)):
+        raise ValueError("require one forward specular unit vector per native field")
+    # Native field components carry the beam weights. Their transverse
+    # norm includes Ez. Convert from projected area to normal flux once.
+    u,v,w = np.array(directions)[:,:,None,None].transpose(1,0,2,3)
+    ez = -(ex*u+ey*v)/w
+    integral = float(np.sum(abs(ex)**2+abs(ey)**2+abs(ez)**2)*dx*dy*fill_factor)
+    ex,ey = ex/np.sqrt(w),ey/np.sqrt(w)
     if not _number(watts) or watts<=0 or not 0<integral<float("inf"):
         raise ValueError("need positive known delivered power and nonzero finite field")
     # Normalize the rectangle approximation in vacuum by the plane-wave impedance.
@@ -187,8 +203,10 @@ def _planes(document, *, source, pitch_mm, fill_factor, normal_incidence):
     frame = dict(origin_nm=[float(x[0])*1e6,float(y[-1])*1e6,0],u=[1,0,0],v=[0,1,0])
     return dict(identity=document["identity"],issues=document["issues"],delivered_W=watts,
                 sampled_relative_power=integral,fill_factor=fill_factor,
-                emitters=[dict(source=source,plane=dict(plane,ex=_pairs(a),ey=_pairs(b)),frame=frame)
-                          for a,b in zip(ex,ey)])
+                directions=directions,
+                emitters=[dict(source=source,plane=dict(plane,ex=_pairs(a),ey=_pairs(b),
+                               **({} if normal_incidence else dict(carrier_uv=d[:2]))),frame=frame)
+                          for a,b,d in zip(ex,ey,directions)])
 
 
 def device_plane(document, *, source, pitch_mm, fill_factor, normal_incidence):

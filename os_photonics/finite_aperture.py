@@ -94,6 +94,11 @@ def _sources(plane,subcells,origin_nm,first=(0,0)):
     active = plane.get("active_nm")
     wx,wy = (dx,dy) if active is None else active
     area = wx*wy/subcells**2
+    carrier = plane.get("carrier_uv")
+    if "carrier_uv" in plane:
+        if not _pair(carrier) or hypot(*carrier)>=1:
+            raise ValueError("require propagating transverse direction cosines")
+        k = tau*plane.get("n",1)/plane["wavelength_nm"]
 
     for j, row in enumerate(field):
         for i, pair in enumerate(row):
@@ -109,7 +114,12 @@ def _sources(plane,subcells,origin_nm,first=(0,0)):
                     if active is not None:
                         u = origin_nm[0]+dx*(first[1]+i)+wx*((a+.5)/subcells-.5)
                         v = origin_nm[1]+dy*(first[0]+j)+wy*((b+.5)/subcells-.5)
-                    yield u, v, *weights
+                    if carrier is None:
+                        yield u, v, *weights
+                    else:
+                        du,dv = wx*((a+.5)/subcells-.5),wy*((b+.5)/subcells-.5)
+                        phase = exp(1j*k*(carrier[0]*du+carrier[1]*dv))
+                        yield u, v, *(z*phase for z in weights)
 
 def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
                subcells, input_z_nm, detector, frame=None, capture=None, first=(0,0), emitters=None, visibility=None):
@@ -121,7 +131,7 @@ def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_n
         raise ValueError("detector needs calibrated vector fields")
     required = {"dx_nm", "dy_nm", "wavelength_nm"}
     required.update(("ex", "ey", "field_unit_v_m") if vector else ("field",))
-    if not isinstance(plane, dict) or not required <= set(plane) <= required | {"n","active_nm"}:
+    if not isinstance(plane, dict) or not required <= set(plane) <= required | {"n","active_nm","carrier_uv"}:
         raise ValueError("supply scalar or calibrated tangential fields, pitches, wavelength and optional real n")
     dx, dy = plane["dx_nm"], plane["dy_nm"]
     wave, n = plane["wavelength_nm"], plane.get("n", 1)

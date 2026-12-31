@@ -10,7 +10,7 @@ from os_optics_lc.engine import to_modulator_model, device_plane_field
 from os_photonics import lc_exchange, aperture_path
 
 
-def native(root, beams=("G",)):
+def native(root, beams=("G",), tilted=False):
     os.environ["OPENSCI_CATALOG_DIR"] = str(root/"catalog")
     from os_optics.local import run_optical_project
     from os_optics.results import load_run
@@ -33,6 +33,10 @@ def native(root, beams=("G",)):
                     polarization=dict(kind="LINEAR",angle_deg=0.)))
     other = dict(light,instance_id="H",source_model=dict(light["source_model"],power_w=.002,
                  polarization=dict(kind="LINEAR",angle_deg=90.)))
+    if tilted:
+        for item,a in zip([light,other],[.05,-.04]):
+            item["nominal_pose"]=dict(position_mm=[-10*np.tan(a),0.,10.],
+                                     quaternion_wxyz=[0.,np.cos(a/2),0.,np.sin(a/2)])
     lights = [item for item in (light,other) if item["instance_id"] in beams]
     panel = dict(instance_id="LC",optical_role="other_optical",nominal_pose=pose(0.),
                  optical_model_id="device",custom_part=dict(custom_part_key="panel",description="Synthetic LC"),
@@ -89,8 +93,8 @@ with TemporaryDirectory() as temp:
     second,_,_ = native(Path(temp),("H",))
 
 from os_photonics import aperture_camera
-def camera(document):
-    receipt = lc_exchange.device_modes(document,steps=[step_for(8)],**args)
+def camera(document,**options):
+    receipt = lc_exchange.device_modes(document,steps=[step_for(8)],**dict(args,**options))
     result = aperture_camera.solve(source=args["source"],modes=receipt["modes"],
                                    calibration=dict(wavelength_nm=532.),observations=None)
     assert result["status"]=="covered"
@@ -100,3 +104,11 @@ combined = camera(pair)
 separate = np.add(camera(doc),camera(second))
 print("two native beams, delivered and received W",combined,separate)
 assert np.allclose(combined,separate,rtol=1e-9,atol=0)
+
+tilted = []
+for beams in (("G","H"),("G",),("H",)):
+    with TemporaryDirectory() as temp:
+        doc,_,_ = native(Path(temp),beams,tilted=True)
+    tilted.append(camera(doc,normal_incidence=False))
+print("oblique delivered and received W",tilted)
+assert np.allclose(tilted[0],np.add(*tilted[1:]),rtol=1e-9,atol=0)
