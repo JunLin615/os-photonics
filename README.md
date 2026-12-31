@@ -442,6 +442,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [materials](docs/materials.md) · Sellmeier, Lorentz or tabulated n,k / 色散及光学常数表
 - [criticalbeam](docs/criticalbeam.md) · Finite beam at critical incidence / 临界角有限光束
 - [walkoff](docs/walkoff.md) · Finite-beam plate returns / 有限光束平行板回光
+- [wedge](docs/wedge.md) · Gaussian beams on nonparallel coated faces / 楔形双面镀膜多相干光斑接收
 - [backside](docs/backside.md) · partially coherent substrate / 部分相干基底
 - [delay](docs/delay.md) · group delay and dispersion / 群延迟和色散
 - [anisotropic](docs/anisotropic.md) · in-plane axes at normal incidence / 法向入射面内光轴
