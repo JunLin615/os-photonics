@@ -328,3 +328,36 @@ for the installed solver. The remaining masks are applied once.
 判据和比较的 JSON。指定模式后改为 CSV，给出观察网格中心在台架 xyz 中的
 模拟复电磁场峰值，省略步号取末面。场位于后续光阑之前，与积分像元功率分列。
 在中间面加 --restart 可恢复局部坐标输入，由安装的求解器续算余下光阑。
+
+### Original camera CSV / 原始相机 CSV
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.aperture_camera import solve
+case = guide("aperture_camera")["example"]
+frame = case["observations"][0]
+del frame["raw_DN"]
+frame.update(shape=[1,1], csv_text="row,column,raw_DN\n0,0,80\n")
+print(solve(**case)["csv_records"])
+```
+
+For local UTF-8 files use `os_photonics.camera_csv.load(path)` as csv_text
+before archiving the request. Each embedded observation or calibration
+requires shape matching the final sensor. Use zero-based local indices.
+Replace all calibration maps together with CSV using this header.
+
+```text
+row,column,dark_DN,dark_sigma_DN,flat_DN,flat_sigma_DN,read_sigma_DN,electrons_per_DN,saturation_DN
+```
+
+Keep other metadata, including sources, acquisition IDs, flat_W_m2,
+instrument and exposure. Blank values and missing rows remain null.
+csv_records stores UTF-8 digests and line numbers, null for absent rows.
+Duplicate cells are rejected. Study inputs preserve original text, even
+with BOM and CRLF. A digest is not authentication.
+
+归档前用 camera_csv.load 读取本地 UTF-8 文件，填入 csv_text 并给出
+与传感器一致的 shape。局部行列从零计。标定图须按上面表头整组替换，
+保留来源、采集编号、平场辐照度、仪器与曝光参数。空值和缺行均不补零。
+csv_records 保存摘要和行号，缺行的行号为空。重复格报错。原文连同 BOM
+及换行保存在归档输入中，摘要不能认证来源。
