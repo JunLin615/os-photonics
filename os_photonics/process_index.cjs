@@ -8,7 +8,7 @@ module.exports=function compileIndex(stack,row,errors,axes){
   const {wavelength_nm:w,angle_deg:a,polarization:p,coherence=stack.coherence}=row
   const plate=stack.substrate_thickness_nm!==undefined
   const {media,thickness,bounds}=configure(plate?{...stack,coherence}:stack)
-  const shifts=errors.slice(),offsets=axes.slice()
+  const shifts=errors.slice(),offsets=axes.map((_,i)=>i)
   if(plate){
     shifts.splice(stack.layers.length,0,null)
     offsets.splice(stack.layers.length,0,null)
@@ -25,7 +25,7 @@ module.exports=function compileIndex(stack,row,errors,axes){
     const low=v-Math.abs(shifts[i-1]?.delta_n??0)
     if(!(low>x&&q(low)>1e-5*low))throw new RangeError('Index range must stay propagating')
   }
-  return box=>{
+  return (box,deltas)=>{
     const phases=[]
     const admittance=n.map((v,i)=>{
       const j=i-1,shift=shifts[j]
@@ -33,7 +33,7 @@ module.exports=function compileIndex(stack,row,errors,axes){
       const l=Math.min(...span),h=Math.max(...span)
       if(i>0&&i<n.length-1){
         const k=offsets[j],d=thickness[j]
-        phases.push([l,h].map((u,t)=>4*Math.PI*q(u)/w*(d*box[0][t]+(k===null?0:box[k+1][t]))))
+        phases.push([l,h].map((u,t)=>4*Math.PI*q(u)/w*(d*box[0][t]+(k===null?0:deltas[k][t]))))
       }
       const values=[logY(l),logY(h)]
       // p admittance n²/sqrt(n²-x²) has a minimum at sqrt(2)*x.
