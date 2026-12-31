@@ -98,6 +98,8 @@ for exported,cell,box in zip(bundle["data"]["cells"],out["cells"],model["process
         for c,v,err in zip(film["converters"],(r,t,r,t),film["process_radii"][0]):
             assert abs(complex(*c["samples"][0]["matrix"][0][0])-v)<=err
         assert lo<=.0007*(1-abs(r+t)**2)<=hi
+        left,right = film["loads"][0]["layer_ranges_W"][0]
+        assert left<=.001*(1-abs(r+t)**2)<=right
 print("last cell",lo,hi)
 assert process_table.replay(bundle=bundle,rows=[dict(rows[0],limits_A=[0,.0001])])["acceptance"]=="unresolved"
 
@@ -131,3 +133,38 @@ for s,d,p,side in product((-.05,.05),(-.05,.05),(0,1),(0,1)):
         k = 2*side+j
         nominal = complex(*film["converters"][k]["samples"][0]["matrix"][p][p])
         assert abs(value-nominal)<=film["process_radii"][0][k]<.01
+
+# Two lossy layers. Compute tangential E,H from interface transfer,
+# then the two absorbed powers from differences of Poynting flux.
+stack["layers"][1]["n"] = [1.4,.08]
+launch = dict(power_W=.001,jones=[[.5,0],[0,.5]],counter_jones=[[0,.5],[.5,0]],coherence=[.3,.4])
+args["films"][0]["samples"][0]["launch"] = launch
+bundle = process_film.bind(**args,enclose=True)
+load = bundle["data"]["cells"][0]["films"][0]["loads"][0]
+print("heat",load)
+for s,d in product((-.05,0,.05),repeat=2):
+    heat = [0,0]
+    for p in (0,1):
+        a,b = admittance(1),admittance(1.5)
+        def back(E,H):
+            states = [(E,H)]
+            for n,t in [(1.4+.08j,110+d),(2+.05j,75+s)]:
+                y = admittance(n)
+                delta = 2*pi*t*cmath.sqrt(n*n-h*h)/600
+                c,v = cmath.cos(delta),-1j*cmath.sin(delta)
+                E,H = c*E+v*H/y,c*H+v*y*E
+                states.append((E,H))
+            return states[::-1]
+        (u,v),_,_ = back(1,b)
+        (x,y),_,_ = back(1,-b)
+        for sign,weight in [(1,.75),(-1,.25)]:
+            front = (.5 if not p else -.5j)/cmath.sqrt(a)
+            rear = sign*(.6+.8j)*(.5j if not p else .5)/cmath.sqrt(b)
+            outgoing = (2*front-rear*(x+y/a))/(u+v/a)
+            flux = [(E*H.conjugate()).real for E,H in back(outgoing+rear,b*(outgoing-rear))]
+            for i in (0,1):
+                heat[i] += .001*weight*(flux[i]-flux[i+1])
+    for val,center,(lo,hi) in zip(heat,load["layer_W"],load["layer_ranges_W"]):
+        assert 0<lo<=val<=hi<.001
+        if s==d==0:
+            assert abs(val-center)<1e-18
