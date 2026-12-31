@@ -43,3 +43,30 @@ other = workflow.solve(**spec)["results"]["study"]
 assert other["joint"]["blind"]["check"] == "outside"
 for key in ("cells","posterior","tables"):
     assert other[key] == report[key]
+
+# Jitter acts on both shutters before signed summation. Each exponential
+# transient scales by exp(-offset/tau) while the DC term is unchanged.
+offsets = [-.02,.04]
+prob = [.25,.75]
+dist = dict(source="synthetic",offsets_s=offsets,probabilities=prob)
+trial = film_lots._contacts(result,dict(comb=dict(contacts=bank)),dict(row,jitter=dist),{},settings)
+charges = []
+for shift in offsets:
+    q = 0.
+    for i,key in enumerate(bank):
+        tau = .4+.1*i
+        steady = .1+.5*.36*(1.2 if not i else 1.)
+        a,b = [1.1*t+.1+shift for t in picks[key]["gate_s"]]
+        q += (-1)**i*(steady*(b-a)+(.1+.2*exp(-.1/tau)-steady)*tau*(exp((.1-a)/tau)-exp((.1-b)/tau)))
+    charges.append(q)
+np.testing.assert_allclose([trial["charge_C"],trial["sigma_C"]],
+    [np.dot(prob,charges),np.sqrt(prob[0]*prob[1])*abs(charges[1]-charges[0])],rtol=1e-11)
+spec = workflow.example("jitter")
+report = workflow.solve(**spec)["results"]["study"]
+assert report["joint"]["blind"]["check"]=="inside"
+spec["steps"][-1]["arguments"]["records"][-1]["interval_A"] = [-1.,0.]
+other = workflow.solve(**spec)["results"]["study"]
+assert other["joint"]["blind"]["check"]=="outside"
+for key in ("posterior","tables","cells"):
+    assert report[key]==other[key]
+print(report["status"], report["tables"]["late"]["comb_nodes"][0]["sigma_C"])

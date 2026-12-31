@@ -1008,3 +1008,41 @@ done
 两次再注入的滤波电荷、第五导模接弯纤分材受约束热网。须另查谐波未决、
 热源漏映射和轴向压平残差。再注入占用全部返回端口，不重复施回膜层。
 尾项只界定离散回路省略的场增益。保存工程时另存依赖提交号。
+
+### Trigger histograms / 触发抖动分布
+
+Run the installed timing command above with `--example jitter`. Each gated contact record
+may add jitter with source, offsets_s and probabilities. Use a dedicated trigger distinct
+from arm calibrations. The positive masses sum to one. Each offset shifts all actual
+shutters together after clock correction. Every sample must fit the history. At each
+process and calibration node we integrate each contact and combine signed charges
+before computing the mean, population sigma_C and support_C. Inspect comb_nodes.samples.
+Only the mean enters the affine meter and interval comparison. Supply intervals on
+averages. This computes marginal gate readings without joint shot statistics or a
+confidence guarantee. Independent blind intervals stay out of training.
+
+用 jitter 示例给异步触点增加同一次采集共享的触发偏移分布。每个记录给来源、
+秒偏移和对应概率。先对各样本重算电路与带符号电荷，再按概率求均值、
+总体标准差和取值范围。比较区间对应重复采集均值。各门分别求边缘分布，
+未估计跨门协方差。合成晚窗的插值误差仍超标，见 tests/film_timing.py。
+
+### Degenerate template frames / 简并外模配准
+
+Supply subspaces such as [["x","y"],["z"]] alongside min_overlap in
+stack_templates.spectrum. Partition all named training sequences exactly once.
+Within each group provide at least two identical wavelength knots across modes
+and distinct samples. The first frame determines scaling and phase. Each step
+whitens both local Gram matrices in the same positive E,H metric and takes
+the unitary polar factor of the new-to-old overlap. Map back preserving the
+initial frame Gram matrix. Every principal cosine must meet min_overlap.
+The resulting complex_weights (real, imaginary pairs) act on source fields
+including their declared phases. Inspect subspaces.steps for transforms.
+Interpolation follows transport. Rank loss or insufficient overlap stops the
+operation. Holdouts enter only direct projection. Degeneracy membership is
+caller supplied. This convention cannot recover physical delay or absolute gain.
+
+对同组简并模指定共同波长节点，首点决定标度和相位。白化后用相邻重叠
+的极分解自动处理模序交换和复混合，保留首点内积矩阵。任一主角余弦
+低于 min_overlap 或局部秩亏即停止。复系数在各文件自带相位之后使用。
+留出不参与跟踪。分组需调用方给出，不推断真实时延或绝对增益。
+见 tests/stack_channels.py。
