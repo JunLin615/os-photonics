@@ -331,3 +331,85 @@ against independent 48-node direct time integration. With a transverse
 elliptical analyzer and a 19 fs shutter starting at 999 then 1035 fs,
 beat_J changes from +1.18751e−28 to −1.82698e−28 J. 独立 48 点时域积分核对
 同频与异频交叉项，椭圆检偏后 19 fs 门移后 36 fs，拍频项反号。
+
+### Supported finite stripes / 分层支撑上的非贴格有限条阵列
+
+```python
+from os_photonics import rcwa_patch_stack as patch
+case = patch.example()
+report = patch.solve(**case)
+print(report["status"], sum(report["fine"]["heat_W"]))
+```
+
+With NumPy installed, pipe this input dictionary as JSON to
+`python -BI -m os_photonics.rcwa_patch_stack`. Use the same physical
+stripe layers and period as conical, cutting periods in x and length_y_nm
+in y as for rcwa_patch. A plane wave in vacuum travels toward +z with
+exp(−iωt), zero phase at the origin on the first stripe face. basis_ps
+lists its real unit electric axes. Give a unit complex jones pair and
+positive incident irradiance_W_m2 normal to the beam. After gap_nm of
+vacuum (default zero), support starts at support_z_nm. Each laterally
+infinite slab has integer cells of pitch_nm and passive epsilon_r (real
+or [real,imaginary], real part ≥1). End with a real half-space without
+cells. reflection_ps and transmission_ps relate tangential electric
+components of the bare support at support_z_nm and substrate_z_nm.
+
+安装 NumPy 后也可按上式将字典用 JSON 交给模块命令行。与 conical
+共用物理条纹层序，沿 x 截取 periods 周期、沿 y 截取 length_y_nm，
+原点与 rcwa_patch 一致。真空平面波朝 +z，首面原点零相位，时间因子
+exp(−iωt)。按 basis_ps 给单位复偏振 jones 与垂直光束辐照度。
+末层后可留 gap_nm 真空间隙，默认贴合。无限分层支撑从 support_z_nm
+开始，每层给整格 cells、实部至少为一的无源相对介电常数 epsilon_r
+（实数或实虚对），末项为透明半空间，省略 cells。裸支撑反透系数按
+两端界面的切向电场定义，透射参考面在 substrate_z_nm。
+
+Cell (0,0,0) is centered at origin_nm, half a pitch past the first support
+plane. Stripe cells have negative z indices. Each parts entry gives
+opposite corners of an actual material intersection, zero-based period,
+layer, segment and index into cells. The solver volume-averages dielectric
+contrast with air, splitting it equally among the four parallel Yee edges
+per component. part_absorption_nm2 and heat_W use the same weights and
+edge fields, in parts order. Heat assumes complete local thermalization.
+Sharp-interface fields inside mixed cells are unresolved.
+
+格心 (0,0,0) 位于 origin_nm，在支撑首面之后半格。条纹格 z 为负。
+parts 逐块给出相交长方体两角坐标及从零起的周期、层、段和格索引。
+相对真空介电差按体积平均，每分量均分到四条平行棱。分块吸收矩阵
+和热功率按同一权重与棱场计算，顺序同 parts，假定吸收就地全部转热。
+混合格内未解析界面场跳变。
+
+Matrices in nm² act as v†Mv on incident p,s. Extinction against the
+bare-support field equals patch absorption plus scattering up to balance.
+Scattering counts only the induced field, including vacuum, substrate
+within and beyond the vacuum cone, guided channels and loss of that field
+in support slabs. This loss excludes background and interference and
+cannot give total substrate heating. amplitude_nm uses the vacuum F
+convention above with negative-z rays only, including reflected radiation.
+For integer probe cell centers above all stripes or in the substrate,
+read centered Cartesian E and Z0H (3×2 complex pairs), each relative to
+incident electric amplitude. flux_ratio uses Re(E×Z0H*) for the supplied
+drive. Interference is total minus background minus scattered flux.
+Center averaging introduces pitch error.
+
+截面矩阵按入射 p,s 计算 v†Mv。以裸支撑场求消光，与阵列吸收和散射
+之和比较。散射只计感应场，含真空、基底普通及超临界辐射、导模和该场
+在支撑层中的损耗。此损耗不含背景和干涉，不能推断支撑总发热。
+amplitude_nm 用上文真空 F 定义，限负 z 方向，含支撑反射的辐射。
+在阵列上方或基底内部给整数格心 probes，读取归一到入射电场的三维
+E、Z0H 双列复振幅。按给定偏振求实部通量比，干涉项为总场减背景及
+散射自项。格心平均有格距误差。
+
+Use 0.15 ≤ 2πh/λ ≤ 1 and (2πh/λ)√max|ε_support| < 1.9. Dense limits
+are 12 pitches per axis including gap, 128 cells, 640 edges, 8192 parts
+and 512 support intervals. nodes (12–48) doubles the background and
+radiation quadrature. Check changes against rtol as above, including
+absolute scattered probe component changes. Test pitch separately.
+Weak-loss peaks and previous grid failures remain open in #1990.
+
+格距与预算见上。nodes 加倍检查背景及辐射求积，另查探头散射分量
+绝对变化。格距须另验，弱损峰和旧格距差仍见 #1990。Synthetic / 合成
+`python -BI tests/rcwa_patch_stack.py` checks normal-interface admittance,
+first Born backscatter, equivalent vacuum spacer references, vacuum finite
+body and probe interference. 双周期示例吸热 1.03729e−10 W，归一平衡残差
+1.25e−9。已核法向导纳、一阶弱散射、真空间隙参考面、真空有限体与
+探头干涉，未证网格收敛。
