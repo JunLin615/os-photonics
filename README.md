@@ -913,3 +913,31 @@ manifest, source and runtime details private as needed. Run
 独立读窗。用 `list(field_archive.replay(filename))` 逐块检查 matches，读取全流会
 核对原文摘要并精确比较重算结果。选窗读取只校验选中输出与任务描述。
 此格式用专用回放器，通用 archive.replay 不适用。中断时丢弃无清单的文件。
+
+### Resume raw fields / 原始场跨机续算
+
+Use the same inputs as field_archive.write. Run
+`python -I tests/field_resume.py` to simulate moving a partial job.
+
+```python
+from os_photonics import field_resume
+field_resume.prepare("run", **inputs)
+print(field_resume.resume("run", limit=2))
+# Copy the closed directory to a trusted worker with identical solver files.
+print(field_resume.resume("run"))
+field_resume.assemble("run", "complete.zip")
+```
+
+Copy inputs.zip and every committed .tile together after closing the writer.
+Keep the original until replay succeeds. Resume checks the raw bytes,
+solver file hashes and completed tile registration. It rebuilds upstream
+planes once per nonempty batch and skips saved final windows. Use a
+filesystem supporting hard links for atomic tile creation. Assemble into
+a fresh file after remaining reaches zero. The manifest stores the
+preparation environment and per-tile runtime indices. Floating results
+can change between machines. Verify with field_archive.replay.
+
+准备后可分次计算。暂停写入再复制原始输入包和所有 .tile，使用相同源码
+和支持硬链接的文件系统。每批重新传播中间面，已保存末面不重算。
+剩余为零后组装新 ZIP。清单保存准备环境及各块运行环境索引。跨机浮点
+可能有差异，复算成功前保留原件。摘要只防误改，使用可信目录。

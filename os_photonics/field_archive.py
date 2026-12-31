@@ -33,41 +33,51 @@ def _feed(z,entry):
         raise ValueError("strip digest mismatch")
 
 
-def _results(z,job):
+def _results(z,job,include=None):
     with ExitStack() as stack:
         def stream(entry):
             return stack.enter_context(closing(_feed(z,entry)))
         screens = {int(k):stream(value) for k,value in job["screens"].items()}
         yield from external(path=job["path"],source_shape=job["source_shape"],
                             tile_shape=job["tile_shape"],strip_columns=job["strip_columns"],
-                            illumination=stream(job["illumination"]),screens=screens)
+                            illumination=stream(job["illumination"]),screens=screens,include=include)
 
 
 def write(filename, *, path, tile_shape, strip_columns, source_shape, illumination, screens=None):
     """Use a fresh ZIP. Each iterable must supply physical lines including newlines."""
+    with ZipFile(filename,"x",compression=ZIP_DEFLATED) as z:
+        manifest,job = _prepare(z,path,tile_shape,strip_columns,source_shape,illumination,screens)
+        with closing(_results(z,job)) as tiles:
+            _finish(z,manifest,tiles)
+    return manifest
+
+
+def _prepare(z,path,tile_shape,strip_columns,source_shape,illumination,screens=None):
     feeds = {} if screens is None else screens
     if any(type(i) is not int or not 0<=i<len(path["steps"]) for i in feeds):
         raise ValueError("screen keys are zero-based gap indices")
-    entries = []
-    manifest = dict(schema=SCHEMA,source=path["source"],engine=engine(),entries=entries)
-    with ZipFile(filename,"x",compression=ZIP_DEFLATED) as z:
-        job = dict(path=path,source_shape=source_shape,strip_columns=strip_columns,tile_shape=tile_shape,
-                   illumination=_raw(z,"source.jsonl",illumination),
-                   screens={str(i):_raw(z,f"screen-{i}.jsonl",feeds[i]) for i in sorted(feeds)})
-        raw = _encode(job)
-        key = manifest["path_sha256"] = hashlib.sha256(raw).hexdigest()
-        z.writestr(f"paths/{key}.json",raw)
-        with closing(_results(z,job)) as tiles:
-            for line,tile in enumerate(tiles,1):
-                j,i = tile["first"]
-                args = dict(path=dict(sha256=key),first=tile["first"],shape=tile["shape"])
-                payload = _encode(dict(input=dict(utility="aperture_tiles",arguments=args),result=tile))
-                z.writestr(f"{line}.json",payload)
-                entries.append(dict(id=f"{j},{i}",utility="aperture_tiles",ok=True,line=line,
-                    sha256=hashlib.sha256(payload).hexdigest(),path_sha256=key,
-                    selected=[dict(path=[k],value=tile[k]) for k in ("first","shape","full_shape","status")]))
-        z.writestr("manifest.json",_encode(manifest))
-    return manifest
+    manifest = dict(schema=SCHEMA,source=path["source"],engine=engine(),entries=[])
+    job = dict(path=path,source_shape=source_shape,strip_columns=strip_columns,tile_shape=tile_shape,
+               illumination=_raw(z,"source.jsonl",illumination),
+               screens={str(i):_raw(z,f"screen-{i}.jsonl",feeds[i]) for i in sorted(feeds)})
+    raw = _encode(job)
+    key = manifest["path_sha256"] = hashlib.sha256(raw).hexdigest()
+    z.writestr(f"paths/{key}.json",raw)
+    return manifest,job
+
+
+def _finish(z,manifest,tiles):
+    key = manifest["path_sha256"]
+    for line,tile in enumerate(tiles,1):
+        j,i = tile["first"]
+        args = dict(path=dict(sha256=key),first=tile["first"],shape=tile["shape"])
+        payload = _encode(dict(input=dict(utility="aperture_tiles",arguments=args),result=tile))
+        z.writestr(f"{line}.json",payload)
+        manifest["entries"].append(dict(id=f"{j},{i}",utility="aperture_tiles",ok=True,line=line,
+            sha256=hashlib.sha256(payload).hexdigest(),path_sha256=key,
+            selected=[dict(path=[k],value=tile[k]) for k in ("first","shape","full_shape","status")]))
+    z.writestr("manifest.json",_encode(manifest))
+
 
 
 def replay(filename):
