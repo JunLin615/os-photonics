@@ -1503,3 +1503,15 @@ the table is itself truncated. Neither comparison is a convergence guarantee.
 得反射率 0.0369523，与独立加密静态板估计的差从 0.000607 降至
 0.0000668。L 形差从 0.002675 降至 0.000215。动态 H=2 本身也有截断，
 两种对照均不能保证收敛。
+
+### Unequal rectangles / 非等宽矩形
+
+For Fourier far fields set widths_x_nm and/or widths_y_nm on each profile.
+Each list gives one positive width per column or row summing to its period.
+Start at minus half the period before applying the layer shift. Omit an
+axis for equal spacing. The code integrates the indicator of each rectangle
+in the direct and inverse rules. Staggered, static, longitudinal enrichment,
+mirror diagnostics and near fields require uniform pixels.
+
+傅里叶远场可逐层指定正列宽与行高，分别加和为周期。平移前从负半周期起算。
+直接和逆规则都按矩形积分，不做像素取整。近场与专用对照仍需等宽像素。

@@ -79,3 +79,18 @@ intermediate deviations. Malformed requests and unsupported solves raise.
 宽条偏差后余隙仅 83 nm，低于 90 nm。另两款均入围，独立傅里叶轴向
 差分在 620 nm 给出 825.1705 µW，半周期款为 825.1598 µW，窄条款
 867.9176 µW，后者未通过 1 µW 留出容差。离散情景不能推断实际良率。
+
+### Two-dimensional etch / 二维刻蚀
+
+For crossed designs use [unequal widths](crossed.md) and real-valued
+edges_x_nm and edges_y_nm in each process change. Supply one signed
+offset per internal grid line. Keep both period ends fixed and apply
+dx_nm and dy_nm separately. For an isolated centered rectangle with air
+on either side, [-b,b] widens the feature by 2b. Minimum width applies
+to each partition interval even across unchanged material. All rows
+share x boundaries and all columns share y boundaries. Check the
+manufactured Jones orders with python -I tests/order_etch.py.
+
+双周期制造情景可逐层移动内部列界与行界，外端固定。三段结构两边界
+分别偏移 −b 与 b，中心增宽 2b。整层位移另计。最小线宽按分区逐段
+筛查，包括同材料相邻格。只允许整条直线移动，不能单独移动局部边。
