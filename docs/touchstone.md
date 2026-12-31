@@ -454,3 +454,21 @@ The test integrates two unit HE11 modes with opposite directions.
 仅已知无入射才填 dark。原始投影保留反向波、未选模式及截窗诊断。
 即使积分未决也可计算名义投影，需另行检查误差。零投影不生成接收功率。
 单点示例仅演示输入，测试按芯包分区积分反向传播的两支单位瓦基模。
+
+### From a finite aperture to a fiber / 有限孔径到导模
+
+Run `python -I examples/aperture_fiber.py`. In fiber_trace.solve replace
+left samples by `left=dict(aperture=job, axis_nm=[x,y])`. The vector
+[finite_aperture](finite_aperture.md) job omits plane.wavelength_nm.
+The exact frequency sets the common vacuum wavelength. Its output plane
+must equal start_nm. The fiber axis is in world nm there. Use the output
+pixel centers and dx_nm × dy_nm for the tangential projection, at most
+16384 samples. Check window and pitch sensitivity independently of source
+subcells. The saved aperture includes the vector field and signed flux.
+The incident trace is prescribed. No self-consistent facet reflection
+or correction of unmeasured tails is included.
+
+示例给出方孔到直纤的合成投影，左端用孔径任务和纤轴世界坐标，频率决定真空
+波长。输出面须与光纤起面重合，以像元中心和面积积分。固定孔径，纤轴横移
+450 nm 后 TM01 出口约 24.92 µW。仅为给定场的截窗投影，未求端面反馈，
+不能当作器件实测耦合效率。保留场、通量及投影诊断。
