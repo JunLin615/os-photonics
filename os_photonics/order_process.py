@@ -257,8 +257,16 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
                 or any(name is not None and name not in report["shortlist"] for row in layout for name in row)
                 or not any(name is None for row in layout for name in row)):
             raise ValueError("use a y by x layout of shortlisted names with null sites for the current candidate")
+    focused = any("glass_pupil" in line for line in lines)
+    if focused:
+        required = {"glass_pupil","wavelength_nm","node_index"}
+        if (not objectives or any(not isinstance(obj.get("receive"),dict) for obj in objectives.values())
+                or any(not required<=set(line)<=required|{"polarization"} for line in lines)):
+            raise ValueError("use glass pupils, wavelength, material node index and coherent receivers throughout")
     if objectives is not None:
         allowed = {"side","na","inner_na","azimuth_deg","span_deg","analyzer"}
+        if focused:
+            allowed.add("receive")
         if (not 1<=len(objectives)<=16 or any(not name.strip() or set(pupil)-allowed
                                               for name,pupil in objectives.items())):
             raise ValueError("give 1..16 named subvoxel power apertures")
@@ -280,15 +288,24 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
 
     def evaluate(bank,line,label):
         geometry = bank["geometry"]
-        receiver = dict(lines=[line],axis=[0,0,1],half_angle_deg=180)
-        full = order_meter.read(bank,**receiver)
-        if full["lines"][0]["status"]!="covered":
-            return dict(status="unresolved",reason="periodic_coverage")
-        coarse = order_meter.read(dict(bank,nodes=[dict(n,orders=n["coarse"]) for n in bank["nodes"]]),**receiver)
-        periodic = [r["deficit_W"] for r in (coarse,full)]
-        def key(row):
-            return row["wavelength_nm"],row["angle_deg"],row.get("azimuth_deg",0)
-        node = next(r["input"] for r in bank["nodes"] if key(r["input"])==key(line))
+        if focused:
+            index = line["node_index"]
+            if type(index)!=int or not 0<=index<len(bank["nodes"]):
+                raise ValueError("choose a saved bank node for optical constants")
+            node = bank["nodes"][index]["input"]
+            if node["wavelength_nm"]!=line["wavelength_nm"]:
+                raise ValueError("use the material node wavelength for the focused beam")
+            periodic = None
+        else:
+            receiver = dict(lines=[line],axis=[0,0,1],half_angle_deg=180)
+            full = order_meter.read(bank,**receiver)
+            if full["lines"][0]["status"]!="covered":
+                return dict(status="unresolved",reason="periodic_coverage")
+            coarse = order_meter.read(dict(bank,nodes=[dict(n,orders=n["coarse"]) for n in bank["nodes"]]),**receiver)
+            periodic = [r["deficit_W"] for r in (coarse,full)]
+            def key(row):
+                return row["wavelength_nm"],row["angle_deg"],row.get("azimuth_deg",0)
+            node = next(r["input"] for r in bank["nodes"] if key(r["input"])==key(line))
         host = node.get("incident_n",1)
         substrate = node.get("substrate_n",1)
         if not host<=substrate<=4*host:
@@ -296,13 +313,15 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
         contact = substrate!=host or support is not None
         if contact and iterative is not None:
             return dict(status="unresolved",reason="iterative_without_interface",periodic_W=periodic)
-        p = geometry["period_nm"]
-        area = p*geometry.get("period_y_nm",p)*math.prod(periods)*1e-18*math.cos(math.radians(line["angle_deg"]))
         model = dict(task="array_patch",operation="finite",source=bank["source"],background_n=host,
                      periods=periods,pixel_nm=pixel_nm,missing=[] if missing is None else missing,
                      layers=_patch_layers(geometry,pixel_nm,node["materials"]),export_models=True,
-                     irradiance_W_m2=_real(line["power_W"])/area,
-                     **{k:v for k,v in line.items() if k!="power_W"})
+                     wavelength_nm=line["wavelength_nm"])
+        if not focused:
+            p = geometry["period_nm"]
+            area = p*geometry.get("period_y_nm",p)*math.prod(periods)*1e-18*math.cos(math.radians(line["angle_deg"]))
+            model.update(irradiance_W_m2=_real(line["power_W"])/area,
+                         **{k:v for k,v in line.items() if k!="power_W"})
         if layout is not None:
             # Apply the same fabrication scenario to every tile. The backend
             # adds local shifts to the nominal layer offsets without wrapping.
@@ -329,11 +348,15 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
             model["support"] = dict(support or {},n=substrate,gap_nm=0)
         if objectives:
             model["support"]["collections"] = list(objectives.values())
+        if focused:
+            model["support"].update(glass_pupil=line["glass_pupil"],polarization=line.get("polarization","x"))
         pair = []
         for n in (1,2):
             try:
                 pair.append(run(dict(model,subdivision=n))["result"])
             except ValueError as exc:
+                if focused and "Focused illumination requires an occupied patch" in str(exc):
+                    return dict(status="unresolved",reason="empty_focus",levels=pair,subdivision=n)
                 if not contact or "pair outside supported height or lateral span" not in str(exc):
                     raise
                 return dict(status="unresolved",reason="interface_span",periodic_W=periodic,
@@ -343,7 +366,8 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
             return result
         a,b = [r["finite"] for r in pair]
         if objectives:
-            scale = model["irradiance_W_m2"]*1e-18
+            if not focused:
+                scale = model["irradiance_W_m2"]*1e-18
             selected = result["selected_W"] = {}
             for i,name in enumerate(objectives):
                 values = []
@@ -354,11 +378,20 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
                     pupil = level["finite"]["collections"][i]
                     if pupil["status"]!="computed":
                         return dict(result,reason="objective_quadrature",objective=name)
-                    values.append(scale*pupil["selected_nm2"])
+                    if focused:
+                        port = level["finite"]["beam"]["receivers"][i]
+                        if port["status"]!="computed" or pupil["receive"]["status"]!="computed":
+                            return dict(result,reason="port_quadrature",objective=name)
+                        values.append(port["signal_W"])
+                    else:
+                        values.append(scale*pupil["selected_nm2"])
                 selected[name] = values
         # Group by original tile and layer so local changes cannot cancel across them.
         change = math.fsum(abs(u-v) for x,y in zip(a["tiles"],b["tiles"])
                            for u,v in zip(x["layer_W"],y["layer_W"]))
+        if focused:
+            return dict(result,tile_layer_change_W=change,
+                        status="within_tolerance" if change<=tolerance_W else "unresolved")
         harmonic = abs(periodic[0]-periodic[1])
         return dict(result,tile_layer_change_W=change,harmonic_change_W=harmonic,
                     finite_minus_periodic_W=b["absorption_W"]-periodic[1],
@@ -373,8 +406,9 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
                 results = [evaluate(bank,line,label) for line in lines]
                 total = {}
                 if all(row["status"]=="within_tolerance" for row in results):
-                    total = dict(finite_W=math.fsum(r["levels"][1]["finite"]["absorption_W"] for r in results),
-                                 periodic_W=math.fsum(r["periodic_W"][1] for r in results))
+                    total = dict(finite_W=math.fsum(r["levels"][1]["finite"]["absorption_W"] for r in results))
+                    if not focused:
+                        total["periodic_W"] = math.fsum(r["periodic_W"][1] for r in results)
                 scenarios[label] = dict(lines=results,status="within_tolerance" if total else "unresolved",**total)
     process = None
     if "continuous" in report:
@@ -582,6 +616,8 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
         raise ValueError("unregistered objective")
     waves = [line["wavelength_nm"] for line in job["lines"]]
     background = {} if background is None else background
+    if background and any("glass_pupil" in line for line in job["lines"]):
+        raise ValueError("focused modes already include the coherent interface background")
     if set(background)-set(channels) or any([b["wavelength_nm"] for b in specs]!=waves
                                             for specs in background.values()):
         raise ValueError("match blank powers to channel and illumination order")
