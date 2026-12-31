@@ -56,7 +56,7 @@ def _fields(result, path, first, shape, full):
                 flux_z_W_m2=result["flux_z_W_m2"])
 
 
-def read(filename, first, shape):
+def _read(filename, first, shape, stream, canonical):
     """Read only intersecting tile records. Reject uncovered or multiply covered samples."""
     _check(_pair(first,0) and _pair(shape,1),"expected first and shape as row,column pairs")
     y,x = first
@@ -64,9 +64,19 @@ def read(filename, first, shape):
     fields = {}
     used = []
     digest = None
+    # Exact second differences of the coverage count. Zero everywhere
+    # iff the tile multiplicities add to the requested rectangle.
+    corners = {}
+    def mark(top,left,bottom,right,sign):
+        for a,v in ((top,sign),(bottom,-sign)):
+            for b,w in ((left,v),(right,-v)):
+                corners[a,b] = corners.get((a,b),0)+w
+                if not corners[a,b]:
+                    del corners[a,b]
+    mark(y,x,y+rows,x+cols,-1)
     filenames = filename if isinstance(filename,(list,tuple)) else [filename]
     for number,part in enumerate(filenames):
-        checked = False
+        checked_key = None
         with ZipFile(part) as z:
             manifest = json.loads(z.read("manifest.json"))
             schema = manifest["schema"]
@@ -95,41 +105,80 @@ def read(filename, first, shape):
                 if strips or schema.endswith("/2"):
                     key = entry["path_sha256"]
                     _check(args["path"]=={"sha256":key},"boundary reference mismatch")
-                    if not checked:
+                    if key!=checked_key:
                         path = _member(z,f"paths/{key}.json",key)
+                        if canonical:
+                            normalized = _canonical(path)
                         if strips:
                             _check(key==manifest["path_sha256"],"job reference mismatch")
                             path = path["path"]
-                        checked = True
+                        checked_key = key
                 else:
                     path = args["path"]
                     key = hashlib.sha256(json.dumps(path,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-                _check(digest is None or digest==key,"mixed paths")
-                digest = key
+                    if canonical:
+                        normalized = _canonical(path)
+                identity = normalized if canonical else key
+                _check(digest is None or digest==identity,"mixed paths")
+                digest = identity
                 r = record["result"]
                 grids = _fields(r,path,start,size,full)
+                if stream:
+                    mark(top,left,bottom,right,1)
+                    fields = {}
+                    used = []
+                    y0,x0 = top,left
+                    nr,nc = bottom-top,right-left
+                else:
+                    y0,x0,nr,nc = y,x,rows,cols
                 if not fields:
-                    fields = {k:[[None]*cols for _ in range(rows)] for k in grids}
+                    fields = {k:[[None]*nc for _ in range(nr)] for k in grids}
                 for name,grid in grids.items():
                     _check(len(grid)==ny and all(len(row)==nx for row in grid),"invalid tile grid")
                     for a in range(top,bottom):
-                        dest = fields[name][a-y]
-                        _check(all(v is None for v in dest[left-x:right-x]),"overlapping tiles")
+                        dest = fields[name][a-y0]
+                        _check(all(v is None for v in dest[left-x0:right-x0]),"overlapping tiles")
                         values = grid[a-j][left-i:right-i]
                         _check(all(_sample(v,name=="flux_z_W_m2") for v in values),"invalid field data")
-                        dest[left-x:right-x] = values
+                        dest[left-x0:right-x0] = values
                 used.append(dict(id=entry["id"],sha256=entry["sha256"]))
                 if len(filenames)>1:
                     used[-1]["archive_index"] = number
+                if canonical:
+                    used[-1]["path_sha256"] = key
                 normal = r["normal"]
+                if stream:
+                    yield _window(path,[top,left],[nr,nc],normal,digest,used,fields,canonical)
                 del record, request, args, r, grids, grid
+    if stream:
+        _check(not corners,"incomplete window or overlapping tiles")
+        return
     _check(fields and all(v is not None for grid in fields.values() for row in grid for v in row),
            "incomplete window")
+    yield _window(path,first,shape,normal,digest,used,fields,canonical)
+
+
+def _canonical(job):
+    raw = json.dumps(job,sort_keys=True,separators=(",",":"),allow_nan=False)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def read(filename,first,shape,canonical=False):
+    return next(_read(filename,first,shape,False,canonical))
+
+
+def stream(filename,first,shape,canonical=False):
+    """Consume to exhaustion before accepting complete coverage."""
+    yield from _read(filename,first,shape,True,canonical)
+
+
+def _window(path,first,shape,normal,digest,used,fields,canonical):
     step = path["steps"][-1]
     return dict(source=path["source"], first=first, shape=shape, full_shape=step["shape"],
                 frame=_frame(step,first), full_frame=step["frame"], normal=normal,
                 dx_nm=step["dx_nm"],dy_nm=step["dy_nm"],wavelength_nm=path["plane"]["wavelength_nm"],
-                n=path["plane"].get("n",1),phase="exp(-iwt)",path_sha256=digest,tiles=used,fields=fields)
+                n=path["plane"].get("n",1),phase="exp(-iwt)",tiles=used,fields=fields,
+                **{"canonical_sha256" if canonical else "path_sha256":digest})
 
 
 if __name__=="__main__":
@@ -137,8 +186,17 @@ if __name__=="__main__":
     parser.add_argument("archive",nargs="+")
     parser.add_argument("--first",type=int,nargs=2,required=True)
     parser.add_argument("--shape",type=int,nargs=2,required=True)
+    parser.add_argument("--stream",action="store_true")
+    parser.add_argument("--canonical",action="store_true")
     args = parser.parse_args()
     try:
-        print(json.dumps(read(args.archive,args.first,args.shape),allow_nan=False))
+        if args.stream:
+            count = 0
+            for tile in stream(args.archive,args.first,args.shape,args.canonical):
+                print(json.dumps(tile,allow_nan=False))
+                count += 1
+            print(json.dumps(dict(status="complete",windows=count)))
+        else:
+            print(json.dumps(read(args.archive,args.first,args.shape,args.canonical),allow_nan=False))
     except (ValueError,KeyError) as exc:
         sys.exit(str(exc))

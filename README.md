@@ -1125,3 +1125,24 @@ and the first matching line number and excerpt per page. The file option
 prints Markdown directly. Source tests and external links remain separate.
 安装后无需 Node 即可检索所有随包 Markdown，按精确文件名读取专文。
 匹配按行，行号从 1 开始。测试和外部链接需另取。
+
+### Stream a field across archives / 大场跨档流式读出
+
+```sh
+python -IS examples/read_tiles.py a.zip b.zip --first 0 0 --shape 600 800 --stream --canonical
+```
+
+Use trusted archives. The standalone reader emits clipped rectangles
+in archive order as JSON lines. Treat them as provisional until exit 0
+and a final complete row. In Python exhaust stream() before accepting
+the result. Exact signed corner counts detect gaps and overlaps even
+when their areas cancel. Budget memory for the manifest, boundary, one
+record, clipped field and outstanding corner counts. Optional canonical
+mode ignores JSON object key order after verifying each original digest.
+It preserves array order, numbers as serialized by Python, and the full
+job descriptor including raw stream digests for field-strips/1.
+
+逐块读出指定窗口，不在内存组装整幅场。各块携带原始位置和摘要。
+仅当末行 complete 且程序正常退出才能确认完整。清单、边界、单块和
+角点计数仍需内存。可选 --canonical 允许跨档对象键重排，仍区分数组顺序
+及外置原文摘要。运行 python -BI tests/read_stream.py 验证。
