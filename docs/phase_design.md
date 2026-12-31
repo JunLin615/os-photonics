@@ -27,3 +27,5 @@ minimum nor unsampled conditions are certified.
 量化后逐层尝试一个步长。所有目标逐项满足才通过，留出工况不参与搜索。
 安装后运行 tests/phase_design.py，用独立递推法的合成双色及偏差目标
 恢复有损双层，留出失败也保留。不能保证全局最优或样点之间的表现。
+
+Top-level status includes both fabricated and held targets. 总状态同时计入量化与留出工况。

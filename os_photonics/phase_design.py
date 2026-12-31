@@ -126,9 +126,12 @@ def solve(*, source, stack, bounds_nm, tick_nm, targets, holdout=(), steps=40, p
         ticks, chosen = moved, result
     final = dict(stack, layers=[dict(layer, thickness_nm=d) for layer,d
                                in zip(stack["layers"],chosen["thickness_nm"])])
+    validation = _evaluate(final,chosen["thickness_nm"],holdout)[0] if holdout else None
+    statuses = [chosen["status"]] + ([validation["status"]] if validation else [])
+    status = next(s for s in ("fail","undefined_phase","pass") if s in statuses)
     return dict(source=source, initial=initial, continuous=best, history=history,
                 snapped=rounded, fabricated=chosen, ticks=ticks, stack=final,
-                holdout=_evaluate(final,chosen["thickness_nm"],holdout)[0] if holdout else None)
+                holdout=validation, status=status)
 
 
 if __name__=="__main__":

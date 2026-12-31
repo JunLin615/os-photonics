@@ -34,3 +34,4 @@ assert r["fabricated"]["status"]=="pass" and r["initial"]["status"]=="fail"
 nodes[-1]["targets"]["R"]=[1,.01]
 challenge=phase_design.solve(**job)
 assert challenge["stack"]==r["stack"] and challenge["holdout"]["status"]=="fail"
+assert challenge["status"]=="fail" and r["status"]=="pass"
