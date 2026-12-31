@@ -105,10 +105,10 @@ def _panel(indices,ds,pol,box):
     return bounds(norm*(variation+rounding)),bounds(norm*rounding),1/(1+abs(r)**2)
 
 
-def _passive(indices,ds,pol,box,quantity):
+def _passive(indices,ds,pol,box,quantity,*,depths=None,entrance=None):
     """Flux-normalized transfer with complex internal wave admittances."""
     (a,b),(left,right),_ = box[:3]
-    n0 = indices[0](a)
+    n0 = indices[0](a) if entrance is None else entrance
     def x2(angle):
         return (n0*sin(radians(angle)))**2
     u = x2((left+right)/2)
@@ -118,7 +118,7 @@ def _passive(indices,ds,pol,box,quantity):
     du = max(u-ul,uh-u)
     mid = (a+b)/2
     waves = []
-    for index,(thin,thick) in zip(indices,_depths(ds,box)):
+    for index,(thin,thick) in zip(indices,depths if depths is not None else _depths(ds,box)):
         n = index(mid)
         h = (thin+thick)/(2*mid)
         dh = max(h-thin/b,thick/a-h)
@@ -168,6 +168,41 @@ def _passive(indices,ds,pol,box,quantity):
     return bounds(variation+rounding),bounds(rounding),bounds(0.)[0]
 
 
+def _plate(indices,ds,pol,box,quantity,split,thickness,coherent):
+    # Keep substrate thickness independent of coating process errors.
+    depths = list(_depths(ds,box))
+    depths.insert(split,(thickness,thickness))
+    if coherent:
+        return _passive(indices,ds,pol,box,quantity,depths=depths)
+
+    # Use the same transverse wave number even for the reverse traversal.
+    depths[split] = (0.,0.)
+    def face(part,q):
+        return _passive(indices[part],ds,pol,box,q,depths=depths[part],
+                        entrance=indices[0](box[0][0]))
+    front,reverse,back = slice(None,split+1),slice(split,None,-1),slice(split,None)
+    # Reciprocity in flux normalization makes the two front transmissions equal.
+    channels = [face(front,"T"),face(front,"R"),face(reverse,"R"),face(back,"R"),face(back,"T")]
+    def combine(i):
+        def end(j):
+            t,r,u,v,w = (ch[i][j] for ch in channels)
+            denom = 1-u*v
+            if denom<=0:
+                return float(j),float(j)
+            return min(1.,r+t*t*v/denom),min(1.,t*w/denom)
+        rl,tl = end(0)
+        rh,th = end(1)
+        return dict(R=[rl,rh],T=[tl,th],A=[max(0.,1-rh-th),max(0.,1-rl-tl)])[quantity]
+    outer,point = combine(0),combine(1)
+    if any(ch[2] is None for ch in channels):
+        return outer,point,None
+    t,r,u,v,w = (ch[2] for ch in channels)
+    if u*v>=1:
+        return outer,[0.,1.],None
+    reflection,transmission = r+t*t*v/(1-u*v),t*w/(1-u*v)
+    return outer,point,dict(R=reflection,T=transmission,A=1-reflection-transmission)[quantity]
+
+
 def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max_intervals=1024,
           angle_range_deg=None, scale_range=(1.,1.), layer_errors_nm=None):
     """Check inclusive pointwise limits on a wavelength, angle and thickness box."""
@@ -177,12 +212,26 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
             or len(limits)!=2 or not all(map(_number,limits)) or not 0<=limits[0]<=limits[1]<=1
             or type(max_intervals)!=int or max_intervals<1):
         raise ValueError("supply band, inclusive limits, direction, polarization and positive budget")
-    if set(stack)-{"incident_n","substrate_n","layers"} or isinstance(stack.get("incident_n"),dict):
-        raise ValueError("front films with constant entrance and semi-infinite substrate required")
+    plate = "substrate_thickness_nm" in stack
+    keys = {"incident_n","substrate_n","layers"}
+    layers = list(stack.get("layers",[]))
+    split = len(layers)+1
+    if plate:
+        keys.update(("substrate_thickness_nm","exit_n","back_layers","coherence"))
+        d = stack["substrate_thickness_nm"]
+        mu = stack.get("coherence")
+        if not _number(d) or d<=0 or not _number(mu) or mu not in (0,1):
+            raise ValueError("finite substrate requires positive thickness and coherence 0 or 1")
+        layers.extend(stack.get("back_layers",[]))
+    if set(stack)-keys or isinstance(stack.get("incident_n"),dict):
+        raise ValueError("use a constant entrance and supported film or plate fields")
     cuts = set(range_nm)
-    indices = [_index(s,cuts) for s in [stack.get("incident_n",1),
-               *(l["n"] for l in stack["layers"]),stack["substrate_n"]]]
-    ds = [0]+[l["thickness_nm"] for l in stack["layers"]]+[0]
+    media = [stack.get("incident_n",1),*(l["n"] for l in layers)]
+    media.insert(split,stack["substrate_n"])
+    if plate:
+        media.append(stack.get("exit_n",1))
+    indices = [_index(s,cuts) for s in media]
+    ds = [0]+[l["thickness_nm"] for l in layers]+[0]
     if not all(_number(d) and d>=0 for d in ds):
         raise ValueError("invalid thickness")
     angles = (angle_deg,angle_deg) if angle_range_deg is None else angle_range_deg
@@ -196,11 +245,11 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
                                        or pair[0]>pair[1] for pair in errors):
             raise ValueError("supply one ordered additive error interval per layer")
     domain = (None,tuple(angles),tuple(scale_range),*errors)
-    for layer,(low,high) in zip(stack["layers"],list(_depths(ds,domain))[1:-1]):
+    for layer,(low,high) in zip(layers,list(_depths(ds,domain))[1:-1]):
         l,h = layer.get("bounds_nm",(0,float("inf")))
         if not max(0,l)<=low<=high<=h or not isfinite(high):
             raise ValueError("scaled process must remain inside manufacturing limits")
-    if any(index(w).imag for index in (indices[0],indices[-1]) for w in cuts):
+    if any(index(w).imag for index in (indices[0],indices[split],indices[-1]) for w in cuts):
         raise ValueError("transparent exterior media required")
     if isinstance(indices[-1](range_nm[0]),complex):
         substrate = indices[-1]
@@ -215,6 +264,9 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
         raise ValueError("cannot bound longitudinal wavenumber across this segment")
 
     def evaluate(box):
+        if plate:
+            return _plate(indices,ds,polarization,box,quantity,split,d,mu)
+
         if passive:
             return _passive(indices,ds,polarization,box,quantity)
         if quantity=="A":
@@ -230,7 +282,7 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
         box = todo.popleft()
         center = [sum(pair)/2 for pair in box]
         outer,point,value = evaluate(box)
-        if not passive and quantity=="R":
+        if not plate and not passive and quantity=="R":
             outer,point = ([1-y,1-x0] for x0,y in (outer,point))
             value = None if value is None else 1-value
         if point[0]>limits[1] or point[1]<limits[0]:
