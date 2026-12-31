@@ -950,3 +950,46 @@ save_previous_grid。光学参考仍由 follow_exit 控制。适于随动热浴�
 Run / 运行 `OPENBLAS_NUM_THREADS=1 python -I tests/guide_thermal_box.py`
 with Physics d63265d. The synthetic 500 nm guide grows to 500.103 nm.
 A tight fixed box reports incomplete / 合成波导伸长后紧贴的固定盒覆盖不足。
+
+### Swept guide cells / 连续轴向扫掠
+
+Use `settings.mechanics.warp="axial"` with clip and transverse feedback
+in hybrid_loop. For hybrid_solid.return_band set warp="axial", clip=True
+and provide column_index. For a prescribed profile in hybrid_facet or
+hybrid_band, replace vertices_nm by faces_nm[z][y][x] containing
+absolute bench [x,y] in nm at nz+1 equally spaced planes including both
+ends. Keep the padded transverse counts, both sectors and column_index.
+Linear tetrahedral displacements are sampled at those reference planes.
+Each pair of transverse meshes is joined by straight lines. Positive
+symmetric Jacobians at both ends also hold between them by convexity.
+
+Each axial cell uses the first Magnus term for the projected Maxwell
+system. Two Gauss points average the moving overlap matrices shared by
+propagation and Joule integration. Increase nz and resample the faces to
+test axial resolution separately from the field integration order nodes.
+One cascade step and dense field recovery are needed per axial cell.
+Material and strain remain column averages over the original section.
+Use axial_slices to vary them. End faces stay planar and external leads
+stay fixed. The returned swept_section grid uses faces_m, axial origin
+and pitch and x-fast cell_volume_m3. Volume is exact for linear sweeps.
+hybrid_heat.assemble distributes each cell's watts at uniform density,
+clipping transverse polygons at six Gauss nodes per overlapping z interval.
+Total power is conserved on a covering grid. Refine nz to check local
+partition near moving edges.
+
+在 hybrid_loop 中开启 clip 和 transverse，设 settings.mechanics.warp
+为字符串 axial。保存的固体配合 column_index、clip=True 和 warp="axial"。
+独立光学输入用 faces_nm[z][y][x] 代替 vertices_nm，含外圈和两端，
+按等距 nz+1 面给出台架横坐标 [x,y]（nm），用双偏振与 column_index。
+从参考面四面体插值位移，轴向以直线连接相邻网格，横向雅可比对称部分
+的正定性由端面凸组合保证。每轴格用双点高斯平均重叠矩阵，传播取
+Magnus 首项，焦耳积分共用该矩阵。每格均需稠密级联和场回算。
+加密 nz 时重新采样各面，另用 nodes 检查场积分。段内各柱材料、应变
+仍取均值，可用 axial_slices 细分。端面保持平面，外引线固定。
+swept_section 以 faces_m、轴向原点和步距、x 快序 cell_volume_m3
+确定位置和体积。线性扫掠体积精确，按格内均匀热密度在每个重叠轴向
+区间取六点高斯横向裁切，全覆盖守恒，移动边缘局部份额需加密核对。
+
+Run / 运行 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_sweep.py`
+with OS Physics 56cec0a. Synthetic frustum and thermal loop only /
+仅合成棱台和随动热盒闭环，未作实测验证。

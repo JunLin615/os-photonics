@@ -72,7 +72,7 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         z += spans[2]
         local = (points-center) @ axes
         columns = "column_index" in layer and clip
-        if type(warp) is not bool or (warp and not columns):
+        if (type(warp) is not bool and warp!="axial") or (warp and not columns):
             raise ValueError("warp requires clip and column_index")
         masked = "core_mask" in layer or columns
         if masked:
@@ -221,7 +221,12 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
                 fields[-1].update(clad_strain=local,clad_volume_m3=boxes[occupied:].tolist(),
                                   clad_center_local_m=centers[occupied:].tolist())
                 records[-1]["photoelastic"]["clad"] = dict(clad,strains=local)
-        if warp:
+        if warp=="axial":
+            planes = np.linspace(-.5,.5,layer["shape"][2]+1)
+            records[-1]["faces_nm"] = [
+                _vertices(layer,center+[0.,0.,t*spans[2]],axes,points,motion,cells,ids,tolerance_m)
+                for t in planes]
+        elif warp:
             vertices = _vertices(layer,center,axes,points,motion,cells,ids,tolerance_m)
             records[-1]["vertices_nm"] = vertices
         if spin:

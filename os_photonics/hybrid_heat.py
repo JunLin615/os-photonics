@@ -32,7 +32,9 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
     angle = guide.get("angle_rad",0)
     rectangles = {}
     mesh = layer.get("vertices_nm")
-    if mesh is not None:
+    if "_blocks" in layer:
+        rectangles = layer["_blocks"]
+    elif mesh is not None:
         for iy in range(ny+2*py):
             for ix in range(nx+2*px):
                 rectangles[ix,iy] = _quad(n,mesh,ix,iy,scale)
@@ -130,7 +132,7 @@ def grid(trial, incident_sqrt_W, *, index, heat_fraction):
                 generation_W_m3=[x/volume for x in heat])
     if data.get("angle_rad"):
         grid.update(frame="rotated_section",angle_rad=data["angle_rad"])
-    if "vertices_nm" in data:
+    if "vertices_nm" in data or "faces_nm" in data:
         from .port_receiver import _warp_grid
         _warp_grid(grid,data,heat)
     regions = data.get("regions", ["core"]*len(loss))
@@ -248,6 +250,9 @@ def _rotated(section,target,z,columns):
 
 def _map(section, target, columns=None):
     source = section["grid"]
+    if source["frame"]=="swept_section":
+        from .hybrid_sweep import transfer
+        return transfer(section,target,columns)
     fractions = []
     complete = True
     rotated = source["frame"] in ("rotated_section","warped_section")
