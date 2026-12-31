@@ -482,3 +482,31 @@ conditions are inferred.
 639.993–640.112 µW，信号透过 998.943–1000 µW，半波膜不通过。
 新增 50 µW 未覆盖激发使前者未决。留出批不参与选模或预测，必须另看
 顶层迁移状态。留出失败时不能凭设计盲算通过判定产品合格。
+
+### One clock across lots / 跨批共用仪器时钟
+
+In `process_lots.solve`, supply optional `shared_instruments`. Each has a unique
+id distinct from lot-local instruments, source, dark_counts, gain_counts and
+drift_counts_s intervals plus independent references with time_s, power
+(known fraction), counts and error_counts. Every shared reading supplies
+instrument, time_s, counts and error_counts. Counts follow
+`dark + drift*time_s + gain*fraction` within the stated absolute errors.
+Use one time origin and fixed gain per instrument. Freeze standards before
+fitting. Reserve lots are independent depositions but share calibration.
+
+With this option per-lot summaries precede shared readings (`lot_scope`).
+Use the model's shared_training and shared_joint for simultaneous evidence.
+Project dark out of all strips and clip the gain/rate rectangle with rational
+arithmetic on the supplied binary numbers. A feasible witness (rounded for
+display) covers one complete optical box per lot. Discard groups only if
+their interval hulls have no common calibration. Remaining ambiguity or
+exhausting max_groups (default 1024 per search) keeps possible. Optical
+bounds retain their floating point assumptions. No nonlinear drift model.
+
+各批独立工艺坐标，同一仪器共用零时暗场、恒定正增益与每秒线性暗漂移。
+独立标准与各批读数需统一秒表原点。逐批报告尚未加入共用仪器读数，联合
+判定看 shared_training 与 shared_joint。消去暗场后在增益和漂移率平面
+裁剪多边形。联合见证覆盖每批一个完整光学盒，显示值有舍入。预算不足
+保留未决。运行 `python -BI tests/process_drift.py`，合成四分之一波膜
+三批按每秒 3 计数漂移，留出批增加 10 计数使联合验证从可行变为排除，
+训练与盲算不变。无实测验证。
