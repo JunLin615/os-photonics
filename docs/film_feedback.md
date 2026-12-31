@@ -283,3 +283,78 @@ the blind elliptic disk leaves both estimates unchanged and fails validation.
 终点一起筛选，point_status 仅适用于这些点，不能推出完整可行域、置信度、
 唯一性或量产保证。制造厚度检查覆盖仿射盒极值。合成注入坐标 (0.4, −0.35)
 恢复差小于 1e−7，改动盲测椭圆偏振通道后估计不变，验证失败。
+
+## Multiple lots and gated current bands / 多批工艺与门积分电流带
+
+Use NumPy and SciPy as above. The Python API is
+`film_lots.solve(**film_lots.example())`. Keep the input with the output.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -BI -m os_photonics.film_lots --example | python -BI -m os_photonics.film_lots
+python -BI tests/film_lots.py
+```
+
+Each lot has one independent continuous coordinate x in [−1,1]. The
+axis shifts its center process and bath as in film_array.fit. Check
+manufacturability separately. Use increasing knots including both ends.
+The full transient solver supplies each knot and an independent midpoint
+sample per segment. The inference model linearly interpolates **gated
+currents** between knots. Columns of each receiver use the previously
+calibrated model at fixed coefficients. For every gate_s in local seconds,
+use each step's endpoint current throughout its overlap with the shutter.
+Divide total charge by duration. No phase observation is inferred.
+
+每批一个独立连续工艺轴，沿用上文仿射规则，可联动多个工艺量和浴温。
+制造限制另查。逐节点和段中点求瞬态热膜响应，以节点间的门平均电流线性
+插值做反演。按曝光局部秒数给出开关门时刻，每步以步末电流乘实际交叠
+时长，电荷除以曝光时间得平均电流。仪器标定系数固定，功率不提供相位。
+
+Receiver correction is I = g(t) raw + b(t). Interpolate positive
+inverse_gain and signed offset_A between two independent endpoint ranges
+per meter. The acquisition clock_s is separate from gate_s. Drift is
+constant within each gate. A standard supplies known reference_A. Other
+rows name a lot, exposure and patch footprint. Each observation supplies
+a distinct id, source, kind and raw interval_A. Each error_A is an
+independent allowance in **corrected** A, including any assumed surrogate,
+instrument and numerical error. No automatic sigma margin or probability.
+Only standard and hot rows constrain the domain by interval overlap.
+Use separate blind exposure keys. System rows give raw target limits.
+For each row compare the entire predicted union to its interval. A
+partial match gives overlap. Never infer a simultaneous pass from
+separate overlaps.
+
+每台仪器在两个采集时刻各给逆增益和偏置范围，独立线性漂移。采集时钟
+与膜的局部曝光时间分开，门内漂移忽略。校正电流等于逆增益乘原始读数
+再加偏置。标准给已知参考电流。各行记录来源、类型、原始读数区间和
+校正端独立绝对误差额度，插值、仪器、数值等误差均由使用者计入。
+只按标准和热见证记录的区间相交裁剪，盲测另用曝光名，整机另给原始
+读数目标。逐行部分相交不能推断共同通过。
+
+Enumerate segment combinations up to max_cells. Each retained cell
+stores inequalities A [1,x...]ᵀ ≤ 0. In labels order, map every normalized
+coordinate from [−1,1] linearly to its prior. The union preserves shared
+drift and disconnected solutions. posterior is only its marginal hull.
+For raw current extrema substitute y = [1,x...]ᵀ / g and impose g(y)=1.
+This gives linear programs solved by floating-point HiGHS. by_cell_A
+follows cell order. charge_C is the raw gate integral. empty_surrogate
+means no retained cell in the approximation. Inspect midpoint_failures
+even for an empty domain. A midpoint_mismatch invalidates the supplied
+allowance. Even conditional results have no certified interpolation,
+LP or time-step bounds. Refine knots, time and spatial sampling and
+supply defensible error budgets before interpreting bands.
+
+按各批分段笛卡尔积枚举，超预算拒绝。各可行单元以归一化坐标上的线性
+不等式保存，按 labels 顺序将坐标从 [−1,1] 线性映射至 prior。并集保留
+跨批共用漂移与不连通解，posterior 仅为各轴投影的外包区间。除以正逆增益
+后用浮点线性规划求原始电流极值，逐单元范围与单元顺序一致。空集仅针对
+近似模型。中点差超过额度时假设失效，未超过亦不证明全域误差界，须另核
+工艺节点、时空加密及规划误差。
+
+Synthetic 105 nm witnesses and 90 nm products at 600 nm use two batches
+with injected x = −0.5 and +0.5. The retained intervals are approximately
+[−0.5545,−0.4706] and [0.4543,0.5315]. The 4–7 µs system gates span
+4.726–4.736 and 4.825–4.835 nC. The test checks Airy transmission at
+the computed hot temperatures and a separate analytic free-drift range.
+合成两批见证片和成品，跨步门积分以独立多次反射公式核对，热态温度仍由
+原求解器给出。另核无漂移标准时的解析范围。无新增实测。
