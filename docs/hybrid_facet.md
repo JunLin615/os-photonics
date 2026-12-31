@@ -1103,3 +1103,24 @@ remain normal to z. The solver keeps one cascade block per interval.
 Run / 运行 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_relief.py`.
 Synthetic P1 motion, thermal return and translated rectangle comparison /
 合成位移、温变回算与等价平移矩形分解，S 分量最大差 4.67e−14。
+
+### Lead heat grids / 引线热格
+
+Supply shape, optional padding and nodes on either finite exterior_leads
+entry, using the same conventions as sampled device sections. For
+example, set right to `dict(k_core=.01,k_clad=.002,shape=[2,1,3],
+padding=[1,1],nodes=16)`. Sample all device layers too, if any.
+port_receiver.heat applies the given heat_fraction to sampled cells and
+returns covered_leads keyed by sampled side. outside_W is optical
+absorption beyond the transverse window. Check quadrature_delta_W
+against flux loss. lead_grids is available only for fully covered
+drives. Left starts at the left reference plane and right at the device
+exit, both in increasing z. Device grids and the thermal feedback domain
+still exclude lead heating.
+
+在任一有限引线条目添加 shape，可选 padding 和 nodes，同器件段格式。
+若有器件段也须全部采样。port_receiver.heat 按相同 heat_fraction 转热，
+covered_leads 按采样侧列出，outside_W 是横向窗外吸收光功率。
+用 quadrature_delta_W 核对通量差。仅全覆盖驱动给出 lead_grids。
+左侧从左参考面起，右侧从器件出口起，均沿正 z 排列。引线热量独立于
+器件热格和热反馈。tests/guide_leads.py 含仅引线、器件加引线和缺频例。
