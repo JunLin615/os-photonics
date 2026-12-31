@@ -37,6 +37,16 @@ def _records():
         "slab_path": ("solve", "slab_path", dict(
             wavelengths_nm=[1000, 1550], thickness_nm=500, n_core=2, n_clad=1.45,
             polarization="TE", order=1, length_nm=10000, alpha_power_m_inv=100)),
+        "port_receiver": ("solve", "touchstone", dict(
+            source="synthetic quadrature launch", channels=["L", "R"], reference_planes_nm=[0, 5000],
+            phase="exp(-iwt)", power_unit="W", lines=[
+                dict(frequency_Hz="193e12", incident=[[1,0],[0,1]]),
+                dict(frequency_Hz="194e12", incident=[[2,0],[0,0]])],
+            report=dict(basis="orthogonal_power_waves", phase="exp(-iwt)", power_unit="W",
+                        uncovered=[dict(frequency_Hz="194e12", missing_channels=[["L", "R"]])],
+                        samples=[dict(frequency_Hz="193e12", status="solved", passive=True,
+                                      channels=["L", "R"], reference_planes_nm=[0, 5000], power_unit="W",
+                                      S=[[[.5,0],[0,.5]],[[0,.5],[.5,0]]])]))),
         "touchstone": ("solve", "touchstone", dict(
             components=[dict(source="synthetic section A", kind="simulated",
                              channels=["L", "a"], reference_planes_nm=[0, 2000],

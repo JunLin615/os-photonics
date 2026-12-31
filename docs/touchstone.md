@@ -230,3 +230,39 @@ bounds and S are synthetic assumptions.
 后续移面参数与连接。合成反射器交换模序且首模带 +i，相位校正后第二模
 反射由 +0.5 变为 −0.5。299 THz 折射率区间重叠，298 THz 无场，仅
 300 THz 可用。局部重叠相位不标定时延，相位误差单列，未传播至级联。
+
+## Replay in a separate program / 跨程序谱线接收
+
+```sh
+python -I -m os_photonics --python-example port_receiver | python -I -m os_photonics.port_receiver
+(set -C; python -I -m os_photonics.touchstone examples/touchstone/input.s2p examples/touchstone/filter.s2p <examples/touchstone/splice.json >circuit.json)
+python -I -S os_photonics/port_receiver.py circuit.json <examples/touchstone/drive.json
+```
+
+The final command needs only [port_receiver.py](../os_photonics/port_receiver.py),
+Python 3.9+ standard library, the circuit JSON report and the new drive.
+Use a fresh report filename. Keep trusted files local. The JSON includes
+individual component responses and calibration metadata. Call
+`os_photonics.port_receiver.solve(report=report, **drive)` for the same
+calculation. Use a connected report with explicit phase, basis and power_unit.
+
+Supply one complete coherent incident vector per distinct positive
+frequency_Hz (string). Use the reported channels, plane coordinates,
+exp(−iωt) and √W or √(W/m) amplitudes. Compute b=Sa at each exact
+frequency. Sum squared magnitudes by channel across mutually incoherent
+lines. Inspect passive for each solved point. The receiver uses nominal
+S without a passivity correction, error propagation, interpolation,
+spectral quadrature or finite exposure beats.
+
+The inline synthetic example cancels one output at 193 THz. The file
+example drives opposite sides on different lines. Of 5.25 W/m incident,
+0.25 W/m is uncovered at 194 THz. The known lines contribute about
+0.65992 and 0.27921 W/m. Any gap sets output_power to null. Inspect
+covered_output_power separately. Unobserved inputs require an explicit
+model before use.
+
+最后一条命令只需独立脚本、标准库、电路 JSON 和新激励。用新文件名并保留
+含组件与标定信息的报告。每条频率给齐同相位基的复入射矢量，逐频矩阵相乘，
+不同谱线假设非相干，按通道加功率。合成文件例中 5.25 W/m 入射有 0.25 W/m
+未覆盖，仅报告其余两线贡献，全谱输出为空。仅计算标称值，未作无源修正、
+不确定度传播、插值、谱积分或有限曝光拍频。未观测通道不能自动当作零。

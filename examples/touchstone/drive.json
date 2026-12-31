@@ -1,0 +1,10 @@
+{
+  "source":"synthetic incident spectrum",
+  "channels":["L","R"], "reference_planes_nm":[0,5000],
+  "phase":"exp(-iwt)", "power_unit":"W/m",
+  "lines":[
+    {"frequency_Hz":"193e12","incident":[[1,0],[0,0]]},
+    {"frequency_Hz":"194e12","incident":[[0.5,0],[0,0]]},
+    {"frequency_Hz":"195e12","incident":[[0,0],[0,2]]}
+  ]
+}
