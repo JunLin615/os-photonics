@@ -151,10 +151,22 @@ def _passive(indices,ds,pol,box,quantity,*,depths=None,entrance=None):
         variation += de+dp
         rounding += 1e-13*(1+abs(phase)+abs(y)+abs(v))
         if growth>350 or not isfinite(growth+variation+rounding):
+            if quantity=="amplitudes":
+                return None
             return [0.,1.],[0.,1.],None
         c,s = cmath.cosh(eta),cmath.sinh(eta)
         p = exp(-1j*phase)
         f,r = p*(c*f+s*r),(s*f+c*r)/p
+
+    if quantity=="amplitudes":
+        if abs(f)<.5 or abs(r)>2*abs(f):
+            return None
+        def disks(delta):
+            error = real_exp(growth)*delta
+            lower = max(1.,abs(f)-error)
+            return ((r/f,min(1+abs(r/f),error*(1+abs(r/f))/lower)),
+                    (1/f,min(1+abs(1/f),error/(abs(f)*lower))))
+        return disks(variation+rounding),disks(rounding),disks(0.)
 
     def bounds(delta):
         radius = real_exp(growth)*delta
@@ -166,6 +178,79 @@ def _passive(indices,ds,pol,box,quantity,*,depths=None,entrance=None):
         r0,r1 = min(1.,max(0.,abs(r)-radius)/h)**2,min(1.,(abs(r)+radius)/l)**2
         return dict(T=[t0,t1],R=[r0,r1],A=[max(0.,1-t1-r1),max(0.,1-t0-r0)])[quantity]
     return bounds(variation+rounding),bounds(rounding),bounds(0.)[0]
+
+
+def _partial(indices,ds,pol,box,quantity,split,d,mu,alpha):
+    """Enclose moments of a geometric return train using flux-amplitude disks."""
+    (a,b),(l,h) = box[:2]
+    mid = (a+b)/2
+    n0 = indices[0](a)
+    index = indices[split]
+    ns = index(mid).real
+    x = n0*abs(sin(radians((l+h)/2)))
+    low,high = sorted(n0*abs(sin(radians(t))) for t in (l,h))
+    if l<=0<=h:
+        low = 0
+    nmin,nmax = sorted(index(w).real for w in (a,b))
+    # Matched one-way power loss. Snell refraction sets the path length.
+    def power(ratio):
+        return real_exp(-alpha*d*1e-9/sqrt(1-ratio**2))
+    p = power(x/ns)
+    dp = max(p-power(high/nmin),power(low/nmax)-p)
+    phase = spread = 0.
+    if mu:
+        phase = 4*pi*d*sqrt(ns**2-x**2)/mid
+        spread = max(phase-4*pi*d*sqrt(nmin**2-high**2)/b,
+                     4*pi*d*sqrt(nmax**2-low**2)/a-phase)
+    depths = list(_depths(ds,box))
+    depths.insert(split,(0.,0.))
+    def face(part):
+        return _passive(indices[part],ds,pol,box,"amplitudes",depths=depths[part],entrance=n0)
+    faces = [face(part) for part in (slice(None,split+1),slice(split,None,-1),slice(split,None))]
+    if None in faces or not isfinite(phase+spread):
+        return [0.,1.],[0.,1.],None
+
+    def multiply(*args):
+        value,radius = 1.,0.
+        for v,r in args:
+            radius = radius*(abs(v)+r)+abs(value)*r
+            value *= v
+        return value,radius
+
+    def interval(pair):
+        c,r = pair
+        return max(0.,abs(c)-r)**2,min(1.,abs(c)+r)**2
+
+    def evaluate(i):
+        (r,t),(u,_),(v,w) = [face[i] for face in faces]
+        guard = 1e-13*(1+phase) if i!=2 else 0.
+        path = (p*exp(1j*phase),(dp+p*min(2.,spread) if i==0 else 0.)+guard)
+        g = multiply(u,v,path)
+        gl,gh = interval(g)
+        denominator = 1-mu*g[0]
+        radius = mu*g[1]+guard
+        floor = abs(denominator)-radius
+        if floor<=0 or (mu<1 and gh>=1):
+            return [0.,1.] if i!=2 else None
+        inverse = (1/denominator,radius/(abs(denominator)*floor))
+        returned = multiply(t,t,v,path,(mu,0),inverse)
+        reflection = interval((r[0]+returned[0],r[1]+returned[1]+guard))
+        tl,th = interval(t)
+        vl,vh = interval(v)
+        wl,wh = interval(w)
+        dr = (dp if i==0 else 0.)+guard
+        powers = (max(0.,p-dr),min(1.,p+dr))
+        # The fluctuation variance and mean share the same feedback denominator.
+        def end(j,t2,v2,w2,g2,den):
+            var = 0. if mu==1 else (1-mu**2)/((1-g2)*den**2)
+            R = reflection[j]+t2*t2*v2*powers[j]**2*var
+            T = t2*w2*powers[j]*(1/den**2+g2*var)
+            return min(1.,R),min(1.,T)
+        rl,tl = end(0,tl,vl,wl,gl,abs(denominator)+radius)
+        rh,th = end(1,th,vh,wh,gh,floor)
+        values = dict(R=[rl,rh],T=[tl,th],A=[max(0.,1-rh-th),max(0.,1-rl-tl)])[quantity]
+        return values if i!=2 else values[0]
+    return evaluate(0),evaluate(1),evaluate(2)
 
 
 def _plate(indices,ds,pol,box,quantity,split,thickness,coherent):
@@ -217,11 +302,13 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
     layers = list(stack.get("layers",[]))
     split = len(layers)+1
     if plate:
-        keys.update(("substrate_thickness_nm","exit_n","back_layers","coherence"))
+        keys.update(("substrate_thickness_nm","exit_n","back_layers","coherence","alpha_power_m_inv"))
         d = stack["substrate_thickness_nm"]
         mu = stack.get("coherence")
-        if not _number(d) or d<=0 or not _number(mu) or mu not in (0,1):
-            raise ValueError("finite substrate requires positive thickness and coherence 0 or 1")
+        alpha = stack.get("alpha_power_m_inv",0)
+        if (not _number(d) or d<=0 or not _number(mu) or not 0<=mu<=1
+                or not _number(alpha) or alpha<0):
+            raise ValueError("require positive thickness, coherence in [0,1] and nonnegative attenuation")
         layers.extend(stack.get("back_layers",[]))
     if set(stack)-keys or isinstance(stack.get("incident_n"),dict):
         raise ValueError("use a constant entrance and supported film or plate fields")
@@ -265,6 +352,8 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
 
     def evaluate(box):
         if plate:
+            if alpha or 0<mu<1:
+                return _partial(indices,ds,polarization,box,quantity,split,d,mu,alpha)
             return _plate(indices,ds,polarization,box,quantity,split,d,mu)
 
         if passive:
