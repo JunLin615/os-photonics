@@ -465,7 +465,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
 
 
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
-           expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False, **receiver):
+           expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False,
+           follow_solid_m=None, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -478,6 +479,13 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         raise ValueError("save_previous_grid must be boolean")
     if type(follow_exit) is not bool:
         raise ValueError("follow_exit must be boolean")
+    if follow_solid_m is not None:
+        from .hybrid_solid import thermal_box
+        if mechanics is None or not _positive(follow_solid_m):
+            raise ValueError("follow_solid_m requires mechanics and a positive motion tolerance")
+        reference = mechanics["solid"]["nodes_m"]
+        mechanics = dict(mechanics,sample_nodes_m=reference)
+        initial_target = target
     temperatures = [m["reference_K"] for m in materials]
     clad = [m["clad"]["reference_K"] if "clad" in m else None for m in materials]
     use_clad = any(t is not None for t in clad)
@@ -522,13 +530,21 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         if mechanics is not None:
             history[-1].update(mechanical_residual_N=update["mechanical"]["residual_N"],
                                spans_nm=[s["spans_nm"] for s in update["report"]["mechanics"]["sections"]])
+        motion_settled = True
+        if follow_solid_m is not None:
+            moved = update["mechanical"]["deformed_m"]
+            delta = float(np.max(abs(np.asarray(moved)-update["sample_nodes_m"])))
+            motion_settled = delta<=follow_solid_m
+            target = thermal_box(initial_target,reference,moved)
+            history[-1].update(node_delta_m=delta,next_target=target)
+            mechanics = dict(mechanics,sample_nodes_m=moved)
         planes = update["report"]["tables"][0].get("reference_planes_nm")
         if planes is not None and planes != receiver["reference_planes_nm"]:
             if not follow_exit:
                 return dict(status="moved_exit",history=history,mapping=mapping,thermal=result,
                             report=report,returned=update)
             receiver["reference_planes_nm"] = planes
-        settled = residual <= tolerance_K and ((mechanics is None and not transverse) or grid_delta is not None)
+        settled = motion_settled and residual <= tolerance_K and ((mechanics is None and not transverse) or grid_delta is not None)
         if settled:
             check = assemble(report=update["report"],target=target,heat_fraction=heat_fraction,**receiver)
             if check["status"]!="mapped":
