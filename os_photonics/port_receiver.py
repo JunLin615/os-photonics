@@ -79,6 +79,9 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
             powers.append(by_channel)
             rec.update(status="computed", outgoing=[[v.real, v.imag] for v in b],
                        outgoing_power=by_channel, passive=row["passive"])
+            if "other_guided" in row:
+                rec["other_guided_W"] = {side:fsum(_power([sum(x*y for x,y in zip(_vector(r["S"],n),a))])
+                    for r in row["other_guided"] if r["side"]==side) for side in ("left","right")}
         records.append(rec)
 
     total = fsum(r["incident_power"] for r in records)
@@ -118,7 +121,7 @@ def heat(*, report, heat_fraction, **request):
         losses = [_quadratic(m,a) for m in sample["absorption"]]
         line["absorbed_W"] = losses
         line["balance_W"] = (line["incident_power"]-fsum(line["outgoing_power"])
-                             -fsum(line["radiation_W"].values())-fsum(losses))
+                             -fsum(line.get("other_guided_W",{}).values())-fsum(line["radiation_W"].values())-fsum(losses))
         if len(losses)!=len(layers) or len(sample["volumes"])!=len(layers):
             raise ValueError("incomplete section records")
         for i,v in enumerate(sample["volumes"]):

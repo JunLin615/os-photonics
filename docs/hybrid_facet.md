@@ -576,3 +576,18 @@ slope domain. Convergence includes every enabled mean. Leads stay fixed.
 padding，按台架热格交叠体积分别求均温并检查各格温域，保留分段温度和
 独立归档。无限包层折射率以有限窗内均温近似，窗外损耗仍另列。分段加密和
 扩窗需另核，未解段内横向梯度。膨胀仍用芯区温度，外端固定。
+
+### Retained receiver across cutoffs / 截止两侧的接收功率
+
+In hybrid_band.solve set `retain=[1,1]` to drive and collect the first
+channel on each end of the highest frequency. Counts must preserve whole
+degenerate blocks. Each retained block needs a unique same-side local block
+of equal size with smallest trace principal cosine at least min_overlap.
+Do not combine with assignment_gap. The overlap is evidence in the chosen
+basis only. Unstable counts under projection refinement stay unresolved.
+See `python -I tests/guide_retained.py` for two synthetic coherent drives.
+
+其余入射置零，保留子空间的方阵可供 port_receiver 或 Touchstone 使用。
+未选导模输出不在方阵中，需保留原报告，按频点从 other_guided_W 读取两端
+额外功率。归档热矩阵与辐射矩阵沿用同一输入投影。只匹配与最高频参考
+同维、过阈且唯一的整组，不跨简并拆分或外推。投影加密时通道数不稳仍未决。

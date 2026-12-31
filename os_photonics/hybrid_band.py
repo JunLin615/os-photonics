@@ -64,6 +64,51 @@ def _assign(reference,current,signature):
     return transform,scores,order,min(margins,default=None)
 
 
+def _retain(reference,current,groups,signature,counts,minimum):
+    """Match whole anchor blocks only if the threshold identifies unique local blocks."""
+    selected,order,scores = [],[],[]
+    start = local = 0
+    for original,available,count in zip(groups,signature,counts):
+        used = 0
+        for width in original:
+            if used == count:
+                break
+            if used+width>count:
+                return "split_reference_block"
+            ref = reference[start+used:start+used+width]
+            candidates = []
+            j = local
+            for size in available:
+                if size==width:
+                    rotation,score = _align(ref,current[j:j+width],[width])
+                    if score[0]>=minimum:
+                        candidates.append((j,rotation,score[0]))
+                j += size
+            if not candidates:
+                return "missing_matched_block"
+            if len(candidates)>1 or candidates[0][0] in order:
+                return "ambiguous_assignment"
+            j,rotation,score = candidates[0]
+            selected.append(np.eye(len(current))[:,j:j+width] @ rotation)
+            order.extend(range(j,j+width))
+            scores.append(score)
+            used += width
+        if used<count:
+            return "missing_reference_block"
+        start += sum(original)
+        local += sum(available)
+    return np.column_stack(selected),scores,order
+
+
+def _other_outputs(trial,rotation,order):
+    rows = []
+    for i,(port,values) in enumerate(zip(trial["ports"],trial["S"])):
+        if i not in order:
+            amplitudes = np.array([complex(*z) for z in values]) @ rotation
+            rows.append(dict(native_index=i,side=port["side"],S=list(map(_pair_complex,amplitudes))))
+    return rows
+
+
 def _rotate(matrix, transform):
     values = np.array([[complex(*z) for z in row] for row in matrix])
     return [list(map(_pair_complex, row)) for row in transform.T @ values @ transform]
@@ -109,7 +154,7 @@ def _materials(parameters, waves):
             yield local,evidence,issue
 
 
-def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None):
+def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -120,6 +165,9 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         raise ValueError("require source, facet parameters, frequencies, positive ohms and overlap in (0,1]")
     if assignment_gap is not None and not _positive(assignment_gap):
         raise ValueError("positive assignment_gap required")
+    if retain is not None and (assignment_gap is not None or not isinstance(retain,list)
+            or len(retain)!=2 or any(type(x) is not int or x<0 for x in retain) or not sum(retain)):
+        raise ValueError("supply [left,right] retained counts without assignment_gap")
     frequencies = sorted(map(_hz, frequencies_Hz), key=Fraction, reverse=True)
     waves = [float(299792458000000000/Fraction(f)) for f in frequencies]
     if len(set(waves)) != len(waves):
@@ -130,6 +178,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                  reference_ohm=str(Fraction(str(reference_ohm))))
     if assignment_gap is not None:
         table["assignment_gap"] = assignment_gap
+    if retain is not None:
+        table["retain"] = retain
     for hz, wave, (local,evidence,issue) in zip(frequencies, waves, list(_materials(parameters,waves))):
         row = dict(frequency_Hz=hz, wavelength_nm=wave, S=None)
         samples.append(row)
@@ -156,7 +206,26 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         if report["status"] != "computed":
             continue
         signature = [d["multiplicities"] for d in trial["diagnostics"]]
-        if hz == frequencies[0]:
+        if retain is not None:
+            if hz==frequencies[0]:
+                reference,groups = current,signature
+            if reference is None:
+                row.update(status="missing_reference")
+                continue
+            match = _retain(reference,current,groups,signature,retain,min_overlap)
+            if isinstance(match,str):
+                row.update(status=match)
+                if hz==frequencies[0]:
+                    reference = None
+                continue
+            rotation,scores,order = match
+            row.update(native_order=order,native_ports=trial["ports"],
+                       ports=[trial["ports"][i] for i in order],
+                       other_guided=_other_outputs(trial,rotation,order))
+            table.update(channels=[f"{s}{i}" for s,n in zip(("left","right"),retain) for i in range(n)],
+                         reference_planes_nm=[z for z,n in zip(report["reference_planes_nm"],retain)
+                                              for _ in range(n)])
+        elif hz == frequencies[0]:
             reference = current
             groups = signature
             sides = [p["side"] for p in trial["ports"]]

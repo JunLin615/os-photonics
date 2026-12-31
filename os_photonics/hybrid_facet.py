@@ -301,8 +301,13 @@ def drive(trial, incident_sqrt_W):
     rad = {side: float(np.vdot(a,apply(matrix)).real) for side,matrix in trial["radiation"].items()}
     loss = [float(np.vdot(a,apply(matrix)).real) for matrix in trial.get("absorption",[])]
     power = float(np.vdot(a,a).real)
-    return dict(status="computed",incident_W=power,outgoing_sqrt_W=list(map(_pair_complex,out)),
-                absorbed_W=loss,radiation_W=rad,balance_W=power-sum(loss)-sum(rad.values())-float(np.vdot(out,out).real))
+    other = {}
+    if "other_guided" in trial:
+        other["other_guided_W"] = {side:sum(float(abs(apply([r["S"]])[0])**2)
+            for r in trial["other_guided"] if r["side"]==side) for side in ("left","right")}
+    remaining = power-sum(other.get("other_guided_W",{}).values())
+    return dict(status="computed",incident_W=power,**other,outgoing_sqrt_W=list(map(_pair_complex,out)),
+                absorbed_W=loss,radiation_W=rad,balance_W=remaining-sum(loss)-sum(rad.values())-float(np.vdot(out,out).real))
 
 
 def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None, _traces=None):
