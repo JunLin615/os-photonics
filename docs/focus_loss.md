@@ -800,3 +800,25 @@ Oscillatory delays can require more nodes and wider spectral coverage.
 安装后运行 python -BI tests/focus_spectrum.py，以时域脉冲和独立频率积分
 复算双门协方差，合成首门 X、Y 标准差为 3.244、4.939 nA。无本振且匹配
 双臂时，零延迟抵消，0.21 µs 延迟仍有噪声。
+
+### Calibration and unrecorded noise / 标定与带外噪声
+
+In shared_rin_spectrum supply psd_error_Hz_inv for absolute nonnegative
+one-sided errors at the recorded knots, linearly interpolated between
+them. Give outside_variance_max for a cap on **integrated fractional
+power variance** below and above the table combined. Zero asserts no
+missing noise. With no cap only in-band results are available.
+rin_calibration_radius sums absolute covariance integrands against
+the error envelope at the fine quadrature. rin_outside_radius uses a
+frequency-independent bound from integrating absolute exponential
+impulse terms, losing cancellations between arms. covariance_min and
+covariance_max include independent noise. They bound entries separately
+under these assumptions, conditional on the in-band quadrature. They
+are not covariance matrices to sample. Inspect rin_quadrature_change.
+
+各频点给单边谱密度绝对误差，点间线性连接。带外上限是两端合计的
+相对功率方差，无量纲，省略则不输出总范围。按各冲激项幅度积分包络
+估计带外贡献，可能很宽。上下限逐元素给出，不能整体当协方差采样。
+未计带内求积误差。运行 python -BI tests/focus_tails.py，
+用四种标定端点和三条独立解析窄线核对。合成末电流方差标称
+1.287e−8 A²，条件上限 2.296e−8 A²。
