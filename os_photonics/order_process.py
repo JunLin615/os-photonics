@@ -117,6 +117,104 @@ def solve(*, model, designs, scenarios, min_width_nm, min_depth_nm, requirements
                 min_width_nm=min_width_nm,min_depth_nm=min_depth_nm,holdouts=holdouts or [],model=model)
 
 
+def _combination(axes,weights):
+    changes = []
+    for layers in zip(*axes.values()):
+        row = {}
+        for key in sorted(set().union(*layers)):
+            terms = [(weight,layer[key]) for weight,layer in zip(weights,layers) if key in layer]
+            if key.startswith("edges"):
+                if len({len(v) for w,v in terms})!=1:
+                    raise ValueError("match edge counts across process axes")
+                row[key] = [math.fsum(w*_real(x,False) for (w,v),x in zip(terms,col))
+                            for col in zip(*(v for w,v in terms))]
+            else:
+                row[key] = math.fsum(w*_real(v,False) for w,v in terms)
+        changes.append(row)
+    return changes
+
+
+def continuous(*,axes,steps,max_cases,envelopes=None,**job):
+    """Cover an affine process box and separate conditional bounds from node evidence."""
+    from itertools import product
+    if (not axes or type(steps)!=int or steps<1 or type(max_cases)!=int or max_cases<1
+            or len({len(v) for v in axes.values()})!=1 or not job["designs"]):
+        raise ValueError("provide matching layer directions, positive half-steps and case cap")
+    cases = len(job["designs"])*(2*steps+1)**len(axes)
+    if cases>max_cases:
+        return dict(status="unresolved",reason="case_budget",cases=cases,shortlist=[])
+    scenarios,coordinates = {},{}
+    for index in product(range(-steps,steps+1),repeat=len(axes)):
+        label = ",".join(map(str,index)) if any(index) else "nominal"
+        weights = [i/steps for i in index]
+        scenarios[label] = _combination(axes,weights)
+        coordinates[label] = dict(zip(axes,weights))
+    report = solve(scenarios=scenarios,**job)
+    if report["status"]!="computed":
+        return report
+    envelopes = envelopes or {}
+    if set(envelopes)-set(job["designs"]):
+        raise ValueError("unregistered process envelope")
+    results = {}
+    for name,records in report["records"].items():
+        violations = [k for k,r in records.items() if r["status"]=="process_violation"]
+        if violations:
+            results[name] = dict(status="fail",violations=violations)
+            continue
+        bounds = envelopes.get(name,[None]*len(job["requirements"]))
+        if len(bounds)!=len(job["requirements"]):
+            raise ValueError("one envelope per receiver requirement")
+        checks = []
+        for i,(window,bound) in enumerate(zip(job["requirements"],bounds)):
+            readings = {k:r["checks"][i] for k,r in records.items()}
+            if any(r["status"]=="unresolved" for r in readings.values()):
+                checks.append(dict(status="unresolved",reason="node_coverage"))
+                continue
+            values = {k:[r["fine"]["collected_W"],r["coarse_W"]] for k,r in readings.items()}
+            sampled = [min(map(min,values.values())),max(map(max,values.values()))]
+            check = dict(sampled_W=sampled,status="unresolved")
+            checks.append(check)
+            if bound is None:
+                check.update(reason="missing_envelope")
+                continue
+            slopes = bound["slope_W"]
+            error = _real(bound["error_W"],False)
+            if (set(slopes)!=set(axes) or error<0 or not bound["source"].strip()
+                    or any(_real(v,False)<0 for v in slopes.values())):
+                raise ValueError("attribute nonnegative model error and per-axis power slopes")
+            # Either estimate at a node must enclose the physical value within error.
+            low = {k:max(v)-error for k,v in values.items()}
+            high = {k:min(v)+error for k,v in values.items()}
+            # Propagate upper bounds along each grid line in both directions.
+            # The resulting minimum of weighted L1 cones tests all pairs.
+            labels = {tuple(p.values()):k for k,p in coordinates.items()}
+            upper = high.copy()
+            for j,axis in enumerate(axes):
+                for sign in (1,-1):
+                    for point in sorted(labels,key=lambda x:sign*x[j]):
+                        index = round(point[j]*steps)-sign
+                        previous = point[:j]+(index/steps,)+point[j+1:]
+                        if previous in labels:
+                            k = labels[point]
+                            upper[k] = min(upper[k],upper[labels[previous]]+slopes[axis]/steps)
+            conflicts = [k for k in low if low[k]>upper[k]]
+            if conflicts:
+                check.update(reason="inconsistent_envelope",conflicts=conflicts)
+                continue
+            radius = math.fsum(slopes.values())/(2*steps)
+            interval = [min(low.values())-radius,max(upper.values())+radius]
+            a,b = window["lower_W"],window["upper_W"]
+            witnesses = [k for k in low if low[k]>b or upper[k]<a]
+            passed = a<=interval[0] and interval[1]<=b
+            check.update(covered_W=interval,grid_radius_W=radius,witnesses=witnesses,
+                         status="fail" if witnesses else "pass" if passed else "unresolved")
+        results[name] = dict(status=_decision([c["status"] for c in checks]),checks=checks)
+    sampled = report["shortlist"]
+    return dict(report,axes=axes,steps=steps,cases=cases,coordinates=coordinates,envelopes=envelopes,
+                continuous=results,sampled_shortlist=sampled,
+                shortlist=[k for k in sampled if results[k]["status"]=="pass"])
+
+
 def _decision(states):
     if "fail" in states:
         return "fail"
@@ -641,8 +739,8 @@ def replay(report,*,batches,holdouts_csv,required):
 
 
 if __name__=="__main__":
-    if len(sys.argv)==1:
-        result = solve(**json.load(sys.stdin))
+    if len(sys.argv)==1 or sys.argv[1:]==["continuous"]:
+        result = (solve if len(sys.argv)==1 else continuous)(**json.load(sys.stdin))
     else:
         import argparse
         parser = argparse.ArgumentParser()

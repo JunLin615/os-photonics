@@ -726,3 +726,36 @@ not identify a common best fit.
 [3.03265, 6.13400] × 10⁻¹⁹ A，等分收集使差分恒为 −10⁻²⁰ A。
 限 54 组或读数矛盾时未决。仅适用于给定整图凸包内稳定线性响应，
 不覆盖照明功率不确定性、标定图误差或实测漂移。
+
+### Continuous fabrication box / 连续工艺盒
+
+Use `order_process.continuous(**job)` or pipe JSON to
+`python -BI -m os_photonics.order_process continuous`. Start with solve,
+replace scenarios by axes (names to perturbations in the same format),
+steps (positive integer per half-axis), max_cases (design × node cap)
+and optional envelopes. A factor in [−1,1] scales each direction across
+all layers. Sum all directions before applying them to the original
+geometry. An axis can couple edge placement, overlay and etch depth.
+On a tensor grid the origin is nominal, other labels are comma-separated
+signed integer indices in axes insertion order. Save coordinates with
+the report. Affine segment widths and depths attain extrema at corners.
+
+For each design give envelopes in requirements order. Each object has
+a source, slope_W keyed by axis, and error_W. Assume physical collected
+watts change at most slope_W per unit factor globally with others fixed.
+Assume both harmonic estimates at every node individually err by at most
+error_W. Derive these independently. A harmonic difference alone cannot
+establish them. Intersect node intervals and propagate upper limits along
+every axis in both directions to check joint consistency. Add the
+nearest-node allowance sum(slope_W)/(2 steps) on each side. A violation
+at a node can rule out the design. Absent or contradictory bounds or an
+ambiguous window stay unresolved. Only conditional passes also on the
+sampled_shortlist reach shortlist. Holdouts stay separate. Subsequent
+arrays calculations still apply only to sampled scenarios.
+
+每条轴把归一化因子同时作用于各层，先叠加再检查线宽和深度。全盒角点
+足以判定仿射几何约束。光功率另需逐轴全局变化率和两级解各自的误差上界，
+条件成立时才能用最近格点覆盖整盒。tests/order_continuous.py 用合成均匀
+玻璃、Airy 导数界及假定 10⁻¹² W 求解误差，九点采样 852.071–878.867 µW，
+连续外包 811.165–919.773 µW，另核 601 个解析厚度。窄线设计在一个角点
+违规，缺上界或误设零变化率未决。下游整机电流未作连续外推，无实测工艺保证。
