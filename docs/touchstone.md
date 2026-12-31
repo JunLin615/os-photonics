@@ -489,3 +489,34 @@ points_nm 是相对纤轴的横向位置，distances_nm 从起面沿正 z 计。
 所选导模双向相干叠加，反向基翻转纵向电场与横向磁场。可查看复峰值场
 和有符号时间平均通量。驻波零净通量仍可有电场。未重建辐射模和突变近场，
 不能从经验衰减系数推出局部发热。
+
+### Independent trace reading / 独立读场
+
+```python
+from os_photonics import archive
+from os_photonics.utilities import guide
+job = guide("fiber_trace")["example"]
+job.update(points_nm=[[0,0],[220,70]], distances_nm=[100,300])
+row = dict(id="link", request=dict(utility="fiber_trace", arguments=job))
+archive.write("fiber.zip", [row], source="synthetic")
+```
+
+```sh
+python -I -S examples/read_fiber.py fiber.zip link 1
+python -I -S examples/read_fiber.py fiber.zip link 1 --csv
+```
+
+Use a fresh filename. The standalone script verifies the record digest
+in a trusted archive and selects a zero-based plane. Transverse positions
+are relative to the fiber axis. z includes the start coordinate. Use JSON
+to keep the original modal parameters. The CSV lists complex peak fields
+and signed axial flux density. No quadrature areas are assumed.
+Optional `--areas weights.json` takes one positive nm² value per point
+in order. With valid integration weights, use the returned samples
+with a source identifying the record digest in a new fiber_trace input
+at the same frequency and aligned plane. Check modal windows again.
+Two points only demonstrate the format.
+
+新归档用新文件名，按从零开始的面序号读取。坐标 x、y 相对纤轴，z 含起面位置。
+无积分权重时 CSV 面积留空。可按点序提供正面积列表，单位平方纳米。
+如重新投影，需核对频率、参考面、坐标轴和截窗，注明原记录摘要。此处两点仅演示格式。
