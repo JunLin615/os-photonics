@@ -812,3 +812,25 @@ Inspect per-line passivity separately. No electronic or shot noise.
 各频点入射复幅以同一时刻为相位原点。按矩形曝光积分拍频后，
 用情形权重汇总各窗均值与总体协方差。缺测不删情形。运行
 python -BI tests/port_ensemble.py 检查纯标准库离线接收及解析负相关。
+
+### Signed face flux / 不定通量
+
+Use port_metric.signed or `python -BI -m os_photonics.port_metric --signed`
+with the from_fields request omitting cross_tolerance. For each face
+diagonalize the complete Hermitian outward Poynting form including both
+directions. Scale its eigenvectors by sqrt(abs(eigenvalue)) to map native
+pairs to negative and positive coordinates. Require equal counts and
+no null space. Project [I,S] stacked vertically onto both subspaces,
+then right-divide the positive mapping by the negative mapping. Reject
+ill-conditioned maps or a smallest incoming singular value below the
+joint map norm divided by max_condition. Use port_metric.apply for a
+native stimulus. The exported S works with port_receiver.solve in
+signed coordinates. Only the net power difference is invariant.
+Phases and degenerate eigenvectors need external registration across
+frequencies. The original from_fields still rejects excessive cross flux.
+
+每个端面同时处理入射和出射的复场，保留交叉项。要求正负惯性指数相同、
+无零空间且入射映射可稳定求逆。signed 通道名标记端面内按特征值排列的
+坐标槽，不能直接当成原传播模式。原系数驱动用 apply，净流出等于正功率
+减负方向功率。跨频相位和简并换基另需标定。tests/port_flux.py 原交叉
+超限仍未决，联合求解与独立 E、H 叠加积分一致，净流出 −10.693668 mW。
