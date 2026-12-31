@@ -341,3 +341,65 @@ volume E,H and integrates with different sampling. The x opening changes
 from 0.05943 to 0.06460 W with mesh refinement, unresolved in #1990.
 合成截止段使用同一口径导纳、独立连续传播常数。侧窗以体场重建并独立采样核查读出，
 网格差未决。均非实测。
+
+## Reusable two-port windows / 可复用双向侧窗
+
+~~~sh
+python -BI -m os_photonics.tetra_vector --wall-example > chain.json
+python -BI -m os_photonics.tetra_vector --wall-chain < chain.json
+~~~
+
+~~~python
+from os_photonics import tetra_vector as tv
+q = tv.wall_example()
+wall, gap = q["segments"]
+port = tv.wall_operator(**wall["sidewall"])
+q["segments"] = [{"operator":port},gap,{"operator":port}]
+result = tv.wall_chain(**q)
+print(result["S"], result["outgoing_W"], result["radiated_W"])
+~~~
+
+Use --wall-operator with sidewall settings without incident_sqrt_W.
+Save the JSON result with its original inputs. Reuse unmodified in
+wall_chain, which also takes raw sidewall settings or a uniform modes
+section and nonnegative length_nm. Each block has two planes in +z order.
+Stack blocks from z=0, preserving local lengths and registered xy.
+Internal seams use cascade matching including optional apertures.
+External channels and drive follow cascade, with an optional radiation
+load directly at the last plane. A uniform section adds a spacer.
+
+用 --wall-operator 读取去掉驱动的 sidewall 输入。将 JSON 结果和原输入一起保存，
+可原样复用。wall_chain 也接收原始侧窗设置，或 modes 截面与非负长度组成的均匀段。
+各段两面沿 +z 排，从 z=0 开始拼接，保留段长与 xy 配准。内部接缝、可选孔径、
+外部通道与驱动同 cascade。可将 radiation 负载直接接在末面，或用均匀段延长。
+
+full_S maps all incoming √W coefficients to outgoing at both mesh planes,
+left then right and propagating then decaying per side. Keep both bases.
+With D as above, each input drives the volume by 2D. Check DS against
+SᵀD and the Hermitian part of (I+S)†D(I−S) against full_radiated_gram.
+In the assembled chain each segment's incoming and outgoing matrices map
+the **external** drive into that same local order. net_in_W includes
+reactive interference at each port. Segment and terminal radiated_gram
+use the external drive and add to the total. S contains only external
+propagating channels. Check balance_W, unitarity_error, local power_error
+and global condition. Only trusted, consistently normalized operators
+are supported. Separate blocks and the end have isolated exterior regions.
+Interference between blocks travels through the guide. For a shared
+half-space, group coplanar openings on one mesh into one wall boundary.
+No open transverse lead modes, material loss or external return path
+between different flanges.
+
+full_S 将两端所有入射复振幅映到出射，单位 √W，先左后右，每侧先传播后倏逝。
+须保留两端基。按上式用带符号导纳驱动体场，核对互易及含倏逝干涉的功率二次型。
+级联逐段 incoming 和 outgoing 把外部驱动映到同序局部振幅，net_in_W 为两端各自流入净功率。
+逐段及末端的辐射二次型已转到外部基，可直接相加。S 只含外部传播通道。
+检查功率余额、幺正、局部功差和整体条件数。仅复用可信且归一一致的原算子。
+不同段及末端外域独立，段间通过导波干涉。共用半空间的共面窗可在同一体网格合并为一组。
+未含横向开放引线模、材料损耗或不同法兰间外域回传。
+
+Run tests/tetra_vector_chain.py. With 1 W incident the synthetic example
+gives 0.08348 W at the side and 0.87662 W at the end. Two single-mode
+windows without an end load give 0.09209 and 0.07783 W total radiation
+for 80 and 430 nm gaps. A geometric round-trip sum uses the same local
+FEM amplitudes, checking composition only. Mesh sensitivity remains in #1990.
+上述为合成结果，单模多次反射求和复用局部有限元振幅，只检验级联。网差未决，非实测。
