@@ -190,3 +190,39 @@ The dense quadrature cost grows with the number of intervals.
 分环功率已计入总账。运行 `python -BI tests/focus_annuli.py`，
 入瞳 NA 为 0.3–0.85 时，后侧 NA 1–1.5 仍接收约 0.721 nW
 纯散射，前侧该环无传播功率。仅合成计算。
+
+## Coherent reception / 双侧复模接收
+
+~~~python
+from os_photonics.focus_loss import solve
+from os_photonics.utilities import guide
+
+case = guide("focus_loss")["example"]
+case["glass_pupil"].update(radial=28,azimuth=20,na=.85)
+ports = [dict(side=s,jones=case["jones"],inner_na=.2,na=.85)
+         for s in ("rear","front")]
+out = solve(**case,receivers=ports,pitch_nm=30,
+            cells=[dict(n=[1.6,.07],center_nm=[7,0,30])])
+print(out["receivers"])
+~~~
+
+Specify independent outgoing modes in list order. Each has side, unit
+Cartesian jones, na limited by that side's index, optional inner_na
+and optional modes using the illumination syntax above. Offsets start
+at (0,0) on the selected exterior face. Keep laboratory xyz for both
+directions. Use the signed outgoing longitudinal wave number in the
+offset phase and rotate the radial electric component toward the ray
+meridian (rear TM has negative magnetic sign for positive radial E).
+Each analyzer has unit flux. Project the outgoing angular spectrum
+onto its complex conjugate with longitudinal flux weight. The complex
+pairs empty_sqrt_W and scattered_sqrt_W sum to total_sqrt_W. Its
+squared magnitude gives total_W. Refinement tracks the two amplitudes
+separately in units of the incident square-root power. Overlapping
+analyzers need not be orthogonal. Do not add their readings together
+or count them again in the energy ledger. No receiver back-action.
+
+复模的位移以所选外表面原点为基准，沿用实验室坐标和入瞳模式语法。
+接收场按单位功率归一并取共轭，先叠加背景和散射复振幅，再取模方。
+不同接收模可能重叠，不计入额外损耗。上述合成例后、前端分别约
+7.68846 和 697.501 µW。运行 `python -BI tests/focus_detect.py`
+核对均匀介质匹配、正交暗场、单界面 Fresnel 角积分和复相位。
