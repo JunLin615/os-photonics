@@ -46,3 +46,29 @@ your own frequency-specific physically consistent data.
 所有矩阵均用原面 u,v 基，按行、列、输出分量、输入分量、实虚排列。
 反向场在相加后才换坐标。交叉偏振和正反不同反射的测试只核对代数，
 实际使用须另行提供对应频率的物理数据。
+
+## Coated screens and finite receivers / 镀膜面与有限接收机
+
+Use a screen coating object with source, layers in [filmports](filmports.md)
+order and signed front angle_deg in the local u-normal plane. Both exterior
+media use the input real index n. Tangential p and s align with u and v,
+respectively. Equal exterior admittances allow direct use of each power
+scattering matrix for its corresponding electric component. Shift both
+reference planes to the sheet midpoint by multiplying each S entry by
+exp(−i 2π n cos(angle) depth / wavelength). Thus an index-matched film
+adds no extra propagation. Inspect films for the original plane-wave
+solutions with unit front drive and the shift. Their absorption is for
+that reference drive only. Use this local approximation where a single
+design angle describes each side and walkoff is negligible.
+
+Optionally provide receivers with reflected and/or transmitted arrays
+of aperture_path steps ending in detectors. The returned paths include
+signed active_W. Check parent convergence before using either path.
+Receivers do not feed back. Run python -I tests/aperture_coating.py
+for the synthetic matched phase and absorbing pair.
+
+每面可指定 coating，前侧入射角取局部 u 与法向平面内的有符号角度。
+膜两侧同一透明介质，切向 p、s 对应 u、v。两参考面移至膜中心，
+匹配膜不重复计相位。限单一代表角且横向走离可忽略。films 中吸收
+只对应前侧单位平面波。receivers 可分别接反射与透射路径，末面探测器
+给有符号功率，须先核对整体收敛，接收机无回馈。

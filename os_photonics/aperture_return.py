@@ -39,14 +39,42 @@ def _reverse(plane, frame):
     return dict(plane=dict(plane, ex=plane["ex"][::-1], ey=ey), frame=flipped)
 
 
-def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m):
+def _coating(spec, plane, shape):
+    from cmath import exp
+    from math import cos, radians, tau
+    from . import solve as kernel
+
+    if (not isinstance(spec,dict) or set(spec) != {"angle_deg","layers","source"}
+            or not isinstance(spec["source"],str) or not spec["source"].strip()
+            or not _number(spec["angle_deg"]) or abs(spec["angle_deg"]) >= 90):
+        raise ValueError("coating needs source, layers and propagating signed angle_deg")
+    n, wave = plane.get("n",1), plane["wavelength_nm"]
+    requests = [dict(task="filmports", wavelength_nm=wave, incident_n=n, substrate_n=n,
+                     polarization=p, angle_deg=spec["angle_deg"], layers=spec["layers"],
+                     incident=[[1,0],[0,0]]) for p in ("p","s")]
+    responses = [row["result"] for row in kernel(requests)]
+    depth = responses[0]["reference_planes_nm"][1]
+    factor = exp(-1j*tau*n*cos(radians(spec["angle_deg"]))*depth/wave)
+
+    def grid(i,j):
+        x,y = [complex(*row["S"][i][j])*factor for row in responses]
+        matrix = [[[x.real,x.imag],[0,0]],[[0,0],[y.real,y.imag]]]
+        return [[matrix]*shape[1] for _ in range(shape[0])]
+
+    blocks = (grid(1,0),grid(1,1),grid(0,0),grid(0,1))
+    return blocks, dict(coating=spec, p=responses[0], s=responses[1],
+                        to_midplane=[factor.real,factor.imag])
+
+
+def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers=None):
     """Drive the front side only. All sheet coefficients use the original chart."""
     if ("ex" not in plane or type(max_sweeps) is not int or max_sweeps < 1 or
             not _number(tolerance_V_m) or tolerance_V_m < 0 or
             not isinstance(screens,list) or not screens):
         raise ValueError("supply a vector drive, screens, positive sweeps and absolute field tolerance")
     geometries, coeff = [], []
-    for screen in screens:
+    films = []
+    for index,screen in enumerate(screens):
         keys = {"frame","shape","dx_nm","dy_nm"}
         if not keys <= set(screen):
             raise ValueError("expected screen geometry")
@@ -54,6 +82,13 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m):
         if optional == {"r","t"} and all(_pair(screen[k]) for k in optional):
             r,t = complex(*screen["r"]),complex(*screen["t"])
             coeff.append((t,r,r,t))
+        elif optional == {"coating"}:
+            shape = screen["shape"]
+            if not isinstance(shape,list) or len(shape)!=2 or any(type(k) is not int or k <= 0 for k in shape):
+                raise ValueError("coating requires positive screen dimensions")
+            blocks, record = _coating(screen["coating"],plane,shape)
+            coeff.append(blocks)
+            films.append(dict(record,index=index))
         elif optional == {"jones"}:
             blocks = screen["jones"]
             names = ("t_front","r_back","r_front","t_back")
@@ -62,7 +97,7 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m):
                 raise ValueError("supply t_front, r_back, r_front, t_back Jones grids")
             coeff.append(tuple(blocks[k] for k in names))
         else:
-            raise ValueError("expected complex r,t or four Jones grids")
+            raise ValueError("expected complex r,t, coating or four Jones grids")
         geometries.append({k:v for k,v in screen.items() if k not in optional})
 
     def hop(emitter, target):
@@ -105,6 +140,16 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m):
     result = dict(source=source, status="converged" if residual <= tolerance_V_m else "unresolved",
                   residual_V_m=history, tolerance_V_m=tolerance_V_m,
                   reflected=reflected, transmitted=forward)
+    if films:
+        result["films"] = films
+    if receivers is not None:
+        if not isinstance(receivers,dict) or not receivers or not set(receivers) <= {"reflected","transmitted"}:
+            raise ValueError("specify reflected and/or transmitted receiver steps")
+        result["receivers"] = {}
+        for side,steps in receivers.items():
+            if not isinstance(steps,list) or not steps or "detector" not in steps[-1]:
+                raise ValueError("each receiver path needs a final detector")
+            result["receivers"][side] = propagate(source=source, **result[side], steps=steps)
     json.dumps(result,allow_nan=False)
     return result
 
