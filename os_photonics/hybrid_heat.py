@@ -11,17 +11,23 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
     center = guide.get("center_nm",[0,0])
     origin = [c-w/2 for c,w in zip(center,widths)]+[offset]
     pitch = [width/count for width,count in zip(widths,layer["shape"])]
-    eps = complex(guide["n_core"],layer.get("k_core",0))**2
+    px,py = layer.get("padding",[0,0])
+    origin[0] -= px*pitch[0]
+    origin[1] -= py*pitch[1]
+    clad = complex(guide["n_clad"],layer.get("k_clad",0))**2
+    core = complex(guide["n_core"],layer.get("k_core",0))**2
     full = sector == "both"
     h,u,b,curl = modes
     a = np.linalg.solve(h,start)
     d = np.linalg.solve(h,reverse)
     terms = []
-    for axis,count in enumerate((nx,ny)):
+    for axis,count in enumerate((nx+2*px,ny+2*py)):
         terms.append([_basis(n,pitch[axis],scale[axis],k,origin[axis]+(i+.5)*pitch[axis],full)[0]
                       for i in range(count)])
     nodes,weights = np.polynomial.legendre.leggauss(layer.get("nodes",6))
     cells = []
+    regions = []
+    tail = np.zeros((a.shape[1],a.shape[1]),dtype=complex)
     for j in range(nz):
         nodes_here = []
         for t,w in zip(nodes,weights):
@@ -30,19 +36,31 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
             g = np.exp(1j*k*b*(widths[2]-z))[:,None]*d
             ux,uy = np.vsplit(u @ (f-g),2)
             nodes_here.append((w*k*pitch[2]/2,ux,uy,curl @ (h @ (f+g))))
-        for y in terms[1]:
-            for x in terms[0]:
+        if clad.imag:
+            # Whole-plane Hermite products integrate to the identity.
+            tail += sum(weight*(clad.imag*(ux.conj().T @ ux + uy.conj().T @ uy)
+                        -(1/clad).imag*(ez.conj().T @ ez)) for weight,ux,uy,ez in nodes_here)
+        for iy,y in enumerate(terms[1]):
+            for ix,x in enumerate(terms[0]):
+                inside = px <= ix < px+nx and py <= iy < py+ny
+                regions.append("core" if inside else "clad")
+                eps = core if inside else clad
                 if full:
                     xx = yy = zz = np.kron(x,y)
                 else:
                     i = int(sector == "Ex")
                     xx,yy = np.kron(x[i],y[i]),np.kron(x[1-i],y[1-i])
                     zz = np.kron(x[i],y[1-i])
-                gram = sum(weight*(eps.imag*(ux.conj().T @ xx @ ux + uy.conj().T @ yy @ uy)
-                                   -(1/eps).imag*(ez.conj().T @ zz @ ez))
+                def integral(material):
+                    return sum(weight*(material.imag*(ux.conj().T @ xx @ ux + uy.conj().T @ yy @ uy)
+                                   -(1/material).imag*(ez.conj().T @ zz @ ez))
                            for weight,ux,uy,ez in nodes_here)
+                gram = integral(eps)
+                if clad.imag:
+                    tail -= integral(clad) if inside else gram
                 cells.append([list(map(_pair_complex,row)) for row in gram])
-    return dict(shape=layer["shape"],origin_nm=origin,spacing_nm=pitch,absorption=cells)
+    return dict(shape=[nx+2*px,ny+2*py,nz],origin_nm=origin,spacing_nm=pitch,absorption=cells,
+                regions=regions,outside=[list(map(_pair_complex,row)) for row in tail],k_clad=layer.get("k_clad",0))
 
 
 def grid(trial, incident_sqrt_W, *, index, heat_fraction):
@@ -64,5 +82,12 @@ def grid(trial, incident_sqrt_W, *, index, heat_fraction):
     grid = dict(frame="bench",shape=data["shape"],origin_m=[v*1e-9 for v in data["origin_nm"]],
                 spacing_m=[v*1e-9 for v in data["spacing_nm"]],
                 generation_W_m3=[x/volume for x in heat])
-    return dict(status="computed",absorbed_W=loss,heat_W=heat,flux_loss_W=reference,
-                quadrature_delta_W=sum(loss)-reference,grid=grid)
+    regions = data.get("regions", ["core"]*len(loss))
+    by_region = {r:math.fsum(x for x,t in zip(loss,regions) if t==r) for r in ("core","clad")}
+    outside = 0.
+    if "outside" in data:
+        matrix = np.array([[complex(*v) for v in row] for row in data["outside"]])
+        outside = float(np.vdot(a,matrix @ a).real)
+    return dict(status="computed",outside_W=outside,regions=regions,region_W=by_region,
+                finite_cladding_loss=bool(data.get("k_clad",0)),absorbed_W=loss,heat_W=heat,flux_loss_W=reference,
+                quadrature_delta_W=sum(loss)+outside-reference,grid=grid)

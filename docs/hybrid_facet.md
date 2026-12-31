@@ -130,7 +130,7 @@ terms. See tests/hybrid_cascade.py for phase, splitting and reversal.
 ## Section absorption / 分段吸收
 
 Each finite layer may include k_core ≥ 0 for index n_core+i k_core.
-Claddings and external guides remain lossless. During reverse substitution
+External guides remain lossless. Cladding loss defaults to zero. During reverse substitution
 recover both directions on both faces, propagating only toward decay.
 Integrate the Hermitian part of H†U on entrance minus exit including
 cross terms. The absorption matrices and drive(...)[“absorbed_W”]
@@ -142,7 +142,7 @@ In tests/hybrid_absorption.py a 1 W left input deposits 0.04061 and
 0.01321 W in two synthetic sections. Compare coherent drives, reversal
 and a 130+370 nm partition at fixed basis.
 
-内部有限段可另给非负消光系数 k_core，外端和包层无损。回代逐段恢复两端
+内部有限段可另给非负消光系数 k_core，外端无损，包层默认无损。回代逐段恢复两端
 双向场，保留干涉项，取入口与出口净通量之差。按原次序返回吸收矩阵与瓦数，
 可细分轴向位置。每段需保存稠密矩阵。不推断横向分布或转热比例，保留舍入
 残差。测试含双向相干入射、倒序与分段对照。
@@ -166,7 +166,7 @@ caller's absolute budget and repeat with other scales, terms and nodes.
 Use hybrid_heat.grid(trial, waves, index=0, heat_fraction=.5) with
 one saved trial and the incident waves in its own port order. This
 assumes **bench axes and origin equal guide axes and origin**.
-The grid spans only the selected core. Its lower corner is in m,
+By default the grid spans only the selected core. Its lower corner is in m,
 heat_W is integrated power and generation_W_m3 is uniform inside each
 cell. An offset changes the corner. No cladding heat conduction or
 conversion law is inferred.
@@ -179,7 +179,7 @@ thermal mapping, not Maxwell discretization.
 
 有限段指定 shape 与每格轴向积分点 nodes 后，保存各芯区体元的吸收矩阵。
 用同一投影的入射波重算驻波耗散，按 x 最快排列。与端面净通量之差单列，
-不强制归一。grid 要求台架原点和方向等同波导坐标，仅覆盖所选芯区，
+不强制归一。grid 要求台架原点和方向等同波导坐标，默认仅覆盖所选芯区，
 原点取下角，单位米。热化率由调用者指定，逐格瓦与 W/m³ 分列。示例只在
 入口恒温，其余面绝热，深度矩仅核对热映射，未验证实际材料或光场精度。
 
@@ -204,3 +204,20 @@ Use names scoped to this device when connecting components.
 不交换非简并支。端口数不稳定、重数变化或重叠不足时不补值。接收机按精确
 频点记未覆盖输入。导出文件只含可用导模矩阵，需另存报告以保留参考面、
 辐射和吸收。见 tests/hybrid_band.py，不能由对齐推断辐射精度。
+
+## Finite cladding heat grid / 芯包层共同导热
+
+In finite layers k_clad is the nonnegative imaginary index of the
+infinite cladding. With shape set, padding=[px,py] extends the thermal
+grid by those cell counts on each side at fixed pitch. regions labels
+the x-fast cells. region_W reports core and mapped cladding absorption.
+outside_W integrates the unmapped cladding by subtracting the window
+from whole-plane Hermite products at the same axial nodes. It is excluded
+from heat_W and included in quadrature_delta_W. Inspect both before using
+the thermal result. The same heat_fraction applies in both materials.
+
+有限段包层可吸收，外端仍无损。热网格按芯区格距两侧扩展，窗外吸收单列，
+未摊回网格。需单独检查光学基底、轴向积分、热窗截断和边界条件。
+tests/hybrid_clad.py 比较两侧相干入射、三种窗口和净通量。安装两仓后运行
+examples/hybrid_clad.py，合成 1 µW 入射，芯区吸收 40.532 nW，窗内包层
+3.529 nW，窗外 49.687 pW。窗内一半转热，双材料共同导热，最高 300.00856 K。
