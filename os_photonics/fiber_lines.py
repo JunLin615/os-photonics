@@ -33,6 +33,9 @@ def solve(*, source, parameters, lines, reference_ohm, start_nm=0, points_nm=Non
         if result["status"] != "unavailable_mode":
             known.append(result)
         rows.append(dict(frequency_Hz=line["frequency_Hz"], **result))
+    frames = [row.get("aperture", {}).get("fiber_frame") for row in known]
+    if any(frames) and any(frame != frames[0] for frame in frames):
+        raise ValueError("all resolved lines need the same registered fiber frame")
     # Touchstone emits the reverse of report order. Keep per-mode path evidence aligned.
     ordered = sorted(rows, key=lambda r: Fraction(r["frequency_Hz"]), reverse=True)
     samples = [r["report"]["samples"][0] for r in ordered]
