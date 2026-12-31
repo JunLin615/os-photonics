@@ -24,14 +24,8 @@ def _terms(np,pupil,a,b):
     return modes
 
 
-def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch, edges, receivers):
-    if cells is None and pitch is None:
-        cells,pitch = [],1
-    elif not cells or not pitch or not 0 < pitch < float("inf"):
-        raise ValueError("supply nonempty cells and positive pitch_nm")
-    if cells and not any(et.imag or ez.imag for et,ez,d in layers) and any(
-            max(et.real,ez.real)>max(host,rear)**2 for et,ez,d in layers):
-        raise ValueError("possible transparent guided poles, use array_patch")
+def _cluster(np,cells,pitch,k,host):
+    """Homogeneous dipoles, coordinates scaled by vacuum k0, before interface return."""
     xyz = np.asarray([c["center_nm"] for c in cells],float)
     if cells and (xyz.shape!=(len(cells),3) or not np.isfinite(xyz).all()
             or np.min(xyz[:,2])<pitch/2
@@ -40,7 +34,7 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
     eps = np.array([_epsilon(c["n"]) for c in cells])
     if np.any(eps==host**2):
         raise ValueError("omit host-matched sites")
-    # r in k0^-1, E in k0 sqrt(2 Z0 P), moment in integrated contrast * E.
+    # Moment in integrated contrast times the chosen E units.
     inv = (eps+2*host**2)/(3*host**2*(pitch*k)**3*(eps-host**2))
     bare = np.diag(np.repeat(inv-1j*host/(6*pi),3))
     for i,x in enumerate(xyz):
@@ -54,6 +48,18 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
             g = np.exp(1j*t)/(4*pi*r)*((1+h)*np.eye(3)-(1+3*h)*np.outer(u,u))
             bare[3*i:3*i+3,3*j:3*j+3] = bare[3*j:3*j+3,3*i:3*i+3] = -g
 
+    return xyz,inv,bare
+
+
+def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch, edges, receivers):
+    if cells is None and pitch is None:
+        cells,pitch = [],1
+    elif not cells or not pitch or not 0 < pitch < float("inf"):
+        raise ValueError("supply nonempty cells and positive pitch_nm")
+    if cells and not any(et.imag or ez.imag for et,ez,d in layers) and any(
+            max(et.real,ez.real)>max(host,rear)**2 for et,ez,d in layers):
+        raise ValueError("possible transparent guided poles, use array_patch")
+    xyz,inv,bare = _cluster(np,cells,pitch,k,host)
     inner,na = pupil.get("inner_na",0),pupil["na"]
     x0,y0 = pupil.get("origin_xy_nm",[0,0])
     omega = 2*pi*(np.sqrt(1-(inner/rear)**2)-np.sqrt(1-(na/rear)**2))

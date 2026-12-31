@@ -190,6 +190,80 @@ def receive(table, *, wavelength_nm, beams, side, pixels, samples_per_axis,
                 side=side,wavelength_nm=wavelength_nm,source=table["source"])
 
 
+def scatter(table, *, wavelength_nm, beams, side, cells, pitch_nm, points_nm,
+            tolerance_V_m, tolerance_A_m, tolerance_W):
+    """Drive a finite passive cluster from outgoing orders in a prescribed exterior."""
+    try:
+        import numpy as np
+    except ImportError:
+        return dict(status="missing_dependency",requires=["numpy"])
+    from .focus_scatter import _cluster
+    if (not beams or not cells or not points_nm or _real(pitch_nm)<=0 or _real(wavelength_nm)<=0
+            or side not in ("R","T") or _real(tolerance_W)<0):
+        raise ValueError("expected beams, cells, probes, side, pitch, wavelength and tolerance")
+    host = table["knots"][0]["input"].get("incident_n" if side=="R" else "substrate_n",1)
+    k = 2*math.pi/wavelength_nm
+    xyz,inv,matrix = _cluster(np,cells,pitch_nm,k,host)
+    # Convert outward distance to laboratory z, including both tensor indices.
+    orientation = np.array([1,1,-1 if side=="R" else 1])
+    sign = np.tile(orientation,len(cells))
+    matrix *= sign[:,None]*sign
+    points = [c["center_nm"] for c in cells]+list(points_nm)
+    runs = [read_grid(table,wavelength_nm=wavelength_nm,side=side,points_nm=points,
+                      tolerance_V_m=tolerance_V_m,tolerance_A_m=tolerance_A_m,**beam)
+            for beam in beams]
+    checks = [{k:v for k,v in run.items() if k!="samples"} for run in runs]
+    if any(not run["samples"] for run in runs):
+        return dict(status="unresolved",checks=checks,samples=[],cell_absorbed_W=None)
+
+    def drive(prefix):
+        fields = np.array([[[complex(*z) for key in ("E_V_m","H_A_m") for z in s[prefix+key]]
+                            for s in run["samples"]] for run in runs])
+        return fields.sum(axis=0)
+
+    # Peak E in V/m. Divide by k0_SI squared to undo the area scaling.
+    impedance = 376.730313
+    factor = .5/impedance/(k*1e9)**2
+    fields = np.stack([drive("coarse_"),drive("")])
+    rhs = fields[:,:len(xyz),:3].reshape(2,-1)
+    moments = np.linalg.solve(matrix,rhs.T).T
+    p = moments.reshape(2,-1,3)
+    absorbed = -factor*inv.imag*np.sum(abs(p)**2,axis=2)
+    extracted = factor*np.sum((rhs.conj()*moments).imag,axis=1)
+    radiative = -matrix.imag.copy()
+    np.fill_diagonal(radiative,host/(6*math.pi))
+    emitted = factor*np.sum((moments.conj()*(moments@radiative)).real,axis=1)
+    change = float(np.max(abs(np.diff(np.column_stack((absorbed,extracted,emitted)),axis=0))))
+    ok = change<=tolerance_W and all(r["status"]=="within_tolerance" for r in runs)
+    samples = []
+    pairs = lambda v: [[float(z.real),float(z.imag)] for z in v]
+    for j,point in enumerate(points_nm):
+        r = (np.asarray(point)-xyz)*orientation
+        if np.any(np.max(abs(r),axis=1)<=pitch_nm/2):
+            raise ValueError("probe on or inside a dipole cube")
+        distance = np.linalg.norm(r,axis=1)
+        u = r/distance[:,None]
+        t = host*k*distance
+        g = np.exp(1j*t)/(4*math.pi*k*distance)
+        h = (1j*t-1)/t**2
+        e = np.sum((g*(1+h))[:,None]*p
+                   -(g*(1+3*h))[:,None]*u*np.sum(u*p,axis=2,keepdims=True),axis=1)
+        b = np.sum((g*(host/impedance)*(1+1j/t))[:,None]*np.cross(u,p),axis=1)
+        base = fields[:,j+len(xyz)]
+        total = base+np.column_stack((e,b))
+        de,dh = [float(np.linalg.norm(v[1]-v[0])) for v in (total[:,:3],total[:,3:])]
+        ok = ok and de<=tolerance_V_m and dh<=tolerance_A_m
+        samples.append(dict(point_nm=point,scattered_E_V_m=pairs(e[1]),scattered_H_A_m=pairs(b[1]),
+                            E_V_m=pairs(total[1,:3]),H_A_m=pairs(total[1,3:]),
+                            change_V_m=de,change_A_m=dh))
+    return dict(status="within_tolerance" if ok else "unresolved",checks=checks,samples=samples,
+                side=side,wavelength_nm=wavelength_nm,host_n=host,source=table["source"],
+                grating_rescattering=False,cell_absorbed_W=absorbed[1].tolist(),
+                extracted_W=float(extracted[1]),radiated_host_W=float(emitted[1]),
+                balance_error_W=float(extracted[1]-emitted[1]-sum(absorbed[1])),
+                harmonic_change_W=change)
+
+
 if __name__=="__main__":
     with open(sys.argv[1],encoding="utf8") as f:
         json.dump(read(json.load(f),**json.load(sys.stdin)),sys.stdout,allow_nan=False)

@@ -303,3 +303,45 @@ absorption model. Inspect the evidence even when within_tolerance.
 不能保证其他点。共用入射原点的多束峰值电场相干相加后，逐平行像元
 积分向外有符号功率。反射侧外距也取正。检查谐波、空间加倍与逐束场差，
 缺束不补零。只含出射场，不含接收材料反馈或吸收。
+
+### Finite absorbing receiver and return field / 有限吸收体与回扰场
+
+~~~python
+from os_photonics import order_near
+# table from reduce_grid covering this illumination
+packet = order_near.scatter(table,side="T",wavelength_nm=607,
+    beams=[dict(angle_deg=18.4,azimuth_deg=31.7,ps_V_m=[[3,0],[0,4]])],
+    cells=[dict(center_nm=[57,43,60],n=[1.6,.08])],pitch_nm=32,
+    points_nm=[[57,43,0],[57,43,120]],
+    tolerance_V_m=1,tolerance_A_m=.01,tolerance_W=1e-16)
+~~~
+
+Requires NumPy. Combine outgoing beams coherently at disjoint cubic
+sites with absolute passive indices. On R the source beam itself is
+excluded, as for read_grid. Centers and probes use outward distances
+but all vector components stay in laboratory xyz. Return samples give
+the scattered and total peak fields (including at the grating face).
+Keep probes outside all cubes. Solve mutual scattering in the chosen
+homogeneous exterior with the radiatively corrected dipoles of
+[focus_loss](focus_loss.md). The grating field is prescribed.
+grating_rescattering=False means no response of the grating to this
+return and no further grating-mediated interaction. For strong surface
+coupling a joint solution is needed.
+
+Compare extracted_W from drive work to cell_absorbed_W summed over
+sites plus radiated_host_W from the imaginary part of the homogeneous
+Green tensor, including self radiation. This balance concerns the
+cluster in the background field. Radiation here counts all directions
+in an unbounded host. Do not add it to the grating's order budget.
+Check the maximum change of those watt readings across both harmonic
+truncations, the total field changes at probes and each beam's
+read_grid status. Missing input withholds the solve. Refine cells
+separately to test spatial resolution and avoid near-contact use.
+
+外域各束出射场相干驱动等边体元，反射侧不含原入射束。各点第三坐标
+为到界面的外向距离，矢量仍按实验室坐标给出。逐体元吸收可交热学，
+探针可取光栅表面，返回散射和总复场。含体元间多次散射，未计光栅
+对回扰场的再散射。无限均匀介质中的辐射功率不能再加入光栅级次总账。
+运行 `python -BI tests/near_grid.py`，合成例透射侧单体元约吸收
+1.383×10⁻¹⁸ W，另以包围双体元的闭球面积分核对辐射。谐波变化
+不约束体元离散、表面强耦合和插值误差。
