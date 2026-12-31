@@ -406,23 +406,53 @@ def _dark_fit(waves,*,standards_csv,limit_A,window_A,tolerance_A):
     return dict(wavelengths_nm=list(forms),points=points)
 
 
-def _dark_read(fit,row,name,waves,*,limit_A,window_A,tolerance_A,standards_csv):
+def _blank_power(pair,blank_W,overlap=None,*,wavelength_nm):
+    """Bound S+B+2r sqrt(SB), preserving the same blank at both pitches."""
+    lo,hi = (_real(v,False) for v in blank_W)
+    if not 0<=lo<=hi:
+        raise ValueError("require an ordered nonnegative blank power range")
+    if overlap is None:
+        overlap = [[-1,1],[-1,1]]
+    if len(overlap)!=2:
+        raise ValueError("require overlap bounds at both pitches")
+    x,y = math.sqrt(lo),math.sqrt(hi)
+    a,b = map(math.sqrt,pair)
+    bounds = []
+    for s,(left,right) in zip((a,b),overlap):
+        if not -1<=_real(left,False)<=_real(right,False)<=1:
+            raise ValueError("normalized real overlap must lie in [-1,1]")
+        def power(t,r):
+            return (s-t)**2+2*(1+r)*s*t
+        z = min(y,max(x,-left*s))
+        bounds.append([power(z,left),max(power(x,right),power(y,right))])
+    # B cancels. The residual is affine in sqrt(B) for fixed overlaps.
+    change = max(abs(pair[0]-pair[1]+2*t*(a*u-b*v))
+                 for t in (x,y) for u in overlap[0] for v in overlap[1])
+    return bounds,change
+
+
+def _dark_read(fit,row,name,waves,blank,*,limit_A,window_A,tolerance_A,standards_csv=None):
     if "reason" in fit or row["status"]!="within_tolerance":
         return dict(status="unresolved",reason=fit.get("reason","patch"))
     pairs = [line["selected_W"][name] for line in row["lines"]]
+    power = [([[p,p] for p in pair],abs(pair[0]-pair[1])) for pair in pairs] if blank is None else [
+        _blank_power(pair,**spec) for pair,spec in zip(pairs,blank)]
     currents = [[],[]]
     changes = []
     for point in fit["points"]:
         by_wave = dict(zip(fit["wavelengths_nm"],point["gain_ranges_A_per_W"]))
         for end in (0,1):
             gains = [by_wave[w][end] for w in waves]
-            for samples,result in zip(zip(*pairs),currents):
-                result.append(point["dark_A"]+math.fsum(g*p for g,p in zip(gains,samples)))
-            changes.append(math.fsum(g*abs(a-b) for g,(a,b) in zip(gains,pairs)))
+            for pitch,result in enumerate(currents):
+                result.append(point["dark_A"]+math.fsum(g*p[pitch][end] for g,(p,_) in zip(gains,power)))
+            changes.append(math.fsum(g*delta for g,(_,delta) in zip(gains,power)))
     bounds = [[min(c),max(c)] for c in currents]
     low,high = min(map(min,bounds)),max(map(max,bounds))
     lo,hi = window_A
     result = dict(status="unresolved",current_ranges_A=bounds,mesh_change_max_A=max(changes))
+    if blank is not None:
+        result["total_ranges_W"] = [p for p,_ in power]
+        result["total_mesh_max_W"] = [delta for _,delta in power]
     if high>limit_A:
         result.update(reason="possible_overload")
     elif max(changes)>tolerance_A:
@@ -434,7 +464,7 @@ def _dark_read(fit,row,name,waves,*,limit_A,window_A,tolerance_A,standards_csv):
     return result
 
 
-def photocurrent(report,*,channels,source,kind):
+def photocurrent(report,*,channels,source,kind,background=None):
     """Read independent objective currents from a two-pitch finite patch archive."""
     if (report["status"]!="computed" or not channels or not source.strip()
             or kind not in ("synthetic","measured","fitted")):
@@ -443,6 +473,10 @@ def photocurrent(report,*,channels,source,kind):
     if not job.get("objectives") or set(channels)-set(job["objectives"]):
         raise ValueError("unregistered objective")
     waves = [line["wavelength_nm"] for line in job["lines"]]
+    background = {} if background is None else background
+    if set(background)-set(channels) or any([b["wavelength_nm"] for b in specs]!=waves
+                                            for specs in background.values()):
+        raise ValueError("match blank powers to channel and illumination order")
     fits = {name:_dark_fit(waves,**spec) for name,spec in channels.items() if "standards_csv" in spec}
     def read(row,name,*,dark_A,response,window_A,tolerance_A):
         lo,hi = (_real(v,False) for v in window_A)
@@ -452,6 +486,12 @@ def photocurrent(report,*,channels,source,kind):
             raise ValueError("match passive response to line order and give a nonnegative current window")
         if row["status"]!="within_tolerance":
             return dict(status="unresolved",reason="patch")
+        if name in background:
+            indices = list(range(len(waves)))
+            gains = [[g["A_per_W"]]*2 for g in response]
+            fit = dict(wavelengths_nm=indices,points=[dict(dark_A=dark_A,gain_ranges_A_per_W=gains)])
+            return _dark_read(fit,row,name,indices,background[name],limit_A=math.inf,
+                              window_A=window_A,tolerance_A=tolerance_A)
         signals = [[w*g["A_per_W"] for w in line["selected_W"][name]]
                    for line,g in zip(row["lines"],response)]
         currents = [dark_A+math.fsum(column) for column in zip(*signals)]
@@ -468,12 +508,12 @@ def photocurrent(report,*,channels,source,kind):
     for design,scenarios in report["designs"].items():
         rows = {}
         for label,row in scenarios.items():
-            values = {k:(_dark_read(fits[k],row,k,waves,**c) if k in fits else read(row,k,**c))
+            values = {k:(_dark_read(fits[k],row,k,waves,background.get(k),**c) if k in fits else read(row,k,**c))
                       for k,c in channels.items()}
             rows[label] = dict(status=_decision([v["status"] for v in values.values()]),channels=values)
         designs[design] = dict(status=_decision([v["status"] for v in rows.values()]),scenarios=rows)
     return dict(status="computed",designs=designs,channels=channels,source=source,kind=kind,
-                objectives=job["objectives"],lines=job["lines"],fits=fits)
+                objectives=job["objectives"],lines=job["lines"],fits=fits,background=background)
 
 
 def _decision(states):

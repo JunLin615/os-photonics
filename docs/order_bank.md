@@ -1054,3 +1054,29 @@ same-wavelength lines must see the same response.
 对超临界通道用合成标准 100 ± 20 × 10⁻²⁷ W、60 × 10⁻²⁷ A，
 暗流 [0,20] × 10⁻²⁷ A。另用两波长代数数据核内部折点 d=2/3 处
 最小电流 19/6 A。未测量真实探测器，也未覆盖漂移和非线性。
+
+### Specular leakage / 镜面漏光
+
+In photocurrent optionally give background by objective, for example
+background={"ordinary":[dict(wavelength_nm=600,blank_W=[1e-15,2e-15])]}
+for one line. Supply one entry per illumination in order and document
+the blank and overlap evidence in source. Use the finite power B actually
+passing the same analyzer and pupil from the bare interface, including
+any stop. Use independently measured or modeled values for that beam
+and alignment. Never infer B from infinite plane-wave irradiance alone.
+The patch still assumes uniform local illumination of the copies.
+
+For scattered power S add B and the cross term 2r√(SB), where r is the
+real normalized field overlap, including temporal coherence. Default to
+the full interval [−1,1] separately at each pitch. For known incoherence
+give overlap=[[0,0],[0,0]]. Check the interior minimum in √B. In the mesh
+difference the same B cancels and the remaining term is affine in √B
+at fixed overlaps. Inspect total_ranges_W by line then pitch. Unlisted
+channels still assume perfect rejection. Applies to fixed and fitted
+gains. No field phase is reconstructed from power.
+
+逐线给空白基底经同一光阑与检偏器后实际进入接收端的有限功率范围。
+场重叠实部默认未知，双格距共用空白功率，重叠界分别给定。镜面项与
+散射项相干，完全相消可能出现在功率区间内部。tests/order_blank.py
+对合成普通角通道核对相消、非相干及原始标定联算。未求解完整有限束
+照射下的散射，也未将平面波通量直接当作空白功率。
