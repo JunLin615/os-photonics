@@ -952,6 +952,68 @@ def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K,
         packet = build(dict(packet["patch"],temperature_field=field),**spec)
 
 
+def check_focus(packet, exposures, holdout):
+    """Check independent, calibrated +/- power intervals for a full acquisition plan."""
+    source,kind = holdout["source"],holdout["kind"]
+    if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured")
+            or not isinstance(exposures,dict) or not exposures
+            or any(not isinstance(k,str) or not k.strip() for k in exposures)):
+        raise ValueError("provide named exposures and independent synthetic or measured evidence")
+    # Expected slots derive from the predicted acquisition, never the
+    # available measurements. Duplicated steps retain distinct indices.
+    checks = {}
+    for name,exposure in exposures.items():
+        if "weight" in exposure:
+            raise ValueError("each named exposure is an independent single dwell")
+        reading = read_focus(packet,[dict(exposure,weight=1)])["rows"][0]
+        for i in range(len(packet["objectives"])):
+            channel = reading["channels"][i] if "channels" in reading else reading
+            context = dict(exposure=name,wavelength_nm=reading["wavelength_nm"],channel=i,
+                           power_W=reading["power_W"],prediction_status=channel["status"])
+            if channel["status"]!="computed":
+                checks[name,i,None] = dict(context,status="unavailable")
+                continue
+            for j,frame in enumerate(channel["frames"]):
+                checks[name,i,j] = dict(context,step=j,phase_rad=frame["phase_rad"],
+                                         predicted=frame,status="missing")
+    if not checks:
+        raise ValueError("at least one receiver required")
+    unmatched = []
+    seen = set()
+    for row in holdout["rows"]:
+        name,i,j = row["exposure"],row["channel"],row["step"]
+        if (name not in exposures or type(i) is not int or not 0<=i<len(packet["objectives"])
+                or type(j) is not int or j<0 or (name,i,j) in seen or not isfinite(row["phase_rad"])
+                or row["wavelength_nm"]!=exposures[name]["wavelength_nm"]):
+            raise ValueError("invalid, duplicated or mismatched holdout condition")
+        seen.add((name,i,j))
+        bounds = {}
+        for arm in ("plus_W","minus_W"):
+            low,high = row[arm]
+            if not 0<=low<float("inf") or (high is not None and not low<=high<float("inf")):
+                raise ValueError("use nonnegative ordered watt intervals with null for an open upper bound")
+            bounds[arm] = low,high
+        if (name,i,None) in checks:
+            unmatched.append(row)
+            continue
+        check = checks.get((name,i,j))
+        if not check or check["phase_rad"]!=row["phase_rad"]:
+            raise ValueError("holdout step or phase differs from the declared receiver")
+        check["observation"] = row
+        differences = {}
+        for arm,(low,high) in bounds.items():
+            value = check["predicted"][arm]
+            differences[arm] = value-low if value<low else value-high if high is not None and value>high else 0.
+        check["outside_by_W"] = differences
+        check["status"] = ("inconsistent" if any(differences.values()) else
+                           "censored" if any(hi is None for lo,hi in bounds.values()) else "consistent")
+    statuses = {c["status"] for c in checks.values()}
+    status = ("inconsistent" if "inconsistent" in statuses else
+              "consistent" if statuses=={"consistent"} else "unresolved")
+    return dict(status=status,source=source,kind=kind,exposures=exposures,
+                checks=list(checks.values()),unmatched=unmatched)
+
+
 def _check_states(states):
     for p,x,y in states:
         norm = abs(x)**2+abs(y)**2
@@ -963,6 +1025,8 @@ def _check_states(states):
 
 def _read(packet, query):
     if packet.get("kind") == "focused_patch":
+        if "holdout" in query:
+            return check_focus(packet, **query)
         return read_focus(packet, **query)
     if packet.get("kind") == "supported_patch_bank":
         return read_bank(packet, **query)
