@@ -1071,3 +1071,21 @@ reversed stack and uniform limit.
 截断横向数值孔径为最大折射率乘 sqrt(1+evanescent_limit²)。
 仅统计膜电流辐射，背景反射透射另计。合成双条带吸收 5.6745e−17 W，
 前后收集 5.9509e−19 和 7.4174e−18 W。仍需核对网格与谱尾。
+
+### Bounded Krylov storage / 限制迭代存储
+
+Supply iteration=dict(restart=3,cycles=20,rtol=1e-10) to solve or the
+request of refine with SciPy 1.14+. This selects the layered quadrature
+even for a uniform background. Each GMRES product evaluates local
+impedance integrals and sums Fourier sources per sheet before projecting
+the returned field. For N edges, A azimuth nodes and L sheets budget
+O(N × (restart + A) + L² + A × L) complex workspace plus input, output
+and quadrature nodes. No N × N edge matrix is assembled. max_unknowns
+still applies. Recomputing the spectrum costs time. A missed relative
+linear residual returns unresolved without heat. Check quadrature,
+cutoff and edge resolution separately.
+
+设置 iteration 后采用分层求积与重启 GMRES，按膜汇总角谱后回投，
+逐次重算以节约内存。restart 限子空间，cycles 限重启周期，rtol
+仅核线性残差。运行 python -BI tests/sheet_iterative.py 核对错位双膜
+双向照明的稠密解与迭代解，26 步相对残差 6.15e−11，单周期未决。

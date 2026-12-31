@@ -68,7 +68,7 @@ def _environment(np,media,positions,k0,rho,tm):
 
 
 def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights,
-             directions,limit,apertures):
+             directions,limit,apertures,iteration,cells,blocks):
     drive = np.zeros(len(layer),complex)
     for wave in waves:
         side = 0 if wave["side"]=="front" else -1
@@ -100,10 +100,39 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
                     yield rho,measure,f*d[:,axis],response,adm
 
     rows = [np.flatnonzero(layer==i) for i in range(len(positions))]
-    for rho,w,f,response,_ in samples(True):
-        for i,ids in enumerate(rows):
-            operator[ids] += (f[:,ids].conj().T@f)*(w*response[i,layer])
-    current = np.linalg.solve(operator,drive)
+    if iteration is None:
+        for rho,w,f,response,_ in samples(True):
+            for i,ids in enumerate(rows):
+                operator[ids] += (f[:,ids].conj().T@f)*(w*response[i,layer])
+        current = np.linalg.solve(operator,drive)
+        residual = operator@current-drive
+        diagnostics = {}
+    else:
+        try:
+            from scipy.sparse.linalg import LinearOperator,gmres
+        except ImportError:
+            return dict(status="missing_dependency",package="scipy")
+        def apply(vector):
+            out = np.zeros_like(drive)
+            for (_,_,_,ids,_),block in zip(cells,blocks):
+                out[ids] += block@vector[ids]
+            for _,w,f,response,_ in samples(True):
+                sources = np.stack([f[:,ids]@vector[ids] for ids in rows],axis=1)
+                field = sources@response.T
+                for i,ids in enumerate(rows):
+                    out[ids] += f[:,ids].conj().T@(w*field[:,i])
+            return out
+        size = len(layer)
+        steps = []
+        current,info = gmres(LinearOperator((size,size),matvec=apply,dtype=complex),drive,
+            restart=iteration["restart"],maxiter=iteration["cycles"],
+            atol=0.,rtol=iteration["rtol"],callback=steps.append,callback_type="pr_norm")
+        residual = apply(current)-drive
+        norm = np.linalg.norm(drive)
+        diagnostics = dict(iteration=iteration,steps=len(steps),
+                           relative_residual=float(np.linalg.norm(residual)/norm) if norm else 0.)
+        if info or diagnostics["relative_residual"]>iteration["rtol"]:
+            return dict(status="unresolved",reason="gmres",unknowns=size,**diagnostics)
     radiation = dict(front=0.,back=0.)
     collected = dict.fromkeys(apertures,0.)
     for rho,w,f,response,adm in samples(False):
@@ -113,11 +142,11 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
             radiation[side] += power
             if side in apertures and rho<apertures[side]:
                 collected[side] += power
-    return drive,current,radiation,collected
+    return drive,current,radiation,collected,residual,diagnostics
 
 
 def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanescent_limit,
-          max_unknowns=None,media_n=None,collection_na=None):
+          max_unknowns=None,media_n=None,collection_na=None,iteration=None):
     """Compute edge currents, radiation into each half space and registered heat."""
     try:
         import numpy as np
@@ -143,7 +172,11 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
         sy = np.sinc(p[:,1,None]*dy*k/(2*pi))
         return dx*dy*sx*sy*np.where(axis==0,sx,sy)*np.exp(-1j*k*(p@np.stack([x,y])))
 
-    layered = media_n is not None or collection_na is not None
+    if iteration is not None and (set(iteration)!={"restart","cycles","rtol"}
+            or any(type(iteration[k])!=int or iteration[k]<1 for k in ("restart","cycles"))
+            or not _number(iteration["rtol"]) or not 0<iteration["rtol"]<1):
+        raise ValueError("give positive restart and cycles with relative tolerance in (0,1)")
+    layered = iteration is not None or media_n is not None or collection_na is not None
     media = np.asarray([n]*(len(sheets)+1) if media_n is None else media_n)
     if (len(media)!=len(sheets)+1 or not all(_number(v) and v>0 for v in
             ([n] if media_n is None else media_n)) or media[0]!=n
@@ -165,13 +198,14 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
         q = np.sqrt(1-sum(a*a for a in p))*(1 if wave["side"]=="front" else -1)
         drive += basis(np.array([p]))[0].conj()*np.exp(1j*k*q*z)*np.array([complex(*a) for a in e])[axis]
 
-    operator = np.zeros((count,count),complex)
+    operator = np.zeros((count,count),complex) if iteration is None else None
     blocks = []
     for _,_,_,ids,scale in cells:
         a = axis[ids]
         block = scale*((a[:,None]==a).astype(int)+np.eye(len(a)))
-        operator[np.ix_(ids,ids)] += block
-        blocks.append(block.real)
+        if operator is not None:
+            operator[np.ix_(ids,ids)] += block
+        blocks.append(block)
 
     roots,weights = np.polynomial.legendre.leggauss(radial_nodes)
     phi = np.arange(azimuth_nodes)*2*pi/azimuth_nodes
@@ -179,10 +213,13 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     extra = {}
     if layered:
         positions = np.array([s["offset_nm"][2] for s in sheets])
-        drive,current,radiation,collected = _layered(
+        answer = _layered(
             np,media,positions,k/n,layer,axis,basis,waves,operator,roots,weights,
-            directions,evanescent_limit,pupils)
-        extra = dict(media_n=media.tolist(),collection_na=pupils,collected_W=collected)
+            directions,evanescent_limit,pupils,iteration,cells,blocks)
+        if isinstance(answer,dict):
+            return answer
+        drive,current,radiation,collected,residual,diagnostics = answer
+        extra = dict(**diagnostics,media_n=media.tolist(),collection_na=pupils,collected_W=collected)
     else:
         scale = (376.730313/n)/2*(k/(2*pi))**2*(2*pi/azimuth_nodes)
         groups = [np.flatnonzero(axis==a) for a in range(2)]
@@ -202,6 +239,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
                         idx = np.ix_(ia,ib)
                         operator[idx] += w*phase[idx]*(f[:,ia].conj().T@(proj[:,None]*f[:,ib]))
         current = np.linalg.solve(operator,drive)
+        residual = operator@current-drive
         # Independently integrate the two outgoing spectra, including interference.
         radiation = dict(front=0.,back=0.)
         for q,p,f,w in samples(1,False):
@@ -224,7 +262,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
                       cell_edges_m=(axes[:2]*np.array([[du],[dv]])*1e-9).tolist())))
     for (l,j,i,ids,_),block in zip(cells,blocks):
         a = current[ids]
-        loss = float(.5e-18*np.vdot(a,block@a).real)
+        loss = float(.5e-18*np.vdot(a,block.real@a).real)
         results[l]["cell_absorbed_W"][j][i] = loss
         h = results[l]["heat"]
         s = sheets[l]
@@ -241,7 +279,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     return dict(status="computed",**extra,unknowns=count,frame=frame,n=n,wavelength_nm=wavelength_nm,
                 sheets=results,absorbed_W=absorbed,scattered_W=scattered,outgoing_W=radiation,
                 extracted_W=extracted,balance_W=extracted-absorbed-scattered,
-                residual_V_m=float(np.linalg.norm((operator@current-drive)/(dx*dy))))
+                residual_V_m=float(np.linalg.norm(residual/(dx*dy))))
 
 
 def refine(*,request,factor,quadrature,tolerance_W):
