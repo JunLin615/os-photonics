@@ -215,6 +215,96 @@ def continuous(*,axes,steps,max_cases,envelopes=None,**job):
                 shortlist=[k for k in sampled if results[k]["status"]=="pass"])
 
 
+def _patch_layers(geometry,pixel_nm,materials):
+    def count(length):
+        q = length/pixel_nm
+        if not math.isclose(q,round(q),rel_tol=0,abs_tol=1e-10):
+            raise ValueError("register all edges, shifts and depths to the finite pixel grid")
+        return round(q)
+    layers = []
+    for layer in geometry["layers"]:
+        matrix = layer["indices"]
+        widths = []
+        for axis,n in zip("xy",(len(matrix[0]),len(matrix))):
+            period = geometry.get("period_"+axis+"_nm",geometry["period_nm"])
+            cells = list(map(count,layer.get("widths_"+axis+"_nm",[period/n]*n)))
+            if min(cells)<1 or sum(cells)!=count(period) or sum(cells)>128:
+                raise ValueError("require a common finite grid of 1..128 pixels per axis")
+            widths.append(cells)
+        shift = [count(layer.get("shift_"+a+"_nm",0)) for a in "xy"]
+        pixels = []
+        for row,height in zip(matrix,widths[1]):
+            line = [materials[name] for name,w in zip(row,widths[0]) for _ in range(w)]
+            pixels.extend([line]*height)
+        layers.append(dict(indices=pixels,shift_pixels=shift,depth_pixels=count(layer["thickness_nm"])))
+    return layers
+
+
+def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=None,max_solves=100):
+    """Compare the frozen crossed shortlist with finite copies at two voxel pitches."""
+    from . import session
+    if (report["status"]!="computed" or report["model"]["solver"]!="crossed" or not lines
+            or len(periods)!=2 or any(type(x)!=int or x<=0 for x in periods)
+            or _real(tolerance_W,False)<0 or type(max_solves)!=int or max_solves<1):
+        raise ValueError("require crossed process report, lines, periods, tolerance and solve cap")
+    _real(pixel_nm)
+    solves = 2*len(lines)*len(report["shortlist"])*len(report["scenarios"])
+    if solves>max_solves:
+        return dict(status="unresolved",reason="solve_budget",solves=solves)
+    job = dict(periods=periods,pixel_nm=pixel_nm,lines=lines,tolerance_W=tolerance_W,
+               missing=missing,iterative=iterative,max_solves=max_solves)
+
+    def evaluate(bank,line):
+        geometry = bank["geometry"]
+        receiver = dict(lines=[line],axis=[0,0,1],half_angle_deg=180)
+        full = order_meter.read(bank,**receiver)
+        if full["lines"][0]["status"]!="covered":
+            return dict(status="unresolved",reason="periodic_coverage")
+        coarse = order_meter.read(dict(bank,nodes=[dict(n,orders=n["coarse"]) for n in bank["nodes"]]),**receiver)
+        periodic = [r["deficit_W"] for r in (coarse,full)]
+        def key(row):
+            return row["wavelength_nm"],row["angle_deg"],row.get("azimuth_deg",0)
+        node = next(r["input"] for r in bank["nodes"] if key(r["input"])==key(line))
+        host = node.get("incident_n",1)
+        if host!=node.get("substrate_n",1):
+            return dict(status="unresolved",reason="different_half_spaces",periodic_W=periodic)
+        p = geometry["period_nm"]
+        area = p*geometry.get("period_y_nm",p)*math.prod(periods)*1e-18*math.cos(math.radians(line["angle_deg"]))
+        model = dict(task="array_patch",operation="finite",source=bank["source"],background_n=host,
+                     periods=periods,pixel_nm=pixel_nm,missing=[] if missing is None else missing,
+                     layers=_patch_layers(geometry,pixel_nm,node["materials"]),export_models=True,
+                     irradiance_W_m2=_real(line["power_W"])/area,
+                     **{k:v for k,v in line.items() if k!="power_W"})
+        if iterative is not None:
+            model["iterative"] = iterative
+        pair = [run(dict(model,subdivision=n))["result"] for n in (1,2)]
+        result = dict(status="unresolved",periodic_W=periodic,levels=pair)
+        if any(r["status"]!="computed" for r in pair):
+            return result
+        a,b = [r["finite"] for r in pair]
+        # Group by original tile and layer so local changes cannot cancel across them.
+        change = math.fsum(abs(u-v) for x,y in zip(a["tiles"],b["tiles"])
+                           for u,v in zip(x["layer_W"],y["layer_W"]))
+        harmonic = abs(periodic[0]-periodic[1])
+        return dict(result,tile_layer_change_W=change,harmonic_change_W=harmonic,
+                    finite_minus_periodic_W=b["absorption_W"]-periodic[1],
+                    status="within_tolerance" if max(change,harmonic)<=tolerance_W else "unresolved")
+
+    designs = {}
+    with session() as run:
+        for name in report["shortlist"]:
+            scenarios = designs[name] = {}
+            for label in report["scenarios"]:
+                bank = report["records"][name][label]["bank"]
+                results = [evaluate(bank,line) for line in lines]
+                total = {}
+                if all(row["status"]=="within_tolerance" for row in results):
+                    total = dict(finite_W=math.fsum(r["levels"][1]["finite"]["absorption_W"] for r in results),
+                                 periodic_W=math.fsum(r["periodic_W"][1] for r in results))
+                scenarios[label] = dict(lines=results,status="within_tolerance" if total else "unresolved",**total)
+    return dict(status="computed",job=job,solves=solves,designs=designs)
+
+
 def _decision(states):
     if "fail" in states:
         return "fail"
@@ -744,10 +834,10 @@ if __name__=="__main__":
     else:
         import argparse
         parser = argparse.ArgumentParser()
-        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks"])
+        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks","patch"])
         parser.add_argument("report")
         args = parser.parse_args()
-        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks}[args.operation]
+        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks,"patch":patch}[args.operation]
         with open(args.report,encoding="utf8") as f:
             result = run(json.load(f),**json.load(sys.stdin))
     json.dump(result,sys.stdout,allow_nan=False)
