@@ -45,6 +45,15 @@ def _trajectory(exposure, scenario):
                 linked={i for port in options["ports"] for i in port["modes"]})
 
 
+def _transfer(curves, key, clock):
+    curve = curves[key]
+    a, b = curve["clock_s"]
+    if not a <= clock <= b:
+        raise ValueError("cannot extrapolate complex reference")
+    u = (clock-a)/(b-a)
+    return (1-u)*complex(curve["re0"], curve["im0"]) + u*complex(curve["re1"], curve["im1"])
+
+
 def _read(model, rays, row, references):
     if "reference" in row:
         reference = row["reference"]
@@ -53,12 +62,7 @@ def _read(model, rays, row, references):
                 or not reference["plane"].strip() or not reference["source"].strip()):
             raise ValueError("need one matched coherent mode, plane and reference source")
         if "transfer" in reference:
-            curve = references[reference["transfer"]]
-            a, b = curve["clock_s"]
-            if not a <= row["clock_s"] <= b:
-                raise ValueError("cannot extrapolate complex reference")
-            u = (row["clock_s"]-a)/(b-a)
-            z *= (1-u)*complex(curve["re0"], curve["im0"]) + u*complex(curve["re1"], curve["im1"])
+            z *= _transfer(references, reference["transfer"], row["clock_s"])
         field = film_instrument._ray(rays[0])[2]+z
         rays = [dict(rays[0], sp_sqrt_W=[[v.real, v.imag] for v in field])]
     readout = film_instrument.read(model, rays)
@@ -67,27 +71,59 @@ def _read(model, rays, row, references):
     return readout["current_A"]
 
 
-def _comb_gate(result, model, row):
-    """One calibrated, phase-locked optical path to a square-law detector."""
-    from . import space_comb
-    from .space_guide import _complex, _pairs
-    bench = result["comb"]
-    detector = row.get("detector", {})
-    if ("reference" in row or "footprint" in row or "comb" not in model
-            or set(detector) != {"analyzers", "plane"}):
-        raise ValueError("comb requires analyzers and a calibrated plane without added reference")
+def _comb_response(model, row, references, plane, waves):
     cal = model["comb"]
-    waves = [ch["wavelength_nm"] for ch in bench["comb"]]
-    if (list(cal["wavelengths_nm"]) != waves or not cal["source"].strip()
-            or not cal["plane"].strip() or cal["plane"] != detector["plane"]
-            or len(detector["analyzers"]) != len(waves)):
-        raise ValueError("match calibrated comb plane, wavelength order and analyzer count")
+    if (not waves or list(cal["wavelengths_nm"]) != waves or not cal["source"].strip()
+            or not cal["plane"].strip() or cal["plane"] != plane
+            or min(film_instrument._array(waves, (len(waves),))) <= 0 or len(set(waves)) != len(waves)):
+        raise ValueError("match calibrated comb plane and wavelength order")
     response = film_instrument._array(cal["responsivity_A_W"], (len(waves),))
     phase = film_instrument._array(cal["phase_rad"], (len(waves),))
     dark = float(film_instrument._array(model["dark_A"], ()))
     if min(response) < 0 or max(response) <= 0:
         raise ValueError("need nonnegative responsivities and one sensitive carrier")
-    scale = float(max(response))
+    field = np.sqrt(response)*np.exp(1j*phase)
+    if "transfers" in cal:
+        keys = cal["transfers"]
+        if not isinstance(keys, list) or len(keys) != len(waves):
+            raise ValueError("supply a transfer key or null per carrier")
+        for i, key in enumerate(keys):
+            if key is not None:
+                if key not in references:
+                    raise ValueError("missing comb transfer calibration")
+                field[i] *= _transfer(references, key, row["clock_s"])
+    return field, dark
+
+
+def _comb_anchor(model, row, references):
+    """Known constant phase-locked fields after projection at the receiver plane."""
+    from .space_paths import C
+    from .space_guide import _complex
+    signal = row["signal"]
+    waves = list(signal["wavelengths_nm"])
+    factors, dark = _comb_response(model, row, references, signal["plane"], waves)
+    lo, hi = _interval(row["gate_s"])
+    if not 0 <= lo < hi or "detector" in row:
+        raise ValueError("need a positive gate and already projected standard")
+    z = factors*_complex(signal["projected_sqrt_W"], (len(waves),))
+    freq = C*1e6/np.asarray(waves)
+    delta = freq[:, None]-freq
+    pair = z[:, None]*z.conj()*np.exp(-1j*np.pi*delta*(lo+hi))*np.sinc(delta*(hi-lo))
+    return float(pair.real.sum()+dark)
+
+
+def _comb_gate(result, model, row, references):
+    """One calibrated, phase-locked optical path to a square-law detector."""
+    from . import space_comb
+    from .space_guide import _complex, _pairs
+    bench = result["comb"]
+    detector = row.get("detector", {})
+    waves = [ch["wavelength_nm"] for ch in bench["comb"]]
+    if ("reference" in row or "footprint" in row or "comb" not in model
+            or set(detector) != {"analyzers", "plane"} or len(detector["analyzers"]) != len(waves)):
+        raise ValueError("comb requires analyzers and a calibrated plane without added reference")
+    factors, dark = _comb_response(model, row, references, detector["plane"], waves)
+    scale = float(max(abs(factors)**2)) or 1.
     analyzers = []
     for i, (_, start, n, m) in enumerate(space_comb._groups(bench)):
         v = _complex(detector["analyzers"][i], (m,))
@@ -95,12 +131,13 @@ def _comb_gate(result, model, row):
             raise ValueError("require passive analyzers on unlinked collect modes")
         # gates takes the Hermitian projection. Pull out a common A/W
         # scale so that the effective optical analyzer remains passive.
-        analyzers.append(_pairs(v*np.sqrt(response[i]/scale)*np.exp(-1j*phase[i])))
+        analyzers.append(_pairs(v*factors[i].conjugate()/np.sqrt(scale)))
     window = dict(gate_s=row["gate_s"], analyzers=analyzers)
     gate, = space_comb.gates(bench=bench, history=result["history"], windows=[window])
     a, b = gate["gate_s"]
     charge = gate["energy_J"]*scale+dark*(b-a)
     return dict(current_A=charge/(b-a), charge_C=charge, dark_C=dark*(b-a),
+                response_sqrt_A_W=_pairs(factors),
                 pair_C=(np.asarray(gate["pair_J"])*scale).tolist(),
                 carrier_C=(np.asarray(gate["carrier_J"])*scale).tolist(),
                 beat_C=gate["beat_J"]*scale, intervals=gate["intervals"])
@@ -111,7 +148,7 @@ def _gate(result, model, row, references=None, details=None):
     if result["status"] != "converged":
         raise ValueError("unresolved thermal trajectory")
     if "comb" in result:
-        gate = _comb_gate(result, model, row)
+        gate = _comb_gate(result, model, row, references or {})
         if details is not None:
             details.setdefault(row["id"], []).append(gate)
         return gate["current_A"]
@@ -219,13 +256,23 @@ def _table(grid, rows, models, exposures):
     residuals, details = {}, {}
     nodes = np.asarray(grid["nodes"])
     vertices = [s["vertices"] for s in grid["simplices"]]
+    # Calibration axes vary fastest. Reuse the last optical trajectory
+    # across receiver-only changes without retaining a whole grid of fields.
+    prior = None
+    process_dim = sum(label[0] == "lot" for label in grid["labels"])
     for x in np.vstack([nodes, nodes[vertices].mean(axis=1)]):
         scenario = film_array._affine(grid["center"], grid["shifts"], x)
         references = scenario.pop("references", {})
-        cache = {}
+        process = tuple(x[:process_dim])
+        if process != prior:
+            cache = {}
+            prior = process
         for row in rows:
             if row["split"] == "anchor":
-                samples[row["id"]].append(_read(models[row["receiver"]], [row["signal"]], row, references))
+                model = models[row["receiver"]]
+                value = (_comb_anchor(model, row, references) if "projected_sqrt_W" in row["signal"]
+                         else _read(model, [row["signal"]], row, references))
+                samples[row["id"]].append(value)
                 continue
             e = row["exposure"]
             if e not in cache:
@@ -387,9 +434,11 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
             if "reference" in row or not np.isfinite(row["reference_A"]):
                 raise ValueError("need a reference current")
         else:
-            if split == "anchor" and ("exposure" in row or "reference" not in row
-                                      or row["signal"]["plane"] != row["reference"]["plane"]):
-                raise ValueError("use a matched optical standard at the reference plane")
+            if split == "anchor":
+                projected = "projected_sqrt_W" in row["signal"]
+                if ("exposure" in row or projected == ("reference" in row)
+                        or not projected and row["signal"]["plane"] != row["reference"]["plane"]):
+                    raise ValueError("use a matched optical standard at the reference plane")
             groups[row["lot"]].append(row)
             if split in ("hot", "blind") and roles.setdefault(row["exposure"], split) != split:
                 raise ValueError("separate hot and blind exposure keys")
