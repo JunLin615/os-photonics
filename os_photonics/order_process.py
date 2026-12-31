@@ -245,13 +245,20 @@ def _patch_layers(geometry,pixel_nm,materials):
     return layers
 
 
-def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=None,max_solves=100,support=None):
+def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=None,max_solves=100,support=None,objectives=None):
     """Compare the frozen crossed shortlist with finite copies at two voxel pitches."""
     from . import session
     if (report["status"]!="computed" or report["model"]["solver"]!="crossed" or not lines
             or len(periods)!=2 or any(type(x)!=int or x<=0 for x in periods)
             or _real(tolerance_W,False)<0 or type(max_solves)!=int or max_solves<1):
         raise ValueError("require crossed process report, lines, periods, tolerance and solve cap")
+    if objectives is not None:
+        allowed = {"side","na","inner_na","azimuth_deg","span_deg","analyzer"}
+        if (not 1<=len(objectives)<=16 or any(not name.strip() or set(pupil)-allowed
+                                              for name,pupil in objectives.items())):
+            raise ValueError("give 1..16 named subvoxel power apertures")
+        if support is None:
+            support = {}
     controls = {"panels","azimuth_nodes","feedback_steps","feedback_rtol",
                 "quadrature_rtol","rtol","max_iterations","restart"}
     if support is not None and (iterative is not None or set(support)-controls):
@@ -261,7 +268,7 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
     if solves>max_solves:
         return dict(status="unresolved",reason="solve_budget",solves=solves)
     job = dict(periods=periods,pixel_nm=pixel_nm,lines=lines,tolerance_W=tolerance_W,
-               missing=missing,iterative=iterative,max_solves=max_solves,support=support)
+               missing=missing,iterative=iterative,max_solves=max_solves,support=support,objectives=objectives)
 
     def evaluate(bank,line):
         geometry = bank["geometry"]
@@ -292,6 +299,8 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
             model["iterative"] = iterative
         if contact:
             model["support"] = dict(support or {},n=substrate,gap_nm=0)
+        if objectives:
+            model["support"]["collections"] = list(objectives.values())
         pair = []
         for n in (1,2):
             try:
@@ -305,6 +314,20 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
         if any(r["status"]!="computed" for r in pair):
             return result
         a,b = [r["finite"] for r in pair]
+        if objectives:
+            scale = model["irradiance_W_m2"]*1e-18
+            selected = result["selected_W"] = {}
+            for i,name in enumerate(objectives):
+                values = []
+                for level in pair:
+                    if not level["cubes"]:
+                        values.append(0.)
+                        continue
+                    pupil = level["finite"]["collections"][i]
+                    if pupil["status"]!="computed":
+                        return dict(result,reason="objective_quadrature",objective=name)
+                    values.append(scale*pupil["selected_nm2"])
+                selected[name] = values
         # Group by original tile and layer so local changes cannot cancel across them.
         change = math.fsum(abs(u-v) for x,y in zip(a["tiles"],b["tiles"])
                            for u,v in zip(x["layer_W"],y["layer_W"]))
@@ -326,6 +349,46 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
                                  periodic_W=math.fsum(r["periodic_W"][1] for r in results))
                 scenarios[label] = dict(lines=results,status="within_tolerance" if total else "unresolved",**total)
     return dict(status="computed",job=job,solves=solves,designs=designs)
+
+
+def photocurrent(report,*,channels,source,kind):
+    """Read independent objective currents from a two-pitch finite patch archive."""
+    if (report["status"]!="computed" or not channels or not source.strip()
+            or kind not in ("synthetic","measured","fitted")):
+        raise ValueError("require attributed calibration and a computed patch report")
+    job = report["job"]
+    if not job.get("objectives") or set(channels)-set(job["objectives"]):
+        raise ValueError("unregistered objective")
+    waves = [line["wavelength_nm"] for line in job["lines"]]
+    def read(row,name,*,dark_A,response,window_A,tolerance_A):
+        lo,hi = (_real(v,False) for v in window_A)
+        if (not 0<=lo<=hi or _real(dark_A,False)<0 or _real(tolerance_A,False)<0
+                or [r["wavelength_nm"] for r in response]!=waves
+                or any(_real(r["A_per_W"],False)<0 for r in response)):
+            raise ValueError("match passive response to line order and give a nonnegative current window")
+        if row["status"]!="within_tolerance":
+            return dict(status="unresolved",reason="patch")
+        signals = [[w*g["A_per_W"] for w in line["selected_W"][name]]
+                   for line,g in zip(row["lines"],response)]
+        currents = [dark_A+math.fsum(column) for column in zip(*signals)]
+        delta = math.fsum(abs(a-b) for a,b in signals)
+        status = "unresolved"
+        if delta<=tolerance_A:
+            if min(currents)>=lo and max(currents)<=hi:
+                status = "pass"
+            elif min(currents)>hi or max(currents)<lo:
+                status = "fail"
+        return dict(status=status,signals_A=signals,current_A=currents,mesh_change_A=delta)
+
+    designs = {}
+    for design,scenarios in report["designs"].items():
+        rows = {}
+        for label,row in scenarios.items():
+            values = {k:read(row,k,**c) for k,c in channels.items()}
+            rows[label] = dict(status=_decision([v["status"] for v in values.values()]),channels=values)
+        designs[design] = dict(status=_decision([v["status"] for v in rows.values()]),scenarios=rows)
+    return dict(status="computed",designs=designs,channels=channels,source=source,kind=kind,
+                objectives=job["objectives"],lines=job["lines"])
 
 
 def _decision(states):
@@ -1094,10 +1157,10 @@ if __name__=="__main__":
     else:
         import argparse
         parser = argparse.ArgumentParser()
-        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks","patch","octants","currents"])
+        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks","patch","octants","currents","photocurrent"])
         parser.add_argument("report")
         args = parser.parse_args()
-        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks,"patch":patch,"octants":octants,"currents":currents}[args.operation]
+        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks,"patch":patch,"octants":octants,"currents":currents,"photocurrent":photocurrent}[args.operation]
         with open(args.report,encoding="utf8") as f:
             result = run(json.load(f),**json.load(sys.stdin))
     json.dump(result,sys.stdout,allow_nan=False)
