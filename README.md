@@ -48,6 +48,13 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How does a new exposure heat each calibrated film? / 分盒相位与离线层热 | [process_film.bind and process_table.reheat](docs/process_cells.md) | tests/process_cells.py |
+| What survived follow-up acquisition? / 补采后漂移和整机验收 | [process_lots.posterior](docs/processcover.md) | tests/process_posterior.py and tests/process_joint_scan.py |
+| Which manufacturing ranges reach the finite array? / 连续工艺、缺片与标定漂移 | [order_process.continuous, patch and masks](docs/order_bank.md) | tests/order_continuous.py, tests/order_patch.py, tests/order_masks.py |
+| How much scattered power enters two pupils? / 双侧孔径与异质间隔 | [sheet_edges.solve](docs/finite_aperture.md) | tests/sheet_background.py and tests/sheet_iterative.py |
+| Can port tracking resume after a grid change? / 端口异格与断点 | [port_metric.checkpoint](docs/touchstone.md) | tests/port_anchor.py |
+| Can leads conduct through a partial contact? / 引线局部热阻 | [hybrid_heat.axial_contacts](docs/hybrid_facet.md) | tests/guide_contacts.py with Physics |
+| What if thermal cells cut the film? / 非对齐热格 | [focus_membrane.thermal_grid](docs/focus_loss.md) | tests/focus_mixed.py with Physics |
 | How do I freeze a study before acquisition? / 采集前锁定计划 | [process_files.write and receiver](docs/processcover.md#local-acquisition-batches--本地分批采集) | tests/process_files.py and tests/process_protocol.py |
 | How much does each layer absorb under two beams? / 双侧相干与逐层吸收 | [process_film.solve](docs/processcover.md) | tests/process_film.py and tests/process_reference.py |
 | Can new calibration reuse array fields? / 光栅新标定与电流复算 | [order_process.reference and replay](docs/order_bank.md) | tests/order_replay.py |
