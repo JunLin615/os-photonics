@@ -133,19 +133,19 @@ def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_n
 
     minimum = gap_nm
 
-    def position(u, v):
+    def position(u, v, w=0):
         nonlocal minimum
         anchor, axes = frame
-        x, y, z = [a+u*b+v*c for a, b, c in zip(anchor, axes[0], axes[1])]
+        x, y, z = [a+u*b+v*c+w*d for a, b, c, d in zip(anchor, *axes)]
         if z <= 0:
             raise ValueError("observation must lie in the forward half space")
         minimum = min(minimum, z)
         return x, y, z
 
-    def sample(x, y):
+    def sample(x, y, normal_offset=0):
         z = gap_nm
         if frame is not None:
-            x, y, z = position(x, y)
+            x, y, z = position(x, y, normal_offset)
         if vector:
             fields = _vector(emitters, x, y, z, k, n)
             if frame is None:
