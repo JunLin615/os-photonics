@@ -1138,3 +1138,33 @@ Exhaustion returns unresolved without heat maps. Refine applies limits per stage
 谱尾按等宽分段，各段独立径向求积。扩大截断时保持段宽，
 比较吸收与收集。每次求解可限制角点总数，含迭代重复，双偏振算一点。
 超限不给热图。运行 python -BI tests/sheet_budget.py。
+
+### Finite incident power on open sheets / 开域有限入射功率
+
+Replace waves in sheet_edges.solve with a coherent list, e.g.
+`beams=[dict(side="front",na=.85,radius_nm=450,center_nm=[120,60,0],E_uv_V_m=[[1,0],[0,0]])]`.
+At the local waist center in frame coordinates, prescribe tangential E
+times exp(−r²/R²) **before** a hard angular stop. Multiply its Fourier
+transform πR² exp(−R² k_parallel²/4) by the translation phase and retain
+k_parallel/k0 below na. Use absolute NA on either side. No renormalization.
+All beams share a wavelength and phase reference convention exp(−iωt).
+The admittance supplies longitudinal effects. This specifies boundary
+fields even beyond the paraxial range.
+
+incident_W integrates the admitted input. Original outgoing_W,
+collected_W and gap_scattered_loss_W still describe scattering alone.
+background, cross and total each give outgoing_W, collected_W and
+gap_loss_W. Total uses the combined complex fields, including signed
+interference at both ends of each gap. total_balance_W subtracts exits,
+sheet absorption, gap absorption and any guided power from the input.
+These are integrated losses without a spatial gap heat map. Refine
+angular sampling, cutoff and mesh separately. The extra drive pass
+counts against max_angular_samples.
+
+把 waves 换成同频相干 beams。center_nm 按局部三轴给腰面中心，radius_nm
+为截瞳前电场 1/e 半径，E_uv_V_m 为同处截瞳前切向复幅，双侧均用绝对
+数值孔径，截后不重标。原散射量保留，另列背景、交叉、总场的出射、收集和
+各间隔耗散。交叉可为负，间隔总量不能直接作局部热图。需逐项加密，
+有限束驱动亦计角谱预算。用 python -BI tests/sheet_beam.py 复算合成
+600 nm 单侧独立 Airy 积分及双侧相位。单侧入射 423.215 aW，间隔背景
+187.453 aW、交叉 −13.839 aW，总计 177.966 aW。
