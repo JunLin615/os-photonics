@@ -56,8 +56,8 @@ def _inside(layer, ix, iy):
             ("core_mask" not in layer or layer["core_mask"][iy-py][ix-px]))
 
 
-def _profile(layer, scale, k, n, core, clad):
-    """Project epsilon and inverse epsilon separately onto the full transverse basis."""
+def _blocks(layer, scale, k, n):
+    """Local overlap matrices in the full transverse basis."""
     side = layer["guide"]
     nx,ny,_ = layer["shape"]
     px,py = layer.get("padding",[0,0])
@@ -70,22 +70,26 @@ def _profile(layer, scale, k, n, core, clad):
     if not angle:
         axes = [[_basis(n,d,a,k,t+u,True)[0] for u in axis]
                 for d,a,t,axis in zip(pitch,scale,center,offsets)]
-    material = np.eye((2*n)**2,dtype=complex)*clad**2
-    inverse = np.eye((2*n)**2,dtype=complex)/clad**2
     for iy,ry in enumerate(offsets[1]):
         for ix,rx in enumerate(offsets[0]):
-            value = core if _inside(layer,ix,iy) else clad
-            if "column_index" in layer:
-                value = complex(*layer["column_index"][iy*counts[0]+ix])
-            if value == clad:
+            if "column_index" not in layer and not _inside(layer,ix,iy):
                 continue
             if angle:
                 location = [center[0]+c*rx-s*ry,center[1]+s*rx+c*ry]
                 block = _rectangle(n,pitch,location,scale,angle)
             else:
                 block = np.kron(axes[0][ix],axes[1][iy])
-            material += (value**2-clad**2)*block
-            inverse += (1/value**2-1/clad**2)*block
+            yield iy*counts[0]+ix, block
+
+
+def _profile(layer, scale, k, n, clad):
+    """Project epsilon and inverse epsilon separately onto the full transverse basis."""
+    material = np.eye((2*n)**2,dtype=complex)*clad**2
+    inverse = np.eye((2*n)**2,dtype=complex)/clad**2
+    for index,block in _blocks(layer,scale,k,n):
+        value = complex(*layer["column_index"][index])
+        material += (value**2-clad**2)*block
+        inverse += (1/value**2-1/clad**2)*block
     if not material.imag.any() and not inverse.imag.any():
         return material.real,inverse.real
     return material,inverse
@@ -114,8 +118,12 @@ def _operator(side, scale, k, n, sector, loss, clad_loss, profile=None):
         X,Y = np.kron(dx,I),np.kron(I,dy)
         D = np.hstack((-Y,X))
         G = np.hstack((X,Y))
-        curl_core = (_rectangle(n//2,side["core_nm"],center,scale,angle)
-                     if angle else np.kron(x,y))
+        if profile is not None and "column_index" not in profile:
+            curl_core = sum(block for _,block in _blocks(profile,scale,k,n//2))
+            profile = None
+        else:
+            curl_core = (_rectangle(n//2,side["core_nm"],center,scale,angle)
+                         if angle else np.kron(x,y))
         core = np.kron(np.eye(2),curl_core)
     else:
         ix = int(sector == "Ex")  # Hx odd-odd in Ex sector
@@ -142,7 +150,7 @@ def _operator(side, scale, k, n, sector, loss, clad_loss, profile=None):
     longitudinal = a**2 if tensor is None else tensor[2,2]+a**2-side["n_core"]**2
     K = np.eye(n*n)/c**2 + (1/longitudinal-1/c**2)*curl_core
     if profile is not None:
-        material,K = _profile(profile,scale,k,n//2,a,c)
+        material,K = _profile(profile,scale,k,n//2,c)
         Q = np.kron(np.eye(2),material)-G.T @ G
     else:
         Q = np.eye(2*n*n)*c**2+(a*a-c*c)*core-G.T @ G
@@ -426,8 +434,10 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
                     or type(layer.get("nodes",6)) is not int or not 1 <= layer.get("nodes",6) <= 64):
                 raise ValueError("positive integer shape=[nx,ny,nz] and 1..64 axial nodes")
         if "core_mask" in layer or "column_index" in layer:
-            if "shape" not in layer or polarization!="both" or "epsilon_lossless" in layer["guide"]:
-                raise ValueError("sample isotropic profiles with shape and both sectors")
+            if "shape" not in layer or polarization!="both":
+                raise ValueError("sample profiles with shape and both sectors")
+            if "column_index" in layer and "epsilon_lossless" in layer["guide"]:
+                raise ValueError("column_index requires isotropic profiles")
             nx,ny,_ = layer["shape"]
             px,py = layer.get("padding",[0,0])
             if "core_mask" in layer:
