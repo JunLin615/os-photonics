@@ -250,8 +250,9 @@ class _SpatialDelay:
         return sum(f.queued() for _, f in self.groups)
 
 
-class _Face:
-    def __init__(self, face, row, xy, dt, state, moving, pitch, beta):
+class _Screen:
+    """Registered geometry and local optical response shared by both clocks."""
+    def __init__(self, face, row, xy, state, moving, pitch, beta):
         slope = _real(face["slope_xy"], (2,))
         offset = xy-_real(face["center_xy_nm"], (2,))
         self.sag = offset@slope + state.get("sag_nm", 0.)
@@ -284,6 +285,11 @@ class _Face:
                              piston_nm=self.piston)
         if state:
             self.info["state"] = state
+
+
+class _Face(_Screen):
+    def __init__(self, face, row, xy, dt, state, moving, pitch, beta):
+        super().__init__(face, row, xy, state, moving, pitch, beta)
         ticks = np.asarray(self.info["delay_sp_s"])/(2*dt)
         delay = _Delay if ticks.ndim == 1 else _SpatialDelay
         self.filters = [[delay(ticks[..., i]) for i in range(2)] for _ in range(2)]
