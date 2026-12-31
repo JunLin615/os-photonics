@@ -39,3 +39,6 @@ The synthetic left drive gives 0.00996 W right radiation at seven terms,
 导模、辐射连续谱离散近似和倏逝迹范数。无金属壁，功率平衡不能证明辐射
 收敛。需分别比较阶数与尺度，端口数改变时勿逐项比较。不能与矢量导模
 直接级联。未覆盖偏振转换、非对称端面和三维矢量辐射。
+
+Without NumPy the API and CLI return missing_dependency.
+未安装 NumPy 时仅报告缺少依赖，不返回计算值。

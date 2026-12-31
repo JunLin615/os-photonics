@@ -29,3 +29,7 @@ free = dict(p["right"],n_core=1.45)
 exit_face = open_facet.solve(**dict(p,right=free))["fine"]
 assert len(exit_face["ports"]) == 1 and exit_face["drives"][0]["right"]["radiation_W"] > .99
 assert open_facet.solve(**dict(p,left=free,right=free))["status"] == "no_guided_trial"
+# Keep installed discovery and study recording usable without optional NumPy.
+from unittest.mock import patch
+with patch.object(open_facet, "np", None):
+    assert open_facet.solve(**p) == dict(status="missing_dependency", package="numpy")
