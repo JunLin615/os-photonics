@@ -697,3 +697,71 @@ max_omitted_W。全失覆盖停算，部分覆盖仅以覆盖部分均温代表�
 另查忽略的横移与面内高差。例中映射 123.65 pW，漏热 13.32 pW，
 10 pW 限额停算。12→24 点两线变化 0.001984 / 0.006134，超过 0.001。
 32→64 点通过仍未验证格距。原无限支撑、热窗外功率和 20 nm 差值另保留。
+
+### Moving tetrahedra / 有限体随动重网格
+
+Install NumPy, SciPy and OS Physics (tested at
+8e7ba769ef5b6a571e0d300c05f2d1a668448eca). Supply the actual
+physics_source as provenance. Run `python -BI tests/patch_motion.py`.
+The CLI `python -BI -m os_photonics.patch_motion` accepts the same
+job as JSON on stdin. For local field storage use a fresh path.
+
+```python
+from os_photonics import patch_motion as p
+job = p.example()
+result = p.write("transient.zip", **job)  # or p.solve(**job) without fields
+print(result["status"], result["history"][0]["ledger"])
+hot = p.read("transient.zip", 1, line=0, power_scales=[2])
+print(hot["frozen_ledger"])
+print(p.angles("transient.zip", 1, 0, [[0,0,-1],[0,0,1]], power_scale=2))
+```
+
+Use patch_body conventions above. Keep the body bonded, small strain
+and clear of self-contact. Supply initial_K per site and positive
+k_W_mK and reference capacity_J_m3K per material. Each interval has
+duration_s, nonnegative power_scales multiplying each line's power at
+fixed relative drive phase, and a prescribed temperature_K bath on all
+exposed triangles originally on axis at plane_nm. Other faces are
+adiabatic. At interval start Physics returns constrained displacements and
+stress on the reference solid. Clip each displaced tetrahedron to Yee
+cells, mixing permittivity by volume. Rebuild the thermal network from
+moving triangles. Connect the two site centers through each triangle
+using normal distances and series resistances. Keep mass and heat
+capacity fixed. Physics advances that frozen linear system exponentially.
+Inspect max_skew_sine for neglected tangential gradients, reduce steps
+and refine both grids separately. No elastic inertia, change of topology
+or mechanical work in the heat equation. The final mechanics uses the
+last end_K. No final optical solve.
+
+Optional window is a pair of half-open x,y,z Yee **cell indices**.
+Only optical heating inside is applied to the full moving network.
+Omitted watts remain explicit. Set max_omitted_W to enforce a budget on
+both quadratures. Without a window all optical losses heat their sites.
+Inspect status before accepting results. computed alone makes no claim
+about missing heat, temperatures between samples or grid convergence.
+
+Use trusted ZIPs only. The final manifest contains inputs and history.
+Each zero-based interval stores a mesh, with one separate member per
+line for unit-scale coarse and fine fields. Reading one line still
+loads the manifest, mesh and that line. A solve holds one interval's
+spectrum plus history. read accepts scales in selection order.
+angles uses unit vectors u with q = 2 asin(π pitch_nm u / wavelength_nm)
+componentwise. It returns the transverse complex source plus induced
+Fourier sum, referenced to the first cell center with negative Fourier
+sign, normalized to W/sr after summing squared component magnitudes.
+These are lattice modes in u solid angle. They omit any propagation
+phase to an external plane. Reweighting a frozen interval does not
+change its geometry or any later temperature. Rerun to change the
+heating schedule. New scales do not recheck the original heat budget.
+
+沿用 patch_body 的相量和坐标。各块给初温，各材料给正导热率与参考体热容。
+每段给时长、各色功率倍率和参考坐标指定平面上全部外露三角形的恒温，
+余面绝热。段首用 Physics 的三轴位移逐四面体裁切到光格，按体积混合介电
+常数。随动三角面两侧按法距串联热阻，质量热容固定，段内热网指数推进。
+仅限小变形、无自接触，忽略切向温差修正、机械功和惯性。另查网格、步长和
+max_skew_sine。末态仅更新力学。可按光格序号左闭右开截断热源，漏热分列，
+未给窗则全接。合成例首段映射 1.897 µW、遗漏 0.831 µW，三段末最高温
+305.684、304.929、300.757 K。原 12→24 未决和 20 nm 差值不变。
+可信新档按段按色读单位倍率场，仍需整份历史和当段网格。冻结重配或增角
+只适用于该段几何，改变热史须重算。角谱按离散色散球立体角归一，复振幅
+以首格中心为负号傅里叶参考，未传播到外部探测面。
