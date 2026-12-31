@@ -64,9 +64,50 @@ def _drift(state, count, calibration):
     return factors,outside
 
 
-def solve(*, source, geometry, samples_per_axis, modes, calibration, observations, criterion,
-          response=None, state=None):
+def _instrument(source, instrument, calibration, response, observations, criterion):
+    from .aperture_return import solve as scatter
+    from .camera_heat import steady
+
+    if not isinstance(instrument,dict) or not {"drives","thermal"} <= set(instrument) <= {
+            "drives","thermal","drift"} or not isinstance(instrument["drives"],list) or not instrument["drives"]:
+        raise ValueError("supply drives, thermal and optional drift")
+    result = dict(status="unresolved",returns=[],acceptance=dict(status="unresolved"))
+    modes = []
+    for drive in instrument["drives"]:
+        if (set(drive)!={"id","side","steps","scattering"} or drive["side"] not in ("reflected","transmitted")
+                or "receivers" in drive["scattering"]):
+            raise ValueError("expected id, side, steps and scattering without receivers")
+        fields = scatter(**drive["scattering"])
+        result["returns"].append(dict(id=drive["id"],fields=fields))
+        if fields["status"]!="converged":
+            return dict(result,reason="unresolved_return")
+        path = dict(source=drive["scattering"]["source"],steps=drive["steps"],**fields[drive["side"]])
+        modes.append(dict(id=drive["id"],path=path))
+    case = dict(source=source,modes=modes,calibration=calibration,response=response,observations=None)
+    try:
+        thermal = steady(case,**instrument["thermal"])
+    except ModuleNotFoundError as exc:
+        if exc.name!="os_physics":
+            raise
+        return dict(result,reason="missing_dependency",dependency="os_physics")
+    result["thermal"] = thermal
+    if thermal["status"]!="converged":
+        return dict(result,reason=thermal["reason"])
+    inputs = extract(thermal,source=source,drift=instrument.get("drift"))
+    inputs.update(calibration=calibration,response=response,observations=observations,criterion=criterion)
+    result.update(readout_input=inputs,**solve(**inputs))
+    return result
+
+
+def solve(*, source, calibration, observations, criterion, geometry=None, samples_per_axis=None,
+          modes=None, response=None, state=None, instrument=None):
     """Map moved powers to original material pixel IDs with optional calibrated drift."""
+    if instrument is not None:
+        if any(item is not None for item in (geometry,samples_per_axis,modes,state)):
+            raise ValueError("choose instrument or saved powers")
+        return _instrument(source,instrument,calibration,response,observations,criterion)
+    if not isinstance(geometry,dict):
+        raise ValueError("supply geometry with saved powers")
     shape = geometry["shape"]
     if (not isinstance(source,str) or not source.strip() or not _pair(shape) or
             any(type(n) is not int or n<1 for n in [*shape,samples_per_axis])
