@@ -165,3 +165,29 @@ need phase information and impose no passivity or heat model.
 screened_input 记录屏后的源面输入，沿用源面坐标与标度，从此处续算应去掉
 已作用的屏。振幅减半后有符号瓦数为四分之一。需提供相位，不限制无源性，
 不可据此推断吸热。
+
+## Separate two sampling effects / 分开比较两种采样变化
+
+```sh
+python -I -m os_photonics --python-example aperture_sampling | python -I -m os_photonics.aperture_sampling
+```
+
+Use `aperture_sampling.solve` with aperture_path inputs, a zero-based
+intermediate stop_index and integer factor ≥ 2 (default 2). Compare
+three final observations. First multiply the outgoing subcells by factor,
+holding each stop sample fixed. Then subdivide each stop cell along both
+axes by factor, reevaluate the incident field at all new centers and
+restore the original subcells per new cell. These two refined runs share
+the same outgoing quadrature nodes. The physical footprint stays fixed.
+Each child inherits its parent's mask or Jones matrix. This does not
+refine a curved edge or change the sampling of the original illumination.
+
+Final signed detector changes in the synthetic example are −1.136e−22 W
+for quadrature and +1.475e−21 W for resampling. Changes are differences,
+not error bounds. Vary each stop and the detector resolution separately.
+
+输入为 aperture_path 参数加从零编号的中间面 stop_index 和每轴加密倍数
+factor（默认 2）。先保持格内场不变，加密该面出射积分。再以相同的出射
+积分节点重新细分网格，更新各细格中心的入射场，保持原光阑尺寸并继承
+父格透射系数。合成例中两次末面探测功率变化分别为 −1.136e−22 W 和
++1.475e−21 W。差值不是误差界。曲线边缘、初始照明和探测器须另行加密。
