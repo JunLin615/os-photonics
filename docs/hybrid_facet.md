@@ -1137,7 +1137,7 @@ with lead_materials. The combined grid includes sampled heat only.
 mapping.leads keeps side totals separate. Missing sides appear by
 name in uncovered_sections. Each iteration recomputes the fields and
 overlap weights and checks returned.lead_K in the common residual.
-Lead indices use regional means even with transverse device feedback.
+By default lead indices use regional means even with transverse device feedback.
 Lead lengths follow facet positions, with no separate lead strain law.
 
 在 hybrid_loop 的 settings 或 hybrid_heat.steady 传入 lead_materials，
@@ -1145,7 +1145,7 @@ Lead lengths follow facet positions, with no separate lead strain law.
 及至少一段器件均须采样，共用覆盖所有窗口的台架热格。单次回算按上式
 组装后传入同一组引线材料律。仅窗内热并入热格，mapping.leads 分侧记账，
 未覆盖侧名见 uncovered_sections。每轮重算光场和交叠权重，returned.lead_K
-纳入收敛判据。引线始终使用分区平均温度，长度随端面变化，未单算引线应变。
+纳入收敛判据。引线默认使用分区平均温度，长度随端面变化，未单算引线应变。
 
 Synthetic check / 合成对照 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_lead_return.py`
 with OS Physics 3b4f004. Independent series thermal resistance check /
@@ -1177,3 +1177,25 @@ hybrid_loop 单段双偏振可用上式设置线性实体和端面取整间距�
 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_moving_faces.py` with
 OS Physics 3b4f004. Synthetic lateral gradient, independent triangle
 and occupied-volume checks / 合成横温差，三角面插值及分柱体积独立核对。
+
+### Feed temperature gradients / 引线横向温差
+
+Set lead_transverse=True with lead_materials for both polarization
+sectors, independently of the device transverse setting. Use cold
+isotropic indices. Single-update assembly also needs column_weights=True.
+Each feed column uses its own axial mean over the current length.
+returned.lead_column_K and the thermal grid enter the stopping test.
+For a static hybrid_band solve, exterior_leads entries can instead
+supply column_index directly in padded x-fast order. Outside the
+window the bulk cladding model still applies.
+
+双偏振下与 lead_materials 合用 lead_transverse=True，独立于器件横向设置。
+冷态输入各向同性折射率，单次组装另设 column_weights=True。按更新后的
+引线长度逐柱取轴向平均，returned.lead_column_K 和全热格参与收敛判断。
+静态 hybrid_band 可直接按含外圈的 x 快序传入引线 column_index。
+窗外继续采用体包层模型。
+
+`OPENBLAS_NUM_THREADS=1 python -BI tests/guide_feed_gradient.py`
+with OS Physics 3b4f004. Synthetic moving relief and right feed /
+合成倾斜端面联算，右引线两柱 303.77325、311.27369 K，
+与分区均温解相比 S 实虚分量最大变化 2.64e−6。
