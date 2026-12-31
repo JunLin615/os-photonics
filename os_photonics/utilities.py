@@ -69,6 +69,12 @@ def _records():
                        shape=[1,2], center_nm=[0,0], pitch_nm=[100,200])),
                    dict(gap_nm=150, jones=[[[[[1,0],[0,0]],[[0,0],[.5,0]]]]],
                         detector=dict(shape=[1,1], center_nm=[0,0], pitch_nm=[200,200]))])),
+        "phase_design": ("solve", "phase_design", dict(source="synthetic delay plate",
+            stack=dict(substrate_n=1,layers=[dict(n=1,thickness_nm=80)]),
+            bounds_nm=[[40,180]],tick_nm=2, targets=[
+                dict(wavelength_nm=w, polarization="s",targets={"t.phase_rad":[6.283185307179586*120/w,.01],
+                    "t.gd_fs":[120/299.792458,.01],"t.gdd_fs2":[0,.01],"T":[1,.001]})
+                for w in (500,600)])),
         "film_phase": ("solve", "delay", dict(wavelength_nm=600, polarization="s",
             substrate_n=1, layers=[dict(n=2,thickness_nm=37.5)])),
         "delay_alias": ("solve", "delay", dict(
