@@ -59,3 +59,38 @@ assert coarse["budget"] and coarse["visited"]==1
 region, = coarse["regions"]
 assert region["coarse"] and all(len(lot["boxes"])==2 for lot in region["lots"].values())
 assert region["outer_calibration"]==joint["outer_calibration"]
+
+# A fitted repeat uses the same power, even after removing the raw files.
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from os_photonics import process_files
+
+study["max_groups"] = 7
+study["shared_instruments"][0]["valid_s"] = [0,20]
+held = raw.pop("holdout")
+with TemporaryDirectory() as work:
+    folder = Path(work)
+    job = folder/"job.json"
+    job.write_text(json.dumps(study))
+    plan = folder/"plan.zip"
+    process_files.write(plan,[("test",job)],source="synthetic")
+    job.write_text(json.dumps(dict(holdout=held)))
+    archive = folder/"archive.zip"
+    process_files.write(archive,[("test",job)],source="synthetic",previous=plan)
+    job.unlink()
+    query = dict(instrument="M",lot="C",row="witness",time_s=4)
+    queries = [query,dict(query,time_s=7),dict(query,time_s=21)]
+    cli = [sys.executable,"-BI","-m","os_photonics.process_files","remeasure",str(archive),"test"]
+    payload = dict(queries=queries,lp_limits=dict(max_solves=16))
+    updated = json.loads(subprocess.check_output(cli,input=json.dumps(payload),text=True,env={"PATH":""}))
+    assert updated==process_files.remeasure(archive,"test",**payload)
+    assert updated["lp_usage"]["solves"]==16
+    a,b,c = updated["predictions"]
+    print(a,b,c)
+    assert all(abs(x-y)<1e-9 for x,y in zip(a["counts"],[count(78,4)-2,count(78,4)+2]))
+    assert b["counts"][0]<=count(78,7)<=b["counts"][1]
+    assert c["reason"]=="outside_valid_s"
+    assert updated["regions"][2]["predictions"][1]["counts"][1]<a["counts"][1]-3*.425

@@ -113,6 +113,54 @@ def receiver(filename, name, system, *, conditioning=None):
     raise ValueError("no exported table for that system")
 
 
+def remeasure(filename,name,queries,*,stage="joint",lp_limits=None):
+    """Predict new or repeated counts on archived lots without the optics backend."""
+    from .process_drift import LPBudget, remeasure as project, _number
+    from .process_lots import _acquire, posterior
+    from .process_protocol import followup
+
+    saved = archive.read(filename,name)
+    args = saved["input"].get("arguments",{})
+    if saved["input"].get("utility")!="process_lots" or not args.get("process_regions"):
+        raise ValueError("use a completed process_regions archive")
+    view = posterior(saved["result"],stage=stage)
+    raw = dict(args["raw_csv"])
+    follow = raw.pop("followup",None)
+    mixture = tuple(raw.pop("profile_mix",{}))
+    raw.pop("profiles",None)
+    raw.pop("profile_set",None)
+    lots,meters,evidence,repeats,standards = _acquire(
+        raw,args["lots"],args["shared_instruments"],args.get("transfer_standards",()))
+    if follow and stage=="joint":
+        followup(follow,args["count_options"],lots,evidence,repeats)
+    ids = {lot["id"] for lot in lots}
+    rows = {row["id"] for row in args["job"]["rows"] if row["role"]!="target"}
+    instruments = {meter["id"] for meter in meters}
+    if not isinstance(queries,list) or not queries:
+        raise ValueError("supply a nonempty list of queries")
+    for q in queries:
+        if (not isinstance(q,dict) or set(q)!={"lot","row","instrument","time_s"}
+                or q["lot"] not in ids or q["row"] not in rows or q["instrument"] not in instruments):
+            raise ValueError("use a declared lot, measurement row, shared instrument and time_s")
+        _number(q["time_s"])
+    lp = LPBudget(lp_limits) if lp_limits is not None else None
+    results = []
+    for case in view.get("process_regions",[]):
+        for i,region in enumerate(case["regions"]):
+            predictions = project(meters,lots,repeats,standards,region,queries,mixture,lp)
+            results.append(dict(model=case["model"],profile=case["profile"],region=i,
+                                status=region["status"],coarse=region["coarse"],predictions=predictions))
+    combined = []
+    for i,q in enumerate(queries):
+        spans = [r["predictions"][i]["counts"] for r in results]
+        if not spans or not all(spans):
+            combined.append(dict(q,counts=None,reason="outside_valid_s" if spans else "no_region"))
+        else:
+            combined.append(dict(q,counts=[min(a for a,b in spans),max(b for a,b in spans)]))
+    return dict(status=view["status"],conditioning=view["conditioning"],regions=results,
+                predictions=combined,**(dict(lp_usage=lp.used) if lp else {}))
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command",required=True)
@@ -134,10 +182,17 @@ if __name__=="__main__":
     export.add_argument("name")
     export.add_argument("system")
     export.add_argument("--conditioning",choices=("joint","before_followup"))
+    predict = commands.add_parser("remeasure")
+    predict.add_argument("filename")
+    predict.add_argument("name")
+    predict.add_argument("--stage",choices=("joint","before_followup"),default="joint")
     args = parser.parse_args()
     try:
         if args.command=="estimate":
             print(json.dumps(estimate(args.descriptor,name=args.name,previous=args.previous,max_bytes=args.max_bytes)))
+        elif args.command=="remeasure":
+            print(json.dumps(remeasure(args.filename,args.name,stage=args.stage,**json.load(sys.stdin)),
+                             allow_nan=False))
         elif args.command=="receiver":
             print(json.dumps(receiver(args.filename,args.name,args.system,conditioning=args.conditioning),allow_nan=False))
         else:

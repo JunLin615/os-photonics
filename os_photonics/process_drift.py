@@ -217,16 +217,20 @@ def _feasible(n, constraints, objective=None, *, lp=None):
                 rows[k] = [v-scale*u for v,u in zip(row,rows[i])]
 
 
+def _scaled(n,constraints,start):
+    # Homogenize by meter gain h, so w=h*x and w[start]=1.
+    scaled = [({**a,n:-b},0) for a,b in constraints]
+    scaled.extend([({start:1},1),({start:-1},-1)])
+    return scaled
+
+
 def _ranges(n,constraints,meters,names,origins,lp):
     """Return marginal outer bounds over the coupled calibration polytope."""
     from math import nextafter, inf
     result = []
     for j,meter in enumerate(meters):
-        # Homogenize by meter gain h, so w=h*x and w[4*j]=1.
-        # Gain and all shifted dark coefficients are now linear.
         start = 4*j
-        scaled = [({**a,n:-b},0) for a,b in constraints]
-        scaled.extend([({start:1},1),({start:-1},-1)])
+        scaled = _scaled(n,constraints,start)
         bounds = dict(id=meter["id"])
         for i,key in enumerate(("gain_counts",)+names):
             if key not in meter:
@@ -248,7 +252,7 @@ def mix_ranges(boxes,i):
                max(b["profiles"][k][i][1] for b in boxes)] for k in boxes[0]["profiles"]}
 
 
-def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=None):
+def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=None,remeasure=None):
     """Normalize all count inequalities by positive gains, retaining one
     unknown power per common sample. Scale dark coefficients from minima."""
     constraints = []
@@ -309,6 +313,9 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
         if query and query[0]==key:
             observe(query[1])
     n = 4*len(meters)+len(weights)+len(powers)
+    if remeasure:
+        queries,lots = remeasure
+        return _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp)
     if ranges:
         from math import nextafter, inf
         out = dict(outer_calibration=_ranges(n,constraints,meters,names,origins,lp))
@@ -555,3 +562,55 @@ def forecast(meters, training, repeats, held, queries, steps, standards=(), *, l
         predictions.append(dict(query,counts=[outward(lo,-inf),outward(hi,inf)],
                                 bracket_width_counts=outward(max(left-lo,hi-right),inf)))
     return predictions
+
+
+def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp):
+    from math import inf,nextafter
+    indices = {m["id"]:i for i,m in enumerate(meters)}
+    predictions = []
+    for query in queries:
+        j = indices[query["instrument"]]
+        meter = meters[j]
+        if not _valid(meter,query):
+            predictions.append(dict(query,counts=None,reason="outside_valid_s"))
+            continue
+        key = query["lot"],query["row"]
+        lot = lots[key[0]]
+        start = 4*j
+        scaled = _scaled(n,constraints,start)
+        t = _number(query["time_s"])
+        d,r,q = origins[meter["id"]]
+        shift = d+r*t+q*t*t
+        band = []
+        for i,sign in enumerate((-1,1)):
+            # Multiplying the inverse-gain variables by gain makes both
+            # the count of a replicated sample and the dark law linear.
+            coeff = {start+1:1,start+2:t,start+3:t*t}
+            if key in powers:
+                coeff[powers[key]] = 1
+            elif weights:
+                for name,col in weights.items():
+                    coeff[col] = _number(lot["profile_fractions"][key[1]][name][i])
+            else:
+                coeff[n] = _number(lot["fractions"][key[1]][i])
+            point = _feasible(n+1,scaled,{k:sign*v for k,v in coeff.items()},lp=lp)
+            if point is None:
+                raise ValueError("inconsistent archived process region")
+            opt = shift+sum(point[k]*v for k,v in coeff.items())
+            x = float(opt)
+            band.append(nextafter(x,sign*inf) if sign*x<sign*opt else x)
+        predictions.append(dict(query,counts=band))
+    return predictions
+
+
+def remeasure(meters,lots,repeats,standards,region,queries,mixture,lp):
+    data = {m["id"]:{} for m in meters}
+    boxes = region["lots"]
+    for lot in lots:
+        cell = boxes[lot["id"]]
+        spans = cell["profile_fractions"] if mixture else cell["fractions"]
+        for name,reading in lot["readings"].items():
+            key = lot["id"],name
+            for sample in [reading]+repeats.get(key,[]):
+                data[sample["instrument"]].setdefault(key,[]).append(_measurement(sample,spans[name]))
+    return _joint(meters,data,False,standards,lp=lp,mixture=mixture,remeasure=(queries,boxes))

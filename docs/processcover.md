@@ -1448,3 +1448,34 @@ coarse 并置 budget。细组仍可能存在光学宽度或耗尽 max_boxes。
 `python -BI tests/process_regions.py` checks four synthetic thickness
 combinations against an independent Airy point and a one-visit cover.
 合成四组厚度组合核对解析 Airy 点与单次访问的保守覆盖。
+
+### Repeat a count from an archived region / 从归档后验预测复测计数
+
+For a completed process_regions archive use Python
+`process_files.remeasure("done.zip","run",queries,stage="joint",lp_limits=limits)`
+or pipe JSON into the installed command. Choose joint or before_followup.
+
+```sh
+echo '{"queries":[{"lot":"C","row":"witness","instrument":"M","time_s":7}],"lp_limits":{"max_solves":256}}' |
+  python -BI -m os_photonics.process_files remeasure done.zip run
+```
+
+This rebuilds the calibration constraints for each archived region without
+Node, source CSVs or a new optical solve. Repeated observations reuse their
+unknown power, even across meters. Unobserved prospective rows use optical
+bounds with the same mixture weights. Scaling the polytope by the requested
+meter gain gives two linear objectives per valid query and region.
+Predictions enclose expected counts before any new reading error.
+Regional indices refer to the matching model and profile in posterior.
+The combined hull includes possible and coarse regions. Each query is
+marginal. Check outside_valid_s and no_region before using counts.
+These conditioned predictions do not provide independent validation.
+
+完整 process_regions 归档可用 remeasure 在 joint 或 before_followup
+阶段预测仪表复测。无需 Node、原始 CSV 或光学重算。按组重建校准约束，
+跨表复测同一批同一行共用功率，尚未测的备选行沿用相同混合权重和光学界。
+用请求仪表的增益缩放后，每组每条有效查询求两次线性极值。结果尚未叠加
+新读数误差，各条为边际范围。组号按 posterior 中对应材料和候选线型
+从零计，汇总包括未决和粗组。域外或无保留组不给计数。已条件化的预测
+不能充当独立验证。`python -BI tests/process_regions.py` exercises the
+offline CLI with PATH empty after removing the descriptor.
