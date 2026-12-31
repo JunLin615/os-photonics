@@ -1,6 +1,7 @@
 """Sample correlated process errors, then challenge the frozen shortlist."""
 from copy import deepcopy
 import json
+import math
 import sys
 
 from . import order_bank, order_meter
@@ -128,13 +129,79 @@ def _window(readout, key, interval):
         return "fail"
     if readout["status"]!="within_tolerance":
         return "unresolved"
-    endpoints = [x for level in ("readings","coarse")
-                 for x in (readout["bounds"][level][key] if "bounds" in readout else [readout[level][key]])]
+    endpoints = [x for r in [readout,*readout.get("probes",{}).values()]
+                 for level in ("readings","coarse") for x in _range(r,level,key)]
     if low<=min(endpoints) and max(endpoints)<=high:
         return "pass"
     if max(endpoints)<low or min(endpoints)>high:
         return "fail"
     return "unresolved"
+
+
+def _range(readout,level,key):
+    if "bounds" in readout:
+        return readout["bounds"][level][key]
+    return [readout[level][key]]
+
+
+def disk(*,edges_K,radial,sectors):
+    """Equal-area midpoint rings in each user-defined annulus, full azimuth."""
+    edges = [0]+[_real(x) for x in edges_K]
+    if (len(edges)<2 or any(a>=b for a,b in zip(edges,edges[1:]))
+            or any(type(x)!=int or x<1 for x in (radial,sectors))):
+        raise ValueError("require increasing positive outer radii and positive integer counts")
+    nodes = []
+    for a,b in zip(edges,edges[1:]):
+        delta = (b*b-a*a)/radial
+        for i in range(radial):
+            r = math.sqrt(a*a+(i+.5)*delta)
+            for j in range(sectors):
+                phi = 2*math.pi*j/sectors
+                nodes.append(dict(K=[r*math.cos(phi),r*math.sin(phi)],weight_K2=math.pi*delta/sectors))
+    return nodes
+
+
+def _disks(*,edges_K,radial,sectors,tolerance_A):
+    if len(edges_K)<2 or _real(tolerance_A,False)<0:
+        raise ValueError("give at least two rings and a nonnegative comparison tolerance")
+    options = dict(edges_K=edges_K,radial=radial,sectors=sectors)
+    fine = disk(**options)
+    if radial%2 or sectors%2:
+        raise ValueError("require even counts for independent halving")
+    return dict(full=fine,cutoff=fine[:-radial*sectors],
+                radial=disk(**dict(options,radial=radial//2)),
+                azimuth=disk(**dict(options,sectors=sectors//2)))
+
+
+def _coverage(bank):
+    propagating,evanescent = [],[]
+    for n in bank["nodes"]:
+        (evanescent if n["q"][1] else propagating).append(n["weight_K2"])
+    return dict(wavelength_nm=bank["registration"]["wavelength_nm"],nodes=len(bank["nodes"]),
+                propagating_K2=math.fsum(propagating),evanescent_K2=math.fsum(evanescent),
+                max_sample_K=max(math.hypot(*n["K"]) for n in bank["nodes"]))
+
+
+def _compare(full,probes,tolerance_A):
+    """Retain each alternate solve and test signed shifts including calibrated endpoints."""
+    status = full["status"]
+    shifts = {}
+    for name,r in probes.items():
+        if r["status"]!=full["status"]:
+            status = "unresolved"
+        if r["readings"] is None or full["readings"] is None:
+            continue
+        changes = shifts[name] = {}
+        for level in ("readings","coarse"):
+            changes[level] = {}
+            for k,value in full[level].items():
+                values = [value-r[level][k]]
+                if "bounds" in full:
+                    values.extend(x-y for x,y in zip(_range(full,level,k),_range(r,level,k)))
+                changes[level][k] = values
+                if max(map(abs,values))>tolerance_A:
+                    status = "unresolved"
+    return dict(full,status=status,full_status=full["status"],probes=probes,shifts_A=shifts)
 
 
 def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=None):
@@ -154,18 +221,48 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=Non
     if any("return_bank" in line[face] for line in detector["lines"] for face in ("front","rear")):
         raise ValueError("return banks must be computed per manufactured geometry")
 
+    disks = None
+    if "disk" in quadrature:
+        if set(quadrature)!={"disk"}:
+            raise ValueError("choose disk controls or explicit R and T nodes")
+        disks = _disks(**quadrature["disk"])
+
     def evaluate(bank):
         table = order_near.reduce_grid(bank,**grid)
         lines = deepcopy(detector["lines"])
         missing = [line["wavelength_nm"] for line in lines if line["wavelength_nm"] not in grid["knots_nm"]]
         if missing:
             return dict(status="unresolved",missing_knots_nm=missing)
+
+        def measure():
+            result = order_near.band(table,**dict(detector,lines=lines))
+            result = result if errors is None else order_near.calibrate(result,**errors)
+            result["coverage"] = [{face:_coverage(line[face]["return_bank"]) for face in ("front","rear")}
+                                  for line in lines]
+            return result
+
+        # Batch all transverse solves in one session per face and wavelength.
+        # The cutoff and azimuth checks reuse subsets of the full disk.
+        if disks:
+            unique = {tuple(n["K"]):n for nodes in disks.values() for n in nodes}
+        records = []
         for line in lines:
             for side,face in zip("RT",("front","rear")):
-                line[face]["return_bank"] = order_near.weyl_bank(
-                    table,wavelength_nm=line["wavelength_nm"],side=side,nodes=quadrature[side],both=True)
-        result = order_near.band(table,**dict(detector,lines=lines))
-        return result if errors is None else order_near.calibrate(result,**errors)
+                nodes = list(unique.values()) if disks else quadrature[side]
+                bank = order_near.weyl_bank(table,wavelength_nm=line["wavelength_nm"],side=side,
+                                            nodes=nodes,both=True)
+                line[face]["return_bank"] = bank
+                if disks:
+                    records.append((bank,{tuple(n["K"]):n for n in bank["nodes"]}))
+        if not disks:
+            return measure()
+        outputs = {}
+        for name,nodes in disks.items():
+            for bank,lookup in records:
+                bank["nodes"] = [dict(lookup[tuple(n["K"])],weight_K2=n["weight_K2"]) for n in nodes]
+            outputs[name] = measure()
+        full = outputs.pop("full")
+        return _compare(full,outputs,quadrature["disk"]["tolerance_A"])
 
     designs = {}
     for name in report["shortlist"]:
