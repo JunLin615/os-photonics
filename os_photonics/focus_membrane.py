@@ -84,9 +84,56 @@ def shift_origin(c,depth):
     return out
 
 
+def _blend(materials,parts):
+    """Volume mixing on common piecewise-linear temperature intervals."""
+    from csv import DictReader
+    from io import StringIO
+    from bisect import bisect_right
+    from math import fsum
+
+    def table(name,key):
+        spec = materials[name][key]
+        reader = DictReader(StringIO(spec["csv_text"]))
+        if set(reader.fieldnames)!={"T_K",key} or not spec["source"].strip():
+            raise ValueError("mixed cells require sourced scalar Kelvin tables")
+        rows = [(float(r["T_K"]),float(r[key])) for r in reader]
+        if (len(rows)<2 or any(not 0<x<float("inf") for r in rows for x in r)
+                or any(a[0]>=b[0] for a,b in zip(rows,rows[1:]))):
+            raise ValueError("require positive values and increasing temperature")
+        return list(zip(*rows))
+
+    def mix(key,weights):
+        tables = [table(name,key) for name,_ in parts]
+        lo = max(t[0] for t,_ in tables)
+        hi = min(t[-1] for t,_ in tables)
+        if lo>=hi:
+            raise ValueError("no shared temperature interval")
+        knots = sorted({x for t,_ in tables for x in t if lo<=x<=hi})
+        def interp(t,y,x):
+            i = min(len(t)-1,bisect_right(t,x))
+            return y[i-1]+(x-t[i-1])/(t[i]-t[i-1])*(y[i]-y[i-1])
+        text = f"T_K,{key}\n"
+        for x in knots:
+            value = fsum(w*interp(t,y,x) for w,(t,y) in zip(weights,tables))
+            text += f"{x},{value}\n"
+        return dict(source="volume mixture of "+repr([(name,f,materials[name][key]["source"])
+                                                     for name,f in parts]),csv_text=text)
+    storage = {"density_kg_m3","cp_J_kgK"}
+    if any(set(materials[name]) not in ({"k_W_mK"},{"k_W_mK"}|storage) for name,_ in parts):
+        raise ValueError("supply conductivity and optional density with heat capacity")
+    out = dict(k_W_mK=mix("k_W_mK",[f for _,f in parts]))
+    if any("density_kg_m3" in materials[name] for name,_ in parts):
+        if not all(0<materials[name].get("density_kg_m3",0)<float("inf") for name,_ in parts):
+            raise ValueError("all constituents need positive density and heat capacity")
+        masses = [materials[name]["density_kg_m3"]*f for name,f in parts]
+        rho = fsum(masses)
+        out.update(density_kg_m3=rho,cp_J_kgK=mix("cp_J_kgK",[m/rho for m in masses]))
+    return out
+
+
 def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,background,
-                 finite_support=None,support_names=(),membrane=None,membrane_names=()):
-    """Assign aligned finite backing and remaining planar layers to Physics material tables."""
+                 finite_support=None,support_names=(),membrane=None,membrane_names=(),mix_cells=False):
+    """Assign finite backing and remaining planar layers to Physics material tables."""
     from itertools import product
     from math import prod
 
@@ -102,12 +149,29 @@ def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,
             or not all(map(isfinite,spacing+origin)) or min(spacing)<=0):
         raise ValueError("invalid bench grid")
 
-    def boundary(axis,coordinate):
-        value = (coordinate-origin[axis])/spacing[axis]
-        i = round(value)
-        if abs(value-i)>1e-9 or not 0<=i<=grid["shape"][axis]:
-            raise ValueError("align grid faces to backing edges and cover the full depth")
-        return i
+    def span(axis,lo,hi):
+        from math import floor,ceil
+        def coordinate(x):
+            t = (x-origin[axis])/spacing[axis]
+            if abs(t-round(t))<=1e-9:
+                t = round(t)
+            elif not mix_cells:
+                raise ValueError("align grid faces to backing edges and cover the full depth")
+            if not 0<=t<=grid["shape"][axis]:
+                raise ValueError("cover the full material region")
+            return t
+        a,b = coordinate(lo),coordinate(hi)
+        return [(i,max(a,i),min(b,i+1)) for i in range(floor(a),ceil(b))] if b>a else []
+
+    occupied = {}
+    def assign(xs,ys,zs,name):
+        for box in product(xs,ys,zs):
+            x,y,z = (v[0] for v in box)
+            entries = occupied.setdefault(x+nx*(y+ny*z),[])
+            for other,_ in entries:
+                if all(max(a,c)<min(b,d) for (_,a,b),(_,c,d) in zip(box,other)):
+                    raise ValueError("front support and membrane overlap")
+            entries.append((box,name))
 
     layers = 0
     if voxel_backing is not None:
@@ -120,25 +184,23 @@ def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,
         for axis,(x,m) in enumerate(zip(voxel_backing["origin_xy_nm"],voxel_backing["shape_xy"])):
             if type(m)!=int or m<1:
                 raise ValueError("invalid backing footprint")
-            span = range(boundary(axis,x-pitch/2),boundary(axis,x+(m-.5)*pitch))
-            if not span:
+            foot = span(axis,x-pitch/2,x+(m-.5)*pitch)
+            if not foot:
                 raise ValueError("resolve the backing footprint on the thermal grid")
-            extent.append(span)
-    owner = [background]*prod(grid["shape"])
+            extent.append(foot)
+    full = [[(i,i,i+1) for i in range(m)] for m in (nx,ny)]
     depth = 0.
     for j,(row,name) in enumerate(zip(support_layers,layer_names)):
         d = row["thickness_nm"]
         if (not 0<d<float("inf") or (j<layers and
                 (round(d/pitch)<1 or abs(d/pitch-round(d/pitch))>1e-12))):
             raise ValueError("give positive layers and whole backing cubes")
-        first,last = boundary(2,-depth-d),boundary(2,-depth)
-        if first>=last:
+        zs = span(2,-depth-d,-depth)
+        if not zs:
             raise ValueError("resolve each layer on the thermal grid")
-        xs,ys = extent if j<layers else (range(nx),range(ny))
-        for z,y,x in product(range(first,last),ys,xs):
-            owner[x+nx*(y+ny*z)] = name
+        xs,ys = extent if j<layers else full
+        assign(xs,ys,zs,name)
         depth += d
-    claimed = set()
     for model,names,key in ((finite_support,support_names,"material"),(membrane,membrane_names,"layer")):
         if model is None:
             if names:
@@ -156,20 +218,33 @@ def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,
                 raise ValueError("supply a material name per membrane layer")
             sites = _film_sites(p,model["origin_xy_nm"],model["bottom_nm"],model["counts"])
         for site in sites:
-            spans = [range(boundary(a,c-p/2),boundary(a,c+p/2)) for a,c in enumerate(site["center_nm"])]
+            spans = [span(a,c-p/2,c+p/2) for a,c in enumerate(site["center_nm"])]
             if not all(spans):
                 raise ValueError("resolve each front cube on the grid")
-            for x,y,z in product(*spans):
-                i = x+nx*(y+ny*z)
-                if i in claimed:
-                    raise ValueError("front support and membrane overlap")
-                claimed.add(i)
-                owner[i] = names[site[key]]
+            assign(*spans,names[site[key]])
     groups = {}
-    for i,name in enumerate(owner):
-        if name not in groups:
-            groups[name] = dict(materials[name],nodes=[])
-        groups[name]["nodes"].append(i)
+    labels = {}
+    for i in range(prod(grid["shape"])):
+        fractions = {}
+        for box,name in occupied.get(i,[]):
+            fractions[name] = fractions.get(name,0.)+prod(b-a for _,a,b in box)
+        remainder = 1-sum(fractions.values())
+        if remainder>1e-14:
+            fractions[background] = fractions.get(background,0.)+remainder
+        parts = tuple(sorted(fractions.items()))
+        if len(parts)==1:
+            label = parts[0][0]
+            if label not in groups:
+                groups[label] = dict(materials[label],nodes=[])
+        else:
+            if parts not in labels:
+                label = "mixed_"+str(len(labels))
+                while label in materials or label in groups:
+                    label += "_"
+                labels[parts] = label
+                groups[label] = dict(_blend(materials,parts),nodes=[])
+            label = labels[parts]
+        groups[label]["nodes"].append(i)
     return dict(grid,materials=groups)
 
 
