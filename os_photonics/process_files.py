@@ -115,7 +115,7 @@ def receiver(filename, name, system, *, conditioning=None):
 
 def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None):
     """Predict new or repeated counts on archived lots without the optics backend."""
-    from .process_drift import LPBudget, remeasure as project, _number, _pair, _valid
+    from .process_drift import LPBudget, remeasure as project, _number, _pair, _valid, ProfileMix
     from .process_lots import _acquire, posterior
     from .process_protocol import followup
 
@@ -126,7 +126,8 @@ def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None)
     view = posterior(saved["result"],stage=stage)
     raw = dict(args["raw_csv"])
     follow = raw.pop("followup",None)
-    mixture = tuple(raw.pop("profile_mix",{}))
+    mixture = (ProfileMix(raw.pop("profile_mix"),raw.pop("profile_times_s",None))
+               if "profile_mix" in raw else None)
     raw.pop("profiles",None)
     raw.pop("profile_set",None)
     lots,meters,evidence,repeats,standards = _acquire(
@@ -152,6 +153,8 @@ def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None)
                 if not isinstance(w,list) or not _valid(by_id[q["instrument"]],q):
                     raise ValueError("constrain expected counts only inside valid_s with [low,high]")
                 _pair(w)
+                if mixture:
+                    mixture.at(_number(q["time_s"]))
     lp = LPBudget(lp_limits) if lp_limits is not None else None
     results,excluded = [],[]
     for case in view.get("process_regions",[]):
@@ -169,7 +172,7 @@ def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None)
         if not spans and excluded:
             combined.append(dict(q,counts=None,reason="incompatible_windows"))
         elif not spans or not all(spans):
-            combined.append(dict(q,counts=None,reason="outside_valid_s" if spans else "no_region"))
+            combined.append(dict(q,counts=None,reason=results[0]["predictions"][i]["reason"] if spans else "no_region"))
         else:
             combined.append(dict(q,counts=[min(a for a,b in spans),max(b for a,b in spans)]))
     extra = {}

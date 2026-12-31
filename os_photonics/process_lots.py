@@ -150,7 +150,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             mixture = raw_csv["profile_set"] = raw_csv.pop("profile_mix")
             if not isinstance(mixture,dict) or len(mixture)<2:
                 raise ValueError("mix at least two line profiles")
-            mixture = tuple(mixture)
+            from .process_drift import ProfileMix
+            mixture = ProfileMix(mixture,raw_csv.pop("profile_times_s",None))
         if "profile_set" in raw_csv:
             from .process_protocol import profiles
             files = raw_csv.pop("profile_set")
@@ -214,6 +215,12 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         raise ValueError("match every timed reading to a shared meter")
     if shared_instruments or transfer_standards:
         check_windows(shared_instruments or [],lots,repeats,transfer_standards)
+        if mixture and mixture.times!=(None,):
+            from .process_drift import _number
+            for lot in lots:
+                for row,item in lot["readings"].items():
+                    for sample in [item]+repeats.get((lot["id"],row),[]):
+                        mixture.at(_number(sample["time_s"]))
     cases = []
     scenarios = ([(model,k,case) for model in models for k,(case,_) in variants.items()]
                  if variants else [(model,None,job) for model in models])
@@ -249,7 +256,9 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     results = iter(kernel(cases))
     if mixture:
         from .process_protocol import blend
-        results = blend(results,mixture,len(lots))
+        results = blend(results,mixture.names,len(lots))
+        if mixture.times!=(None,):
+            evidence["profile_times_s"] = list(map(float,mixture.times))
         scenarios = [(model,None,job) for model in models]
         evidence["profile_mix"] = {k:meta for k,(_,meta) in variants.items()}
     reports = []
@@ -436,6 +445,8 @@ def posterior(result, *, stage="joint"):
         info["raw_sha256"] = result["raw_csv"]["sha256"]
     if "profile_mix" in result["raw_csv"]:
         info["profile_mix_sha256"] = {k:v["sha256"] for k,v in result["raw_csv"]["profile_mix"].items()}
+    if "profile_times_s" in result["raw_csv"]:
+        info["profile_times_s"] = result["raw_csv"]["profile_times_s"]
     if "profile_set" in result["raw_csv"]:
         info["profile_set_sha256"] = {k:v["sha256"] for k,v in result["raw_csv"]["profile_set"].items()}
     systems = []
