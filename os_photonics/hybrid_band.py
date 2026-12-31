@@ -244,8 +244,28 @@ def _materials(parameters, waves):
             yield local,evidence,issue
 
 
+def _leads(parameters,planes,leads):
+    """Append finite leads for material evaluation without reindexing the device."""
+    if (planes is None or not isinstance(leads,dict) or not leads
+            or set(leads)-{"left","right"}):
+        raise ValueError("exterior_leads requires exterior_planes_nm and left and/or right sections")
+    layers = list(parameters.get("layers",[]))
+    lengths = dict(left=-planes[0],right=planes[1]-sum(t["length_nm"] for t in layers))
+    indices = {}
+    for side in ("left","right"):
+        if side not in leads:
+            continue
+        spec = leads[side]
+        if (not isinstance(spec,dict) or set(spec)-{"guide","k_core","k_clad"}
+                or lengths[side]<=0):
+            raise ValueError("finite lead requires positive distance and optional guide, k_core, k_clad")
+        indices[side] = len(layers)
+        layers.append(dict({"guide":parameters[side]},**spec,length_nm=lengths[side]))
+    return dict(parameters,layers=layers),indices
+
+
 def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None, project_waves=None,
-          exterior_planes_nm=None):
+          exterior_planes_nm=None, exterior_leads=None):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -279,6 +299,11 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                 or exterior_planes_nm[1]<sum(t["length_nm"] for t in parameters.get("layers",[]))):
             raise ValueError("supply exterior planes [left,right] in nm bracketing all finite sections")
         table["exterior_planes_nm"] = exterior_planes_nm
+    facets = [0,sum(t["length_nm"] for t in parameters.get("layers",[]))]
+    indices = {}
+    if exterior_leads is not None:
+        parameters,indices = _leads(parameters,exterior_planes_nm,exterior_leads)
+        table.update(exterior_leads=exterior_leads,lead_material_indices={s:i+2 for s,i in indices.items()})
     if assignment_gap is not None:
         table["assignment_gap"] = assignment_gap
     if retain is not None:
@@ -298,6 +323,13 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         if issue:
             row.update(status="unavailable_material",reason=issue)
             continue
+        if indices:
+            layers = local["layers"]
+            device = layers[:-len(indices)]
+            ordered = ([layers[indices["left"]]] if "left" in indices else []) + device
+            if "right" in indices:
+                ordered.append(layers[indices["right"]])
+            local = dict(local,layers=ordered)
         current = []
         try:
             report = facet(**local, wavelength_nm=wave, _traces=current)
@@ -312,8 +344,20 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             continue
         planes = report["reference_planes_nm"]
         if exterior_planes_nm is not None:
-            trial,phase = _move_planes(trial,wave,planes,exterior_planes_nm)
-            row.update(facet_planes_nm=planes,native_lead_phase=list(map(_pair_complex,phase)))
+            # A finite lead already reaches its plane. Shift only bare sides.
+            ends = [exterior_planes_nm[i] if side in indices else facets[i]
+                    for i,side in enumerate(("left","right"))]
+            if indices:
+                lead_loss = {s:trial["absorption"][0 if s=="left" else -1] for s in indices}
+                span = slice(int("left" in indices),-1 if "right" in indices else None)
+                trial = dict(trial,absorption=trial["absorption"][span],volumes=trial["volumes"][span])
+                offset = 0
+                for volume,layer in zip(trial["volumes"],device):
+                    if volume is not None:
+                        volume["origin_nm"][2] = offset
+                    offset += layer["length_nm"]
+            trial,phase = _move_planes(trial,wave,ends,exterior_planes_nm)
+            row.update(facet_planes_nm=facets,native_lead_phase=list(map(_pair_complex,phase)))
             planes = exterior_planes_nm
         signature = [d["multiplicities"] for d in trial["diagnostics"]]
         if project_waves is not None:
@@ -389,6 +433,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                    reference_planes_nm=table["reference_planes_nm"], S=_rotate(trial["S"], rotation),
                    radiation={k:_rotate(g,launch) for k,g in trial["radiation"].items()},
                    absorption=[_rotate(g,launch) for g in trial["absorption"]])
+        if indices:
+            row["lead_absorption"] = {s:_rotate(g,launch) for s,g in lead_loss.items()}
         if "volumes" in trial:
             row["volumes"] = [None if volume is None else dict(volume,
                 absorption=[_rotate(g,launch) for g in volume["absorption"]],

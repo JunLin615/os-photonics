@@ -470,7 +470,10 @@ def drive(trial, incident_sqrt_W):
     if "other_guided" in trial:
         other["other_guided_W"] = {side:sum(float(abs(apply([r["S"]])[0])**2)
             for r in trial["other_guided"] if r["side"]==side) for side in ("left","right")}
-    remaining = power-sum(other.get("other_guided_W",{}).values())
+    if "lead_absorption" in trial:
+        other["lead_absorbed_W"] = {s:float(np.vdot(a,apply(g)).real)
+                                    for s,g in trial["lead_absorption"].items()}
+    remaining = power-sum(other.get("other_guided_W",{}).values())-sum(other.get("lead_absorbed_W",{}).values())
     return dict(status="computed",incident_W=power,**other,outgoing_sqrt_W=list(map(_pair_complex,out)),
                 absorbed_W=loss,radiation_W=rad,balance_W=remaining-sum(loss)-sum(rad.values())-float(np.vdot(out,out).real))
 

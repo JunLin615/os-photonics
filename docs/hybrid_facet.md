@@ -1017,3 +1017,37 @@ history[].surface_baths 保存各轮面积和对流项。直接作用于单元�
 
 Synthetic tilt and native heat balance / 合成斜面及原生热平衡
 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_baths.py` (Physics 56cec0a).
+
+### Absorbing finite leads / 有损有限引线
+
+In hybrid_band.solve combine exterior_planes_nm with, for example,
+`exterior_leads={"left":{"k_core":0.01},"right":{"k_core":0.02,"k_clad":0.001}}`.
+Each supplied side fills the positive distance from its facet to its
+fixed plane, using that side's guide by default. Override guide to
+change its section or use material spectra. For spectra omit the
+corresponding extinction key. See lead_material_indices for the
+guide_index of each lead in the material evidence.
+
+A supplied side uses full cascade matching, including both interfaces,
+standing waves and projected radiation. Its native_lead_phase is unity
+because the cascade already reaches the plane. An omitted side uses
+the uniform phase translation above. Semi-infinite ports beyond the
+planes remain lossless orthogonal power waves. The lead_absorption
+matrices yield lead_absorbed_W per side in port_receiver.solve and
+heat. These watts stay outside the device thermal grid. The right
+lead shortens with device growth. Lead indices stay fixed with
+temperature. No heat transport to or from the leads is modelled.
+
+在 hybrid_band.solve 同时指定 exterior_planes_nm 和上例 exterior_leads。
+给出的每侧须有正间距，默认沿用该侧截面，可另给 guide 和材料光谱，
+光谱已含消光时略去相应 k。lead_material_indices 对应材料证据序号。
+级联计入两个界面的反射、驻波和投影辐射，该侧无需再移相，未给侧沿用
+无损移相。读出面以外仍为无损正交功率波。接收端 lead_absorbed_W
+逐侧列出光吸收，独立于器件热格。器件伸长会缩短右引线。引线材料
+不随温度更新，未计算引线传热。
+
+Run / 运行 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_leads.py`.
+Synthetic 125 µW coherent drive, fixed 1270 nm span / 合成双向相干驱动，
+固定总长，器件 400→420 nm，右引线吸收 7.445→7.039 µW，
+总吸收与单段一致。Six-node Joule quadrature misses 1e−15 W, twelve
+passes / 六点积分原阈值未达，十二点通过，见 #1990。
