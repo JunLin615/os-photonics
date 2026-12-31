@@ -1123,3 +1123,18 @@ Avoid exact cutoffs. No mode identification or certified tail bound.
 向下绕过出射极点，分列导模总功率与两侧辐射。比较不同深度和网格。
 运行 python -BI tests/sheet_guided.py 独立核对对称板两基模留数。
 有限间隔损耗改用 gap_k。两种方式不混用。
+
+### Extending the tail / 受限资源下的谱尾
+
+Use tail_panels=4 to split the interval beyond the largest real index
+into equal widths with radial_nodes per panel (layered formulation).
+Double panels and double sqrt(1+evanescent_limit²)−1 to keep widths.
+A cutoff difference is a diagnostic only. max_angular_samples limits
+radial × azimuth samples per solve including repeated operator applications,
+residual and radiation, counting both polarizations together. It excludes
+incident waves, storage and linear algebra. Combine with max_unknowns.
+Exhaustion returns unresolved without heat maps. Refine applies limits per stage.
+
+谱尾按等宽分段，各段独立径向求积。扩大截断时保持段宽，
+比较吸收与收集。每次求解可限制角点总数，含迭代重复，双偏振算一点。
+超限不给热图。运行 python -BI tests/sheet_budget.py。

@@ -68,7 +68,7 @@ def _environment(np,media,positions,k0,rho,tm):
 
 
 def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights,
-             directions,limit,apertures,iteration,cells,blocks,depth):
+             directions,limit,apertures,iteration,cells,blocks,depth,panels,usage,cap):
     drive = np.zeros(len(layer),complex)
     for wave in waves:
         side = 0 if wave["side"]=="front" else -1
@@ -87,12 +87,17 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     # square-root endpoint singularities of the radial spectrum.
     lossy = np.any(media.imag)
     cuts = sorted({0.,*media.real,*apertures.values(),media.real.max()*np.hypot(1,limit)})
+    if panels>1:
+        cuts = cuts[:-1]+np.linspace(cuts[-2],cuts[-1],panels+1)[1:].tolist()
     exterior = max(media[0].real,media[-1].real)
     def samples(near):
         for lo,hi in zip(cuts,cuts[1:]):
             if lo>=exterior and not near:
                 break
             for t,w in zip(roots,weights):
+                if cap is not None and usage["angular_samples"]+len(directions)>cap:
+                    raise _Exhausted
+                usage["angular_samples"] += len(directions)
                 angle = pi*(1+t)/4
                 u = np.sin(angle)**2
                 rho = lo+(hi-lo)*u
@@ -177,8 +182,13 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     return drive,current,radiation,collected,residual,diagnostics
 
 
+class _Exhausted(Exception):
+    pass
+
+
 def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanescent_limit,
-          max_unknowns=None,media_n=None,collection_na=None,iteration=None, gap_k=None, contour_depth=None):
+          max_unknowns=None,media_n=None,collection_na=None,iteration=None, gap_k=None, contour_depth=None,
+          tail_panels=1,max_angular_samples=None):
     """Compute edge currents, radiation into each half space and registered heat."""
     try:
         import numpy as np
@@ -211,7 +221,16 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     if contour_depth is not None and (gap_k is not None or not _number(contour_depth)
                                       or contour_depth<=0):
         raise ValueError("give positive contour depth for transparent backgrounds only")
-    layered = contour_depth is not None or gap_k is not None or iteration is not None or media_n is not None or collection_na is not None
+    if (type(tail_panels)!=int or tail_panels<1 or max_angular_samples is not None
+            and (type(max_angular_samples)!=int or max_angular_samples<1)):
+        raise ValueError("use positive integer panels and angular budget")
+    usage = dict(angular_samples=0)
+    def exhausted():
+        return dict(status="unresolved",reason="max_angular_samples",unknowns=count,
+                    max_angular_samples=max_angular_samples,**usage)
+    if max_angular_samples is not None and (tail_panels+2)*radial_nodes*azimuth_nodes>max_angular_samples:
+        return exhausted()
+    layered = tail_panels>1 or contour_depth is not None or gap_k is not None or iteration is not None or media_n is not None or collection_na is not None
     media = np.asarray([n]*(len(sheets)+1) if media_n is None else media_n)
     if (len(media)!=len(sheets)+1 or not all(_number(v) and v>0 for v in
             ([n] if media_n is None else media_n)) or media[0]!=n
@@ -253,16 +272,21 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     extra = {}
     if layered:
         positions = np.array([s["offset_nm"][2] for s in sheets])
-        answer = _layered(
-            np,media,positions,k/n,layer,axis,basis,waves,operator,roots,weights,
-            directions,evanescent_limit,pupils,iteration,cells,blocks,contour_depth)
+        try:
+            answer = _layered(
+                np,media,positions,k/n,layer,axis,basis,waves,operator,roots,weights,
+                directions,evanescent_limit,pupils,iteration,cells,blocks,contour_depth,
+                tail_panels,usage,max_angular_samples)
+        except _Exhausted:
+            return exhausted()
         if isinstance(answer,dict):
-            return answer
+            return dict(answer,**usage)
         drive,current,radiation,collected,residual,diagnostics = answer
         extra = dict(**diagnostics,media_n=indices,collection_na=pupils,collected_W=collected)
         if gap_k is not None:
             extra["gap_k"] = list(gap_k)
     else:
+        usage["angular_samples"] = 3*azimuth_nodes*radial_nodes
         scale = (376.730313/n)/2*(k/(2*pi))**2*(2*pi/azimuth_nodes)
         groups = [np.flatnonzero(axis==a) for a in range(2)]
         def samples(limit,near):
@@ -318,7 +342,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     absorbed = sum(r["absorbed_W"] for r in results)
     scattered = sum(radiation.values())
     extracted = float(.5e-18*np.vdot(current,drive).real)
-    return dict(status="computed",**extra,unknowns=count,frame=frame,n=n,wavelength_nm=wavelength_nm,
+    return dict(status="computed",**extra,**usage,unknowns=count,frame=frame,n=n,wavelength_nm=wavelength_nm,
                 sheets=results,absorbed_W=absorbed,scattered_W=scattered,outgoing_W=radiation,
                 extracted_W=extracted,balance_W=extracted-absorbed-scattered-extra.get("guided_W",0.)-sum(extra.get("gap_scattered_loss_W",[])),
                 residual_V_m=float(np.linalg.norm(residual/(dx*dy))))
