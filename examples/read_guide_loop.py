@@ -76,14 +76,19 @@ def audit(run,settings):
         if any(grid[k]!=v for k,v in run["history"][-2]["next_target"].items()):
             raise ValueError("inconsistent moving thermal layout")
     if settings.get("mechanics",{}).get("relief_snap_nm") is not None:
+        names = ["entrance_nm","exit_nm"]
+        if len(settings["materials"])>1:
+            names.append("joints_nm")
         if not last["faces_settled"] or any(run["report"]["relief"][k]!=state["report"]["relief"][k]
-                                            for k in ("entrance_nm","exit_nm")):
+                                            for k in names):
             raise ValueError("moving relief mismatch")
     residual = max(changes)
     if residual!=last["residual_K"] or not residual<=settings["tolerance_K"]:
         raise ValueError("steady residual mismatch")
     heat = math.fsum(mapping["covered_heat_W"])
     bath = math.fsum(run["thermal"]["environment_W"])
+    if "joints_nm" in state["report"].get("relief",{}):
+        sections = mapping["slabs"]
     sections = sections+list(mapping.get("leads",{}).values())
     outside = math.fsum(s["outside_W"] for s in sections)
     if (heat,bath,outside)!=(last["heat_W"],last["environment_W"],last["outside_W"]):

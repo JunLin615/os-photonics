@@ -525,6 +525,25 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
                 expansion_per_K=expansion_per_K,**outcome)
 
 
+def _joint_mapping(mapping,profile,count):
+    """Return each original material's volume mean across all shared slabs."""
+    weights = np.zeros((count,len(mapping["core_fraction"])))
+    slabs = mapping["sections"]
+    for slab,layer,owners in zip(slabs,mapping["reference_layers"],profile["column_sections"]):
+        for owner,column in zip(owners,slab["column_weights"]):
+            if owner>=0:
+                for i,w in column:
+                    weights[owner,i] += layer["length_nm"]*w
+    sections = []
+    for j,row in enumerate(weights):
+        norm = math.fsum(row)
+        if not norm:
+            raise ValueError("missing material after joint partition")
+        sections.append(dict(index=j,core_weights=[[int(i),float(row[i]/norm)]
+                                                    for i in np.flatnonzero(row)]))
+    mapping.update(slabs=slabs,sections=sections)
+
+
 def _relief_mapping(mapping):
     """Recombine moving slabs into a single thermal material by occupied volume."""
     # Exclude feed volumes from the device mean. Each slab has uniform
@@ -571,8 +590,9 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     clad = [m["clad"]["reference_K"] if "clad" in m else None for m in materials]
     use_clad = any(t is not None for t in clad)
     moving_faces = mechanics is not None and mechanics.get("relief_snap_nm") is not None
-    if moving_faces and (transverse or use_clad or len(materials)!=1):
-        raise ValueError("moving relief requires a single mean core law")
+    if moving_faces and (transverse or use_clad):
+        raise ValueError("moving relief requires one mean core law per section")
+    joint = moving_faces and len(materials)>1
     lead_K = {}
     if lead_materials is not None:
         if not isinstance(lead_materials,dict) or not lead_materials:
@@ -587,11 +607,14 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     check_grid = mechanics is not None or transverse or lead_transverse
     for step in range(max_steps):
         mapping = assemble(report=report,target=target,heat_fraction=heat_fraction,
-                           keep_weights=True,clad_weights=use_clad or bool(lead_K),column_weights=transverse or lead_transverse,
+                           keep_weights=True,clad_weights=use_clad or bool(lead_K),column_weights=transverse or lead_transverse or joint,
                            include_leads=bool(lead_K),**receiver)
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
-        if moving_faces:
+        if joint:
+            if "relief" in report:
+                _joint_mapping(mapping,report["relief"],len(materials))
+        elif moving_faces:
             _relief_mapping(mapping)
         problem = dict(kind="thermal",grid=dict(mapping["grid"],**thermal))
         if surface_patches is not None:
@@ -623,10 +646,12 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         if lead_K:
             residual = max(residual,max(abs(t-update["lead_K"][side][region])
                                         for side,row in lead_K.items() for region,t in row.items()))
+        power_sections = mapping.get("slabs",mapping["sections"]) if joint else mapping["sections"]
+        power_sections = power_sections+list(mapping.get("leads",{}).values())
         history.append(dict(input_K=temperatures,returned_K=means,residual_K=residual,
                             heat_W=math.fsum(mapping["covered_heat_W"]),
                             environment_W=math.fsum(result["environment_W"]),
-                            outside_W=math.fsum(s["outside_W"] for s in mapping["sections"]+list(mapping.get("leads",{}).values()))))
+                            outside_W=math.fsum(s["outside_W"] for s in power_sections)))
         if lead_transverse:
             history[-1]["input_lead_column_K"] = previous_lead_columns
             previous_lead_columns = update["lead_column_K"]
@@ -646,8 +671,10 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             history[-1].update(mechanical_residual_N=update["mechanical"]["residual_N"])
             if moving_faces:
                 profile = update["report"]["relief"]
-                motion_settled = all(profile[k]==report.get("relief",{}).get(k)
-                                     for k in ("entrance_nm","exit_nm"))
+                names = ["entrance_nm","exit_nm"]
+                if joint:
+                    names.append("joints_nm")
+                motion_settled = all(profile[k]==report.get("relief",{}).get(k) for k in names)
                 history[-1].update(relief=profile,faces_settled=motion_settled)
             else:
                 history[-1]["spans_nm"] = [s["spans_nm"] for s in update["report"]["mechanics"]["sections"]]
