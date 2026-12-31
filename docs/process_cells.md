@@ -400,6 +400,38 @@ manufacturing error gives an outer interval of 369.292–370.029 µA
 (rounded) and leaves the narrow window unresolved. A 0.5 K model
 domain fails inclusion. 合成双片串联与独立 Airy 迭代对照，非实测。
 
+### Depth-dependent thermal optics / 层内热光反馈
+
+Pass depth_fractions={"X":[[.4,.6],[1]]} to process_feedback.solve
+to split the first coating of a two-layer device into 40% and 60%
+slices. For each listed device supply positive fractions summing to
+one per original layer in front-to-rear order. Omitted devices remain
+intact. Include finite substrates. Keep a matched attenuation or phase
+segment whole. Use expanded indices (0,1,2 in this example) for laws,
+thermal inputs and returned hot loads. For a continuous material set
+the new internal contact to zero and repeat its conductivity. Align
+the slice topology across laterally connected devices.
+
+Each slice inherits the parent's cold index and proportional thickness
+including fabrication error. At every iteration solve the stratified
+optical problem with slice mean temperatures, including internal
+reflections and separate absorption, index shifts and expansion.
+Subdividing adds optical and thermal layers without adding process
+coordinates or sample calls. An enclosure applies to that discretization.
+It excludes the residual error of replacing a continuous gradient by steps.
+
+上例把第一层分为两段，未列器件不变。按原层号含基板给正比例，
+每层之和为一，匹配衰减或附加相位段保持整段。热定律、热柱、
+矩阵和热态输出均用展开后的层号。连续材料新增接触热阻为零，
+横向邻接时分层应对齐。各段继承同一冷态工艺，厚度误差按比例
+分配。每轮依各段温升更新复折射率和厚度，重算内反射与分段吸收。
+包围仅针对该分层模型，未计连续温度梯度离散误差。
+
+Run python -BI tests/process_strata.py. The synthetic sliced film
+reproduces the explicit three-layer calculation, including first-device
+rises of 0.94926 and 0.83315 K in its two absorbing slices and a
+371.006 µA receiver current. 另核分层后匹配基板的层号与发热。
+
 ### Physical thermal columns / 分层热柱
 
 In process_feedback.solve replace response_K_W by a columns mapping.
