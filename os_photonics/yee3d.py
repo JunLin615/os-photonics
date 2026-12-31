@@ -9,7 +9,8 @@ MU = 4e-7*math.pi
 EPS = 1/(MU*C*C)
 
 
-def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None):
+def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None,
+          absorber=None):
     """Integrate edge E and face H with prescribed half-step free currents."""
     try:
         import numpy as np
@@ -32,7 +33,14 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
 
     region = shape
     pad = 0
-    if vacuum_padding is not None:
+    if absorber is not None:
+        if (vacuum_padding is not None or not isinstance(absorber,dict)
+                or set(absorber)!={"layers","strength"} or type(absorber["layers"])!=int
+                or absorber["layers"]<1 or not real(absorber["strength"]) or absorber["strength"]<=0):
+            raise ValueError("use either vacuum_padding or absorber with positive layers and strength")
+        pad = absorber["layers"]
+        shape = [n+2*pad for n in region]
+    elif vacuum_padding is not None:
         if type(vacuum_padding)!=int or vacuum_padding<1:
             raise ValueError("vacuum_padding must be a positive cell count")
         pad = vacuum_padding
@@ -44,7 +52,7 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
             raise ValueError("require a voxel or an electric edge away from tangential PEC walls")
         return tuple(x+pad for x in ijk)
 
-    if pad:
+    if vacuum_padding is not None:
         # One full leapfrog step expands edge index support by at most
         # one in each direction. Leave an extra cell for the terminal curl.
         for drive in drives:
@@ -95,6 +103,23 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
     eps = [EPS*average(er,i) for i in axes]
     conductance = [average(sigma,i) for i in axes]
 
+    # Matched electric and magnetic rates sampled at their own Yee sites.
+    # Zero at the cut, so no edge of a material voxel sees artificial loss.
+    sponge = 0.
+    if absorber:
+        def profile(dims):
+            rate = np.zeros(dims)
+            for j,(n,m) in enumerate(zip(shape,dims)):
+                x = np.arange(m)+.5*(n+1-m)
+                depth = np.maximum(0.,1-np.minimum(x,n-x)/pad)
+                rate += depth.reshape([m if k==j else 1 for k in axes])**3
+            return rate*(absorber["strength"]*C/(pad*dx))
+
+        rates_e = [EPS*profile(e[i].shape)[inside[i]] for i in axes]
+        rates_h = [profile(a.shape) for a in h]
+        for i in axes:
+            conductance[i] += rates_e[i]
+
     # One independent polarization per contributing cell, edge and pole.
     # Eliminate the midpoint velocity from Ampere before updating E.
     poles = [[] for _ in axes]
@@ -137,7 +162,13 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
     history = [[] for _ in probes]
     for step in range(steps):
         for i in axes:
-            h[i] -= dt/MU*curl(e,i)
+            if absorber:
+                rate = rates_h[i]
+                change = -dt*(curl(e,i)/MU+rate*h[i])/(1+.5*dt*rate)
+                sponge += MU*np.sum(rate*(h[i]+.5*change)**2)
+                h[i] += change
+            else:
+                h[i] -= dt/MU*curl(e,i)
         rhs = [curl(inner_h,i) for i in axes]
         for (i,key),row in zip(active,drives):
             local = tuple(x-(j!=i) for j,x in enumerate(key))
@@ -157,6 +188,8 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
                 p += dt*current
                 v[:] = 2*current-v
                 np.add.at(damping,ids,dt*dx**3*g*current**2/(4*strength))
+            if absorber:
+                sponge += np.sum(rates_e[i]*field[inside[i]]**2)
             mid.append(field)
             loss += average(field**2,i)
             old += delta
@@ -165,7 +198,8 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
             trace.append(float(e[i][key]))
 
     loss *= sigma*dt*dx**3
-    # The two magnetic half steps straddle the final E sample.
+    # Discrete magnetic square minus the leapfrog cross term. The
+    # second factor is a loss-free prediction even inside the absorber.
     electric = sum(np.sum(eps[i]*e[i][inside[i]]**2) for i in axes)*dx**3/2
     magnetic = sum(np.sum(h[i]*(h[i]-dt/MU*curl(e,i))) for i in axes)*MU*dx**3/2
     for keys,ids,w,g,strength,denominator,coupling,p,v in oscillators.values():
@@ -196,6 +230,11 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
         result.update(boundary="causal_vacuum",vacuum_padding=pad,shape=region,
                       computational_shape=shape,region_stored_J=local,
                       outside_stored_J=result["stored_J"]-local)
+        if absorber:
+            result.pop("vacuum_padding")
+            removed = float(sponge*dt*dx**3)
+            result.update(boundary="graded_absorber",absorber=absorber,absorber_J=removed,
+                          balance_J=result["balance_J"]-removed)
         def crop(field):
             return field[tuple(slice(pad,n-pad) for n in field.shape)]
         e,h = [[crop(a) for a in field] for field in (e,h)]
