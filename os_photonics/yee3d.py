@@ -60,9 +60,11 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     pad = 0
     if absorber is not None:
         if (vacuum_padding is not None or not isinstance(absorber,dict)
-                or set(absorber)!={"layers","strength"} or type(absorber["layers"])!=int
+                or set(absorber)-{"method"}!={"layers","strength"} or type(absorber["layers"])!=int
                 or absorber["layers"]<1 or not real(absorber["strength"]) or absorber["strength"]<=0):
             raise ValueError("use either vacuum_padding or absorber with positive layers and strength")
+        if absorber.get("method","graded") not in ("graded","pml"):
+            raise ValueError("absorber method must be graded or pml")
         pad = absorber["layers"]
         shape = [n+2*pad for n in region]
     elif vacuum_padding is not None:
@@ -139,7 +141,9 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     # Matched electric and magnetic rates sampled at their own Yee sites.
     # Zero at the cut, so no edge of a material voxel sees artificial loss.
     sponge = 0.
-    if absorber:
+    pml = bool(absorber and absorber.get("method")=="pml")
+    graded = absorber and not pml
+    if graded:
         def profile(dims):
             rate = np.zeros(dims)
             for j,(n,m) in enumerate(zip(shape,dims)):
@@ -205,6 +209,55 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         generation = []
         previous = np.zeros(len(cells))
 
+    # Stretch each partial derivative independently. Store two convolution
+    # histories per component only where the corresponding axis is damped.
+    memories = {}
+    bands = {}
+    if pml:
+        scale = .5*courant*absorber["strength"]/pad
+        for kind,targets in (("h",h),("e",eps)):
+            for i,target in enumerate(targets):
+                for axis,n in enumerate(target.shape):
+                    if i==axis:
+                        continue
+                    offset = .5 if kind=="h" else 1.
+                    depth = np.maximum(0.,1-(np.minimum(np.arange(n),np.arange(n)[::-1])+offset)/pad)
+                    count = pad-(kind=="e")
+                    if not count:
+                        continue
+                    for slab in slabs(len(target)):
+                        for a,b in ((0,count),(n-count,n)):
+                            if axis==0:
+                                a,b = max(a,slab.start),min(b,slab.stop)
+                                if a>=b:
+                                    continue
+                            key = [slice(None)]*3
+                            base = slab.start if axis==0 else 0
+                            key[axis] = slice(a-base,b-base)
+                            key = tuple(key)
+                            memory = np.zeros(target[slab][key].shape)
+                            rate = scale*depth[a:b].reshape([b-a if j==axis else 1 for j in axes])**3
+                            memories[f"{kind}{i}_{axis}_{slab.start}_{a}"] = memory
+                            bands.setdefault((kind,i,slab.start,axis),[]).append((key,rate,memory))
+
+    def stretch(kind,i,slab,field):
+        # Evaluate psi' = -rate*(psi + derivative) by implicit midpoint.
+        # Keep the raw curl for the signed work of the added currents.
+        extra = np.zeros_like((h if kind=="h" else eps)[i][slab])
+        for axis,component,sign in (((i+1)%3,(i+2)%3,1),((i+2)%3,(i+1)%3,-1)):
+            rows = bands.get((kind,i,slab.start,axis))
+            if not rows:
+                continue
+            a = field[component][slab.start:slab.stop+(axis==0)]
+            for key,rate,memory in rows:
+                span = list(key)
+                span[axis] = slice(key[axis].start,key[axis].stop+1)
+                derivative = np.diff(a[tuple(span)],axis=axis)/dx
+                mid = (memory-rate*derivative)/(1+rate)
+                memory[:] = 2*mid-memory
+                extra[key] += sign*mid
+        return extra
+
     def curl(field,i,slab=None):
         j,k = (i+1)%3,(i+2)%3
 
@@ -224,7 +277,7 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     if checkpoint:
         digest,resume,stop_step,output = checkpoint
         stop = stop_step or steps
-        arrays = {"loss":loss,"damping":damping}
+        arrays = {"loss":loss,"damping":damping,**memories}
         for i in axes:
             arrays[f"e{i}"],arrays[f"h{i}"] = e[i],h[i]
             if i in oscillators:
@@ -271,7 +324,12 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         for i in axes:
             for slab in slabs(len(h[i])):
                 local = h[i][slab]
-                if absorber:
+                if pml:
+                    extra = stretch("h",i,slab,e)
+                    change = -dt/MU*(curl(e,i,slab)+extra)
+                    sponge += np.sum(extra*(local+.5*change))
+                    local += change
+                elif graded:
                     rate = rates_h[i][slab]
                     change = -dt*(curl(e,i,slab)/MU+rate*local)/(1+.5*dt*rate)
                     sponge += MU*np.sum(rate*(local+.5*change)**2)
@@ -283,6 +341,9 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
             field = np.zeros_like(e[i])
             for b,slab in enumerate(slabs(len(eps[i]))):
                 rhs = curl(inner_h,i,slab)
+                if pml:
+                    extra = stretch("e",i,slab,inner_h)
+                    rhs += extra
                 currents = sources.get((i,b),())
                 for index,key in currents:
                     rhs[key] -= drives[index]["J_A_m2"][step]
@@ -302,7 +363,9 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                     p[indices] += dt*current
                     v[indices] = 2*current-v[indices]
                     np.add.at(damping,ids[indices],dt*dx**3*g[indices]*current**2/(4*strength[indices]))
-                if absorber:
+                if pml:
+                    sponge -= np.sum(extra*mid)
+                elif graded:
                     sponge += np.sum(rates_e[i][slab]*mid**2)
                 for index,key in currents:
                     sampled[index] = mid[key]
@@ -374,7 +437,7 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         if absorber:
             result.pop("vacuum_padding")
             removed = float(sponge*dt*dx**3)
-            result.update(boundary="graded_absorber",absorber=absorber,absorber_J=removed,
+            result.update(boundary="convolution_pml" if pml else "graded_absorber",absorber=absorber,absorber_J=removed,
                           balance_J=result["balance_J"]-removed)
         def crop(field):
             return field[tuple(slice(pad,n-pad) for n in field.shape)]

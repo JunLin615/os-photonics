@@ -207,3 +207,34 @@ at widths 1, 4 and 19 with an unblocked three-current solve.
 block_x 为正整数，按 x 向分块计算两次旋度及能量，差分和平均多读一面。
 先更新全域磁场再更新电场。缩小临时数组，场、系数、累计损耗和单个中点
 电场分量仍常驻。小块增加循环开销且改变能量求和舍入。续算须保持分块宽度。
+
+## Directional matching / 方向匹配
+
+Use absorber={"method":"pml","layers":9,"strength":12} for a
+convolutional perfectly matched layer around the vacuum box. The
+default remains graded. For each partial derivative D in a curl,
+stretch only its own coordinate using D + ψ, with
+ψ′ = −a(ψ + D), a = strength × c u³/(L dx) at the target Yee site
+and u the fractional depth along that axis. Use implicit midpoint
+for ψ with D fixed at the incoming field time. The resulting
+continuous coordinate stretch s/(s+a) matches propagating waves
+at arbitrary incidence in the continuum. Memory arrays live in
+boundary strips and are included in checkpoints. absorber_J now
+integrates signed work of the equivalent magnetic and electric
+currents against midpoint fields, including reversible exchanges.
+Keep it separate from heat.
+
+Finite thickness, PEC termination, discretization and grazing or
+evanescent components still require convergence checks. For the
+synthetic localized pulse in tests/yee_pml.py, 3 and 7 layers change
+the relative trace difference against 14 PML layers from 0.0467 and
+0.00773 (graded) to 0.0187 and 0.00312. With 9 PML layers, extending
+200 to 400 steps changes relative differences against the infinite
+lattice at 420 and 600 nm from 0.00539 and 0.00759 to 0.00182 and
+0.00248. No uniform discrete reflection bound follows.
+
+选择 pml 时，每个旋度偏导按自己的坐标拉伸，在目标交错点按轴取三次
+剖面，隐式中点推进卷积记忆。连续真空理论对任意传播入射角匹配，有限
+离散层仍需检查厚度、外壁、掠入射和倏逝成分。仅边带存记忆，续算档含
+此状态。absorber_J 为等效电磁流对中点场所做有符号功，含可逆交换，不能
+转热。上列局域脉冲对照包括截窗效应，不保证所有入射角的离散反射上界。
