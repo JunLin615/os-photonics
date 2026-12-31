@@ -474,3 +474,24 @@ stream 逐块输出，前序面仅算一次；boundary 返回末次屏前的单�
 归档时 reuse=True 将前序步骤另存为 upstream，前序总计求解两次，各块
 独立保存续算边界。单块复算不会替换已存边界；要检验上游改动如何影响
 末面，请从原始输入另建完整归档。
+
+## Resolved sensor heating / 亚像元热源
+
+Set `save_subpixels=true` in each final detector with the same
+samples_per_axis. The returned `subpixel_W` array holds signed midpoint
+contributions in [row,column,subrow,subcolumn] order, with twice the
+requested sample count along each active edge. Use
+`camera_heat.convert(camera, subpixels=True, **job)` with the same
+conversion arguments as above. Reshape the flat footprint lists using
+footprint_shape. Each small rectangle has uniform density, preserving
+the simulated spatial variation between cells. Material fractions stay
+uniform across the sensor. A negative contribution excludes that mode
+locally and withholds the complete heat even for positive pixel totals.
+Check quadrature refinement before using moments. Run
+`python -I tests/camera_subpixels.py` for a synthetic comparison with
+a separately segmented 4 by 4 detector.
+
+各末面探测器开启 save_subpixels，采样数保持相同。转换时指定 subpixels=True，
+按像元行、列、子行、子列展开细网格，保留有符号中点积分瓦和台架坐标。
+局部反向通量单独列出，即使像元总功率为正也不给出完整热源。
+每小格内部均匀，材料比例仍全片统一。用加密检查热源矩。

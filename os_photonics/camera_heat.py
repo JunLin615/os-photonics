@@ -5,7 +5,7 @@ from math import fsum
 from .finite_aperture import _number
 
 
-def convert(camera, *, source, kind, bands):
+def convert(camera, *, source, kind, bands, subpixels=False):
     """Accept a trusted aperture_camera result and uniform fractions at exact wavelengths."""
     if (not isinstance(source, str) or not source.strip() or kind not in ("measured", "synthetic", "fitted")
             or not isinstance(bands, list)):
@@ -25,24 +25,37 @@ def convert(camera, *, source, kind, bands):
     rows, cols = g["shape"]
     points, absorbed, watts, excluded = [], [], [], []
     missing = [m["id"] for m in camera["modes"] if m["wavelength_nm"] not in lookup]
+    if type(subpixels) is not bool:
+        raise ValueError("subpixels must be boolean")
+    detectors = [m["path"]["steps"][-1]["detector"] for m in camera["modes"]]
+    n = detectors[0]["fine_samples_per_axis"] if subpixels else 1
+    if subpixels and any("subpixel_W" not in d or d["fine_samples_per_axis"] != n for d in detectors):
+        raise ValueError("save subpixels with matching samples_per_axis for all modes")
+
+    def deposit(j, i, b, a):
+        x = g["center_nm"][0]+(i-(cols-1)/2)*g["pitch_nm"][0]+((a+.5)/n-.5)*g["active_nm"][0]
+        y = g["center_nm"][1]+(j-(rows-1)/2)*g["pitch_nm"][1]+((b+.5)/n-.5)*g["active_nm"][1]
+        points.append([(o+x*p+y*q)*1e-9 for o,p,q in zip(frame["origin_nm"],u,v)])
+        parts, local = [], []
+        for mode, d in zip(camera["modes"], detectors):
+            power = d["subpixel_W"][j][i][b][a] if subpixels else d["pixel_W"][j][i]
+            band = lookup.get(mode["wavelength_nm"])
+            if power < 0 or band is None:
+                entry = dict(row=j, column=i, mode=mode["id"], signed_W=power,
+                             missing_band=band is None, backflow=power < 0)
+                if subpixels:
+                    entry.update(subrow=b, subcolumn=a)
+                excluded.append(entry)
+                continue
+            parts.append(power*band["absorptance"])
+            local.append(parts[-1]*band["heat_fraction"])
+        watts.append(fsum(local))
+        return fsum(parts)
+
     for j in range(rows):
         for i in range(cols):
-            x = g["center_nm"][0]+(i-(cols-1)/2)*g["pitch_nm"][0]
-            y = g["center_nm"][1]+(j-(rows-1)/2)*g["pitch_nm"][1]
-            points.append([(o+x*a+y*b)*1e-9 for o,a,b in zip(frame["origin_nm"],u,v)])
-            parts, local = [], []
-            for mode in camera["modes"]:
-                power = mode["path"]["steps"][-1]["detector"]["pixel_W"][j][i]
-                band = lookup.get(mode["wavelength_nm"])
-                if power < 0 or band is None:
-                    excluded.append(dict(row=j, column=i, mode=mode["id"], signed_W=power,
-                                         missing_band=band is None, backflow=power < 0))
-                    continue
-                parts.append(power*band["absorptance"])
-                local.append(parts[-1]*band["heat_fraction"])
-            absorbed.append(fsum(parts))
-            watts.append(fsum(local))
-    edges = [[s*length*1e-9 for s in axis] for axis,length in zip((u,v),g["active_nm"])]
+            absorbed.append(fsum(deposit(j,i,b,a) for b in range(n) for a in range(n)))
+    edges = [[s*length*1e-9/n for s in axis] for axis,length in zip((u,v),g["active_nm"])]
     transfer = dict(frame="bench", source=source, points_m=points, power_W=watts,
                     total_W=fsum(watts), cell_edges_m=edges)
     result = dict(source=source, kind=kind, bands=bands, optical_source=camera["source"],
@@ -50,5 +63,7 @@ def convert(camera, *, source, kind, bands):
                   excluded=excluded, covered_absorbed_W=fsum(absorbed),
                   covered_pixel_absorbed_W=absorbed, covered_heat=transfer,
                   heat=None if excluded else transfer)
+    if subpixels:
+        result["footprint_shape"] = [rows, cols, n, n]
     json.dumps(result, allow_nan=False)
     return result

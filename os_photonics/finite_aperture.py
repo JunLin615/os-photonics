@@ -39,7 +39,7 @@ def _flux(ex, ey, ez, hx, hy, hz):
 
 def _detector(spec, sample, check=None, flux_density=_flux):
     required = {"shape", "center_nm", "pitch_nm", "samples_per_axis"}
-    if not isinstance(spec, dict) or not required <= set(spec) <= required | {"active_nm"}:
+    if not isinstance(spec, dict) or not required <= set(spec) <= required | {"active_nm", "save_subpixels"}:
         raise ValueError("expected detector shape, center, pitch, samples and optional active area")
     shape, center, pitch = spec["shape"], spec["center_nm"], spec["pitch_nm"]
     active, count = spec.get("active_nm", pitch), spec["samples_per_axis"]
@@ -54,12 +54,25 @@ def _detector(spec, sample, check=None, flux_density=_flux):
                 check(center[0]+sign*((cols-1)*pitch[0]+active[0])/2,
                       center[1]+other*((rows-1)*pitch[1]+active[1])/2)
 
+    save = spec.get("save_subpixels", False)
+    if type(save) is not bool:
+        raise ValueError("save_subpixels must be boolean")
+    extra = {}
+    if save:
+        extra["subpixel_W"] = [[None]*cols for _ in range(rows)]
+
     def integrate(i, j, m):
         x = center[0]+(i-(cols-1)/2)*pitch[0]
         y = center[1]+(j-(rows-1)/2)*pitch[1]
-        flux = fsum(flux_density(*sample(x+((a+.5)/m-.5)*active[0], y+((b+.5)/m-.5)*active[1]))
-                    for a in range(m) for b in range(m))
-        return flux*active[0]*active[1]*1e-18/m**2
+        def density(a, b):
+            return flux_density(*sample(x+((a+.5)/m-.5)*active[0], y+((b+.5)/m-.5)*active[1]))
+
+        values = (density(a, b) for a in range(m) for b in range(m))
+        if save and m == 2*count:
+            values = list(values)
+            area = active[0]*active[1]*1e-18/m**2
+            extra["subpixel_W"][j][i] = [[values[a*m+b]*area for a in range(m)] for b in range(m)]
+        return fsum(values)*active[0]*active[1]*1e-18/m**2
 
     def pixels(m):
         return [[integrate(i, j, m) for i in range(cols)] for j in range(rows)]
@@ -69,7 +82,7 @@ def _detector(spec, sample, check=None, flux_density=_flux):
     delta = [[f-c for f, c in zip(fr, cr)] for fr, cr in zip(fine, coarse)]
     return dict(shape=shape, center_nm=center, pitch_nm=pitch, active_nm=active,
                 fine_samples_per_axis=2*count, pixel_W=fine, pixel_change_W=delta,
-                active_W=fsum(map(fsum, fine)), active_change_W=fsum(map(fsum, delta)))
+                active_W=fsum(map(fsum, fine)), active_change_W=fsum(map(fsum, delta)), **extra)
 
 
 def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
