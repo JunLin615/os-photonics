@@ -1,4 +1,5 @@
 """Real-time Maxwell fields and Ohmic energy in a finite cavity or causally padded vacuum."""
+from itertools import product
 import json
 import math
 import sys
@@ -55,7 +56,7 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
     er,sigma = np.ones(shape),np.zeros(shape)
     occupied = set()
     for cell in cells:
-        if set(cell)!={"ijk","epsilon_r","sigma_S_m"}:
+        if set(cell)-{"lorentz"}!={"ijk","epsilon_r","sigma_S_m"}:
             raise ValueError("specify cell ijk, epsilon_r and sigma_S_m")
         key = location(cell["ijk"])
         r,s = cell["epsilon_r"],cell["sigma_S_m"]
@@ -94,6 +95,38 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
     eps = [EPS*average(er,i) for i in axes]
     conductance = [average(sigma,i) for i in axes]
 
+    # One independent polarization per contributing cell, edge and pole.
+    # Eliminate the midpoint velocity from Ampere before updating E.
+    poles = [[] for _ in axes]
+    for index,cell in enumerate(cells):
+        for pole in cell.get("lorentz",[]):
+            if set(pole)!={"omega_rad_s","gamma_s_inv","delta_epsilon"}:
+                raise ValueError("expected Lorentz frequency, damping and strength")
+            w,g,r = (pole[k] for k in ("omega_rad_s","gamma_s_inv","delta_epsilon"))
+            if not all(map(real,(w,g,r))) or w<=0 or g<0 or r<=0:
+                raise ValueError("require positive resonance and strength, nonnegative damping")
+            origin = location(cell["ijk"])
+            for i in axes:
+                for shifts in product(*[(0,) if j==i else (0,1) for j in axes]):
+                    key = tuple(x+y-(j!=i) for j,(x,y) in enumerate(zip(origin,shifts)))
+                    if all(0<=x<n for x,n in zip(key,eps[i].shape)):
+                        poles[i].append((key,index,w,g,r))
+    oscillators = {}
+    for i,rows in enumerate(poles):
+        if not rows:
+            continue
+        keys,indices,w,g,r = zip(*rows)
+        keys = tuple(np.asarray(keys).T)
+        w,g,r = (np.asarray(x,dtype=float) for x in (w,g,r))
+        strength = EPS*r*w**2
+        denominator = 1+g*dt/2+(w*dt/2)**2
+        coupling = dt*.5*strength/denominator
+        np.add.at(conductance[i],keys,coupling/4)
+        oscillators[i] = (keys,np.asarray(indices),w,g,strength,denominator,coupling,
+                          np.zeros(len(rows)),np.zeros(len(rows)))
+    damping = np.zeros(len(cells))
+    stored = np.zeros(len(cells))
+
     def curl(field,i):
         j,k = (i+1)%3,(i+2)%3
         return (np.diff(field[k],axis=j)-np.diff(field[j],axis=k))/dx
@@ -112,9 +145,18 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
         mid = []
         for i in axes:
             old = e[i][inside[i]]
+            if i in oscillators:
+                keys,ids,w,g,strength,denominator,coupling,p,v = oscillators[i]
+                free = (v-dt*.5*w**2*p)/denominator
+                np.add.at(rhs[i],keys,-free/4)
             delta = dt*(rhs[i]-conductance[i]*old)/(eps[i]+dt*.5*conductance[i])
             field = np.zeros_like(e[i])
             field[inside[i]] = old+.5*delta
+            if i in oscillators:
+                current = free+coupling*field[inside[i]][keys]
+                p += dt*current
+                v[:] = 2*current-v
+                np.add.at(damping,ids,dt*dx**3*g*current**2/(4*strength))
             mid.append(field)
             loss += average(field**2,i)
             old += delta
@@ -126,12 +168,20 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
     # The two magnetic half steps straddle the final E sample.
     electric = sum(np.sum(eps[i]*e[i][inside[i]]**2) for i in axes)*dx**3/2
     magnetic = sum(np.sum(h[i]*(h[i]-dt/MU*curl(e,i))) for i in axes)*MU*dx**3/2
-    total = float(loss.sum())
+    for keys,ids,w,g,strength,denominator,coupling,p,v in oscillators.values():
+        np.add.at(stored,ids,dx**3*(v**2+(w*p)**2)/(8*strength))
+    material = float(stored.sum())
+    total = float(loss.sum()+damping.sum())
+    records = []
+    for i,cell in enumerate(cells):
+        ohmic = float(loss[location(cell["ijk"])])
+        records.append(dict(cell,ohmic_J=ohmic,damping_J=float(damping[i]),
+                            oscillator_J=float(stored[i]),dissipated_J=ohmic+float(damping[i])))
     result = dict(source=source,status="computed",boundary="PEC",shape=shape,pitch_nm=pitch_nm,
                   steps=steps,dt_s=dt,probes=[dict(p,E_V_m=trace) for p,trace in zip(probes,history)],
-                  cells=[dict(cell,dissipated_J=float(loss[location(cell["ijk"])])) for cell in cells],
-                  work_J=float(work),dissipated_J=total,stored_J=float(electric+magnetic),
-                  balance_J=float(work-total-electric-magnetic))
+                  cells=records,oscillator_J=material,
+                  work_J=float(work),dissipated_J=total,stored_J=float(electric+magnetic+material),
+                  balance_J=float(work-total-electric-magnetic-material))
     if pad:
         window = tuple(slice(pad,pad+n) for n in region)
         inside_energy = 0.
@@ -142,7 +192,7 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
             term = h[i]*(h[i]-dt/MU*curl(e,i))
             other = tuple(slice(pad+(j==i),pad+n+(j==i)) for j,n in enumerate(region))
             inside_energy += MU*.5*np.sum(term[window]+term[other])
-        local = float(inside_energy*dx**3/2)
+        local = float(inside_energy*dx**3/2)+material
         result.update(boundary="causal_vacuum",vacuum_padding=pad,shape=region,
                       computational_shape=shape,region_stored_J=local,
                       outside_stored_J=result["stored_J"]-local)
