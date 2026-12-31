@@ -4,7 +4,7 @@ from .open_facet import np, _pair_complex
 
 
 def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
-    from .hybrid_facet import _basis, _rectangle
+    from .hybrid_facet import _basis, _rectangle, _inside
     nx,ny,nz = layer["shape"]
     guide = layer["guide"]
     widths = [*guide["core_nm"],layer["length_nm"]]
@@ -64,9 +64,11 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                         -(1/clad).imag*(ez.conj().T @ ez)) for weight,ux,uy,ez in nodes_here)
         for iy,y in enumerate(terms[1]):
             for ix,x in enumerate(terms[0]):
-                inside = px <= ix < px+nx and py <= iy < py+ny
+                inside = _inside(layer,ix,iy)
                 regions.append("core" if inside else "clad")
                 eps = core if inside else clad
+                if "column_index" in layer:
+                    eps = complex(*layer["column_index"][iy*(nx+2*px)+ix])**2
                 if angle:
                     xx = yy = zz = rectangles[ix,iy]
                 elif full:
@@ -86,7 +88,7 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                            for weight,ux,uy,ez in nodes_here)
                 gram = integral(eps,inside)
                 if clad.imag:
-                    tail -= integral(clad) if inside else gram
+                    tail -= integral(clad) if inside or "column_index" in layer else gram
                 cells.append([list(map(_pair_complex,row)) for row in gram])
     return dict(angle_rad=angle,shape=[nx+2*px,ny+2*py,nz],origin_nm=origin,spacing_nm=pitch,absorption=cells,
                 regions=regions,outside=[list(map(_pair_complex,row)) for row in tail],k_clad=layer.get("k_clad",0))
@@ -336,6 +338,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
     clad_means = [None]*len(layers)
     means = []
     for layer,section,law in zip(layers,mapping["sections"],materials):
+        if "column_index" in layer:
+            raise ValueError("thermal feedback requires cold core and clad indices without column_index")
         if not section.get("core_weights"):
             raise ValueError("assemble with keep_weights=True")
         t = math.fsum(temperature_K[i]*w for i,w in section["core_weights"])
