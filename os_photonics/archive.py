@@ -158,18 +158,81 @@ def _record(archive, data, line, entry):
                 engine=data["engine"], **record)
 
 
-def replay(filename, *, atol, rtol, tolerances=None):
+def _bytes(archive,line,entry):
+    if "sha256" not in entry:
+        return 0
+    size = archive.getinfo(f"{line}.json").file_size
+    if "path_sha256" in entry:
+        size += archive.getinfo("paths/"+entry["path_sha256"]+".json").file_size
+    return size
+
+
+def plan(filename, *, max_bytes, max_rows):
+    """Partition trusted archives by uncompressed read volume, without opening records."""
+    if any(type(x)!=int or x<=0 for x in (max_bytes,max_rows)):
+        raise ValueError("positive byte and row limits required")
+    with ZipFile(filename) as archive:
+        manifest = archive.getinfo("manifest.json").file_size
+        if manifest>max_bytes:
+            return dict(status="unresolved",manifest_bytes=manifest,reason="manifest",batches=[])
+        data = _manifest(archive)
+        digest = hashlib.sha256(_encode(data)).hexdigest()
+        batches,blocked = [],[]
+        current = None
+        for line,e in enumerate(data["entries"],1):
+            try:
+                size = _bytes(archive,line,e)
+            except KeyError as exc:
+                blocked.append(dict(line=line,reason=str(exc)))
+                current = None
+                continue
+            if manifest+size>max_bytes:
+                blocked.append(dict(line=line,reason="max_bytes",required_bytes=manifest+size))
+                current = None
+                continue
+            if (current is None or current["bytes"]+size>max_bytes
+                    or line-current["first"]>=max_rows):
+                current = dict(first=line,last=line,bytes=manifest,manifest_sha256=digest)
+                batches.append(current)
+            current["last"] = line
+            current["bytes"] += size
+        return dict(status="partial" if blocked else "planned",manifest_bytes=manifest,
+                    batches=batches,blocked=blocked,rows=len(data["entries"]))
+
+
+def _check_batch(archive,batch):
+    if (set(batch)!={"first","last","bytes","manifest_sha256"}
+            or any(type(batch[k])!=int or batch[k]<1 for k in ("first","last","bytes"))
+            or batch["first"]>batch["last"]):
+        raise ValueError("invalid replay batch")
+    size = archive.getinfo("manifest.json").file_size
+    if size>batch["bytes"]:
+        raise ValueError("manifest exceeds batch")
+    data = _manifest(archive)
+    if (batch["last"]>len(data["entries"])
+            or hashlib.sha256(_encode(data)).hexdigest()!=batch["manifest_sha256"]):
+        raise ValueError("batch belongs to a different manifest")
+    for line in range(batch["first"],batch["last"]+1):
+        size += _bytes(archive,line,data["entries"][line-1])
+    if size!=batch["bytes"]:
+        raise ValueError("batch byte count changed")
+    return data
+
+
+def replay(filename, *, atol, rtol, tolerances=None, batch=None):
     """Yield a compact comparison per manifest row. Tolerance lists keyed by case ID."""
     if not all(type(v) in (float, int) and 0 <= v < float("inf") for v in (atol, rtol)):
         raise ValueError("specify finite nonnegative tolerances")
     rules = {} if tolerances is None else tolerances
     with ZipFile(filename) as archive:
-        data = _manifest(archive)
+        data = _manifest(archive) if batch is None else _check_batch(archive,batch)
         ids = {e["id"] for e in data["entries"] if "sha256" in e}
         if not isinstance(rules, dict) or rules.keys() - ids or any(
                 not isinstance(group, list) for group in rules.values()):
             raise ValueError("tolerances require saved IDs and lists of path rules")
         for line, entry in enumerate(data["entries"], 1):
+            if batch is not None and not batch["first"]<=line<=batch["last"]:
+                continue
             item = dict(line=line, id=entry.get("id"), original_ok=entry["ok"],
                         saved_status=entry.get("status"), ok=False)
             if "sha256" not in entry:
@@ -191,7 +254,7 @@ def replay(filename, *, atol, rtol, tolerances=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("run", "index", "read", "replay", "environment"):
+    for command in ("run", "index", "read", "replay", "environment", "plan"):
         sub = commands.add_parser(command)
         sub.add_argument("filename")
         if command == "run":
@@ -199,15 +262,23 @@ def main():
             sub.add_argument("--project", type=argparse.FileType("r", encoding="utf8"))
         elif command == "read":
             sub.add_argument("id")
+        elif command == "plan":
+            sub.add_argument("--max-bytes", type=int, required=True)
+            sub.add_argument("--max-rows", type=int, required=True)
         elif command == "replay":
+            sub.add_argument("--batch", type=json.loads)
             sub.add_argument("--atol", type=float, required=True)
             sub.add_argument("--rtol", type=float, required=True)
             sub.add_argument("--tolerances", type=argparse.FileType("r", encoding="utf8"))
     args = parser.parse_args()
+    if args.command == "plan":
+        result = plan(args.filename,max_bytes=args.max_bytes,max_rows=args.max_rows)
+        print(json.dumps(result,allow_nan=False))
+        return int(result["status"]!="planned")
     if args.command == "replay":
         failed = False
         rules = json.load(args.tolerances) if args.tolerances else None
-        for item in replay(args.filename, atol=args.atol, rtol=args.rtol, tolerances=rules):
+        for item in replay(args.filename, atol=args.atol, rtol=args.rtol, tolerances=rules,batch=args.batch):
             print(json.dumps(item, allow_nan=False), flush=True)
             failed |= not item["ok"]
         return int(failed)

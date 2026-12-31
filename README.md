@@ -1077,3 +1077,29 @@ channels. Flux and four detector quantities matched. See the
 [reproduction and unchanged failure](https://github.com/JunLin615/os-photonics/issues/1990#issuecomment-8244885140).
 同机同源码跨解释器精确复算仍有失败，保留原判据。通量与探测量逐值相同，
 跨架构和实际误差原因尚未核实。
+
+### Budgeted replay / 按读取预算复算
+
+```python
+from os_photonics import archive
+schedule = archive.plan("cases.zip", max_bytes=10_000_000, max_rows=20)
+if schedule["status"] != "planned":
+    print(schedule.get("blocked", schedule.get("reason")))
+for batch in schedule["batches"]:
+    for row in archive.replay("cases.zip", batch=batch, atol=0, rtol=0):
+        print(row["line"], row["outcome"], row["ok"])
+```
+
+The CLI equivalent is `python -BI -m os_photonics.archive plan cases.zip
+--max-bytes 10000000 --max-rows 20`. Supply one returned batch object as
+JSON to replay with --batch. Each batch counts the uncompressed manifest,
+records and every repeated shared boundary read. Limits exclude central
+directory, Python objects, solver memory, runtime and output. Plan uses
+the trusted ZIP index without solving or validating payloads. Check for
+blocked rows and no_record outcomes even when all available batches match.
+Keep the original archive and plan together on each offline worker.
+
+每批按清单和逐条解压读取的字节数统计，共用路径每次重读都计入。
+不含目录、解析对象、求解内存、时间和输出。分批对象记录首末行号
+（从 1 起，含两端）和清单摘要。分发同一可信原档和计划，逐行复算，
+另查超预算、缺失记录和摘要提取失败。运行 python -BI tests/archive_plan.py。
