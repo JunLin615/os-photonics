@@ -1350,3 +1350,27 @@ before_followup 中间结果。双侧膜系绑定和离线导表显式选 condit
 默认仍用原盲算。读表标明阶段、采集摘要、材料与线型。合成
 `tests/process_posterior.py` 保留原盲算两种材料与未决判定，联合证据只余
 n=2，1 mW 入射透射 640 µW，独立读表与单盒绑定均通过。补测矛盾则无预测。
+
+### Shared calibration work limits / 共用标定求解限额
+
+Supply e.g. `lp_limits=dict(max_cells=2500,max_total_cells=500000,
+max_pivots=20000,max_solves=1000)` to process_lots.solve or in the
+process_files descriptor. Any nonempty subset of positive integer caps
+enables the rational simplex path even for a single shared meter.
+`lp_usage` reports the peak dense tableau entries (including RHS),
+sum of entries at construction, pivot count and solve count without
+the max_ prefix. These span all alternatives, training, projections,
+joint checks and forecast bisections in one call. Caps are checked
+before allocating each dense tableau or executing a pivot. A breach
+raises ValueError and process_files records a failed study. Sparse
+input, rational bit lengths, RAM, elapsed time and optical work need
+separate accounting. The protocol freezes limits, so reserve room
+for later holdout and followup work when planning.
+
+在 process_lots.solve 或 process_files 描述中设置 lp_limits 的任意
+非空正整数限额组合。所有共用仪表改走有理单纯形法。lp_usage 依次统计
+单表峰值格数（含右端列）、建表累计格数、换基次数和求解次数。一次调用
+跨模型、线型、拟合、留出、补采、投影和盲算共用额度。在建稠密表或换基前
+超限抛错，归档标失败。未计稀疏输入、有理数位长、内存字节、用时和光学
+工作量。冻结协议时给后续联合计算留余量。`python -BI tests/process_lp.py`
+核对独立多边形分支与同额重放，并检查四种限额各减一和追加留出超限。

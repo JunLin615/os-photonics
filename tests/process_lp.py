@@ -1,0 +1,52 @@
+"""One study-wide LP budget, including blind count forecasts and extrema."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from os_photonics import process_files, archive
+from os_photonics.process_lots import solve
+from os_photonics.utilities import guide
+
+study = guide("process_lots")["example"]
+for lot in study["lots"]:
+    del lot["readings"]
+study["job"]["layer_radius_nm"] = [0]
+header = "acquisition,instrument,time_s,lot,row,power,counts,error_counts\n"
+study.update(calibration_ranges=True,forecast_steps=3,
+    forecast_counts=[dict(instrument="M",time_s=2,lot="C",row="witness")],
+    shared_instruments=[dict(id="M",source="synthetic",gain_counts=[500,1500],
+        dark_counts=[-20,100],drift_counts_s=[-4,4])],
+    raw_csv=dict(source="synthetic",text=header+"""zero,M,0,,,0,20,0
+open,M,0,,,1,1020,0
+a,M,0,A,witness,,280,200
+b,M,1,B,witness,,280,200
+"""))
+blind = solve(**study,plan_only=True,lp_limits=dict(max_solves=100))
+usage = blind["lp_usage"]
+print(usage)
+# Each model gets two feasibility checks, six extrema and two checks per step.
+assert usage["solves"]==2*(2+6+6)
+limits = {"max_"+k:v for k,v in usage.items()}
+bounded = solve(**study,plan_only=True,lp_limits=limits)
+baseline = solve(**study,plan_only=True)
+for a,b in zip(bounded["models"],baseline["models"]):
+    assert a["blind_counts"]==b["blind_counts"]
+    assert a["shared_training"]["outer_calibration"]==b["shared_training"]["outer_calibration"]
+for key in limits:
+    try:
+        solve(**study,plan_only=True,lp_limits={key:limits[key]-1})
+    except ValueError as exc:
+        assert key in str(exc)
+    else:
+        raise AssertionError(key)
+with TemporaryDirectory() as folder:
+    job = Path(folder)/"job.json"
+    job.write_text(json.dumps(dict(study,lp_limits=limits)))
+    more = Path(folder)/"more.json"
+    more.write_text(json.dumps(dict(holdout=dict(source="test",text=header+"c,M,2,C,witness,,380,10\n"))))
+    plan = Path(folder)/"plan.zip"
+    process_files.write(plan,[("test",job)],source="synthetic")
+    assert archive.read(plan,"test")["result"]==bounded
+    row, = process_files.write(Path(folder)/"result.zip",[("test",more)],previous=plan,
+                               source="synthetic")["entries"]
+    print(row)
+    assert not row["ok"] and "LP" in row["error"]

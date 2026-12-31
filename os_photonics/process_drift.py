@@ -152,8 +152,35 @@ def _project(meter, observations, inner, replicated=()):
                 dark_counts=float(offset),**extra)
 
 
-def _feasible(n, constraints, objective=None):
+class LPBudget:
+    """Charge tableau sizes and pivots across one entire process study."""
+    def __init__(self, limits):
+        if (not isinstance(limits,dict) or not limits or
+                set(limits)-{"max_cells","max_total_cells","max_pivots","max_solves"} or
+                any(type(v) is not int or v<1 for v in limits.values())):
+            raise ValueError("supply positive integer LP limits")
+        self.limits = limits
+        self.used = dict(cells=0,total_cells=0,pivots=0,solves=0)
+
+    def _charge(self,key,value):
+        name = "max_"+key
+        if name in self.limits and value>self.limits[name]:
+            raise ValueError(f"LP {key} {value} exceeds {name} {self.limits[name]}")
+        self.used[key] = value
+
+    def solve(self,cells):
+        self._charge("solves",self.used["solves"]+1)
+        self._charge("cells",max(cells,self.used["cells"]))
+        self._charge("total_cells",self.used["total_cells"]+cells)
+
+    def pivot(self):
+        self._charge("pivots",self.used["pivots"]+1)
+
+
+def _feasible(n, constraints, objective=None, *, lp=None):
     """Rational dual feasibility then optional primal maximization. x>=0 and A x <= b."""
+    if lp:
+        lp.solve(len(constraints)*(n+1))
     rows = [[Fraction(b)]+[Fraction(a.get(i,0)) for i in range(n)] for a,b in constraints]
     basic = list(range(n,n+len(rows)))
     free = list(range(n))
@@ -179,6 +206,8 @@ def _feasible(n, constraints, objective=None):
             j = min((j for j in range(n) if rows[i][j+1]<0),key=free.__getitem__,default=None)
             if j is None:
                 return None
+        if lp:
+            lp.pivot()
         basic[i],free[j] = free[j],basic[i]
         pivot,rows[i][j+1] = rows[i][j+1],Fraction(1)
         rows[i] = [v/pivot for v in rows[i]]
@@ -188,7 +217,7 @@ def _feasible(n, constraints, objective=None):
                 rows[k] = [v-scale*u for v,u in zip(row,rows[i])]
 
 
-def _ranges(n,constraints,meters,names,origins):
+def _ranges(n,constraints,meters,names,origins,lp):
     """Return marginal outer bounds over the coupled calibration polytope."""
     from math import nextafter, inf
     result = []
@@ -206,7 +235,7 @@ def _ranges(n,constraints,meters,names,origins):
             shift = origins[meter["id"]][i-1] if i else 0
             band = []
             for sign in (-1,1):
-                opt = _feasible(n+1,scaled,{col:sign})[col]+shift
+                opt = _feasible(n+1,scaled,{col:sign},lp=lp)[col]+shift
                 x = float(opt)
                 band.append(nextafter(x,sign*inf) if sign*x<sign*opt else x)
             bounds[key] = band
@@ -214,7 +243,7 @@ def _ranges(n,constraints,meters,names,origins):
     return result
 
 
-def _joint(meters,data,inner,standards,query=None,ranges=False):
+def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None):
     """Normalize all count inequalities by positive gains, retaining one
     unknown power per common sample. Scale dark coefficients from minima."""
     constraints = []
@@ -262,8 +291,8 @@ def _joint(meters,data,inner,standards,query=None,ranges=False):
             observe(query[1])
     n = 4*len(meters)+len(powers)
     if ranges:
-        return _ranges(n,constraints,meters,names,origins)
-    point = _feasible(n,constraints)
+        return _ranges(n,constraints,meters,names,origins,lp)
+    point = _feasible(n,constraints,lp=lp)
     if point is None:
         return None
     calibration = []
@@ -288,7 +317,7 @@ def _coupled(data):
     return False
 
 
-def assess(meters, records, limit, repeats=None, standards=(), calibration_ranges=False):
+def assess(meters, records, limit, repeats=None, standards=(), calibration_ranges=False, *, lp=None):
     """Search the Cartesian product by pruning entire groups of lot boxes."""
     def report(status, witness=None, budget=False):
         out = dict(status=status, visited=visited, budget=budget, witness=witness)
@@ -306,7 +335,17 @@ def assess(meters, records, limit, repeats=None, standards=(), calibration_range
     for m in meters:
         if not all(isinstance(m[k],str) and m[k].strip() for k in ("id","source")) or (not m["references"] and m["id"] not in certified):
             raise ValueError("name and source each shared meter with timed references")
-        _project(m, [], False)
+        if lp:
+            if _pair(m["gain_counts"])[0]<=0:
+                raise ValueError("shared gain must be positive")
+            _pair(m["drift_counts_s"])
+            _pair(m["dark_counts"])
+            for row in m["references"]:
+                if not 0<=_number(row["power"])<=1:
+                    raise ValueError("invalid standard power fraction")
+                _strip(row,(0,1))
+        else:
+            _project(m, [], False)
     groups = []
     for lot, result in records:
         held = lot["role"] == "holdout"
@@ -330,8 +369,8 @@ def assess(meters, records, limit, repeats=None, standards=(), calibration_range
                     key = lot["id"],k
                     for obs in [v]+repeats.get(key,[]):
                         data[obs["instrument"]].setdefault(key,[]).append(_strip(obs,span))
-        if standards or ranges or _coupled(data):
-            return _joint(meters,data,inner,standards,ranges=ranges)
+        if lp or standards or ranges or _coupled(data):
+            return _joint(meters,data,inner,standards,ranges=ranges,lp=lp)
         projections = []
         for m in meters:
             rows = data[m["id"]].values()
@@ -363,7 +402,7 @@ def assess(meters, records, limit, repeats=None, standards=(), calibration_range
     return report("possible" if pending or possible else "excluded", budget=bool(pending))
 
 
-def forecast(meters, training, repeats, held, queries, steps, standards=()):
+def forecast(meters, training, repeats, held, queries, steps, standards=(), *, lp=None):
     """Outer count ranges under training constraints, independent of held observations."""
     from math import inf, nextafter
     if not queries or type(steps)!=int or steps<1:
@@ -416,8 +455,8 @@ def forecast(meters, training, repeats, held, queries, steps, standards=()):
         repeated = [group for group in rows if len(group)>1]
 
         def possible(a,b):
-            if standards or _coupled(groups):
-                return _joint(meters,groups,False,standards,(meter["id"],(a,b,t,x))) is not None
+            if lp or standards or _coupled(groups):
+                return _joint(meters,groups,False,standards,(meter["id"],(a,b,t,x)),lp=lp) is not None
             return _project(meter,strips+[(a,b,t,x)],False,repeated) is not None
 
         lo,left,right,hi = low,high,low,high

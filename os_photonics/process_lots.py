@@ -5,7 +5,7 @@ from math import fsum, isfinite
 import sys
 
 from . import solve as kernel
-from .process_drift import assess, check_windows
+from .process_drift import LPBudget, assess, check_windows
 
 
 def _named(value):
@@ -104,12 +104,16 @@ def _acquire(raw, lots, meters, standards):
 
 def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None,
           forecast_counts=None, forecast_steps=32, transfer_standards=(),
-          count_options=None, count_budget=None, plan_only=False, protocol_sha256=None, calibration_ranges=False):
+          count_options=None, count_budget=None, plan_only=False, protocol_sha256=None, calibration_ranges=False,
+          lp_limits=None):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
     if type(calibration_ranges)!=bool or (calibration_ranges and not shared_instruments):
         raise ValueError("calibration_ranges requires a boolean and shared instruments when enabled")
+    lp = LPBudget(lp_limits) if lp_limits is not None else None
+    if lp and not shared_instruments:
+        raise ValueError("lp_limits requires shared instruments")
     repeats = {}
     spectra = acquired = variants = None
     if type(plan_only)!=bool or (plan_only and (raw_csv is None or "holdout" in raw_csv)):
@@ -124,6 +128,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                         transfer_standards=transfer_standards,count_options=count_options,count_budget=count_budget)
         if calibration_ranges:
             protocol["calibration_ranges"] = True
+        if lp:
+            protocol["lp_limits"] = lp_limits
         digest = _digest(json.dumps(protocol,sort_keys=True,separators=(",",":"),allow_nan=False))
         if protocol_sha256 is not None and protocol_sha256!=digest:
             raise ValueError("the pre-acquisition protocol changed")
@@ -249,22 +255,22 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         extra = {}
         if shared_instruments is not None:
             fit_records = [r for r in records if r[0]["role"]=="fit"]
-            fit = assess(shared_instruments, fit_records, max_groups, repeats, transfer_standards, calibration_ranges)
+            fit = assess(shared_instruments, fit_records, max_groups, repeats, transfer_standards, calibration_ranges,lp=lp)
             status = fit["status"]
             extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if plan_only or status=="excluded" else
-                         assess(shared_instruments, records, max_groups, repeats, transfer_standards, calibration_ranges))
+                         assess(shared_instruments, records, max_groups, repeats, transfer_standards, calibration_ranges,lp=lp))
             if calibration_ranges and acquired and status!="excluded":
                 prior = [(lot,r) for lot,(_,r) in zip(prior_lots,records)]
                 extra["shared_before_followup"] = assess(shared_instruments,prior,max_groups,
-                                                        prior_repeats,transfer_standards,True)
+                                                        prior_repeats,transfer_standards,True,lp=lp)
             if count_options is not None and status!="excluded":
                 from .process_drift import forecast
                 extra["option_counts"] = forecast(shared_instruments,fit_records,repeats,
-                    held,requested,forecast_steps,transfer_standards)
+                    held,requested,forecast_steps,transfer_standards,lp=lp)
             if forecast_counts is not None and status!="excluded":
                 from .process_drift import forecast
                 extra["blind_counts"] = forecast(shared_instruments,fit_records,repeats,
-                    held,forecast_counts,forecast_steps,transfer_standards)
+                    held,forecast_counts,forecast_steps,transfer_standards,lp=lp)
         if variants:
             extra["profile_id"] = profile_id
         reports.append(dict(id=model["id"],source=model["source"],training=training,status=status,**extra,
@@ -288,6 +294,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     result = dict(source=job["source"],kind=job["kind"],models=reports,
                 retained=[r["id"] for r in retained],status=transfer)
 
+    if lp:
+        result["lp_usage"] = lp.used
     if count_options is not None:
         result["count_plan"] = choose(count_options,count_budget,retained)
         if not plan_only and protocol_sha256 is not None and set(acquired or {})!=set(result["count_plan"]["selected"]):
