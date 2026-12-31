@@ -268,7 +268,7 @@ def _cohort(region,required,usage):
 
 
 def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits=None,max_pairs=65536,max_joins=None,
-                per_system=False,max_product_splits=None):
+                per_system=False,max_product_splits=None,system_weights=None):
     """Cover opposing system decisions with count options, after validation."""
     from itertools import combinations_with_replacement,product
     from . import process_protocol as protocol, process_table as pt
@@ -348,6 +348,10 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
     def aggregate(values):
         return "fail" if "fail" in values else "pass" if set(values)=={"pass"} else "unresolved"
 
+    if system_weights is not None and (
+            not per_system or not isinstance(system_weights,dict) or set(system_weights)!=set(configurations)
+            or any(type(w) is not int or w<=0 for w in system_weights.values())):
+        raise ValueError("system_weights requires per_system and one positive integer per receiver system")
     groups = {system:{"pass":[],"fail":[],"unresolved":[]}
               for system in (configurations if per_system else [None])}
     # A refined projection can remove an archived outer region. Match by
@@ -406,7 +410,7 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
         counts = _remeasure(saved,queries,stage,lp_limits,None)
     cases = [dict(id=r["id"],option_counts=c["predictions"])
              for r,c in zip(regions,counts["regions"],strict=True)]
-    plan = protocol.choose(options,budget,cases,pairs=pairs)
+    plan = protocol.choose(options,budget,cases,pairs=pairs,system_weights=system_weights)
     plan.update(refinement)
     if per_system:
         from collections import Counter

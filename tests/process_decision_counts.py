@@ -83,6 +83,18 @@ with TemporaryDirectory() as work:
         dict(part="pass",other="fail"),dict(part="fail",other="pass")]
     assert split["plan"]["selected"]==["fit"] and split["plan"]["separated"]==2
     assert split["plan"]["by_system"]=={k:dict(pairs=1,separated=1) for k in ("part","other")}
+    weighted = process_files.plan_counts(done,"test",kit,options,3,per_system=True,
+                                         system_weights=dict(part=4,other=1))["plan"]
+    assert weighted["separated_weight"]==weighted["total_weight"]==5
+    assert weighted["separated"]==2 and weighted["selected"]==["fit"]
+    assert weighted["ticket"]["sha256"]!=split["plan"]["ticket"]["sha256"]
+    for invalid in (dict(part=2),dict(part=0,other=1),dict(part=True,other=2)):
+        try:
+            process_files.plan_counts(done,"test",kit,options,3,per_system=True,system_weights=invalid)
+        except ValueError as err:
+            assert "system_weights" in str(err)
+        else:
+            raise AssertionError("invalid part weight")
     short = process_files.plan_counts(done,"test",kit,options,1,per_system=True)
     assert short["plan"]["remaining"]==[["0","1","part"],["1","0","other"]]
     requests[1]["rows"] = [relaxed]
@@ -168,3 +180,15 @@ with TemporaryDirectory() as work:
     jobfile.write_text(json.dumps(dict(round=raw)))
     invalid = process_files.write(folder/"edited.zip",[("test",jobfile)],source="synthetic",previous=one)
     assert "invalid repeat ticket" in invalid["entries"][0]["error"]
+
+# Two distinct count tests at equal cost. One separates two low-cost
+# conflicts, the other saves a single higher-value part.
+from os_photonics.process_protocol import choose
+cases = [dict(id=i,option_counts=[dict(counts=[a,a]),dict(counts=[b,b])])
+         for i,a,b in [(0,0,0),(1,10,0),(2,0,10),(3,10,0)]]
+pairs = [(0,1,"A"),(0,3,"A"),(0,2,"B")]
+opts = [dict(id=i,cost=1,error_counts=0) for i in ("survey","special")]
+assert choose(opts,1,cases,pairs=pairs)["selected"]==["survey"]
+priority = choose(opts,1,cases,pairs=pairs,system_weights=dict(A=1,B=3))
+assert priority["selected"]==["special"] and priority["separated"]==1
+assert priority["separated_weight"]==3 and priority["total_weight"]==5

@@ -106,10 +106,26 @@ def queries(options,budget,meters,lots,rows,*,post=False):
     return result
 
 
-def choose(options,budget,retained,*,pairs=None):
+def choose(options,budget,retained,*,pairs=None,system_weights=None):
     """Exact maximum coverage over options, using closed count intervals."""
     if pairs is None:
         pairs = list(combinations([m["id"] for m in retained],2))
+    # plan_counts groups conflicts by system, so contiguous runs fit into
+    # compact masks even for tens of thousands of pairs.
+    runs = []
+    if system_weights is not None:
+        from itertools import groupby
+        start = 0
+        for system,group in groupby(pairs,key=lambda pair:pair[2]):
+            size = sum(1 for _ in group)
+            runs.append((((1<<size)-1)<<start,system_weights[system]))
+            start += size
+
+    def value(mask):
+        if system_weights is None:
+            return bin(mask).count("1")
+        return sum(bin(mask & block).count("1")*weight for block,weight in runs)
+
     coverage,entries = [],[]
     for i,opt in enumerate(options):
         predictions = {m["id"]:m["option_counts"][i] for m in retained}
@@ -122,6 +138,8 @@ def choose(options,budget,retained,*,pairs=None):
                     mask |= 1<<j
         coverage.append(mask)
         entries.append(dict(opt,predictions=predictions,separated=bin(mask).count("1")))
+        if system_weights is not None:
+            entries[-1]["separated_weight"] = value(mask)
     best = (0,0,0)
     selected,covered = [],0
     for subset in range(1,1<<len(options)):
@@ -132,11 +150,13 @@ def choose(options,budget,retained,*,pairs=None):
         mask = 0
         for i in picks:
             mask |= coverage[i]
-        score = bin(mask).count("1"),-cost,-len(picks)
+        score = value(mask),-cost,-len(picks)
         if score>best:
             best = score
             selected,covered = [options[i]["id"] for i in picks],mask
-    return dict(options=entries,budget=budget,selected=selected,cost=-best[1],separated=best[0],
+    weights = {} if system_weights is None else dict(system_weights=dict(system_weights),
+        total_weight=value((1<<len(pairs))-1),separated_weight=best[0])
+    return dict(options=entries,budget=budget,selected=selected,cost=-best[1],separated=bin(covered).count("1"),**weights,
                 remaining=[list(pair) for i,pair in enumerate(pairs) if not covered>>i&1])
 
 
