@@ -31,6 +31,7 @@ _OPERATIONS = {
     "stack_experiment": ("network",),
     "space_feedback": ("solve",),
     "film_lots": ("solve",),
+    "film_grid": ("solve",),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
     "yee_remote": ("solve", "receive"),
     "receiver_store": ("write", "detect", "project"),
@@ -790,7 +791,7 @@ def example(operation):
                     outputs=dict(feasible={"$result":["design", "feasible"]},
                                  receiver={"$result":["receiver"]}),
                     select_spool=True, spool_bytes=1000000)
-    if operation not in ("film_feedback.screen", "space_field.solve", "yee_current.solve",
+    if operation not in ("film_grid.solve", "film_feedback.screen", "space_field.solve", "yee_current.solve",
                          "supplier_phase.records"):
         raise ValueError("unknown workflow example")
     module = import_module("."+operation.split(".")[0], __package__)
