@@ -72,3 +72,53 @@ for key,text in [("profiles",profiles.replace("900","600")),("profiles",profiles
     else:
         raise AssertionError(key)
     raw[key]["text"] = frozen["raw_csv"][key]["text"]
+
+# Freeze before the holdout or additional reading exists.
+study = deepcopy(frozen)
+raw = study["raw_csv"]
+held = raw.pop("holdout")
+study["systems"] = [dict(id="fresh",source="synthetic",resolution_nm=.25,
+    layer_radius_nm=[0],stacks=study["job"]["stacks"],export_table=True,
+    rows=[dict(id="signal",device="coating",quantity="T",limits_W=[0,.001],
+               samples=[dict(wavelength_nm=600,angle_deg=0,polarization="s",power_W=.001)])])]
+blind = process_lots.solve(**study,plan_only=True)
+assert blind["count_plan"]==plan and blind["status"]=="awaiting_holdout"
+assert blind["acceptance"]=={"fresh":"unresolved"}
+assert blind["systems"][0]["table"]["data"]["transfer"]=="awaiting_holdout"
+assert all(m["shared_joint"] is None for m in blind["models"])
+study["protocol_sha256"] = blind["protocol_sha256"]
+raw["holdout"] = held
+follow = """acquisition,option,instrument,time_s,lot,row,counts,error_counts
+extra,short,M,10,C,blue,274,2
+"""
+raw["followup"] = dict(source="new test",kind="synthetic",text=follow)
+completed = process_lots.solve(**study)
+assert completed["acceptance"]=={"fresh":"pass"} and completed["count_plan"]==plan
+assert completed["raw_csv"]["followup"]["acquired"]=={"short":"extra"}
+# Each held reading can fit separately but requires a different material.
+raw["followup"]["text"] = follow.replace("274","212")
+conflict = process_lots.solve(**study)
+assert conflict["status"]=="excluded" and conflict["acceptance"]=={"fresh":"unresolved"}
+assert conflict["count_plan"]==plan and conflict["retained"]==["1.6","2"]
+print(blind["status"],completed["status"],conflict["status"])
+
+for bad in (follow.replace("274,2","274,3"),follow.replace("extra","c"),
+            follow.replace("short","long"),follow.replace("10,C","11,C"),None):
+    if bad:
+        raw["followup"]["text"] = bad
+    else:
+        del raw["followup"]
+    try:
+        process_lots.solve(**study)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(bad)
+raw["followup"] = dict(source="new test",kind="synthetic",text=follow)
+study["count_budget"] += 1
+try:
+    process_lots.solve(**study)
+except ValueError as exc:
+    assert "protocol changed" in str(exc)
+else:
+    raise AssertionError("changed plan")

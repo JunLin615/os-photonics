@@ -976,6 +976,49 @@ prospective 行无读数。count_options 给 1–12 个留出批预报查询，�
 273.26–274.23 计数。留出改为 900 后联合排除，补测选择不变。
 代价和标定均为合成输入，无实测验收。
 
+### Before and after acquisition / 分阶段采集
+
+Keep the full roster, including reserved lots. First omit raw_csv.holdout
+and raw_csv.followup. Use only the training CSV and independent calibration.
+Archive this exact request and the returned plan before acquisition.
+
+```python
+blind = process_lots.solve(**study, plan_only=True)
+study["protocol_sha256"] = blind["protocol_sha256"]
+study["raw_csv"]["holdout"] = held_file
+if blind["count_plan"]["selected"]:
+    study["raw_csv"]["followup"] = extra_file
+checked = process_lots.solve(**study)
+```
+
+With retained models, blind status is awaiting_holdout. Joint results are
+null and system acceptance stays unresolved, including on exported tables.
+The protocol digest covers fixed inputs and training data as sorted compact
+Python JSON, including numeric representation. Keep the same software
+version. The digest checks replay consistency only. It cannot authenticate
+a file, prove chronology or detect relabelled readings.
+
+For locked replay, supply a separate holdout file of all regular observations.
+Give exactly one additional reading per selected option in followup with
+source, kind and text. Meter, time, lot and row must match. Absolute error
+may not exceed the declared budget. Repeating an existing row this way
+constrains the same optical fraction. Check shared_joint for the combined
+result. The original training selection and forecasts stay blind.
+
+```csv
+acquisition,option,instrument,time_s,lot,row,counts,error_counts
+extra,short,M,10,C,blue,274,2
+```
+
+预留批次先列在名册中，plan_only=True 时不提供留出和补测文件。保存原始
+请求、版本和计划。此时联合结果为空，导出表及整机验收均未决。复算时提供
+protocol_sha256 及独立 holdout 文件，所选每个选项在 followup 文件中
+各给一条，记录来源、类型和原文。仪器、时间、批次和行号须相同，绝对误差
+不得超过计划。摘要含训练文件及固定输入，保留数字表示，仅核对一致性，
+不能证明文件真实性或采集先后。用 shared_joint 检查全部读数与同一标定。
+上述 process_protocol 测试合成留出 335、补测 274 时联合可行，改为 212
+后两项各自可解释却无法共用同一材料，联合排除且整机验收回到未决。
+
 ### Coherent two-sided launch and calibration bounds / 双侧相干照明与标定界
 
 Declare both R and T for each of two distinct sides of one converter device.
