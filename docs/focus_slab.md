@@ -46,3 +46,29 @@ See `python -I tests/focus_magnetic.py` for a synthetic SI check.
 [横向,轴向]，按内部探针顺序给出不相交的盒宽，单位 nm。
 透明场一阶微扰，中点积分，仅限局部弱吸收，不回扣原透明能量账，
 不可外推为整板吸收。与热学模型联用须将前表面局部坐标配准到台架。
+
+## Finite bent supports / 有限弯曲基底
+
+`cubepolar.curved_focus` accepts ordered `faces_nm[interface][y][x]` in
+the array_patch frame (centered x,y and +z toward the pupil), increasing
+from the outermost coating through the substrate to the rear, and one
+material per interval. Set `reference_nm` to the fixed pupil origin z
+at or beyond the rounded rear surface. Use air, no support.n, gap_nm
+or support_layers. Adjacent step heights are resolved with cubic pitch
+pixel_nm. Inspect surface.max_snap_nm, refine pitch and compare results.
+Collapsed layers are rejected. Limit 12 axial slices and 64 occupied
+cubes. Both faces and edges scatter. The map prescribes the deformed
+shape and excludes overhangs and mechanical equilibrium.
+
+Run `python -I tests/focus_curved.py`. To export feed a JSON object
+with key curved_focus and its arguments to `python -I -m os_photonics.cubepolar`.
+Give the saved packet filename to `python -I -S os_photonics/cubepolar.py`
+and an exposures object on stdin. The independent read returns material_W
+per physical layer, flux and the volumegrid device. For a planar layer
+probe packet use the focus_layer_heat arguments excluding packet on stdin.
+
+以给定逐点前后表面描述空气中有限宽度的弯曲膜层和基底，沿 +z
+朝入瞳依次给各界面高度。高度圆整到立方格，需检查台阶误差及网格收敛。
+限 12 个轴向切片、64 个占用单元。该模型含边缘散射和材料吸收，
+无无限板导模出射端口。离线读回的 material_W 按物理层汇总，
+device 按原始体元接 volumegrid。曲面是输入，未求机械平衡。

@@ -782,6 +782,71 @@ def focus_near(packet, wavelength_nm, jones):
 
 
 
+def curved_focus(source, faces_nm, indices, pixel_nm, reference_nm, support,
+                 wavelengths_nm, materials=None):
+    """Rasterize finite conformal layers in air and build a focused packet.
+
+    Each face is a rectangular z[y][x] map in the array_patch frame.
+    Coordinates increase from the front toward the incident pupil.
+    indices holds one absolute index, name or [n,k] per interval.
+    """
+    from math import floor
+    if (not indices or len(faces_nm)!=len(indices)+1 or not faces_nm[0] or not faces_nm[0][0]
+            or not 0<pixel_nm<float("inf") or not 0<reference_nm<float("inf")
+            or {"n","gap_nm","support_layers"} & support.keys() or "glass_pupil" not in support):
+        raise ValueError("supply finite faces, physical indices, pitch and a separate air pupil")
+    ny,nx = len(faces_nm[0]),len(faces_nm[0][0])
+    if nx>128 or ny>128 or any(len(face)!=ny or any(len(row)!=nx for row in face) for face in faces_nm):
+        raise ValueError("use matching face grids up to 128 by 128")
+    faces = []
+    error = 0
+    for face in faces_nm:
+        if any(not 0<=v<=reference_nm for row in face for v in row):
+            raise ValueError("keep surfaces between z=0 and the pupil reference")
+        snapped = [[floor(v/pixel_nm+.5) for v in row] for row in face]
+        if faces and any(a>=b for r,s in zip(faces[-1],snapped) for a,b in zip(r,s)):
+            raise ValueError("crossing or unresolved layer, refine pitch")
+        error = max(error,max(abs(v-k*pixel_nm) for r,s in zip(face,snapped) for v,k in zip(r,s)))
+        faces.append(snapped)
+    depth = max(map(max,faces[-1]))
+    gap = reference_nm-depth*pixel_nm
+    if gap<0 or depth>12:
+        raise ValueError("snapped plate exceeds pupil reference or 12 axial slices")
+    layers = []
+    for z in range(depth):
+        image = [[1]*nx for _ in range(ny)]
+        for y in range(ny):
+            for x in range(nx):
+                for n,a,b in zip(indices,faces,faces[1:]):
+                    if a[y][x]<=z<b[y][x]:
+                        image[y][x] = n
+        layers.append(dict(indices=image))
+    case = dict(task="array_patch",source=source,periods=[1,1],layers=layers,pixel_nm=pixel_nm,
+                materials={} if materials is None else materials,export_models=True,
+                support=dict(support,n=1,gap_nm=gap))
+    packet = build(case,wavelengths_nm=wavelengths_nm)
+    packet["surface"] = dict(faces_nm=faces_nm,indices=indices,reference_nm=reference_nm,
+                             face_steps=faces,max_snap_nm=error)
+    return packet
+
+
+def curved_power(packet, exposures):
+    """Regroup voxel heat by physical material interval instead of z slice."""
+    result = read_focus(packet,exposures)
+    device = result["device"]
+    if device["status"]!="computed":
+        return result
+    surface = packet["surface"]
+    faces = surface["face_steps"]
+    grouped = [[] for _ in surface["indices"]]
+    for site in device["sites"]:
+        x,y,z = site["ijk"]
+        i, = [i for i,(a,b) in enumerate(zip(faces,faces[1:])) if a[y][x]<=z<b[y][x]]
+        grouped[i].append(site["absorption_W"])
+    result["material_W"] = [fsum(parts) for parts in grouped]
+    return result
+
+
 def focus_layer_heat(packet, wavelength_nm, jones, loss, widths_nm, source):
     """First-order nonmagnetic support loss in disjoint probe-centered boxes.
 
@@ -802,7 +867,11 @@ def focus_layer_heat(packet, wavelength_nm, jones, loss, widths_nm, source):
     probes = [r for r in near["rows"] if "support_layer" in r]
     if not probes or len(probes)!=len(widths_nm):
         raise ValueError("supply one box width vector per interior probe")
-    host = packet["patch"].get("background_n",1)
+    host = line.get("host_n",packet["patch"].get("background_n",1))
+    if isinstance(host,str):
+        host = line["indices_at_wavelength"][host]
+    if isinstance(host,list):
+        host = host[0]
     scale = near["reference_W_m2"]*2*pi/(wavelength_nm*1e-9*host)
     cells = []
     for row,width in zip(probes,widths_nm):
@@ -1315,10 +1384,14 @@ def _read(packet, query):
     if packet.get("kind") == "focused_patch":
         if set(query)=={"wavelength_nm","jones"}:
             return focus_near(packet,**query)
+        if "widths_nm" in query:
+            return focus_layer_heat(packet, **query)
         if "directions" in query:
             return focus_far(packet, **query)
         if "holdout" in query:
             return check_focus(packet, **query)
+        if "surface" in packet:
+            return curved_power(packet, **query)
         return read_focus(packet, **query)
     if packet.get("kind") == "supported_patch_bank":
         return read_bank(packet, **query)
@@ -1359,6 +1432,8 @@ def main():
                 raise ValueError("build with python -m os_photonics.cubepolar")
             if set(query)=={"steady_focus"}:
                 result = steady_focus(**query["steady_focus"])
+            elif set(query)=={"curved_focus"}:
+                result = curved_focus(**query["curved_focus"])
             elif set(query)=={"return_focus"}:
                 result = return_focus(**query["return_focus"])
             else:
