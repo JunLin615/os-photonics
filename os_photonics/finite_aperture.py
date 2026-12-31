@@ -91,7 +91,9 @@ def _sources(plane,subcells,origin_nm,first=(0,0)):
     dx,dy = plane["dx_nm"],plane["dy_nm"]
     if vector:
         unit,other = plane["field_unit_v_m"],plane["ey"]
-    area = dx*dy/subcells**2
+    active = plane.get("active_nm")
+    wx,wy = (dx,dy) if active is None else active
+    area = wx*wy/subcells**2
 
     for j, row in enumerate(field):
         for i, pair in enumerate(row):
@@ -104,6 +106,9 @@ def _sources(plane,subcells,origin_nm,first=(0,0)):
                 for a in range(subcells):
                     u = origin_nm[0]+dx*(first[1]+i+(a+.5)/subcells-.5)
                     v = origin_nm[1]+dy*(first[0]+j+(b+.5)/subcells-.5)
+                    if active is not None:
+                        u = origin_nm[0]+dx*(first[1]+i)+wx*((a+.5)/subcells-.5)
+                        v = origin_nm[1]+dy*(first[0]+j)+wy*((b+.5)/subcells-.5)
                     yield u, v, *weights
 
 def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
@@ -116,7 +121,7 @@ def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_n
         raise ValueError("detector needs calibrated vector fields")
     required = {"dx_nm", "dy_nm", "wavelength_nm"}
     required.update(("ex", "ey", "field_unit_v_m") if vector else ("field",))
-    if not isinstance(plane, dict) or not required <= set(plane) <= required | {"n"}:
+    if not isinstance(plane, dict) or not required <= set(plane) <= required | {"n","active_nm"}:
         raise ValueError("supply scalar or calibrated tangential fields, pitches, wavelength and optional real n")
     dx, dy = plane["dx_nm"], plane["dy_nm"]
     wave, n = plane["wavelength_nm"], plane.get("n", 1)
@@ -125,6 +130,9 @@ def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_n
             or any(type(v) is not int or v < 1 for v in [*shape, subcells])
             or any(not _number(v) or v <= 0 for v in (dx, dy, dx_nm, dy_nm, wave, n, gap_nm))):
         raise ValueError("expected finite origins, positive pitches, gap, wavelength, n and grid counts")
+    if "active_nm" in plane and (not _pair(plane["active_nm"]) or
+            any(not 0<a<=b for a,b in zip(plane["active_nm"],(dx,dy)))):
+        raise ValueError("active emitter rectangles must fit their pitches")
     field = plane["ex" if vector else "field"]
     if (not isinstance(field, list) or not field
             or any(not isinstance(row, list) or not row or len(row) != len(field[0])
