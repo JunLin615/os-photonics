@@ -41,7 +41,7 @@ def deform(case, nodes, rises_K):
     return result
 
 
-def steady(*,case,source,nodes,bath_K,tolerance_K,links=(),relaxation=1,max_steps=30):
+def steady(*,case,source,nodes,bath_K,tolerance_K,links=(),relaxation=1,max_steps=30,line_laws=None):
     """Iterate optical absorption, reciprocal conductance and linear deformation."""
     from .focus_loss import solve
     try:
@@ -54,9 +54,26 @@ def steady(*,case,source,nodes,bath_K,tolerance_K,links=(),relaxation=1,max_step
         raise ValueError("expected thermal provenance and positive bath and iteration settings")
     count = len(nodes)
     bath = np.array([n.get("bath_W_K",0) for n in nodes],float)
-    fractions = np.array([n.get("heat_fraction",1) for n in nodes],float)
-    if not (np.isfinite(bath).all() and np.all(bath>=0) and np.all((fractions>=0)&(fractions<=1))):
-        raise ValueError("supply nonnegative bath conductances and heat fractions in [0,1]")
+    multi = isinstance(case,list)
+    cases = case if multi else [case]
+    if not cases or not np.isfinite(bath).all() or np.any(bath<0):
+        raise ValueError("supply optical cases and nonnegative bath conductances")
+
+    def geometry(c):
+        return ([layer["thickness_nm"] for layer in c["support_layers"]],
+                [cell["center_nm"] for cell in c.get("cells") or []],c.get("pitch_nm"))
+
+    if any(geometry(c)!=geometry(cases[0]) for c in cases):
+        raise ValueError("all incoherent sources must share ordered geometry")
+    if line_laws is None:
+        line_laws = [[{} for _ in nodes] for _ in cases]
+    if len(line_laws)!=len(cases) or any(len(row)!=count or any(
+            set(law)-{"dn_dK","dn_z_dK","heat_fraction"} for law in row) for row in line_laws):
+        raise ValueError("supply only optical slopes and heat fractions per line and node")
+    laws = [[dict(node,**law) for node,law in zip(nodes,row)] for row in line_laws]
+    fractions = np.array([[n.get("heat_fraction",1) for n in row] for row in laws],float)
+    if fractions.shape!=(len(cases),count) or not np.all((fractions>=0)&(fractions<=1)):
+        raise ValueError("supply heat fractions in [0,1]")
     matrix = np.diag(bath)
     for i,j,g in links:
         if (any(type(x)!=int or not 0<=x<count for x in (i,j))
@@ -80,18 +97,25 @@ def steady(*,case,source,nodes,bath_K,tolerance_K,links=(),relaxation=1,max_step
     history = []
     rise = np.zeros(count)
     for step in range(max_steps):
-        current = deform(case,nodes,rise.tolist())
-        optical = solve(**current)
-        absorbed = np.array(optical["absorbed_W"]+optical.get("cell_absorbed_W",[]))
-        heat = fractions*absorbed
+        hot = [deform(c,law,rise.tolist()) for c,law in zip(cases,laws)]
+        responses = [solve(**c) for c in hot]
+        absorbed = np.array([r["absorbed_W"]+r.get("cell_absorbed_W",[]) for r in responses])
+        per_line = fractions*absorbed
+        heat = per_line.sum(axis=0)
+        ok = all(r["status"]=="computed" for r in responses)
+        amplitudes = [[r["total_sqrt_W"] for r in o.get("receivers",[])] for o in responses]
         delta = np.linalg.solve(matrix,heat)-rise
         residual = float(np.max(abs(delta)))
         row = dict(temperature_K=(bath_K+rise).tolist(),heat_W=heat.tolist(),
                    residual_K=residual,imbalance_W=(heat-matrix@rise).tolist(),
-                   optical_status=optical["status"],
-                   receiver_sqrt_W=[r["total_sqrt_W"] for r in optical.get("receivers",[])])
+                   optical_status="computed" if ok else "quadrature_unresolved")
+        if multi:
+            row.update(line_heat_W=per_line.tolist(),line_receiver_sqrt_W=amplitudes,
+                       line_status=[r["status"] for r in responses])
+        else:
+            row.update(receiver_sqrt_W=amplitudes[0])
         history.append(row)
-        if optical["status"]!="computed":
+        if not ok:
             status = "quadrature_unresolved"
             break
         if residual<=tolerance_K:
@@ -104,4 +128,5 @@ def steady(*,case,source,nodes,bath_K,tolerance_K,links=(),relaxation=1,max_step
         if not np.isfinite(rise).all() or min(bath_K+rise)<=0:
             raise ValueError("invalid temperature iterate")
     return dict(status=status,source=source,bath_K=bath_K,tolerance_K=tolerance_K,
-                history=history,case=current,optical=optical,bath_out_W=(bath*rise).tolist())
+                history=history,case=hot if multi else hot[0],
+                optical=responses if multi else responses[0],bath_out_W=(bath*rise).tolist())
