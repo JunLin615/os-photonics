@@ -531,3 +531,84 @@ temperatures and exercises a heating/cooling schedule.
 参考，不得把非相干状态当相干光。光路附加照明不随膜曝光改变。每次回返重算
 热膜和光路，检查未松弛的复振幅残差、热残差与光路状态。瞬态仅缩放膜外加
 照明，同一时步总从上一步温度重算。忽略光学飞行时间，未证明解唯一或稳定。
+
+### Folded thick imaging trains / 折叠厚透镜光路
+
+Use an installed OS Optics (tested at 1d9c85ddb706a3e8d6a5bd394435c904dc61062e)
+and NumPy. See tests/space_relay.py for a two-singlet, two-fold assembly
+and a separate two-plane-wave flux check. All inputs there are synthetic.
+The JSON CLI is `python -BI -m os_photonics.space_relay` on stdin, or
+append `--bench` to produce a reusable passive mode map.
+
+```python
+from os_optics import builders as b
+from os_optics.contracts import ProjectSnapshot
+from os_photonics import space_relay
+project = ProjectSnapshot(components=(
+    b.laser("S", wavelength_nm=600),
+    b.singlet_lens("L", position=(1,0,0), r1_mm=1, r2_mm=-1,
+                   thickness_mm=.1, clear_radius_mm=.05, material="N-BK7")),
+    observations=(b.observation_plane("D", position=(2,0,0), normal=(1,0,0)),))
+route = dict(project=project.model_dump(mode="json", by_alias=True),
+             wavelength_nm=600, source="S", train=["L"], observation="D")
+print(space_relay.register(**route)["path"])
+```
+
+Choose the ordered component IDs. Only the named path is followed.
+Supply a centered source field explicitly in place of the laser profile.
+The engine reads its launch axis, air medium and single vacuum wavelength.
+The path uses the snapshot poses without actuation. It requires on-axis
+uniform transparent isotropic spaces, bare spherical or plane refractions
+(local +z travel), front flat mirrors with scalar phases in s,p and ideal
+or constant power coating, and a normal observation with optional centered
+circle. Each leg lists the incoming axes (columns), vertex in mm, phase
+index, length and carrier group delay. A fold reflects **all** grid axes,
+so one reflection makes a left-handed frame. Read detector samples in
+that transported frame. For native observation coordinates transform by
+native_axes transpose times axes. Source and terminal apertures outside
+the FFT patch have no extra samples.
+
+Call `space_relay.solve(**route, pitch_nm=p, field_sqrt_W=u)` with
+[y,x,2,re/im] complex pairs, centered pixel locations and exp(−iωt).
+The two components are power waves in the unfolded transverse basis.
+The unitary FFT uses shortest-rotation transverse polarization per
+propagating bin and exp(+i kz L). For cosine c each vector electric wave
+gets 1/sqrt(c), and its normalized magnetic wave is direction cross E.
+normal_W integrates Re(E cross H*) over each pixel by midpoint sampling
+before the observation mask. The scaling includes pixel area and the
+time-average factor. intercepted_W and outside_W split this signed sum
+including angular interference. A finite patch of that flux can differ
+from retained_W, the positive squared envelope norm after clipping used
+for mode projections. The latter plus rejected_W (grazing and evanescent),
+clipped_W and diverted_W summed across legs balances input_W. Diverted
+power includes discarded reflections and mirror deficits. No heat is
+inferred. Check pitch and periodic wrap by increasing grid dimensions.
+
+Each vertex uses 2 sqrt(n1 n2)/(n1+n2) and quadratic sag phase
+π(n1−n2)r²/(λ R), with separate angular propagation across the center
+thickness. Mirror pupils are projected along the chief ray. This is a
+paraxial interface model. It omits ghosts, high-angle Fresnel variation,
+surface aberrations beyond quadratic order and coupling to other paths.
+
+Use `space_relay.bench(**route, pitch_nm=p, launch=U, collect=V, routing=C)`
+with orthonormal mode lists on that grid. The passive complex matrix C
+maps m collected overlaps to n source returns then m terminal channels
+(n+m rows by m columns). Supply this external coupler explicitly, including
+all phase conventions and s,p registration. Pass the result as bench to
+space_feedback.solve, linking only launch modes, or in film_lots feedback
+exposures. The reduced operator includes the carrier phase. Its envelope
+delay is ΣL n_group/c on axis, shared across modes. A steady solve assumes
+constant drive. A transient starts dark at t≤0, holds the first endpoint
+back to 0+ and linearly interpolates complex amplitudes between endpoints,
+including the current feedback iterate. Inspect delayed_drive, emitted,
+uncollected_W and the residual separately. Refine steps to resolve onset,
+delay and temperature. No pulse dispersion or coupler delay is included.
+
+用原生工程指定光源、顺序元件和观测面。只追所列同轴顶点与平面折镜，
+输入复场另给。折后坐标可能是左手系，像元和偏振均沿折后轴表示。
+均匀透明介质内保留厚度和角谱传播，曲面采用近轴二次相位、法向菲涅耳
+透射，不含鬼像和高阶像差。逐间隔分别检查截止、裁切与未跟踪分支。
+局部有符号相干通量与正定模投影分列，扩窗和减小节距需另验。
+外接被动矩阵给定回送、终端模式和相位参考，热膜批次沿用原曝光门。
+载波相位已含，复包络按轴上群时延回送，零时刻及以前无光，
+首步内取首末点值，后续在相邻步末间线性插值。未计耦合器延时与脉冲色散。
