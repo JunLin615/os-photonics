@@ -51,7 +51,21 @@ def _flux(paths, slit, mu):
     return (weights*gram).sum(axis=(1,2)), (weights[:,:-1,:-1]*gram[:-1,:-1]).sum(axis=(1,2))
 
 
-def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, *,
+def _profile(spec, x, front, rear):
+    if (set(spec)!={"source","x_nm","thickness_nm","beamlets","width_ratio"} or
+            not isinstance(spec["source"],str) or not spec["source"].strip()):
+        raise ValueError("declare deposition profile source, grid, beamlets and width ratio")
+    nodes = np.asarray(spec["x_nm"],float)
+    values = np.asarray(spec["thickness_nm"],float)
+    if (nodes.ndim!=1 or len(nodes)<2 or not np.all(np.isfinite(nodes))
+            or not np.all(np.diff(nodes)>0) or values.shape!=(len(nodes),len(front)+len(rear))
+            or not values.size or not np.all(np.isfinite(values)&(values>0))
+            or min(x)<nodes[0] or max(x)>nodes[-1]):
+        raise ValueError("require positive layer thicknesses covering all beamlet centres")
+    return np.stack([np.interp(x,nodes,col) for col in values.T],axis=1)
+
+
+def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, profile, *,
           wavelength_nm, angle_deg, polarization, waist_nm, power_W, x_nm=0):
     if (polarization not in ("s","p") or not -90 < angle_deg < 90
             or not all(isfinite(v) and v>0 for v in (wavelength_nm, waist_nm, power_W))
@@ -59,17 +73,57 @@ def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, *,
         raise ValueError("expected propagating s/p beam, positive wavelength, waist and watts")
     w, pol, k = waist_nm, polarization, 2*pi/wavelength_nm
     u = (np.arange(npts)+.5)*16/npts-8
+    ratio = 1.
+    if profile is not None:
+        ratio,number = profile["width_ratio"],profile["beamlets"]
+        if not 0<ratio<1 or type(number)!=int or number<3 or number%2!=1:
+            raise ValueError("use an odd beamlet count >=3 and width ratio inside (0,1)")
+        u /= ratio
     q = n*np.sin(np.radians(angle_deg)) + u/(k*w)
-    du = 16/(npts*w)
+    du = 16/(npts*w*ratio)
     a = np.exp(-u*u/4 - 1j*u*x_nm/w)
     a *= np.sqrt(power_W*du/np.vdot(a,a).real)
-    r, t = _film(run,wavelength_nm,pol,n,glass,front,q)
-    reflected = [(k*q,a*r,_y(n,q,pol))]
+    centres = None
+    if profile is not None:
+        # Convolve a narrower Gaussian with the centre distribution.
+        offset = np.linspace(-5,5,number)
+        centres = x_nm+w*np.sqrt(1-ratio**2)*offset
+        weights = np.exp(-offset**2)
+        weights /= weights.sum()
+        parts = weights[:,None]*np.exp(-.25*(ratio*u)**2-1j*np.outer(centres/w,u))
+        parts *= np.sqrt(power_W*du/np.vdot(parts.sum(axis=0),parts.sum(axis=0)).real)
+        a = parts
+
+    def coat(start,end,stack,tangent,reverse=False,back=False):
+        if profile is None:
+            return _film(run,wavelength_nm,pol,start,end,stack,tangent)
+        depths = _profile(profile,centres,front,rear)
+        if back:
+            depths = depths[:,len(front):]
+        else:
+            depths = depths[:,:len(front)]
+            if reverse:
+                depths = depths[:,::-1]
+        cache = {}
+        for row in map(tuple,depths):
+            if row not in cache:
+                local = [dict(layer,thickness_nm=float(z)) for layer,z in zip(stack,row)]
+                cache[row] = _film(run,wavelength_nm,pol,start,end,local,tangent)
+        return np.asarray([cache[tuple(row)] for row in depths]).transpose(1,0,2)
+
+    def combine(field):
+        return field if profile is None else field.sum(axis=0)
+
+    r,t = coat(n,glass,front,q)
+    reflected = [(k*q,combine(a*r),_y(n,q,pol))]
     transmitted = []
     b0 = np.arcsin(q/glass)
     a *= t
     # Guard the geometrical footprint against crossing the wedge apex.
     x = np.array([[x_nm-4*w],[x_nm+4*w]])
+    if profile is not None:
+        x = np.array([[min(centres)-4*w*ratio],[max(centres)+4*w*ratio]])
+        chief = np.arcsin(n*np.sin(np.radians(angle_deg))/glass)
     slope = np.tan(tilt)
     for j in range(count+1):
         b = b0 + 2*j*tilt
@@ -86,14 +140,20 @@ def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, *,
         # variable from q to glass*sin(v) changes dk by cos(v)/cos(b0).
         a *= np.exp(1j*k*d*glass*np.cos(b))
         p = glass*np.sin(v)
-        r, t = _film(run,wavelength_nm,pol,glass,out,rear,p)
-        transmitted.append((k*p,a*t*np.sqrt(np.cos(v)/np.cos(b0)),_y(out,p,pol)))
+        if profile is not None:
+            ray = chief+2*j*tilt
+            depth = (d+centres*slope)/(1-slope*np.tan(ray))
+            centres = centres+depth*np.tan(ray)
+        r, t = coat(glass,out,rear,p,back=True)
+        transmitted.append((k*p,combine(a*t)*np.sqrt(np.cos(v)/np.cos(b0)),_y(out,p,pol)))
         if j == count:
             break
         a *= r*np.exp(1j*k*d*glass*np.cos(c))
         h = glass*np.sin(c)
-        r, t = _film(run,wavelength_nm,pol,glass,n,front[::-1],h)
-        reflected.append((k*h,a*t*np.sqrt(np.cos(c)/np.cos(b0)),_y(n,h,pol)))
+        if profile is not None:
+            centres = centres+depth*np.tan(ray+2*tilt)
+        r, t = coat(glass,n,front[::-1],h,reverse=True)
+        reflected.append((k*h,combine(a*t)*np.sqrt(np.cos(c)/np.cos(b0)),_y(n,h,pol)))
         a *= r
     return np.array([_flux(paths,slit,mu) for paths,slit in
                      zip((reflected,transmitted),slits)])
@@ -116,7 +176,7 @@ def _media(run, beams, **specs):
 
 def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
-          layers=(), back_layers=(), samples=64, returns=6):
+          layers=(), back_layers=(), samples=64, returns=6, profile=None):
     """coherence=None requests polynomial coefficients for continuous studies."""
     slits = (slit_R_nm,slit_T_nm)
     mu = np.asarray([0] if coherence is None else coherence,dtype=float)
@@ -141,16 +201,19 @@ def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
         for beam, row in zip(beams, media):
             fine, coarse = [_beam(run,m,returns,row["incident_n"],row["substrate_n"],row["exit_n"],layers,
                                   back_layers,substrate_thickness_nm,tilt,
-                                  slits,mu,**beam) for m in (samples,samples//2)]
+                                  slits,mu,profile,**beam) for m in (samples,samples//2)]
             records.append((fine[:,0],fine[:,0]-coarse[:,0],fine[:,0]-fine[:,1]))
     if not np.all(np.isfinite(records)):
         raise ValueError("nonfinite flux")
+    if profile is not None:
+        for row in media:
+            row["profile"] = profile
     return np.asarray(records), media
 
 
 def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
-          layers=(), back_layers=(), samples=64, returns=6):
+          layers=(), back_layers=(), samples=64, returns=6, profile=None):
     """Sum mutually incoherent beam watts at each round-trip coherence."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -160,7 +223,7 @@ def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
                        substrate_thickness_nm=substrate_thickness_nm,wedge_deg=wedge_deg,
                        beams=beams,slit_R_nm=slit_R_nm,slit_T_nm=slit_T_nm,coherence=coherence,
                        atol_W=atol_W,incident_n=incident_n,exit_n=exit_n,layers=layers,
-                       back_layers=back_layers,samples=samples,returns=returns)
+                       back_layers=back_layers,samples=samples,returns=returns,profile=profile)
     records[:,1:] = abs(records[:,1:])
     mu = np.asarray(coherence,dtype=float)
     powers, grid, tail = np.sum(records,axis=0)

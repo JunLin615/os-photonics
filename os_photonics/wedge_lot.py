@@ -14,7 +14,7 @@ def _mask(nodes, runs):
     return mask
 
 
-def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, channels, panels=128):
+def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, channels, panels=128, profile=None):
     """Apply fit restrictions only. Evaluate holdout and system separately."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -42,6 +42,19 @@ def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, 
     front = len(batch["layers"])
     layers = batch["layers"]+batch.get("back_layers",[])
     sites = {}
+    tracks = {}
+    if "profile" in settings:
+        raise ValueError("provide registered profile CSV separately from site conditions")
+    if profile is not None:
+        if set(profile)!={"thickness_csv","beamlets","width_ratio"}:
+            raise ValueError("provide extra thickness sites, beamlets and width ratio")
+        extra = import_batch(spec,constants_csv.encode("utf8"),profile["thickness_csv"].encode("utf8"))
+        batch["provenance"]["profile_sha256"] = extra["provenance"]["thickness_sha256"]
+        for sample in points+extra["scenarios"][0]["points"]:
+            line = tracks.setdefault(sample["y_mm"],{})
+            if sample["x_mm"] in line:
+                raise ValueError("duplicate deposition coordinates")
+            line[sample["x_mm"]] = [l["thickness_nm"]+d for l,d in zip(layers,sample["delta_nm"])]
     for point in points:
         name = point["id"]
         depths = [l["thickness_nm"]+d for l,d in zip(layers,point["delta_nm"])]
@@ -49,6 +62,11 @@ def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, 
         depth = settings["substrate_thickness_nm"]+1e6*point["x_mm"]*tan(radians(settings["wedge_deg"]))
         plate = dict(settings,source=spec["source"],layers=stack[:front],
                      back_layers=stack[front:],substrate_thickness_nm=depth)
+        if profile is not None:
+            line = tracks[point["y_mm"]]
+            plate["profile"] = dict(source=spec["source"],beamlets=profile["beamlets"],
+                width_ratio=profile["width_ratio"],x_nm=[(x-point["x_mm"])*1e6 for x in sorted(line)],
+                thickness_nm=[line[x] for x in sorted(line)])
         data = study(plate=plate,coherence_range=coherence_range,panels=panels,
                      channels=channels+local[name])
         for key,result in data["channels"].items():
