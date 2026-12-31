@@ -85,8 +85,14 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
             or state.shape!=(math.prod(shape),) or not np.all((state>=low)&(state<=high))
             or len(slopes)!=len(cells) or not pulses):
         raise ValueError("require valid kelvin range, initial grid, slopes and pulse schedule")
-    for row in slopes:
-        if set(row)!={"epsilon_r_K_inv","sigma_S_m_K"} or not all(map(real,row.values())):
+    for row,cell in zip(slopes,cells):
+        if "lorentz" in row:
+            if (len(row["lorentz"])!=len(cell.get("lorentz",[]))
+                    or any(set(law)!={"omega_rad_s","gamma_s_inv","delta_epsilon"}
+                           or not all(map(real,law.values())) for law in row["lorentz"])):
+                raise ValueError("give three absolute slopes per kelvin per Lorentz pole")
+        if (set(row)-{"lorentz"}!={"epsilon_r_K_inv","sigma_S_m_K"}
+                or not all(real(row[key]) for key in ("epsilon_r_K_inv","sigma_S_m_K"))):
             raise ValueError("require linear permittivity and conductivity slopes for each cell")
     for pulse in pulses:
         if set(pulse)!={"current_scale","cooling_s"} or not real(pulse["current_scale"]):
@@ -112,6 +118,9 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
             rise = float(temperature)-reference_K
             hot.append(dict(cell,epsilon_r=cell["epsilon_r"]+rise*law["epsilon_r_K_inv"],
                             sigma_S_m=cell["sigma_S_m"]+rise*law["sigma_S_m_K"]))
+            if "lorentz" in law:
+                hot[-1]["lorentz"] = [{key:pole[key]+rise*slope[key] for key in pole}
+                                      for pole,slope in zip(cell.get("lorentz",[]),law["lorentz"])]
         return hot
 
     runs = []
@@ -519,7 +528,7 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     # Eliminate the midpoint velocity from Ampere before updating E.
     poles = [[] for _ in axes]
     for index,cell in enumerate(cells):
-        for pole in cell.get("lorentz",[]):
+        for number,pole in enumerate(cell.get("lorentz",[])):
             if set(pole)!={"omega_rad_s","gamma_s_inv","delta_epsilon"}:
                 raise ValueError("expected Lorentz frequency, damping and strength")
             w,g,r = (pole[k] for k in ("omega_rad_s","gamma_s_inv","delta_epsilon"))
@@ -530,12 +539,12 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                 for shifts in product(*[(0,) if j==i else (0,1) for j in axes]):
                     key = tuple(x+y-(j!=i) for j,(x,y) in enumerate(zip(origin,shifts)))
                     if all(0<=x<n for x,n in zip(key,eps[i].shape)):
-                        poles[i].append((key,index,w,g,r))
+                        poles[i].append((key,index,w,g,r,number))
     oscillators = {}
     for i,rows in enumerate(poles):
         if not rows:
             continue
-        keys,indices,w,g,r = zip(*rows)
+        keys,indices,w,g,r,_ = zip(*rows)
         keys = tuple(np.asarray(keys).T)
         w,g,r = (np.asarray(x,dtype=float) for x in (w,g,r))
         strength = EPS*r*w**2
@@ -744,7 +753,21 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                 if graded:
                     conductance[i][slab] += rates_e[i][slab]
             if i in oscillators:
-                keys,_,_,_,_,_,coupling,_,_ = oscillators[i]
+                keys,ids,w,g,strength,denominator,coupling,p,v = oscillators[i]
+                # Polarization and velocity survive the jump. The energy
+                # metric changes, with a quarter edge share per cell.
+                old_energy = (v**2+(w*p)**2)/strength
+                params = [updated[index]["lorentz"][number] for _,index,_,_,_,number in poles[i]]
+                w[:] = [row["omega_rad_s"] for row in params]
+                g[:] = [row["gamma_s_inv"] for row in params]
+                r = np.array([row["delta_epsilon"] for row in params])
+                if (not np.all(np.isfinite([w,g,r])) or np.any(w<=0)
+                        or np.any(g<0) or np.any(r<=0)):
+                    raise ValueError("temperature law left passive Lorentz domain")
+                strength[:] = EPS*r*w**2
+                denominator[:] = 1+g*dt/2+(w*dt/2)**2
+                coupling[:] = dt*.5*strength/denominator
+                change += np.sum((v**2+(w*p)**2)/strength-old_energy)/4
                 np.add.at(conductance[i],keys,coupling/4)
         for i in axes:
             for slab in slabs(len(h[i])):
@@ -896,11 +919,6 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         result.update(E_V_m=[x.tolist() for x in e],H_A_m=[x.tolist() for x in h])
     if heat is not None:
         count = 1
-        material_steps = set(ends)
-        if (any(type(k)!=int or not 0<k<steps for k in source_steps)
-                or any(a>=b for a,b in zip(source_steps,source_steps[1:]))):
-            raise ValueError("source_steps must increase strictly inside the pulse")
-        ends = sorted(material_steps.union(source_steps))
         if "clock" in heat:
             # Keep optical bins relative to the pulse. Adding a femtosecond
             # to a large absolute time could erase entire bins.
@@ -923,11 +941,6 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         log = dict(source=source,frame="bench",times_s=times,law="hold",generation_W_m3=generation)
         result["heat"] = dict(grid=thermal,generation_history=dict(optical=log),
                               heat_J=count*float(previous@heat["fractions"]),fractions=heat["fractions"])
-        material_steps = set(ends)
-        if (any(type(k)!=int or not 0<k<steps for k in source_steps)
-                or any(a>=b for a,b in zip(source_steps,source_steps[1:]))):
-            raise ValueError("source_steps must increase strictly inside the pulse")
-        ends = sorted(material_steps.union(source_steps))
         if "clock" in heat:
             result["heat"].update(pulse_starts_s=starts,single_pulse_J=result["heat"]["heat_J"]/count)
     if wavelengths_nm is not None:
