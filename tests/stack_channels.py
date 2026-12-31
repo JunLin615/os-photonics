@@ -56,3 +56,22 @@ with TemporaryDirectory() as tmp:
     with np.testing.assert_raises_regex(ValueError,"phase overlap"):
         stack_templates.spectrum(run/"camera",files=files,**dict(args,modes=dict(
             x=["a","d"],oblique=["c","b"])))
+
+    # The second pair is swapped and independently phased. On this
+    # common subspace transport must reproduce the first pair exactly.
+    spec = dict(args,modes=dict(x=["a","d"],oblique=["c","b"]),
+                subspaces=[["x","oblique"]])
+    transported = stack_templates.spectrum(run/"camera",files=files,**spec)
+    trace = transported["subspaces"][0]["steps"][0]
+    np.testing.assert_allclose(trace["principal_cosines"],1.)
+    transform = np.array(trace["transform"])@[1,1j]
+    np.testing.assert_allclose(transform,[[0,np.exp(1j*(phases[2]-phases[3]))],
+                                         [np.exp(1j*(phases[0]-phases[1])),0]],atol=1e-13)
+    for old,new in zip(out["exposure"]["gates"],transported["exposure"]["gates"]):
+        for arm in ("signal","reference"):
+            np.testing.assert_allclose(new[arm]["by_mode_pair_J"],old[arm]["by_mode_pair_J"],
+                                       rtol=1e-10,atol=1e-40)
+    print("principal",trace["principal_cosines"])
+    with np.testing.assert_raises_regex(ValueError,"rank"):
+        stack_templates.spectrum(run/"camera",files={**files,"d":files["b"]},
+            **dict(spec,ports={**ports,"d":ports["b"]}))

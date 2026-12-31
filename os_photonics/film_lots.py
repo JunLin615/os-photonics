@@ -132,6 +132,33 @@ def _comb_anchor(model, row, references):
 def _contacts(result, model, row, references, timing):
     """Filter each physical contact before applying signed electrical weights."""
     from .comb_meter import detect
+    if "jitter" in row:
+        distribution = row["jitter"]
+        key = row["trigger"]
+        nominal = timing[key]
+        offsets = distribution["offsets_s"]
+        probabilities = distribution["probabilities"]
+        if (not distribution["source"].strip() or not offsets
+                or len(offsets)!=len(probabilities)
+                or set(distribution)!={"source","offsets_s","probabilities"}):
+            raise ValueError("supply sourced paired trigger offsets and masses")
+        p = film_instrument._array(probabilities,(len(offsets),))
+        film_instrument._array(offsets,(len(offsets),))
+        if min(p)<=0 or abs(p.sum()-1)>1e-12:
+            raise ValueError("use positive jitter masses summing to one")
+        p = p/p.sum()
+        single = dict(row)
+        del single["jitter"]
+        samples = []
+        for offset in offsets:
+            clock = dict(nominal,delay_s=nominal.get("delay_s",0.)+offset)
+            samples.append(_contacts(result,model,single,references,{**timing,key:clock}))
+        charges = np.array([s["charge_C"] for s in samples])
+        q = float(p@charges)
+        a,b = row["gate_s"]
+        return dict(charge_C=q,current_A=q/(b-a),jitter=distribution,samples=samples,
+                    sigma_C=float(np.sqrt(p@(charges-q)**2)),
+                    support_C=[float(min(charges)),float(max(charges))])
     bank = model["comb"]["contacts"]
     detector = row["detector"]
     if (set(detector) != {"contacts", "plane"} or "reference" in row or "footprint" in row
@@ -235,7 +262,7 @@ def _gate(result, model, row, references=None, details=None, timing=None):
     if result["status"] != "converged":
         raise ValueError("unresolved thermal trajectory")
     bank = "contacts" in model.get("comb", {})
-    if "trigger" in row and not (bank and "comb" in result):
+    if ("trigger" in row or "jitter" in row) and not (bank and "comb" in result):
         raise ValueError("trigger requires a comb contact bank")
     if "comb" in result:
         gate = (_contacts(result, model, row, references or {}, timing or {}) if bank
@@ -520,6 +547,10 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
                 or (split in ("system", "probe")) != (row["kind"] == "target")
                 or not 0 <= row["error_A"] < np.inf):
             raise ValueError("check record identity, role, provenance and error budget")
+        if "jitter" in row and (split in ("anchor","standard") or "trigger" not in row
+                or any(arm.get("calibration")==row["trigger"]
+                       for arm in models[row["receiver"]].get("comb",{}).get("contacts",{}).values())):
+            raise ValueError("jitter requires a distinct trigger on a gated record")
         used.add(name)
         if split not in ("system", "probe"):
             acquisition = row.get("acquisition", name)

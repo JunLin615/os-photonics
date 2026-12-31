@@ -98,7 +98,7 @@ def _weights(ports, keys, wave):
 
 
 def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cells=512, rtol=1e-10, holdouts=(),
-             min_overlap=None, exposure=None):
+             min_overlap=None, exposure=None, subspaces=None):
     """Verify every source once, then project one line at a time on local common refinements."""
     from .stack_store import _open, _check, _pair, _numbers, stream, _compress
     _,job,key = _open(directory)
@@ -142,7 +142,11 @@ def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cel
             if f.tell()!=64*m*n or digest.hexdigest()!=p["sha256"]:
                 raise ValueError(f"template size or digest mismatch for {name}")
         output = dict(ports=ports,modes=modes)
-        if min_overlap is not None:
+        if subspaces is not None:
+            maps, trace = _subspaces(opened,{k:ports[k] for k in training},modes,
+                job["planes"][plane],job["pitch_nm"],strip_cells,min_overlap,subspaces,rtol)
+            output.update(subspaces=trace,min_overlap=min_overlap)
+        elif min_overlap is not None:
             aligned, transport = _align(opened,{k:ports[k] for k in training},modes,
                                         job["planes"][plane],job["pitch_nm"],strip_cells,min_overlap)
             ports = {**ports, **aligned}
@@ -161,6 +165,9 @@ def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cel
         for line in lines:
             wave = job["wavelengths_nm"][line]
             weights = {name:_weights(ports,keys,wave) for name,keys in modes.items()}
+            if subspaces is not None:
+                weights = {name:{i:w*z for k,w in terms.items() for i,z in maps[k].items()}
+                           for name,terms in weights.items()}
             result = dict(evaluate(line,weights),key=key,line=line,plane=plane,mixture=mixture,
                           strip_cells=strip_cells,wavelength_nm=wave,weights=weights)
             if line in held:
@@ -176,7 +183,65 @@ def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cel
         if exposure is not None:
             output["exposure"] = _exposure(opened,ports,results,job["planes"][plane],
                                            job["pitch_nm"],strip_cells,**exposure)
+        if subspaces is not None:
+            for result in results:
+                result["complex_weights"] = {
+                    name:{k:[float(z.real),float(z.imag)] for k,z in terms.items()}
+                    for name,terms in result.pop("weights").items()}
         return dict(output,results=results)
+
+
+def _subspaces(files, ports, modes, plane, pitch, width, threshold, groups, rtol):
+    """Transport the initial frame, preserving its positive E,H Gram matrix."""
+    import numpy as np
+    from .yee3d import MU, C
+    from .yee_current import _pairs
+    names = [name for group in groups for name in group]
+    if (not groups or any(not isinstance(g,list) or not g for g in groups)
+            or len(names)!=len(modes) or set(names)!=set(modes)
+            or len(ports)!=sum(map(len,modes.values())) or threshold is None
+            or not 0<threshold<=1 or not 0<rtol<1):
+        raise ValueError("partition modes, use distinct files and specify minimum overlap")
+    maps = {}
+    audit = []
+
+    def roots(g):
+        d,v = np.linalg.eigh(g)
+        if d[0]<=max(rtol**2, len(d)*np.finfo(float).eps)*d[-1] or d[0]<=0:
+            raise ValueError("unresolved subspace rank")
+        return (v*d**.5)@v.conj().T,(v*d**-.5)@v.conj().T
+
+    for group in groups:
+        samples = [sorted(modes[k],key=lambda i:ports[i]["wavelength_nm"]) for k in group]
+        axes = [[ports[i]["wavelength_nm"] for i in col] for col in samples]
+        if len(axes[0])<2 or any(axis!=axes[0] for axis in axes):
+            raise ValueError("align at least two common wavelengths per subspace")
+        m = len(group)
+        transform = np.eye(m,dtype=complex)
+        trace = []
+        previous = None
+        for keys in zip(*samples):
+            if previous is not None:
+                pair = {k:ports[k] for k in previous+keys}
+                gram = np.zeros((2*m,2*m),complex)
+                for values in _strips(files,pair,plane,pitch,None,width):
+                    values[:,1] *= MU*C
+                    fields = values.reshape(2*m,-1)
+                    gram += fields.conj()@fields.T
+                root,ia = roots(gram[:m,:m])
+                _,ib = roots(gram[m:,m:])
+                u,s,vh = np.linalg.svd(ib@gram[m:,:m]@ia)
+                if s[-1]<threshold:
+                    raise ValueError("unresolved principal overlap")
+                transform = ib@u@vh@root@transform
+                trace.append(dict(samples=list(keys),principal_cosines=s.tolist(),
+                                  transform=_pairs(transform)))
+            for j,k in enumerate(keys):
+                maps[k] = dict(zip(keys,transform[:,j]))
+            previous = keys
+        audit.append(dict(modes=group,steps=trace))
+    return maps,audit
+
 
 def _align(files, ports, modes, plane, pitch, width, threshold):
     """Parallel transport of each named field using a positive E,H norm."""

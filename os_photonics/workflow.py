@@ -564,6 +564,12 @@ def example(operation):
         from .film_grid import recipe_example
         return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=recipe_example())],
                     outputs={"$result":["case"]})
+    if operation == "jitter":
+        job = example("timing")
+        for row in job["steps"][-1]["arguments"]["records"]:
+            row["jitter"] = dict(source="synthetic clock histogram",
+                offsets_s=[-1e-14,0.,2e-14],probabilities=[.4,.4,.2])
+        return job
     if operation == "timing":
         job = example("contacts")
         step = job["steps"][-1]
