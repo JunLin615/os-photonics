@@ -788,3 +788,33 @@ vector 只在末段逐级次旋转矢量并在倾斜面实际像元位置合成�
 面内群延迟，等时像元共用一项相干传递。各级次包络采用相同斜率，
 未计聚焦、面内材料变化及角散引起的时延变化。按 path_index 查阅
 共用路径报告，检查保守的无源判据，逐步加密时步与路径上限。
+
+#### Partial shadows / 局部遮挡
+
+For thin planar stops and beam dumps add `pixel_masks=True` to limits
+in the discovery example, also for space_comb. This overrides the
+chief-only decision on these surfaces. Project every sample parallel
+to the chief onto each mask. OS Optics defines support and aperture.
+A stop blocks its mount outside the opening. A dump blocks its support.
+Samples outside support bypass the mask. A nonempty shadow inserts
+[component, surface_id, "M"] in the path and counts against max_hits.
+The grid propagates to the chief crossing of the extended plane, masks
+the complex field there and diffracts over the next gap. Use the same
+grid to replay M. Inspect masked_pixels and clipped_W on each path,
+including masks in terminal records. A completely opaque grid ends as
+opaque_mask. Shared masks must be counted only once per common prefix.
+
+Use separated planes, common medium on both sides and no scatter,
+walls or edge profiles. Resolve the projected mask and check periodic
+wrap. This does not resolve intersections between masks, diffraction
+through local tilt depth, partial illumination of curved optics,
+or partial interception by another observation.
+
+在上例 limits 添加 pixel_masks=True，分谱编译同用。对薄平面光阑和
+吸收片，按主光线方向逐点投影，原生支撑外可绕行。光阑挡住开口外的
+支架，吸收片挡住整个支撑。非空阴影插入 M 步并计入遇面次数，在延长面
+与主光线交点的横截面裁切复场，随后继续衍射。复算保持网格不变。
+检查各步 masked_pixels 与 clipped_W，终止记录也有 masks，全遮挡
+标为 opaque_mask。共用前缀避免重复计损。限分离、无散射和无侧壁
+边形的平面，两侧介质相同。检查投影采样与周期回卷。未解相交遮罩、
+倾斜深度内衍射、旁轴局部命中曲面及其他观测面的局部截光。
