@@ -293,7 +293,7 @@ def _map(section, target, columns=None):
     return heat, core*(math.prod(source["spacing_m"])/math.prod(target["spacing_m"])), complete
 
 
-def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=False, column_weights=False, **receiver):
+def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=False, column_weights=False, include_leads=False, **receiver):
     """Conservatively transfer sampled sections to one bench grid, including S-bends."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -314,39 +314,62 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=
     core = np.zeros_like(heat)
     missing = []
     summaries = []
-    for index in range(len(layers)):
-        data = band(report=report,index=index,heat_fraction=heat_fraction,**receiver)
-        section = data["covered"]
-        if section is None:
+    extra = {}
+    inputs = {}
+    if type(include_leads) is not bool:
+        raise ValueError("include_leads must be boolean")
+    if include_leads:
+        from .port_receiver import heat as deposit
+        leads = report["tables"][0].get("exterior_leads")
+        if not leads or any("shape" not in spec for spec in leads.values()):
+            raise ValueError("sample all exterior leads")
+        data = deposit(report=report,heat_fraction=heat_fraction,**receiver)
+        inputs.update(enumerate(data["covered_sections"]))
+        inputs.update(data["covered_leads"])
+        if not inputs:
             return dict(status="uncovered",grid=None,receiver=data["receiver"])
-        columns = [] if column_weights else None
+        extra["leads"] = {}
+        if keep_weights:
+            extra["reference_leads"] = leads
+    else:
+        for index in range(len(layers)):
+            data = band(report=report,index=index,heat_fraction=heat_fraction,**receiver)
+            if data["covered"] is None:
+                return dict(status="uncovered",grid=None,receiver=data["receiver"])
+            inputs[index] = data["covered"]
+    for index,section in inputs.items():
+        columns = [] if column_weights and isinstance(index,int) else None
         mapped, fraction, complete = _map(section,target,columns)
         if not complete:
             missing.append(index)
         heat += mapped
         core += fraction
-        summaries.append(dict(index=index,heat_W=math.fsum(section["heat_W"]),
+        summary = dict(index=index,heat_W=math.fsum(section["heat_W"]),
                               mapped_W=math.fsum(mapped),outside_W=section["outside_W"],
-                              flux_loss_W=section["flux_loss_W"],quadrature_delta_W=section["quadrature_delta_W"]))
+                              flux_loss_W=section["flux_loss_W"],quadrature_delta_W=section["quadrature_delta_W"])
+        if isinstance(index,int):
+            summaries.append(summary)
+        else:
+            extra["leads"][index] = summary
         if keep_weights and complete:
-            if column_weights:
+            if columns is not None:
                 for column in columns:
                     norm = math.fsum(w for _,w in column)
                     if abs(norm-1)>1e-9:
                         raise ValueError("incomplete column coverage")
                     for entry in column:
                         entry[1] /= norm
-                summaries[-1].update(column_weights=columns,column_regions=section["regions"][:len(columns)])
+                summary.update(column_weights=columns,column_regions=section["regions"][:len(columns)])
             weights = fraction / math.fsum(fraction)
-            summaries[-1]["core_weights"] = [[int(i),float(weights[i])] for i in np.flatnonzero(weights)]
+            summary["core_weights"] = [[int(i),float(weights[i])] for i in np.flatnonzero(weights)]
             if clad_weights and "clad" in section["regions"]:
                 complement = dict(section,regions=["core" if r=="clad" else "clad" for r in section["regions"]])
                 _,clad,_ = _map(complement,target)
                 weights = clad / math.fsum(clad)
-                summaries[-1]["clad_weights"] = [[int(i),float(weights[i])] for i in np.flatnonzero(weights)]
+                summary["clad_weights"] = [[int(i),float(weights[i])] for i in np.flatnonzero(weights)]
     status = "partial" if missing or data["status"]!="computed" else "mapped"
     volume = math.prod(target["spacing_m"])
-    return dict(status=status,sections=summaries,uncovered_sections=missing,
+    return dict(status=status,sections=summaries,uncovered_sections=missing,**extra,
                 **(dict(reference_layers=layers) if keep_weights else {}),
                 uncovered_incident_W=data["receiver"]["uncovered_incident_power"],
                 covered_heat_W=heat.tolist(),core_fraction=core.tolist(),
@@ -377,9 +400,9 @@ def _update_index(layer,key,loss,law,weights,temperature_K,t):
     layer[loss] = layer.get(loss,0)+delta*law["dk_dK"]
 
 
-def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None, transverse=False):
+def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None, transverse=False, lead_materials=None):
     """Compute a fresh band from temperatures on the original geometry."""
-    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics,transverse)
+    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics,transverse,lead_materials)
 
 
 def _columns(layer,section,law,temperature_K):
@@ -401,8 +424,8 @@ def _columns(layer,section,law,temperature_K):
     return temperatures
 
 
-def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechanics=None,transverse=False):
-    """Re-evaluate internal cores at volume-mean temperatures, holding leads fixed."""
+def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechanics=None,transverse=False,lead_materials=None):
+    """Re-evaluate internal cores at volume-mean temperatures, optionally including leads."""
     from .hybrid_band import solve
     from copy import deepcopy
     table = cold["tables"][0]
@@ -455,6 +478,26 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
                 assignment_gap=table.get("assignment_gap"),retain=table.get("retain"),
                 project_waves=table.get("project_waves"),exterior_planes_nm=table.get("exterior_planes_nm"),
                 exterior_leads=table.get("exterior_leads"))
+    lead_K = {}
+    if lead_materials is not None or "leads" in mapping:
+        leads = deepcopy(table.get("exterior_leads"))
+        if (not leads or not isinstance(lead_materials,dict) or set(leads)!=set(lead_materials)
+                or set(mapping.get("leads",{}))!=set(leads)
+                or mapping.get("reference_leads")!=current["tables"][0].get("exterior_leads")):
+            raise ValueError("require complete lead mapping and one law per side")
+        for side,spec in leads.items():
+            spec.setdefault("guide",params[side])
+            law = dict(lead_materials[side])
+            lead_K[side] = {}
+            for region in (["clad","core"] if "clad" in law else ["core"]):
+                weights = mapping["leads"][side].get(region+"_weights")
+                if not weights:
+                    raise ValueError("lead feedback needs sampled region weights")
+                t = math.fsum(temperature_K[i]*w for i,w in weights)
+                rule = law.pop("clad") if region=="clad" else law
+                _update_index(spec,"n_"+region,"k_"+region,rule,weights,temperature_K,t)
+                lead_K[side][region] = t
+        request["exterior_leads"] = leads
     if mechanics is None:
         outcome = dict(report=solve(**request))
     else:
@@ -462,6 +505,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
         if expansion_per_K is not None:
             raise ValueError("choose either constrained mechanics or free expansion")
         outcome = thermal_return(band=request,grid=mapping["grid"],temperature_K=temperature_K,**mechanics)
+    if lead_K:
+        outcome.update(lead_K=lead_K,lead_materials=lead_materials)
     if transverse:
         outcome["column_K"] = columns
     if any(t is not None for t in clad_means):
@@ -472,7 +517,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
 
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
            expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False,
-           follow_solid_m=None, surface_patches=None, **receiver):
+           follow_solid_m=None, surface_patches=None, lead_materials=None, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -497,12 +542,21 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     temperatures = [m["reference_K"] for m in materials]
     clad = [m["clad"]["reference_K"] if "clad" in m else None for m in materials]
     use_clad = any(t is not None for t in clad)
+    lead_K = {}
+    if lead_materials is not None:
+        if not isinstance(lead_materials,dict) or not lead_materials:
+            raise ValueError("supply lead laws keyed by side")
+        for side,law in lead_materials.items():
+            lead_K[side] = dict(core=law["reference_K"])
+            if "clad" in law:
+                lead_K[side]["clad"] = law["clad"]["reference_K"]
     report = cold
     history = []
     previous_grid = previous_columns = None
     for step in range(max_steps):
         mapping = assemble(report=report,target=target,heat_fraction=heat_fraction,
-                           keep_weights=True,clad_weights=use_clad,column_weights=transverse,**receiver)
+                           keep_weights=True,clad_weights=use_clad or bool(lead_K),column_weights=transverse,
+                           include_leads=bool(lead_K),**receiver)
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         problem = dict(kind="thermal",grid=dict(mapping["grid"],**thermal))
@@ -513,7 +567,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             problem["convection"] = baths["convection"]
         result = solve(problem)
         # Update the sampling weights with the geometry but always start from cold dimensions.
-        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics,transverse)
+        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics,transverse,lead_materials)
         means = update["mean_K"]
         residual = max(abs(x-y) for x,y in zip(means,temperatures))
         if use_clad:
@@ -529,10 +583,16 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         if transverse and previous_columns is not None:
             residual = max(residual,max(abs(x-y) for a,b in zip(previous_columns,update["column_K"])
                                         for x,y in zip(a,b)))
+        if lead_K:
+            residual = max(residual,max(abs(t-update["lead_K"][side][region])
+                                        for side,row in lead_K.items() for region,t in row.items()))
         history.append(dict(input_K=temperatures,returned_K=means,residual_K=residual,
                             heat_W=math.fsum(mapping["covered_heat_W"]),
                             environment_W=math.fsum(result["environment_W"]),
-                            outside_W=math.fsum(s["outside_W"] for s in mapping["sections"])))
+                            outside_W=math.fsum(s["outside_W"] for s in mapping["sections"]+list(mapping.get("leads",{}).values()))))
+        if lead_K:
+            history[-1].update(input_lead_K=lead_K,returned_lead_K=update["lead_K"])
+            lead_K = update["lead_K"]
         if transverse:
             history[-1]["input_column_K"] = previous_columns
             previous_columns = update["column_K"]
@@ -562,7 +622,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             receiver["reference_planes_nm"] = planes
         settled = motion_settled and residual <= tolerance_K and ((mechanics is None and not transverse) or grid_delta is not None)
         if settled:
-            check = assemble(report=update["report"],target=target,heat_fraction=heat_fraction,**receiver)
+            check = assemble(report=update["report"],target=target,heat_fraction=heat_fraction,include_leads=bool(lead_K),**receiver)
             if check["status"]!="mapped":
                 return dict(status="incomplete",history=history,mapping=check,report=update["report"])
         if settled or step+1==max_steps:

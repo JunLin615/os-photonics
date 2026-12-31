@@ -1115,12 +1115,38 @@ returns covered_leads keyed by sampled side. outside_W is optical
 absorption beyond the transverse window. Check quadrature_delta_W
 against flux loss. lead_grids is available only for fully covered
 drives. Left starts at the left reference plane and right at the device
-exit, both in increasing z. Device grids and the thermal feedback domain
+exit, both in increasing z. By default, device grids and the thermal feedback domain
 still exclude lead heating.
 
 在任一有限引线条目添加 shape，可选 padding 和 nodes，同器件段格式。
 若有器件段也须全部采样。port_receiver.heat 按相同 heat_fraction 转热，
 covered_leads 按采样侧列出，outside_W 是横向窗外吸收光功率。
 用 quadrature_delta_W 核对通量差。仅全覆盖驱动给出 lead_grids。
-左侧从左参考面起，右侧从器件出口起，均沿正 z 排列。引线热量独立于
+左侧从左参考面起，右侧从器件出口起，均沿正 z 排列。默认引线热量独立于
 器件热格和热反馈。tests/guide_leads.py 含仅引线、器件加引线和缺频例。
+
+### Coupled leads / 引线热反馈
+
+In hybrid_loop settings or hybrid_heat.steady, pass lead_materials
+keyed by every finite side (left and/or right), using the same bounded
+core and optional clad laws as a device layer. Sample every lead and
+at least one device layer. Cover all windows with one bench target.
+For a single update, use hybrid_heat.assemble(include_leads=True,
+keep_weights=True, clad_weights=True, ...) then hybrid_heat.return_band
+with lead_materials. The combined grid includes sampled heat only.
+mapping.leads keeps side totals separate. Missing sides appear by
+name in uncovered_sections. Each iteration recomputes the fields and
+overlap weights and checks returned.lead_K in the common residual.
+Lead indices use regional means even with transverse device feedback.
+Lead lengths follow facet positions, with no separate lead strain law.
+
+在 hybrid_loop 的 settings 或 hybrid_heat.steady 传入 lead_materials，
+按每个有限引线侧名填写与器件段相同的芯区及可选包层温变律。所有引线
+及至少一段器件均须采样，共用覆盖所有窗口的台架热格。单次回算按上式
+组装后传入同一组引线材料律。仅窗内热并入热格，mapping.leads 分侧记账，
+未覆盖侧名见 uncovered_sections。每轮重算光场和交叠权重，returned.lead_K
+纳入收敛判据。引线始终使用分区平均温度，长度随端面变化，未单算引线应变。
+
+Synthetic check / 合成对照 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_lead_return.py`
+with OS Physics 3b4f004. Independent series thermal resistance check /
+一维独立热阻核对，左右芯区 300.29490、301.15321 K，窗内总热 164.103 nW。
