@@ -49,7 +49,7 @@ def read_s2p(*, channels, **kwargs):
     return read_snp(channels=channels, **kwargs)
 
 
-def read_snp(*, text, channels, reference_planes_nm, source, kind, phase, basis):
+def read_snp(*, text, channels, reference_planes_nm, source, kind, phase, basis, power_unit="W/m"):
     """Read complete modal matrices with N determined by the caller's labels."""
     if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured", "simulated", "fitted", "calculated")
             or not isinstance(channels, list) or not 1 <= len(channels) <= 32
@@ -59,6 +59,8 @@ def read_snp(*, text, channels, reference_planes_nm, source, kind, phase, basis)
         raise ValueError("require source, kind, 1..32 distinct channel labels and corresponding reference planes in nm")
     if phase not in ("exp(+iwt)", "exp(-iwt)") or basis != "orthogonal_power_waves":
         raise Unsupported("require explicit exp(+iwt) or exp(-iwt) and orthogonal_power_waves")
+    if power_unit not in ("W", "W/m"):
+        raise Unsupported("use W for 3D modal power or W/m for a slab")
     raw = text.encode("utf8") if isinstance(text, str) else text
     if not isinstance(raw, bytes):
         raise ValueError("expected Touchstone text or bytes")
@@ -115,7 +117,7 @@ def read_snp(*, text, channels, reference_planes_nm, source, kind, phase, basis)
     return dict(source=source, kind=kind, sha256=hashlib.sha256(raw).hexdigest(),
                 channels=channels, reference_planes_nm=reference_planes_nm, basis=basis,
                 input_phase=phase, phase="exp(-iwt)", reference_ohm=str(Fraction(impedance)),
-                input_format=fmt, input_unit=unit, samples=rows[::-1])
+                input_format=fmt, input_unit=unit, power_unit=power_unit, samples=rows[::-1])
 
 
 def _hz(token):
@@ -124,8 +126,45 @@ def _hz(token):
     return str(Fraction(token))
 
 
-def _component(*, shift=None, **component):
+def _track(table, *, reference, error_source, samples, min_overlap=0.8):
+    """Map dimensionless S into a fixed channel order by reciprocal field alignment."""
+    if table["power_unit"] != "W":
+        raise Unsupported("porttrack needs a 3D unit-watt modal basis")
+    targets = {}
+    for sample in samples:
+        hz = _hz(sample["frequency_Hz"])
+        if hz in targets or set(sample) != {"frequency_Hz", "source", "port_ids", "modes"}:
+            raise ValueError("provide one source, port_ids and modes per field frequency")
+        targets[hz] = sample
+    requests = []
+    for row in table["samples"]:
+        sample = targets.get(row["frequency_Hz"])
+        if sample is None:
+            continue
+        target = dict(channels=table["channels"], reference_planes_nm=table["reference_planes_nm"],
+                      wavelength_nm=row["wavelength_nm"], S=row["S"], spacing_nm=reference["spacing_nm"],
+                      source=sample["source"], port_ids=sample["port_ids"], modes=sample["modes"])
+        requests.append(dict(task="porttrack", reference=reference, target=target,
+                             error_source=error_source, min_overlap=min_overlap))
+    if not requests:
+        raise ValueError("no fields coincide with imported frequencies")
+    records = iter(kernel(requests))
+    rows = []
+    for row in table["samples"]:
+        data = dict(row, raw_S=row["S"], S=None, status="missing_fields")
+        if row["frequency_Hz"] in targets:
+            match = next(records)["result"]
+            data.update(S=match["S"], status=match["status"], alignment=match)
+        rows.append(data)
+    return dict(table, raw_channels=table["channels"], raw_reference_planes_nm=table["reference_planes_nm"],
+                raw_kind=table["kind"], channels=reference["channels"], kind="calculated",
+                reference_planes_nm=reference["reference_planes_nm"], samples=rows)
+
+
+def _component(*, shift=None, tracking=None, **component):
     table = read_snp(**component)
+    if tracking is not None:
+        table = _track(table, **tracking)
     if shift is None:
         return table
     common = {"propagation_source", "target_planes_nm", "outward_sign", "tolerance"}
@@ -148,7 +187,7 @@ def _component(*, shift=None, **component):
     rows = []
     for row in table["samples"]:
         hz = row["frequency_Hz"]
-        if "samples" not in shift or hz in by_hz:
+        if row["S"] is not None and ("samples" not in shift or hz in by_hz):
             rows.append(dict(row, **by_hz.get(hz, {})))
     if not rows:
         raise ValueError("no shift samples coincide with imported frequencies")
@@ -159,6 +198,9 @@ def _component(*, shift=None, **component):
     samples = []
     for row in table["samples"]:
         data = dict(row, input_S=row["S"])
+        if row["S"] is None:
+            samples.append(data)
+            continue
         if "samples" in shift and row["frequency_Hz"] not in by_hz:
             data.update(status="missing_propagation", S=None)
         else:
@@ -215,7 +257,7 @@ def export_snp(report, *, phase="exp(-iwt)"):
     return dict(text="\n".join(lines)+"\n", source="OS Photonics export of " +
                 ", ".join(t["source"] for t in tables), kind="calculated", phase=phase,
                 channels=model["channels"], reference_planes_nm=model["reference_planes_nm"],
-                basis="orthogonal_power_waves")
+                basis="orthogonal_power_waves", power_unit=tables[0]["power_unit"])
 
 
 def solve(*, components, links=None, incident=None, frequencies_Hz=None):
@@ -237,6 +279,9 @@ def solve(*, components, links=None, incident=None, frequencies_Hz=None):
     if any(set(link) not in ({"channels", "through", "source"}, {"channels", "slab", "source"})
            for link in links):
         raise Unsupported("supply channels, source and either through or slab per connection")
+    unit = tables[0]["power_unit"]
+    if any(t["power_unit"] != unit for t in tables) or (unit == "W" and any("slab" in link for link in links)):
+        raise Unsupported("use one common power unit and W/m for slab links")
     by_hz = [{r["frequency_Hz"]: r for r in t["samples"]} for t in tables]
     requests, missing, frequencies = [], [], []
     grid = set().union(*by_hz)
@@ -247,11 +292,16 @@ def solve(*, components, links=None, incident=None, frequencies_Hz=None):
     for hz in sorted(grid, key=Fraction, reverse=True):
         absent = [t["channels"] for t, rows in zip(tables, by_hz) if hz not in rows]
         unavailable = [t["channels"] for t, rows in zip(tables, by_hz)
-                       if hz in rows and rows[hz]["S"] is None]
-        if absent or unavailable:
+                       if hz in rows and rows[hz].get("status") == "missing_propagation"]
+        untracked = [dict(channels=t["channels"], reason=rows[hz]["status"])
+                     for t, rows in zip(tables, by_hz)
+                     if hz in rows and rows[hz].get("status") in ("missing_fields", "unresolved")]
+        if absent or unavailable or untracked:
             gap = dict(frequency_Hz=hz, missing_channels=absent)
             if unavailable:
                 gap["missing_propagation"] = unavailable
+            if untracked:
+                gap["untracked"] = untracked
             missing.append(gap)
             continue
         blocks = [dict(source=t["source"], channels=t["channels"],
@@ -284,7 +334,14 @@ def solve(*, components, links=None, incident=None, frequencies_Hz=None):
                        missing_modes=errors)
         else:
             row = next(records)["result"]
-        samples.append(dict(frequency_Hz=hz, **row))
+            if unit == "W" and row["status"] == "solved":
+                # The matched circuit operates on dimensionless S and through
+                # factors. Squared amplitudes inherit the common drive unit.
+                for item in [row, *row["internal"]]:
+                    for key in list(item):
+                        if key.endswith("_W_m"):
+                            item[key[:-2]] = item.pop(key)
+        samples.append(dict(frequency_Hz=hz, power_unit=unit, **row))
     solved = sum(r["status"] == "solved" for r in samples)
     status = ("uncovered" if not samples else "unresolved" if not solved else
               "partial" if missing or solved < len(samples) else "solved")

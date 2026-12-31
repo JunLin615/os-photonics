@@ -191,3 +191,42 @@ not a prediction for changed waveguide geometry.
 接两条独立 TE 路径。194 THz 两文件均无数据。若同时将厚度改为 561 nm，
 193 THz 的 TE1 截止，整张矩阵不再可用。未计辐射耦合，改变导模参数后
 继续使用同一转换器仅用于接口验证。
+
+## Align fields before assembly / 级联前对齐模场
+
+Run `python -I examples/touchstone/tracked.py` after installation.
+The synthetic reflector has swapped labels and a +i incident basis
+factor on its first file channel. [porttrack](porttrack.md) maps the
+300 THz entry +0.5 into the second reference channel with amplitude
+−0.5. A 4 W input there returns 1 W. Index intervals overlap at
+299 THz and the fields are missing at 298 THz. Only 300 THz exports.
+The fields come from [vectorchannel](vectorchannel.md), the error
+bounds and S are synthetic assumptions.
+
+* Use power_unit="W" for all components of a finite 3D circuit. Drive
+  and output amplitudes then use √W. Check balance_error_W,
+  component_deficits_W, link_losses_W and internal powers in W.
+  The same linear elimination applies to dimensionless S and through
+  coefficients. No conversion between watts and watts/metre is performed.
+  Default W/m and slab links remain for width-invariant devices.
+  Keep JSON metadata on export. Touchstone alone has no such unit tag.
+* Optional tracking needs unit-watt incident modes, time-reversed outgoing
+  partners, exp(−iωt) fields, registered local frames and 1–8 channels.
+  Supply tracking.reference as a porttrack reference, tracking.error_source,
+  optional min_overlap and tracking.samples. Each sample includes
+  frequency_Hz as a decimal string, source, port_ids and modes in **file**
+  order. These use the reference grid pitch and the component planes.
+  At least one frequency must coincide. Keep the input field records.
+* Alignment precedes any shift and connection. Specify shifts and links
+  in **reference** order. Inspect raw_S, alignment, and uncovered.untracked.
+  Missing or ambiguous assignments withhold the full matrix. Local overlap
+  phase does not calibrate a delay. The alignment error covers phase alone
+  and is not included in later shift or circuit diagnostics.
+
+三维器件全部指定 power_unit="W"，入射、出射用 √W，功率按 W 给出。
+默认 W/m 与平板连接用于宽度不变的模型，不混合或换算。可选 tracking
+采用 1–8 个单位瓦入射模式和时间反演的出射基，场为负时间指数。
+按文件顺序给各频点场、物理端口、来源，至少一频匹配。按参考顺序给定
+后续移面参数与连接。合成反射器交换模序且首模带 +i，相位校正后第二模
+反射由 +0.5 变为 −0.5。299 THz 折射率区间重叠，298 THz 无场，仅
+300 THz 可用。局部重叠相位不标定时延，相位误差单列，未传播至级联。
