@@ -894,3 +894,26 @@ Use tests/focus_normal.py with Physics 0084ecb.
 导出时保留 contacts，含数值补偿，不能当成实测界面热阻。若较慢一侧
 在外表面，仅支持绝热或给定热流。合成双层倒序，整格等效导热率相同，
 中心温度分别为 305.393805 和 306.694690 K。
+
+### Current acceptance with field errors / 场误差传入电流门限
+
+Call focus_volume.assess on a computed transient with a detect request
+as readout, attributed source, and time_sqrt_W and model_sqrt_W arrays.
+Supply one uniform absolute complex field error radius per interval
+for the selected mode and each cause. A time-step difference by itself
+does not establish such a bound. limits is a list of e.g.
+`dict(gate=0,channel="end_IQ_A",component=0,range=[.1,.4])`.
+Also use integrated_IQ_C or demodulated_XY_A with components 0 or 1.
+The deterministic test assumes exact oscillator, electronics and initial
+state. With field magnitude s and radius d, half the direct power
+changes by at most d(s+d/2). Include the mixed term in the model budget.
+Filter each bound from exposure start with the positive one-pole kernel.
+Use segment endpoint maxima for charge and twice that average for mixer
+components. Fail only for disjoint intervals, pass only for containment.
+Noise covariance and floating point error stay separate.
+
+调用 assess 时按热时段分别提供时步和模型造成的复场误差半径，单位 √W，
+注明来源。步长变化量不能自动当成误差界。门限单位跟随通道，从曝光开始
+传播滤波记忆，交叉误差归入模型项。适用精确本振、电路参数和初态，未计
+统计噪声与舍入。完全包含为通过，不相交为失败，交叠未决。运行
+tests/focus_limits.py 复算关光后的解析余流和双臂 16 个扰动。
