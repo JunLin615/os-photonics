@@ -27,7 +27,8 @@ def hemisphere(plane, polar, azimuth):
         ex,ey = np.einsum("dji,ai,aj->da",field,x,y,optimize=True)
         p = c*ex+s*ey
         t = c*ey-s*ex
-        window = width*height*np.sinc(c*radial*width)*np.sinc(s*radial*height)
+        cu,cv = plane.get("carrier_uv",(0,0))
+        window = width*height*np.sinc((c*radial-cu/wave)*width)*np.sinc((s*radial-cv/wave)*height)
         total.append(weight*tau*np.mean(window**2*(abs(p)**2+mu**2*abs(t)**2)))
     return fsum(total)*1e-18*n/(2*376.730313*wave**2)
 
@@ -94,7 +95,8 @@ def open_power(drive, differences, *, polar, azimuth):
         y = np.exp(-1j*tau*np.outer(b*dy,np.arange(rows)))
         ex,ey = np.einsum("dji,ai,aj->da",field,x,y,optimize=True)
         phase = np.exp(-1j*tau*(d @ (frame["origin_nm"]-origin))/wave)
-        window = width*height*np.sinc(a*width)*np.sinc(b*height)
+        cu,cv = p.get("carrier_uv",(0,0))
+        window = width*height*np.sinc((a-cu/wave)*width)*np.sinc((b-cv/wave)*height)
         # mu times the transverse Maxwell field, regular at grazing.
         tangent = ex[:,None]*u+ey[:,None]*v
         amplitude[keep] += (phase*window)[:,None]*(

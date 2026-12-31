@@ -169,3 +169,26 @@ aperture_camera.solve。原生阵列首轴已带振幅权重，只按总交付�
 定标，逐束传递复场，像元上非相干加功率。按原生顺序从零编号，不推断
 束间相位。各束中心采样误差不同会影响功率占比。上述示例对照双源项目
 与 1、2 mW 分别运行。
+
+### Oblique native beams / 原生斜入射多束
+
+Use normal_incidence=False with device_modes or device_plane to read
+arrays.summary.beams in native field order. Require specular unit
+directions into +z. Reconstruct Ez by transversality, use the total
+three-component norm to apportion delivered watts, and scale each
+electric field by 1/√cosθ for normal flux. Vacuum only. Native pixel
+centres already include tilt. carrier_uv adds exp(i k (u Δx + v Δy))
+only within each active rectangle. Refine the first step's subcells to
+resolve this phase as well as propagation. The equivalent local plane
+waves do not guarantee total radiated power after aperture diffraction.
+
+Run examples/lc_array.py. Two synthetic project beams tilted by +0.05
+and −0.04 rad deliver 275.652 µW together. The finite sensor receives
+49.4404 nW at eight subdivisions, matching the separate projects' sum.
+Native LC response here is angle independent. Test angle-dependent
+material response separately. The normal Gaussian check remains unresolved.
+
+多束或单束可按原生顺序读取各束镜面方向，横向条件重建纵场，按三分量
+强度分配交付功率后按法向通量换算。像元中心已含倾斜相位，只在有效矩形
+内部续相。首段需加密子格，有限孔径辐射总功率另核。示例用真空和固定
+液晶响应，未验证真实角度色散。法向高斯对照仍保留原未决。

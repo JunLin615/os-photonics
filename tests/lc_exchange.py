@@ -27,3 +27,21 @@ job = lc_exchange.outgoing(tilted,pattern=[[7]],incident_xy=[1,0],dx_nm=5000,dy_
 result = solve(job)["result"]
 assert abs(complex(*result["ez"][0][0])+1/sqrt(3))<1e-12
 assert abs(result["diagnostics"]["normalized_forward_flux"]-2/sqrt(3))<1e-12
+
+# A carrier across one active aperture has the same subcell samples
+# as a tiled field with explicit centre phases.
+from os_photonics.finite_aperture import _sources
+from os_photonics._radiation import hemisphere
+from cmath import exp
+from math import tau, isclose
+plane = dict(wavelength_nm=500,dx_nm=1200,dy_nm=1200,active_nm=[1000,1000],
+             ex=[[one]],ey=[[zero]],field_unit_v_m=2,carrier_uv=[.25,-.15])
+samples = list(_sources(plane,8,[0,0]))
+for x,y,a,b in samples:
+    z = exp(1j*tau*(x*.25-y*.15)/500)
+    assert abs(a/31250-z)<1e-14 and b==0
+def pair(z):
+    return [z.real,z.imag]
+grid = [[pair(a/31250) for x,y,a,b in samples[i:i+8]] for i in range(0,64,8)]
+fine = dict(plane,dx_nm=125,dy_nm=125,active_nm=[125,125],ex=grid,ey=[[zero]*8]*8)
+assert isclose(hemisphere(plane,16,32),hemisphere(fine,16,32),rel_tol=1e-13)
