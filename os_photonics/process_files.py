@@ -7,6 +7,17 @@ from . import archive
 from .lot_files import _load
 
 
+def peak_rss():
+    """Kernel high-water marks for this process and the largest waited child."""
+    if sys.platform not in ("linux","darwin"):
+        raise OSError("peak RSS reporting requires Linux or macOS")
+    import resource
+    scale = 1024 if sys.platform=="linux" else 1
+    return dict(platform=sys.platform,
+                self_peak_rss_bytes=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*scale,
+                largest_child_peak_rss_bytes=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss*scale)
+
+
 def _prepare(name,descriptor,max_bytes,previous):
     data = _load(descriptor,max_bytes)
     if previous is None:
@@ -400,6 +411,8 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--peak-rss",action="store_true",
+                        help="report process and child peak resident bytes to stderr on Linux/macOS")
     commands = parser.add_subparsers(dest="command",required=True)
     run = commands.add_parser("write")
     run.add_argument("destination")
@@ -427,6 +440,11 @@ if __name__=="__main__":
     design.add_argument("filename")
     design.add_argument("name")
     args = parser.parse_args()
+    if args.peak_rss:
+        try:
+            peak_rss()
+        except (OSError,ImportError) as exc:
+            parser.error(str(exc))
     try:
         if args.command=="estimate":
             print(json.dumps(estimate(args.descriptor,name=args.name,previous=args.previous,max_bytes=args.max_bytes)))
@@ -446,3 +464,6 @@ if __name__=="__main__":
             sys.exit(int(any(not entry["ok"] for entry in manifest["entries"])))
     except (OSError,KeyError,ValueError) as exc:
         parser.error(str(exc))
+    finally:
+        if args.peak_rss:
+            print(json.dumps(peak_rss()),file=sys.stderr)

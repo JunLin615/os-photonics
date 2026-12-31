@@ -30,10 +30,23 @@ with TemporaryDirectory() as work:
     plan = folder/"plan.zip"
     bad = folder/"bad.json"
     bad.write_text('{"raw_csv":{"text":{"csv_file":"../fit.csv"}}}')
-    r = subprocess.run(cli+["write",str(plan),"--study","bad",str(bad),"--study","device",str(job),
+    rss = ["--peak-rss"] if sys.platform in ("linux","darwin") else []
+    r = subprocess.run(cli+rss+["write",str(plan),"--study","bad",str(bad),"--study","device",str(job),
                             "--source","synthetic"],capture_output=True,text=True)
     print(r.stdout)
     assert r.returncode==1
+    if rss:
+        usage = json.loads(r.stderr.splitlines()[-1])
+        print(usage)
+        assert usage["self_peak_rss_bytes"]>0 and usage["largest_child_peak_rss_bytes"]>0
+        pre = subprocess.run(cli+rss+["estimate",str(job)],capture_output=True,text=True,check=True)
+        assert json.loads(pre.stdout)==process_files.estimate(job)
+        assert json.loads(pre.stderr)["largest_child_peak_rss_bytes"]==0
+        from resource import getrusage,RUSAGE_SELF
+        scale = 1024 if sys.platform=="linux" else 1
+        lo = getrusage(RUSAGE_SELF).ru_maxrss*scale
+        used = process_files.peak_rss()["self_peak_rss_bytes"]
+        assert 0<lo<=used<=getrusage(RUSAGE_SELF).ru_maxrss*scale
     error,ok = map(json.loads,r.stdout.splitlines())
     assert not error["ok"] and ok["status"]=="awaiting_holdout"
     size = job.stat().st_size+len(fit)

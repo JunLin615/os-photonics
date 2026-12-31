@@ -1851,3 +1851,32 @@ Ticket return and repeat rounds are unchanged.
 reading separates both product decisions, while budget 1 leaves both open.
 合成算例两种材料均使整套失败，两个成品按相反的 0.47 mA 门限分选。
 一次费用 2 的复测可同时区分两个成品的判定，预算 1 时保留两项。
+
+### Observe process memory / 记录进程内存峰值
+
+On Linux or macOS, put `--peak-rss` before any process_files subcommand.
+For example, run each job in a fresh interpreter to compare solver budgets.
+
+```sh
+python -BI -m os_photonics.process_files --peak-rss write plan.zip --study device job.json --source synthetic
+python -BI -m os_photonics.process_files --peak-rss plan-counts done.zip test < request.json
+```
+
+Read the last stderr line as JSON after the command runs, including
+partial batch failures. Stdout and the archive keep their usual format.
+Python callers can read `process_files.peak_rss()`. Both paths report the
+kernel's getrusage high-water marks in bytes for the process
+(self_peak_rss_bytes) and the largest waited child (largest_child_peak_rss_bytes,
+zero if none). These include runtime overhead and can include inherited pages
+or earlier work. Peaks can occur at different times and include shared pages.
+Keep the values separate. There is no simultaneous tree measurement, memory
+cap or guarantee of output after an OS kill. Use lp_limits for work estimates.
+
+Linux 或 macOS 在子命令前加 --peak-rss，运行后从标准错误末行取 JSON，
+批量部分失败也可读取，标准输出及归档格式不变。Python 可直接调用
+process_files.peak_rss()。按字节分别列出内核记录的当前进程峰值和已等待
+结束的最大子进程峰值（无子进程时为零）。峰值含运行时开销，可能含继承页
+和早先任务，建议独立进程逐案运行。共享页和不同时刻的峰值无法直接相加。
+未提供进程树同时峰值、内存硬限制或强制终止后的报告。工作量估算仍见
+lp_limits。tests/process_files.py compares estimate and a synthetic archive
+write with Node. 合成对照覆盖纯 Python 估算与 Node 联算归档。
