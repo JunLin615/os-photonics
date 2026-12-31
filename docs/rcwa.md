@@ -140,3 +140,62 @@ scalar passive nonmagnetic layers. No finite edges or measured fields.
 守恒和逐层两法偏差的最大谱范数，changes 中各段按层顺序展开。未核
 点值收敛，界面和共振附近须另行加密。截止与奇异模基可能无法求解。
 限一维无限周期、标量无源非磁性分层，不含有限边缘和实测场。
+
+## Finite gates over Jones orders / 角谱合成与逐级开窗
+
+After installation run `python -BI tests/rcwa_receiver.py`. Use
+`rcwa_receiver.expose(**job)` or pipe the same JSON job to
+`python -BI -m os_photonics.rcwa_receiver`. Keep the original trusted
+responses and job for replay. For example, let r be the complete result
+from the conical example above.
+
+~~~python
+from os_photonics import rcwa_receiver
+beam = dict(response=0, normal_W_m2=1000, phase_rad=0, jones=[[.6,0],[0,.8]])
+gate = dict(side="T", center_nm=[31,-48], size_nm=[325,240], distance_nm=300,
+            start_fs=1.5, duration_fs=18, analyzer=[[.8,0],[0,-.6]])
+job = dict(responses=[r], beams=[beam], windows=[gate, dict(gate, orders=[0])])
+print(rcwa_receiver.expose(**job)["results"])
+~~~
+
+Approximate a spot with a caller-sampled coherent angular spectrum. Each
+beam selects a zero-based response for one direction and frequency on
+the same device. Supply unit p,s complex pairs and phase at x=y=z=t=0
+on the front surface. normal_W_m2 is the beam component's separate
+normal irradiance. Include angular quadrature weights in amplitude
+before squaring. Equal group names (default shared) interfere. Different
+names add energies. To normalize a spot, integrate side I over the
+reference aperture first. Finite angular sampling can repeat the spot
+outside the window. Vary directions and aperture size independently.
+
+以多方向、多频离散角谱近似光斑，每束按从零起的 response 选同一器件的
+一个入射工况。给出单位 p,s 复向量、前表面时空原点相位与单分量法向
+辐照度，求积权重先乘振幅再平方。同名 group 相干（默认 shared），异组
+能量相加。先用 I 面参考窗标定总量。有限角采样可能使光斑周期重复，
+须单独改变角采样和窗口。保留完整原响应及输入用于复算。
+
+I and R observe before the front surface, T after the last surface at
+nonnegative distance_nm. Use independent axis-aligned rectangles in x,y
+and box shutters. Optional orders select integer m across all beams
+before coherent addition. Missing propagating orders contribute no waves.
+An optional unit complex analyzer projects each ray onto its own local
+p,s combination before propagation. The code integrates signed outward
+(incident for I) cycle-averaged normal Poynting flux using exact space
+and time sinc products for every pair. It retains beat terms and drops
+optical sum frequencies. self_J sums single waves, interference_J retains
+cross terms, and change_J is fine minus coarse total energy. Cost grows
+quadratically with selected waves. Check response_status separately.
+No evanescent terms, finite grating edges, detector feedback, spectral
+envelopes or automatic angular error bounds.
+
+I、R 在首面之前，T 在末面之后，距离为非负数。矩形窗平行器件表面，
+按 x,y 给中心和全宽，快门按起点和时长。可先选共同级次，再逐方向投影到
+各自局部 p,s 复检偏轴。只含传播级，逐对解析积时空拍频项，忽略光频
+和项，保留带符号法向能流，I 取入射为正，R、T 取出射为正。分列自项、
+干涉项、细减粗能量差，另查原响应状态。计算量随波数目平方增长。
+不含倏逝场、有限器件边缘、接收回扰、谱包络或角采样误差界。
+
+Synthetic three-beam test at 600 and 605 nm, 18 fs gate / 合成三束双频
+18 fs 曝光。Independent 18³ Gauss integration / 独立时空高斯求积核验。
+T 5.21738e−26 J, T(m=0) 2.57139e−26 J, R 4.36027e−24 J. Input
+truncations remain unresolved / 原谐波加密仍未决。
