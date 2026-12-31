@@ -390,3 +390,92 @@ receive 将单频解和输入复制到独立接收目录，后续分块续算无
 单频状态、格林核和目标块仍需内存。工作流通过外部别名读取既有接收面，目录只读且不计入暂存预算。
 沿用单写、可信目录、硬链接与已提交字节预算规则。跨环境浮点结果需另核。
 见 tests/current_store.py，可额外传入最小安装的 Python 路径。
+
+### Layered spectra and time gates / 分层多激励存档和跨频曝光
+
+Use fresh trusted directories on a hard-link filesystem. Install NumPy for
+the solve and projection. With the installed package, set one BLAS thread
+per worker. Save the source revision and numerical libraries separately.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -BI -m os_photonics.stack_store --example | python -BI -m os_photonics.stack_store prepare basis
+echo '{"workers":2}' | python -BI -m os_photonics.stack_store resume basis
+```
+
+```python
+from os_photonics import stack_store as s
+if __name__ == "__main__":
+    m = dict(x=dict(x=[1,0], y=[0,0]), q=dict(x=[1,0], y=[0,1]))
+    s.register("basis", destination="map", mixtures=[m,m,m],
+               planes=[dict(index=-2, first=[0,0], shape=[4,3])], tile_shape=[3,2])
+    print(s.render("basis", destination="map", workers=2))
+    print(s.summary("map", line=1)["energy"])
+    print(s.project("map", line=1, plane=0, mixture="q", ports={"x":"signal"}))
+    print(s.expose("map", plane=0, mixture="q", weights_Hz=[1e13,2e13,0],
+                   gates_s=[[1e-15,7e-15]]))
+    print(s.replay("basis", destination="map"))
+```
+
+Each CLI action takes the first directory as an argument and the remaining
+keywords on stdin as JSON. In Python write combines prepare and resume.
+Line indices follow wavelengths_nm. Each line solves all drives together.
+Optional layers_by_line replaces case.layers at every frequency with the
+same cell counts and caller-supplied dielectric data. See [passive
+supports](yee3d.md) for restrictions. The pulse histories share one time
+origin. Check linearity, material validity and spectral sampling separately.
+
+Separate workers own disjoint lines. Supply lines=[0,2] to resume or render
+those indices. No locks or duplicate-writer recovery. Committed files are
+immutable. A missing bank line requires a fresh solve. A missing map tile
+requires rebuilding that line's radiation kernel but no material solve.
+Each file starts with the ASCII SHA-256 of the remaining JSON after the
+newline. Use trusted inputs. The digest detects damage, without authenticating
+the archive. Preserve job and all *.line and *.tile files. Summary checks
+one line header only. Exhaust stream to check selected fields. Skipped
+lines and other planes remain unchecked. Registration binds each map
+to its bank job and each rendered line to one checkpoint. The map alone
+suffices for readout. Keep both directories for fresh replay.
+
+For independent reading copy os_photonics/stack_reader.py alone.
+Run `echo '{"line":0}' | python -BIS stack_reader.py summary map`.
+Use read on basis to recover the drives, currents and fields, or stream
+on map with lines and plane to emit JSONL and a final complete marker.
+The expose action uses standard Python. For positive-frequency Fourier
+integrals in V s/m and A s/m multiply each by its supplied bin width
+in Hz, synthesize with exp(−i2πft) and integrate twice the real part of
+E × H* along +z over the window. Rectangular gates use the exact difference
+frequency sinc including the midpoint phase. The sum-frequency term is
+excluded. Negative flux is retained. The result is a finite coherent comb
+in J, with diagonal and beat contributions. It is neither an infinite pulse
+integral nor a heat estimate. Zero widths exclude lines explicitly.
+Any weighted unsupported line returns uncovered. Budget one block per
+active line, quadratic pair storage and work per pixel. Large absolute
+times can lose phase precision. No interpolation or tail bound is implied.
+
+Projection uses one common incremental QR on tangential E and impedance
+scaled (Hy,−Hx) for every named template and both fields. This preserves
+their joint inner products before applying yee_stack.project rank and
+signed flux tests. Memory includes one tile and a quadratic factor in
+the number of columns. All templates come from named mixtures in that map.
+Rank near a threshold and near-zero cross terms can depend on rounding.
+Run tests/stack_store.py with a minimal Python executable as argument.
+Append --strict for the original near-zero cross-term comparison (#1990).
+
+Resume and render require identical installed solver file digests. Finish
+each partial map line under its recorded engine. Replay allows a changed
+environment, compares JSON values exactly after excluding runtime metadata
+and the runtime-dependent bank digest, and reports changed tiles and
+environment agreement separately. CLI replay exits 1 on a value mismatch.
+The engine record omits CPU features, BLAS build and thread settings.
+Record those alongside the archive. Even identical metadata gives no
+guarantee of bitwise equality or of physical convergence.
+
+按频点分配进程，同频共享多激励矩阵。每条线独占写入，支持硬链接的可信目录。
+换窗和重配复权重可复用材料解。按谱给 layers_by_line 时保持厚度格数与时间原点。
+摘要只核对单频登记，独立读取需完整消费所选窗。每个正频复谱乘相应 Hz 宽度，
+按负时间相位相干叠加，解析积分矩形门内两倍实部的 +z 通量，单位 J。
+分列对角和拍频，不含和频、带外尾部或热量。非零权重未覆盖则明确返回缺口。
+分块共用 QR 后按有符号通量联合投影，近零交叉项原判据见 #1990。
+续算需相同源码，部分窗同频须用原运行环境。复算单独报告环境差异和逐值差异。
+请另存版本、硬件、数学库及线程信息。示例为合成输入，未证明网格收敛。
