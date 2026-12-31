@@ -1,0 +1,157 @@
+"""Finite angular beams and two finite flux receivers on a coated wedge."""
+import json
+import sys
+from math import isfinite, pi
+
+import numpy as np
+
+from . import session
+
+
+def _film(run, wavelength, pol, n, out, layers, q):
+    if np.any(np.abs(q) >= min(n, out)):
+        raise ValueError("all glass and external waves must propagate")
+    requests = [dict(task="film", wavelength_nm=wavelength, polarization=pol,
+                     incident_n=n, substrate_n=out, layers=layers, angle_deg=float(angle))
+                for angle in np.degrees(np.arcsin(q/n))]
+    rows = [row["result"] for row in run(requests)]
+    r, t = (np.array([complex(*row[key]) for row in rows]) for key in ("r", "t"))
+    return r, t*np.sqrt(_y(out,q,pol)/_y(n,q,pol))
+
+
+def _y(n, q, pol):
+    z = np.sqrt(n*n-q*q)
+    return z if pol == "s" else n*n/z
+
+
+def _flux(paths, slit, mu):
+    # Integrate E H* over the surface segment. Each path carries a
+    # quadrature weight in its own transverse momentum coordinates.
+    lo, hi = slit
+    width, center = hi-lo, (hi+lo)/2
+    rows = [(k, a*np.exp(1j*k*center)/np.sqrt(y), y) for k,a,y in paths]
+    gram = np.empty((len(paths), len(paths)))
+    for i,(k,e,y) in enumerate(rows):
+        for j,(p,f,z) in enumerate(rows[:i+1]):
+            kernel = np.sinc((k[:,None]-p)*width/(2*pi))
+            eh = (e[:,None]*f.conj()).real*(y[:,None]+z)/2
+            gram[i,j] = gram[j,i] = np.sum(kernel*eh)*width/(2*pi)
+    if mu is None:
+        # Lag coefficients of the full and last-order-deleted powers.
+        def coefficients(matrix):
+            return [np.trace(matrix,offset=i)*(2 if i else 1) for i in range(len(paths))]
+        return coefficients(gram), coefficients(gram[:-1,:-1])
+    order = np.arange(len(paths))
+    weights = mu[:,None,None] ** np.abs(order[:,None]-order)
+    return (weights*gram).sum(axis=(1,2)), (weights[:,:-1,:-1]*gram[:-1,:-1]).sum(axis=(1,2))
+
+
+def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, *,
+          wavelength_nm, angle_deg, polarization, waist_nm, power_W, x_nm=0):
+    if (polarization not in ("s","p") or not -90 < angle_deg < 90
+            or not all(isfinite(v) and v>0 for v in (wavelength_nm, waist_nm, power_W))
+            or not isfinite(x_nm)):
+        raise ValueError("expected propagating s/p beam, positive wavelength, waist and watts")
+    w, pol, k = waist_nm, polarization, 2*pi/wavelength_nm
+    u = (np.arange(npts)+.5)*16/npts-8
+    q = n*np.sin(np.radians(angle_deg)) + u/(k*w)
+    du = 16/(npts*w)
+    a = np.exp(-u*u/4 - 1j*u*x_nm/w)
+    a *= np.sqrt(power_W*du/np.vdot(a,a).real)
+    r, t = _film(run,wavelength_nm,pol,n,glass,front,q)
+    reflected = [(k*q,a*r,_y(n,q,pol))]
+    transmitted = []
+    b0 = np.arcsin(q/glass)
+    a *= t
+    # Guard the geometrical footprint against crossing the wedge apex.
+    x = np.array([[x_nm-4*w],[x_nm+4*w]])
+    slope = np.tan(tilt)
+    for j in range(count+1):
+        b = b0 + 2*j*tilt
+        v = b + tilt
+        c = v + tilt
+        if np.max(np.abs([b,v] if j == count else [b,v,c])) >= pi/2:
+            raise ValueError("a retained path misses the next face")
+        height = (d+x*slope)/(1-slope*np.tan(b))
+        if np.any(height <= 0):
+            raise ValueError("geometric footprint crosses wedge apex")
+        if j < count:
+            x = x+height*(np.tan(b)+np.tan(c))
+        # Reference origins are (0,0) and (0,d). Rotating the integration
+        # variable from q to glass*sin(v) changes dk by cos(v)/cos(b0).
+        a *= np.exp(1j*k*d*glass*np.cos(b))
+        p = glass*np.sin(v)
+        r, t = _film(run,wavelength_nm,pol,glass,out,rear,p)
+        transmitted.append((k*p,a*t*np.sqrt(np.cos(v)/np.cos(b0)),_y(out,p,pol)))
+        if j == count:
+            break
+        a *= r*np.exp(1j*k*d*glass*np.cos(c))
+        h = glass*np.sin(c)
+        r, t = _film(run,wavelength_nm,pol,glass,n,front[::-1],h)
+        reflected.append((k*h,a*t*np.sqrt(np.cos(c)/np.cos(b0)),_y(n,h,pol)))
+        a *= r
+    return np.array([_flux(paths,slit,mu) for paths,slit in
+                     zip((reflected,transmitted),slits)])
+
+
+def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
+          slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
+          layers=(), back_layers=(), samples=64, returns=6):
+    """coherence=None requests polynomial coefficients for continuous studies."""
+    slits = (slit_R_nm,slit_T_nm)
+    mu = np.asarray([0] if coherence is None else coherence,dtype=float)
+    if (not isinstance(source,str) or not source.strip() or not beams
+            or not all(isfinite(v) and v>0 for v in
+                       (incident_n,substrate_n,exit_n,substrate_thickness_nm,atol_W))
+            or not -90 < wedge_deg < 90 or mu.ndim != 1 or not len(mu)
+            or not np.all((0<=mu)&(mu<=1))
+            or not all(isfinite(a) and isfinite(b) and a<b for a,b in slits)
+            or type(samples)!=int or not 16<=samples<=512 or samples%2
+            or type(returns)!=int or not 1<=returns<=32):
+        raise ValueError("invalid geometry, coherence, slits, source, samples, returns or tolerance")
+    tilt = np.radians(wedge_deg)
+    if any(substrate_thickness_nm+x*slope <= 0
+           for slit,slope in zip(slits,(np.tan(tilt),np.sin(tilt))) for x in slit):
+        raise ValueError("slit crosses wedge apex")
+    if coherence is None:
+        mu = None
+    records = []
+    with session() as run:
+        for beam in beams:
+            fine, coarse = [_beam(run,m,returns,incident_n,substrate_n,exit_n,layers,
+                                  back_layers,substrate_thickness_nm,tilt,
+                                  slits,mu,**beam) for m in (samples,samples//2)]
+            records.append((fine[:,0],fine[:,0]-coarse[:,0],fine[:,0]-fine[:,1]))
+    if not np.all(np.isfinite(records)):
+        raise ValueError("nonfinite flux")
+    return np.asarray(records)
+
+
+def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
+          slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
+          layers=(), back_layers=(), samples=64, returns=6):
+    """Sum mutually incoherent beam watts at each round-trip coherence."""
+    if coherence is None:
+        raise ValueError("expected coherence list")
+    records = _records(source=source,substrate_n=substrate_n,
+                       substrate_thickness_nm=substrate_thickness_nm,wedge_deg=wedge_deg,
+                       beams=beams,slit_R_nm=slit_R_nm,slit_T_nm=slit_T_nm,coherence=coherence,
+                       atol_W=atol_W,incident_n=incident_n,exit_n=exit_n,layers=layers,
+                       back_layers=back_layers,samples=samples,returns=returns)
+    records[:,1:] = abs(records[:,1:])
+    mu = np.asarray(coherence,dtype=float)
+    powers, grid, tail = np.sum(records,axis=0)
+    def ports(v):
+        return dict(slit_R_W=float(v[0]),slit_T_W=float(v[1]))
+    cases = [dict(coherence=float(m), **ports(powers[:,i]),
+                  grid_change_W=grid[:,i].tolist(), order_change_W=tail[:,i].tolist(),
+                  by_beam=[ports(r[0][:,i]) for r in records],
+                  status="sampled" if max(grid[:,i]+tail[:,i])<=atol_W else "unresolved")
+             for i,m in enumerate(mu)]
+    return dict(source=source, incident_W=sum(b["power_W"] for b in beams),
+                cases=cases, samples=samples, returns=returns, atol_W=atol_W,
+                status="sampled" if all(c["status"]=="sampled" for c in cases) else "unresolved")
+
+
+if __name__=="__main__":
+    json.dump(solve(**json.load(sys.stdin)),sys.stdout,allow_nan=False)

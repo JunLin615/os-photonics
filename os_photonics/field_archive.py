@@ -33,14 +33,14 @@ def _feed(z,entry):
         raise ValueError("strip digest mismatch")
 
 
-def _results(z,job,include=None):
+def _results(z,job,include=None,cache=None):
     with ExitStack() as stack:
         def stream(entry):
             return stack.enter_context(closing(_feed(z,entry)))
         screens = {int(k):stream(value) for k,value in job["screens"].items()}
         yield from external(path=job["path"],source_shape=job["source_shape"],
                             tile_shape=job["tile_shape"],strip_columns=job["strip_columns"],
-                            illumination=stream(job["illumination"]),screens=screens,include=include)
+                            illumination=stream(job["illumination"]),screens=screens,include=include,_cache=cache)
 
 
 def write(filename, *, path, tile_shape, strip_columns, source_shape, illumination, screens=None):

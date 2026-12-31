@@ -60,10 +60,7 @@ def _commit(path,data):
 
 
 def _load(path,key,window):
-    digest,raw = path.read_bytes().split(b"\n",1)
-    if hashlib.sha256(raw).hexdigest().encode()!=digest:
-        raise ValueError("checkpoint tile digest mismatch")
-    data = json.loads(raw)
+    data = _verified(path)
     tile = data["tile"]
     if (data["key"]!=key or tile["first"]!=window["first"] or tile["shape"]!=window["shape"]
             or tile["full_shape"]!=window["path"]["steps"][-1]["shape"]):
@@ -71,8 +68,53 @@ def _load(path,key,window):
     return data
 
 
-def resume(directory, *, limit=None):
-    """Verify existing tiles, regenerate intermediate planes and solve only missing windows."""
+def _verified(path):
+    digest,raw = path.read_bytes().split(b"\n",1)
+    if hashlib.sha256(raw).hexdigest().encode()!=digest:
+        raise ValueError("checkpoint digest mismatch")
+    return json.loads(raw)
+
+
+class _Pause(Exception):
+    pass
+
+
+class _Planes:
+    """Reuse unscreened strips. Bind each plane to all upstream field bytes."""
+    def __init__(self,root,key,runtime,limit):
+        self.root,self.runtime,self.limit = root,runtime,limit
+        self.computed = self.reused = self.index = 0
+        self.chain = hashlib.sha256(key.encode())
+        self.runtimes = []
+
+    def __call__(self,index,j,i,width,propagate):
+        if self.index!=index:
+            self.index = index
+            self.parent = self.chain.hexdigest()
+        path = self.root/f"{index}-{j}-{i}.strip"
+        expected = [self.parent,index,j,i,width]
+        if path.exists():
+            data = _verified(path)
+            if data["registration"]!=expected:
+                raise ValueError("intermediate field registration mismatch")
+            self.reused += 1
+        else:
+            if self.limit is not None and self.computed>=self.limit:
+                raise _Pause
+            data = dict(registration=expected,plane=propagate(),runtime=self.runtime)
+            _commit(path,data)
+            self.computed += 1
+        self.chain.update(hashlib.sha256(_encode(data["plane"])).digest())
+        if data["runtime"] not in self.runtimes:
+            self.runtimes.append(data["runtime"])
+        return data["plane"]
+
+
+def resume(directory, *, limit=None, cache_planes=False, strip_limit=None):
+    """Verify tiles and optionally persist intermediate propagation strip by strip."""
+    if type(cache_planes) is not bool or (strip_limit is not None and
+            (not cache_planes or type(strip_limit) is not int or strip_limit<=0)):
+        raise ValueError("strip_limit requires cache_planes=True and a positive count")
     if limit is not None and (type(limit) is not int or limit<=0):
         raise ValueError("limit must be a positive tile count")
     root = Path(directory)
@@ -93,16 +135,25 @@ def resume(directory, *, limit=None):
             else:
                 missing.add(tuple(window["first"]))
         count = 0
-        if missing:
-            with closing(_results(z,job,missing.__contains__)) as tiles:
-                for tile in islice(tiles,limit):
-                    _commit(_file(root,tile["first"]),dict(key=key,tile=tile,runtime=runtime))
-                    count += 1
-        else:
+        cache = _Planes(root,key,runtime,strip_limit) if cache_planes else None
+        if cache_planes or not missing:
+            # Check even downstream streams before a possible early pause.
             for entry in [job["illumination"],*job["screens"].values()]:
                 for _ in _feed(z,entry):
                     pass
-        return dict(reused=reused,computed=count,remaining=len(missing)-count)
+        if missing:
+            with closing(_results(z,job,missing.__contains__,cache)) as tiles:
+                try:
+                    for tile in islice(tiles,limit):
+                        info = runtime if cache is None else dict(runtime,upstream=cache.runtimes)
+                        _commit(_file(root,tile["first"]),dict(key=key,tile=tile,runtime=info))
+                        count += 1
+                except _Pause:
+                    pass
+        result = dict(reused=reused,computed=count,remaining=len(missing)-count)
+        if cache is not None:
+            result.update(strips_reused=cache.reused,strips_computed=cache.computed)
+        return result
 
 
 def assemble(directory, filename):
