@@ -94,7 +94,7 @@ def _receive(t, h, xyz2, axes, chi, field, n, probes, e, q):
                 scattered=report(sca), total=report(total)), np.stack(sca)
 
 
-def _radiate(t, h, positions, axes, polarization, rays):
+def _radiate(t, h, positions, axes, polarization, rays, *, complex_field=False):
     # Transform the exact lattice shell p_i=2sin(q_i/2)=t*u_i.
     q = 2*np.arcsin(t*rays/2)
     jac = 1/np.cos(q/2).prod(axis=1)
@@ -104,10 +104,12 @@ def _radiate(t, h, positions, axes, polarization, rays):
     for i in range(0, len(q), batch):
         vector[i:i+batch] = np.exp(-1j*(q[i:i+batch] @ positions.T)) @ moments
     transverse = vector-rays*(vector*rays).sum(axis=1, keepdims=True)
+    if complex_field:
+        return h*t*t/(4*np.pi)*np.sqrt(jac[:, None])*transverse
     return (h*t*t/(4*np.pi))**2*jac*(abs(transverse)**2).sum(axis=1)
 
 
-def _shell_radiation(t, h, xyz2, axes, moment, shell):
+def _shell_radiation(t, h, xyz2, axes, moment, shell, *, complex_field=False):
     # Every azimuth on one latitude has the same q_z. Transform z once
     # per latitude, then apply the two remaining plane-wave factors.
     address = xyz2//2
@@ -127,6 +129,8 @@ def _shell_radiation(t, h, xyz2, axes, moment, shell):
     vector *= np.exp(-.5j*(q.sum(axis=2, keepdims=True)-q))
     transverse = vector-shell*(vector*shell).sum(axis=2, keepdims=True)
     jac = 1/np.cos(q/2).prod(axis=2)
+    if complex_field:
+        return h*t*t/(4*np.pi)*np.sqrt(jac[..., None])*transverse
     return (h*t*t/(4*np.pi))**2*jac*(abs(transverse)**2).sum(axis=2)
 
 

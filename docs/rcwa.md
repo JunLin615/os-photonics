@@ -199,3 +199,79 @@ Synthetic three-beam test at 600 and 605 nm, 18 fs gate / 合成三束双频
 18 fs 曝光。Independent 18³ Gauss integration / 独立时空高斯求积核验。
 T 5.21738e−26 J, T(m=0) 2.57139e−26 J, R 4.36027e−24 J. Input
 truncations remain unresolved / 原谐波加密仍未决。
+
+### Finite cut with physical edges / 有限条阵列的真实边缘
+
+```sh
+python -BI -m os_photonics.rcwa_patch <<'JSON'
+{"source":"synthetic","wavelength_nm":600,"period_nm":120,"layers":[{"thickness_nm":40,"segments":[[40,1],[80,[1.4,0.03]]]}],"angle_deg":25,"azimuth_deg":35,"periods":2,"length_y_nm":80,"pitch_nm":40}
+JSON
+```
+
+Use `rcwa_patch.solve(**case)` with NumPy. The first six keys above also
+feed `rcwa.conical` with harmonics and tolerance in vacuum. Repeat the
+shifted periodic profile along x, then cut at cell boundaries. Period
+index floor(periods/2) has center x=0, even for an even count. Clip y
+symmetrically to length_y_nm, start z at zero and include all layers.
+Every face and shift must align with pitch_nm relative to the box.
+origin_nm locates cube [0,0,0]. All exterior space is vacuum. Edge
+currents interact via the open3d outgoing Green function. Compare
+different physical widths separately from resolution. A window on
+periodic orders retains the infinite device and misses this interaction.
+
+上例前六项加谐波截断和容差可直接供真空中 rcwa.conical 使用。
+先平移周期剖面再切割，沿 x 从零起编号，第 floor(periods/2) 周期以
+x=0 为中心。y 关于零对称，首面 z=0。层厚、各段宽、平移、y 全长均为
+格距整数倍。origin_nm 给出首格格心，盒外真空。开放格点格林函数
+联立两端及侧边电流。分别扫描物理宽度和网格密度。无限周期的角谱
+曝光窗无法改变结构边缘。
+
+For unit incident electric Jones v in basis_ps (p,s), exp(−iωt),
+phase zero at the origin, contract each complex power matrix as
+v† M v. Cross sections in nm² multiply the irradiance normal to the
+beam times 10⁻¹⁸ for watts. Cell loss uses the 12 staggered edges per
+cube with one quarter weight. See period_layer_segment for the zero-based
+mapping to period and original layer/segment totals. edge_E retains each
+fine edge component for both inputs. All complex pairs are real, imaginary.
+For each unit lattice direction u in rays, amplitude_nm @ v gives the
+scattered Cartesian shell vector F. Its squared norm gives nm²/sr.
+Phase uses the transform exp(−i q·r/h), q=2 asin(π h u/λ) componentwise,
+h=pitch_nm. F includes the positive square root of the lattice solid-angle
+Jacobian. This excludes the incident beam. Only the small-h limit has
+the continuum spherical wave convention F exp(ikr)/r.
+
+入射电场按 basis_ps 的 p,s 单位向量 v 组合，时间 exp(−iωt)，原点零相位。
+复数末维实虚对。用 v† M v 求截面 nm²，乘垂直于光束平面的辐照度及
+10⁻¹⁸ 得瓦。逐格吸收取十二条棱各四分之一权重，period_layer_segment
+关联从零编号的周期、原层和原段。edge_E 保留两种输入的细阶棱场。
+每个单位格点方向 u 对应三行两列 amplitude_nm，乘 v 得散射矢量 F，
+模方为 nm²/sr。按上式格点波矢保留相位，含正雅可比平方根，排除入射波。
+仅连续极限对应自由空间球面波。
+
+Require 0.15 ≤ 2πh/λ ≤ 1. Dense limits are 10 pitches per axis,
+128 cells including air and 640 edges. backend=fft uses SciPy ≥1.12
+and allows 20 pitches per axis. nodes (8–48) doubles contour and
+radiation quadrature. Compare max_change with rtol for absolute edge
+field change, residual and normalized power, balance and amplitude
+errors. Normalize matrices by the fine total scattering plus absorption
+operator norm (square root for amplitude, unit fallback at zero).
+Failed iterative solves remain unresolved. This does not test grid
+dispersion or material discretization.
+
+格距约束同上，稠密限各轴十格、含空气共 128 格及 640 棱。FFT 需
+SciPy ≥1.12，各轴最多二十格。nodes 加倍检查轮廓与角积分。rtol
+检查棱场绝对差、残差、截面与平衡归一误差及复振幅差，截面按细阶
+散射加吸收矩阵谱范数归一，振幅用其平方根，零时取一。迭代失败仍
+未决。未验证网格色散和材料离散误差。
+
+Synthetic test / 合成检验 `python -BI tests/rcwa_patch.py` with Node and
+SciPy. Analytic stripe translation phase and independent cubewave
+Galerkin cubes, v=(0.6,0.8i), forward/backward rays ±z. Relative gaps
+at h=40 → 20 nm / 解析平移相位与独立体积分法，格距减半的相对差。
+
+| periods 周期数 | scatter 散射 | absorption 吸收 | complex F 复振幅 |
+|---|---|---|---|
+|1|17.45% → 7.59%|22.84% → 8.99%|8.92% → 3.71%|
+|2|16.58% → 7.40%|21.85% → 8.77%|8.54% → 3.62%|
+
+Two pitches give no convergence certificate / 两级网格未证收敛。
