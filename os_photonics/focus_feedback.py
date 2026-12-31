@@ -43,6 +43,12 @@ def deform(case, nodes, rises_K):
 
 def steady(*,case,source,nodes,bath_K,tolerance_K,links=(),relaxation=1,max_steps=30,line_laws=None):
     """Iterate optical absorption, reciprocal conductance and linear deformation."""
+    return _iterate(case=case,source=source,nodes=nodes,bath_K=bath_K,tolerance_K=tolerance_K,
+                    links=links,relaxation=relaxation,max_steps=max_steps,line_laws=line_laws)
+
+
+def _iterate(*,case,source,nodes,bath_K,tolerance_K,links,relaxation,max_steps,line_laws,
+             storage=None):
     from .focus_loss import solve
     try:
         import numpy as np
@@ -91,23 +97,34 @@ def steady(*,case,source,nodes,bath_K,tolerance_K,links=(),relaxation=1,max_step
             if j not in reached:
                 reached.add(j)
                 pending.append(j)
-    if len(reached)!=count:
+    if storage is None and len(reached)!=count:
         raise ValueError("every node needs a thermal path to the bath")
 
     history = []
     rise = np.zeros(count)
+    forcing = np.zeros(count)
+    if storage is not None:
+        inertia,previous,scale = storage
+        rise = previous.copy()
+        matrix += np.diag(inertia)
+        forcing = inertia*rise
     for step in range(max_steps):
         hot = [deform(c,law,rise.tolist()) for c,law in zip(cases,laws)]
         responses = [solve(**c) for c in hot]
         absorbed = np.array([r["absorbed_W"]+r.get("cell_absorbed_W",[]) for r in responses])
         per_line = fractions*absorbed
+        if storage is not None:
+            per_line *= scale[:,None]
         heat = per_line.sum(axis=0)
         ok = all(r["status"]=="computed" for r in responses)
         amplitudes = [[r["total_sqrt_W"] for r in o.get("receivers",[])] for o in responses]
-        delta = np.linalg.solve(matrix,heat)-rise
+        if storage is not None:
+            amplitudes = [[[float(z*s**.5) for z in pair] for pair in line]
+                          for line,s in zip(amplitudes,scale)]
+        delta = np.linalg.solve(matrix,heat+forcing)-rise
         residual = float(np.max(abs(delta)))
         row = dict(temperature_K=(bath_K+rise).tolist(),heat_W=heat.tolist(),
-                   residual_K=residual,imbalance_W=(heat-matrix@rise).tolist(),
+                   residual_K=residual,imbalance_W=(heat+forcing-matrix@rise).tolist(),
                    optical_status="computed" if ok else "quadrature_unresolved")
         if multi:
             row.update(line_heat_W=per_line.tolist(),line_receiver_sqrt_W=amplitudes,
@@ -130,3 +147,41 @@ def steady(*,case,source,nodes,bath_K,tolerance_K,links=(),relaxation=1,max_step
     return dict(status=status,source=source,bath_K=bath_K,tolerance_K=tolerance_K,
                 history=history,case=hot if multi else hot[0],
                 optical=responses if multi else responses[0],bath_out_W=(bath*rise).tolist())
+
+
+def transient(*,case,source,nodes,bath_K,tolerance_K,times_s,power_scale,capacity_J_K,
+              initial_K=None,links=(),relaxation=1,max_steps=30,line_laws=None):
+    """Implicit thermal steps with quasi-static optical return and zero-power gates."""
+    import numpy as np
+
+    cases = case if isinstance(case,list) else [case]
+    times = np.asarray(times_s,float)
+    scales = np.asarray(power_scale,float)
+    capacity = np.asarray(capacity_J_K,float)
+    initial = np.array([bath_K]*len(nodes) if initial_K is None else initial_K,float)
+    if (times.ndim!=1 or len(times)<2 or times[0]!=0 or not np.all(np.diff(times)>0)
+            or scales.shape!=(len(times)-1,len(cases)) or np.any(scales<0)
+            or capacity.shape!=(len(nodes),) or initial.shape!=capacity.shape
+            or np.any(capacity<=0) or np.any(initial<=0)
+            or not all(np.isfinite(x).all() for x in (times,scales,capacity,initial))):
+        raise ValueError("require increasing clock from zero, interval scales and positive capacities and K")
+    rise = initial-bath_K
+    intervals = []
+    report = dict(source=source,status="computed",initial_K=initial.tolist(),intervals=intervals)
+    for i,(dt,scale) in enumerate(zip(np.diff(times),scales)):
+        state = _iterate(case=cases,source=source,nodes=nodes,bath_K=bath_K,
+                         tolerance_K=tolerance_K,links=links,relaxation=relaxation,
+                         max_steps=max_steps,line_laws=line_laws,storage=(capacity/dt,rise,scale))
+        if state["status"]!="computed":
+            report.update(status=state["status"],failed_interval=i,attempts=state.get("history",[]))
+            break
+        last = state["history"][-1]
+        updated = np.array(last["temperature_K"])-bath_K
+        stored = float(capacity@(updated-rise))
+        sink = float(dt*sum(state["bath_out_W"]))
+        heat = float(dt*sum(last["heat_W"]))
+        intervals.append(dict(last,end_s=float(times[i+1]),iterations=len(state["history"]),
+                              input_J=heat,stored_change_J=stored,bath_J=sink,
+                              balance_J=heat-stored-sink,case=state["case"],power_scale=scale.tolist()))
+        rise = updated
+    return report

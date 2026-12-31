@@ -2,7 +2,7 @@
 import json
 import sys
 from math import isfinite, pi
-from .focus_feedback import steady, deform
+from .focus_feedback import steady, deform, transient
 
 
 def _epsilon(n):
@@ -179,5 +179,5 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
 
 if __name__=="__main__":
     payload = json.load(sys.stdin)
-    run = steady if "case" in payload else solve
+    run = transient if "times_s" in payload else steady if "case" in payload else solve
     json.dump(run(**payload),sys.stdout,allow_nan=False)

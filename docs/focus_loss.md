@@ -305,3 +305,28 @@ Adding a second pump changes first-line reception from 669.827 to
 层厚、体元中心、节距与次序。line_laws 按光源、节点两轴覆盖折射率温度
 系数及转热比例，空对象沿用公共节点。逐轮按同一温度形变，束间非相干，
 只叠加热量。任一光源求积未决则整体未决。仅限稳态及固定热导。
+
+## Gated thermal response / 分段曝光与冷却
+
+Use focus_loss.transient with steady inputs plus times_s starting at
+zero, positive capacity_J_K per node, optional initial_K per node
+(default bath) and nonnegative power_scale[interval][case]. A single
+case still needs one column. Insert every switching time. Each interval
+uses backward Euler with the optical heat recomputed at its endpoint.
+The diagonal capacity divided by duration anchors even insulated nodes.
+The heat and complex receiver amplitudes in intervals include the gate.
+case retains the deformed reference drive at unit scale for each line.
+Zero scale still evaluates the optical reference and its convergence.
+On failure keep the completed prefix only and inspect failed_interval
+and attempts. The JSON CLI selects this operation by times_s.
+
+This assumes instantaneous optical and mechanical equilibrium on the
+thermal clock. Check bin refinement separately from tolerance_K.
+tests/focus_time.py compares a 1 K excess cooling over one time constant.
+Absolute errors are 0.0766, 0.0417 and 0.0219 K with 2, 4 and 8 steps.
+
+按时段与光源组成二维非负功率倍率，逐节点指定热容和可选初温。时间从零
+开始，包含所有开关时刻。后向欧拉以段末温度回算光学、热源和位移。允许
+绝热节点。段末热源与接收振幅已含倍率，形变工况保留原驱动，关闭的光束
+仍检查参考解。失败仅保留已完成区间及失败尝试。假设光学与形变相对热过程
+即时平衡，需另做时间加密。CLI 传 times_s 选择此操作。
