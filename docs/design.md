@@ -524,3 +524,23 @@ is implied. Use source and kind for licensed local data. Example inputs are synt
 预算截断仍给全局成本下界。合成例的标准片筛仪表增益，见证片筛材料速率，
 成品读数只查留出残差，另算成品光学带宽。层号从零起，先前面后背面，按光学层序。
 合成费用和离散假设不能推断真实报价或量产良率，未计片间空间差异。
+
+### Instrument-constrained batches / 整机电流约束共批
+
+Use `python -I -m os_photonics.workflow --example receiver_batch` in the same
+pipeline as witness_batch. Optional `receivers` on a plate map names to
+`film_accept.readout` arguments excluding stack. All channels see the same
+deposited thickness vector at each schedule. Specify each channel's own
+residual tolerances explicitly. Channel intervals are tested separately,
+without assuming jointly attainable endpoints. A failed channel rejects
+the schedule. Ambiguous bounds remain unresolved unless another test fails.
+The nested grid counts still refer to manufacturing and power bands alone.
+Recheck each product receiver under every surviving calibration, even on
+blind mismatches. Coherent double-sided analyzed bins require coherence one
+and zero matched attenuation. The synthetic 532 and 600 nm bins sample two
+narrow neighborhoods only.
+
+每片可声明多个检偏接收机，以谱角范围、光功率、响应度和电流范围约束排程。
+逐个沉积方案、逐个保留标定假设重建双面膜厚，共用同一实际层序。
+通道残余误差需逐项给定，不能把分通道区间端点当作同时可达。
+示例只覆盖两个窄区间，未覆盖整个信号波段。
