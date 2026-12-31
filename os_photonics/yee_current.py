@@ -213,7 +213,8 @@ def _fields(material, xyz, axes, t, omega, center, direct, nodes, *, incoming=No
     return blank,total,joint,log
 
 
-def _energy(material,xyz,axes,t,omega,center,dx,direct,joint,total,nodes,rays,*,sparse=False):
+def _cell_heat(material,t,omega,center,dx,total):
+    """Integrated conductive and Lorentz work per material cell, J/Hz."""
     import numpy as np
     factor = 2*center/(MU*C)
     heat = np.zeros(len(material.blocks))
@@ -224,6 +225,13 @@ def _energy(material,xyz,axes,t,omega,center,dx,direct,joint,total,nodes,rays,*,
         for j,ids,w0,g,r in material.poles:
             heat[j] += (r*w0**2/(w0**2-freq**2-1j*g*freq)).imag*np.sum(abs(total[ids])**2)/4
         heat *= factor*t*dx**2
+    return heat
+
+
+def _energy(material,xyz,axes,t,omega,center,dx,direct,joint,total,nodes,rays,*,sparse=False):
+    import numpy as np
+    factor = 2*center/(MU*C)
+    heat = _cell_heat(material,t,omega,center,dx,total)
     work = float(factor*t*dx**2*np.vdot(direct,total).imag)
     mu,weights = np.polynomial.legendre.leggauss(nodes//2)
     xy = np.sqrt(1-mu[:,None]**2)*np.exp(2j*np.pi*np.arange(nodes)/nodes)

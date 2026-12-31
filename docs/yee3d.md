@@ -1553,3 +1553,76 @@ band 的 bins 每项给 case、laws、bandwidth_Hz 及 weights 或引线 network
 有效域内，失败项编号 failed_bin 从零起。各谱点保留局部吸收和功率分账，
 合计热密度送入同一 OS Physics 热网。测试在末轮共用温度冻结光学参数，
 对线性热网独立核对逐谱温升之和。
+
+### Transient assembly with constrained inclusions / 共网瞬态与受约束散射体
+
+Install NumPy, SciPy and OS Physics (tested with
+[655e15a](https://github.com/JunLin615/os-physics/tree/655e15a32c5099ae307e0fdf726947dfb9da26d3)).
+Run the synthetic example after installation.
+
+~~~sh
+python -BI -m os_photonics.yee_assembly --example | python -BI -m os_photonics.yee_assembly
+python -BI tests/yee_assembly.py
+~~~
+
+* For an independent power export, pass `include_cells=True` to
+  `yee_volume.project` on a fresh resolve result. Each finite cell is
+  centered at pitch times ijk on the same bench as the layered window.
+  Conductive work uses the eight corner tensors, including shared edges.
+  Passive Lorentz work uses the staggered frequency. cell_heat_J_Hz
+  follows input order. Treat each cube as uniformly heated. mapped_W now
+  includes mapped_voxel_W. unassigned_W includes missed_grid_W (layers),
+  outside_W, tail_W, missed_voxel_W and signed voxel_residual_W (total
+  moment work minus summed cell work). Inspect cell_coverage even at zero
+  power. The default still leaves the entire voxel_W unassigned.
+* `yee_assembly.transient(**yee_assembly.example())` uses the band
+  conventions above with fixed layer thickness and a common ordered
+  cell list. Supply times_s from zero, scalar or x-fastest initial_K
+  and one power_scale per interval and bin. The nonnegative scale multiplies
+  average power after mixing, equivalent to changing the event rate.
+  Rows with zero scale skip optics. Terminal and volume energies remain
+  per pulse per Hz. Every active row recomputes the optical solution,
+  including any loaded currents, at interval start. All optical cells
+  and the entire sampled support must fit the grid. Give the effective
+  thermal medium explicitly, including gaps. The example has heterogeneous
+  k_W_mK and capacity_J_m3K fields and a fixed rear bath. Changing optical
+  materials does not change these fields. OS Physics advances by one
+  backward Euler step per interval. Check thermal.intervals[0] for the
+  joule balance and paths. Refine times, pitch, window and spectrum
+  independently. The lagged optical update has no within-step iteration.
+* In each bin, supply one cell_laws entry per cell with reference_K and
+  valid_K. At the volume-averaged temperature offset dT, the optional
+  relative_sigma_per_K scales the reference conductivity tensor by
+  1 + slope times dT. Add to relative permittivity the identity times
+  (depsilon_per_K times dT + depsilon_per_dilation times trace of strain)
+  plus depsilon_per_strain times the symmetric strain tensor. Use real
+  scalar slopes consistent with positive constitutive tensors. Poles
+  stay fixed. Strain coefficients require mechanics, which takes a bench
+  linear tetrahedral solid, reference_K, tolerance_m and source as in
+  focus_solid.cubes. OS Physics solves at each endpoint using interpolated
+  nodal temperatures. Average infinitesimal total strain over clipped
+  tetrahedra in each occupied cube. Specify thermal slopes at fixed strain
+  to avoid double counting. This is a constitutive feedback approximation
+  on the reference mesh. Neither moving boundaries nor mechanical work
+  heating is included.
+
+独立导出功率时可给新版 resolve 的结果调用 project，设置 include_cells=True。
+散射体以格距乘 ijk 为格心，导电损耗按八角张量求和，洛伦兹项使用离散频率。
+按均匀体热源重叠映射。mapped_W 含散射体入网功率，unassigned_W 含分层漏接、
+横向窗外、尾部、散射体漏接及总矩功与逐格损耗之差。默认仍不映射散射体。
+检查各格覆盖率，零功率也可能未覆盖。
+
+瞬态入口沿用 band 的相位和频谱约定，层厚固定，各谱点散射体顺序一致。
+times_s 从零起，initial_K 可用标量或 x 最快数组。power_scale 按时间段、谱点
+给非负平均功率倍率，零值跳过光学求解。每段初重新求带载光场，原始能量仍为
+每脉冲 J/Hz。热网须覆盖全部散射体和选取的分层窗口，含间隔的等效异质导热
+和热容需自行给定。每段使用一步后向欧拉，热账及各路径见 thermal.intervals[0]。
+光学反馈滞后一段，需另核时步、格距、截窗和谱点。
+
+每谱点按体元给 cell_laws，含参考温度、有效范围及可选斜率。用体均温差
+乘相对电导率斜率作相对改变量。介电张量增加温差和应变迹的各向同性响应，
+再加应变张量乘标量系数，极点不变。应变反馈需给 mechanics，以插值节点温度
+求受约束线性四面体位移，在各体元内按交叠体积平均小变形总应变。温度导数取
+固定应变值避免重复计入。几何和热网固定，不计移动边界和力学功发热。上述
+合成例使用真实 OS Physics 安装，另以独立热矩阵、顶面位移积分和关断应变
+反馈对照，未做实测验收。

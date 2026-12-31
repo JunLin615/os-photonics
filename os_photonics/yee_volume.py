@@ -3,7 +3,7 @@ import json
 import math
 import sys
 
-from . import yee_layers, yee_stack, yee_modes
+from . import yee_current, yee_layers, yee_stack, yee_modes
 from .yee3d import MU, C
 
 
@@ -82,36 +82,65 @@ def resolve(*, bank, weights, first, shape):
     e = summary["energy"]["drive"]
     integrated = np.array(e["layer_heat_J_Hz"]+[sum(e["depth_heat_J_Hz"])])
     local = np.array([v.sum() for v in np.split(heat,np.cumsum(counts)[:-1])])
+    # Material edges precede source-only edges, in input-cell assembly order.
+    case = bank["payload"]["case"]
+    material = yee_current._Material(case["cells"],case["shape"],backend="fft")
+    total = yee_modes._complex(state["total"])@coeff
+    dt = summary["dt_s"]
+    omega = 2*np.sin(math.pi*C*dt/(case["wavelength_nm"]*1e-9))/dt
+    cell_heat = yee_current._cell_heat(material,state["t"],omega,state["center"],dx,total)
     origin = (np.r_[low,summary["interface"]-.5]*dx).tolist()
     return dict(status="computed",summary=summary,counts=counts,origin_m=origin,
-                spacing_m=[dx]*3,heat_J_Hz=heat.tolist(),window_J_Hz=local.tolist(),
-                outside_J_Hz=(integrated-local).tolist())
+                spacing_m=[dx]*3,heat_J_Hz=heat.tolist(),
+                cell_ijk=[cell["ijk"] for cell in case["cells"]],cell_heat_J_Hz=cell_heat.tolist(),
+                window_J_Hz=local.tolist(),outside_J_Hz=(integrated-local).tolist())
 
 
-def project(*, volume, grid, bandwidth_Hz, repetition_Hz):
+def project(*, volume, grid, bandwidth_Hz, repetition_Hz, include_cells=False):
     """Report mapped generation and signed residual powers, without a thermal solve."""
-    return _project(volume,grid,bandwidth_Hz,repetition_Hz)[0]
+    return _project(volume,grid,bandwidth_Hz,repetition_Hz,include_cells)[0]
 
 
-def _project(volume,grid,bandwidth_Hz,repetition_Hz):
-    """Uniform optical voxels to piecewise-constant registered target cells."""
+def _cell_overlaps(grid,spacing,sites):
+    """Sparse receiver indices (x fastest) and source-volume fractions."""
+    import numpy as np
+    for site in sites:
+        terms = []
+        for axis,n in enumerate(grid["shape"]):
+            edge = (grid["origin_m"][axis]+np.arange(n+1)*grid["spacing_m"][axis])/spacing[axis]
+            frac = np.diff(np.clip(edge-site[axis]+.5,0.,1.))
+            terms.append((np.flatnonzero(frac),frac[frac>0]))
+        x,y,z = terms
+        ids = x[0]+grid["shape"][0]*(y[0][:,None]+grid["shape"][1]*z[0][:,None,None])
+        yield ids.ravel(),np.einsum("i,j,k->kji",x[1],y[1],z[1]).ravel()
+
+
+def _matrices(grid,origin,spacing,dims):
     import numpy as np
     shape = grid["shape"]
     if (grid["frame"]!="bench" or "generation_W_m3" in grid or len(shape)!=3
             or any(type(n)!=int or n<1 for n in shape)
             or len(grid["origin_m"])!=3 or not all(map(math.isfinite,grid["origin_m"]))
-            or len(grid["spacing_m"])!=3 or any(not 0<v<math.inf for v in grid["spacing_m"])
-            or not 0<bandwidth_Hz<math.inf or not 0<repetition_Hz<math.inf):
-        raise ValueError("supply a registered thermal grid and positive spectral and pulse weights")
-    scale = bandwidth_Hz*repetition_Hz
-    watts = np.asarray(volume["heat_J_Hz"])*scale
+            or len(grid["spacing_m"])!=3 or any(not 0<v<math.inf for v in grid["spacing_m"])):
+        raise ValueError("supply a registered thermal grid")
     matrices = []
-    for i,n in enumerate(watts.shape[::-1]):
-        h = volume["spacing_m"][i]
+    for i,n in enumerate(dims):
+        h = spacing[i]
         a = np.arange(n)
-        b = ((grid["origin_m"][i]-volume["origin_m"][i])+
+        b = ((grid["origin_m"][i]-origin[i])+
              np.arange(shape[i]+1)*grid["spacing_m"][i])/h
         matrices.append(np.maximum(0.,np.minimum(a+1,b[1:,None])-np.maximum(a,b[:-1,None])))
+    return matrices
+
+
+def _project(volume,grid,bandwidth_Hz,repetition_Hz,include_cells=False):
+    """Uniform optical voxels to piecewise-constant registered target cells."""
+    import numpy as np
+    if not 0<bandwidth_Hz<math.inf or not 0<repetition_Hz<math.inf:
+        raise ValueError("supply positive spectral and pulse weights")
+    scale = bandwidth_Hz*repetition_Hz
+    watts = np.asarray(volume["heat_J_Hz"])*scale
+    matrices = _matrices(grid,volume["origin_m"],volume["spacing_m"],watts.shape[::-1])
     x,y,z = matrices
     mapped = np.einsum("ai,bj,ck,kji->cba",x,y,z,watts,optimize=True)
     energy = volume["summary"]["energy"]["drive"]
@@ -119,9 +148,27 @@ def _project(volume,grid,bandwidth_Hz,repetition_Hz):
     outside = sum(volume["outside_J_Hz"])*scale
     tail = energy["tail_heat_J_Hz"]*scale
     voxel = energy["voxel_heat_J_Hz"]*scale
-    return dict(grid=dict(grid,generation_W_m3=(mapped.ravel()/math.prod(grid["spacing_m"])).tolist()),
+    if type(include_cells)!=bool:
+        raise ValueError("include_cells must be boolean")
+    extra = {}
+    unmapped = voxel
+    if include_cells:
+        if len(volume["cell_ijk"])!=len(volume["cell_heat_J_Hz"]):
+            raise ValueError("supply one heat value per occupied cell")
+        deposited = np.zeros(mapped.size)
+        fractions = []
+        overlaps = _cell_overlaps(grid,volume["spacing_m"],volume["cell_ijk"])
+        for heat,(ids,frac) in zip(volume["cell_heat_J_Hz"],overlaps):
+            deposited[ids] += heat*scale*frac
+            fractions.append(float(frac.sum()))
+        mapped += deposited.reshape(mapped.shape)
+        local = math.fsum(volume["cell_heat_J_Hz"])*scale
+        extra = dict(mapped_voxel_W=deposited.sum(),missed_voxel_W=local-deposited.sum(),
+                     voxel_residual_W=voxel-local,cell_coverage=fractions)
+        unmapped -= deposited.sum()
+    return dict(**extra,grid=dict(grid,generation_W_m3=(mapped.ravel()/math.prod(grid["spacing_m"])).tolist()),
                 mapped_W=mapped.sum(),missed_grid_W=missed,outside_W=outside,tail_W=tail,
-                voxel_W=voxel,unassigned_W=outside+tail+voxel+missed,
+                voxel_W=voxel,unassigned_W=outside+tail+unmapped+missed,
                 source_W=energy["source_J_Hz"]*scale,vacuum_W=energy["vacuum_J_Hz"]*scale,
                 balance_W=energy["balance_J_Hz"]*scale),matrices
 
