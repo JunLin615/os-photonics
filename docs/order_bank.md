@@ -853,7 +853,7 @@ the lower current at zero let [L,U] be the allowed signal on each contact,
 x its nominal signal under the mixed map, and [l,h] the scale interval.
 Require l x ≤ U, h x ≥ L and Lᵢ xⱼ ≤ Uⱼ xᵢ for both contact orders.
 These six linear constraints exactly eliminate the scale even with zero
-response. Independent spatial illumination errors are out of scope.
+response. For independent cell errors see the interval CSV below.
 
 Optional alternatives is one list per anchor, each containing additional
 complete point maps. Model correlated response uncertainty by the convex
@@ -980,3 +980,28 @@ dark current, with no saturation model or continuous process bound.
 在 1 和 2 pW 合成照明下核上下半空间功率闭合，以及普通加超临界通道
 等于正交检偏器之和。超临界电流含一次暗偏置，两档 6.72290 和
 6.63179 × 10⁻²⁶ A。零变化限未决。未计暗电流和响应误差，非实测。
+
+### Per-cell illumination intervals / 逐格照明区间
+
+Append absorbed_W_error to the powers_csv header in masks and give an
+absolute nonnegative half-width per row. Clip the lower endpoint at zero,
+then apply optional power_scale. Errors are independent across rows. Both
+contacts see the same actual power in each cell. For a cell with nonzero
+width, all nonzero anchor responses at that location and wavelength must
+split in the same ratio. Their magnitudes can differ. Exact-power cells
+retain unrestricted splits.
+
+For fixed mixture weights the two currents span a sum of line segments.
+Test intersection with the measurement rectangle by projecting onto both
+axes and every segment normal, in both directions. The fixed split makes
+each support value linear in weights. With a common monitor eliminate its
+reciprocal by pairing all lower and upper bounds after dark subtraction.
+Many different ratios increase both projection cost and plane count.
+Use the original CSV for the cheaper exact-power path.
+
+每格功率加减绝对半宽，下端截到零，再乘曝光共用倍率。功率不确定格的
+非零响应须在各锚保持相同分流比例。双触点共享各格实际功率，按各线段
+法向及坐标轴投影，联合约束两端读数。tests/order_illumination.py
+合成功率区间 [1,3] × 10⁻¹⁹ W 等分收集，权重范围 [7/15,1]，加
+[0.5,2] 倍率后为 [7/30,1]。两端扣暗后不等即矛盾。不同分流的前后
+两格得到 [0.3,0.6]，未通过原等分留出。以上均非实测。

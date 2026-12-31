@@ -820,6 +820,50 @@ def _intersection(equations):
     return [r[-1] for r in matrix]
 
 
+def _illumination_planes(mask,maps,readings,t,scale):
+    """Separate a two-contact power zonotope from the reading rectangle."""
+    from fractions import Fraction
+    normals = {(1,0),(0,1)}
+    for key,(lo,hi) in mask.items():
+        if lo==hi:
+            continue
+        directions = {a/(a+b) for _,f in maps for _,a,b in [f[key]] if a+b}
+        if len(directions)>1:
+            raise ValueError("uncertain cell power requires a common collection ratio for that cell")
+        for p in directions:
+            normals.add((1-p,-p))
+    # Require max projected signal >= min projected reading for each
+    # oriented facet normal of the Minkowski difference (also for segments).
+    lower,upper = [],[]
+    for x,y in sorted(normals):
+        for sign in (-1,1):
+            axis = (sign*x,sign*y)
+            target = sum(c*(mid-(maps[0][0][i] if scale else 0))-abs(c)*rad
+                         for i,(c,(mid,rad)) in enumerate(zip(axis,readings)))
+            values = []
+            for dark,f in maps:
+                v = Fraction(0) if scale else sum(a*b for a,b in zip(axis,dark))
+                for key,(lo,hi) in mask.items():
+                    c = sum(a*b for a,b in zip(axis,f[key][1:]))
+                    v += c*(hi if c>=0 else lo)
+                values.append(v)
+            if t is not None:
+                values = [s*v for s in (1-t,t) for v in values]
+            if not scale or not target:
+                yield [-v for v in values],-target
+            else:
+                # target / shared_scale <= projected signal
+                (upper if target>0 else lower).append([v/target for v in values])
+    if scale:
+        for a in lower:
+            yield a,1/scale[0]
+        for b in upper:
+            yield [-v for v in b],-1/scale[1]
+        for a in lower:
+            for b in upper:
+                yield [v-w for v,w in zip(a,b)],Fraction(0)
+
+
 def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None,power_scale=None,alternatives=None):
     """Intersect mixed-illumination standards with a convex family of whole detectors."""
     from fractions import Fraction
@@ -875,13 +919,22 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
 
     powers = {}
     columns = "exposure wavelength_nm side x_nm y_nm distance_nm absorbed_W".split()
+    intervals = "absorbed_W_error" in (csv.DictReader(io.StringIO(powers_csv)).fieldnames or [])
+    if intervals:
+        columns.append("absorbed_W_error")
     for r in _csv_rows(powers_csv,columns):
         mask = powers.setdefault(r["exposure"],{})
         key = float(r["wavelength_nm"]),r["side"],tuple(float(r[k]) for k in ("x_nm","y_nm","distance_nm"))
         w = exact(r["absorbed_W"])
         if key not in maps[0][1] or key in mask or w<0:
             raise ValueError("require unique registered mask cells and nonnegative absorbed power")
-        mask[key] = w
+        if intervals:
+            e = exact(r["absorbed_W_error"])
+            if e<0:
+                raise ValueError("negative absorbed power error")
+            mask[key] = max(Fraction(0),w-e),w+e
+        else:
+            mask[key] = w
     n = len(maps)
     if not powers:
         raise ValueError("require at least one exposure")
@@ -914,6 +967,7 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
         if row["exposure"] not in powers:
             raise ValueError("unknown or duplicate exposure")
         mask = powers.pop(row["exposure"])
+        readings = []
         joint = []
         if power_scale is not None:
             lower,upper = map(exact,power_scale[row["exposure"]])
@@ -925,6 +979,9 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
                 raise ValueError("negative current error")
             if mid+rad>limits[i]:
                 return unresolved("possible_reference_overload",exposure=row["exposure"])
+            if intervals:
+                readings.append((mid,rad))
+                continue
             values = [sum((w*f[key][1+i] for key,w in mask.items()),Fraction(0))
                       +(dark[i] if power_scale is None else 0) for dark,f in maps]
             if drift is not None:
@@ -937,6 +994,11 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
             lo,hi = max(0,mid-rad-dark),mid+rad-dark
             joint.append((lo,hi,values))
             planes.extend([(values,hi/lower),([-v for v in values],-lo/upper)])
+        if intervals:
+            planes.extend(_illumination_planes(mask,maps,readings,
+                          time(row["time"]) if drift is not None else None,
+                          (lower,upper) if power_scale is not None else None))
+            continue
         # Eliminate the shared scale. Each lower bound must fit both upper bounds.
         # Cross multiplication also covers zero channel response without division.
         for (lo,_,x),(_,hi,y) in zip(joint,reversed(joint)):
