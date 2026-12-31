@@ -1,4 +1,4 @@
-"""Real-time Maxwell fields and Ohmic energy in a finite rectangular PEC cavity."""
+"""Real-time Maxwell fields and Ohmic energy in a finite cavity or causally padded vacuum."""
 import json
 import math
 import sys
@@ -8,7 +8,7 @@ MU = 4e-7*math.pi
 EPS = 1/(MU*C*C)
 
 
-def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False):
+def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None):
     """Integrate edge E and face H with prescribed half-step free currents."""
     try:
         import numpy as np
@@ -29,12 +29,29 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
     dx = pitch_nm*1e-9
     dt = courant*dx/C
 
+    region = shape
+    pad = 0
+    if vacuum_padding is not None:
+        if type(vacuum_padding)!=int or vacuum_padding<1:
+            raise ValueError("vacuum_padding must be a positive cell count")
+        pad = vacuum_padding
+        shape = [n+2*pad for n in region]
+
     def location(ijk,axis=None):
         if (len(ijk)!=3 or any(type(i)!=int or not (0 if axis is None or j==axis else 1)<=i<n
-                                for j,(i,n) in enumerate(zip(ijk,shape)))):
+                                for j,(i,n) in enumerate(zip(ijk,region)))):
             raise ValueError("require a voxel or an electric edge away from tangential PEC walls")
-        return tuple(ijk)
+        return tuple(x+pad for x in ijk)
 
+    if pad:
+        # One full leapfrog step expands edge index support by at most
+        # one in each direction. Leave an extra cell for the terminal curl.
+        for drive in drives:
+            key = location(drive["ijk"])
+            start = next((t for t,x in enumerate(drive["J_A_m2"]) if x),steps)
+            reach = steps-start
+            if any(min(x,n-x)<reach+1 for x,n in zip(key,shape)):
+                raise ValueError("increase vacuum_padding to isolate the entire pulse from the walls")
     er,sigma = np.ones(shape),np.zeros(shape)
     occupied = set()
     for cell in cells:
@@ -112,9 +129,26 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
     total = float(loss.sum())
     result = dict(source=source,status="computed",boundary="PEC",shape=shape,pitch_nm=pitch_nm,
                   steps=steps,dt_s=dt,probes=[dict(p,E_V_m=trace) for p,trace in zip(probes,history)],
-                  cells=[dict(cell,dissipated_J=float(loss[tuple(cell["ijk"])])) for cell in cells],
+                  cells=[dict(cell,dissipated_J=float(loss[location(cell["ijk"])])) for cell in cells],
                   work_J=float(work),dissipated_J=total,stored_J=float(electric+magnetic),
                   balance_J=float(work-total-electric-magnetic))
+    if pad:
+        window = tuple(slice(pad,pad+n) for n in region)
+        inside_energy = 0.
+        for i in axes:
+            # Split each edge equally among its four cells and each
+            # magnetic face between two cells. The cut can cross vacuum.
+            inside_energy += EPS*np.sum(er[window]*average(e[i]**2,i)[window])
+            term = h[i]*(h[i]-dt/MU*curl(e,i))
+            other = tuple(slice(pad+(j==i),pad+n+(j==i)) for j,n in enumerate(region))
+            inside_energy += MU*.5*np.sum(term[window]+term[other])
+        local = float(inside_energy*dx**3/2)
+        result.update(boundary="causal_vacuum",vacuum_padding=pad,shape=region,
+                      computational_shape=shape,region_stored_J=local,
+                      outside_stored_J=result["stored_J"]-local)
+        def crop(field):
+            return field[tuple(slice(pad,n-pad) for n in field.shape)]
+        e,h = [[crop(a) for a in field] for field in (e,h)]
     if save_fields:
         result.update(E_V_m=[x.tolist() for x in e],H_A_m=[x.tolist() for x in h])
     json.dumps(result,allow_nan=False)
