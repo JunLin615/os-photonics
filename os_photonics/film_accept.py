@@ -33,26 +33,36 @@ def _index(spec, cuts):
     return lambda w:spec
 
 
-def _panel(indices,ds,x,pol,a,b):
+def _panel(indices,ds,pol,box):
+    (a,b),(left,right),(thin,thick) = box
+    n0 = indices[0](a)
+    def transverse(theta):
+        return n0*abs(sin(radians(theta)))
+    x = transverse((left+right)/2)
+    xl,xh = sorted((transverse(left),transverse(right)))
+    if left<=0<=right:
+        xl = 0.
+    scale = (thin+thick)/2
     mid = (a+b)/2
     # log admittance and phase at the center, with independent radii.
     waves = []
     for index,d in zip(indices,ds):
         low,high = sorted((index(a),index(b)))
-        if low<=abs(x):
-            raise ValueError("require propagating media over the band")
-        def q(n):
-            return sqrt((n-x)*(n+x))
-        def y(n):
-            return log(q(n) if pol=="s" else n*n/q(n))
-        critical = sqrt(2)*abs(x)
-        extrema = [y(low),y(high)]
-        if pol=="p" and low<critical<high:
-            extrema.append(y(critical))
+        def q(n,t):
+            return sqrt((n-t)*(n+t))
+        def y(n,t):
+            return log(q(n,t) if pol=="s" else n*n/q(n,t))
+        # For fixed n both admittances are monotone in transverse magnitude.
+        extrema = []
+        for t in (xl,xh):
+            extrema.extend((y(low,t),y(high,t)))
+            critical = sqrt(2)*t
+            if pol=="p" and low<critical<high:
+                extrema.append(y(critical,t))
         n = index(mid)
-        u = y(n)
-        phase = 2*pi*d*q(n)/mid
-        spread = max(phase-2*pi*d*q(low)/b,2*pi*d*q(high)/a-phase)
+        u = y(n,x)
+        phase = 2*pi*d*scale*q(n,x)/mid
+        spread = max(phase-2*pi*d*thin*q(low,xh)/b,2*pi*d*thick*q(high,xl)/a-phase)
         waves.append((u,max(abs(v-u) for v in extrema),phase,spread))
 
     # Traverse from a unit exit wave. Each interface has singular values
@@ -78,8 +88,9 @@ def _panel(indices,ds,x,pol,a,b):
     return bounds(norm*(variation+rounding)),bounds(norm*rounding),1/(1+abs(r)**2)
 
 
-def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max_intervals=1024):
-    """Check inclusive pointwise limits at one direction and polarization."""
+def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max_intervals=1024,
+          angle_range_deg=None, scale_range=(1.,1.)):
+    """Check inclusive pointwise limits on a wavelength, angle and thickness box."""
     if (not isinstance(id,str) or not id.strip() or quantity not in ("R","T")
             or not _number(angle_deg) or abs(angle_deg)>=90 or polarization not in ("s","p")
             or len(range_nm)!=2 or not all(map(_number,range_nm)) or not 0<range_nm[0]<range_nm[1]
@@ -94,29 +105,52 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
     ds = [0]+[l["thickness_nm"] for l in stack["layers"]]+[0]
     if not all(_number(d) and d>=0 for d in ds):
         raise ValueError("invalid thickness")
-    x = indices[0](range_nm[0])*sin(radians(angle_deg))
+    angles = (angle_deg,angle_deg) if angle_range_deg is None else angle_range_deg
+    if (len(angles)!=2 or not all(map(_number,angles)) or not -90<angles[0]<=angle_deg<=angles[1]<90
+            or len(scale_range)!=2 or not all(map(_number,scale_range)) or not 0<scale_range[0]<=scale_range[1]):
+        raise ValueError("supply an angle range containing incidence and a positive thickness scale range")
+    for layer in stack["layers"]:
+        if "bounds_nm" in layer:
+            l,h = layer["bounds_nm"]
+            if not l<=layer["thickness_nm"]*scale_range[0]<=layer["thickness_nm"]*scale_range[1]<=h:
+                raise ValueError("scaled process must remain inside manufacturing limits")
+    xmax = indices[0](range_nm[0])*sin(radians(max(map(abs,angles))))
+    if any(index(w)<=xmax for index in indices for w in cuts):
+        raise ValueError("require propagating media throughout the domain")
     knots = sorted(cuts)
-    todo = deque(zip(knots,knots[1:]))
+    todo = deque(((a,b),tuple(angles),tuple(scale_range)) for a,b in zip(knots,knots[1:]))
     if len(todo)>max_intervals:
         raise ValueError("budget must cover all material segments")
     unresolved = []
     lo,hi = 1.,0.
     count = 0
     while todo:
-        a,b = todo.popleft()
-        mid = (a+b)/2
-        outer,point,value = _panel(indices,ds,x,polarization,a,b)
+        box = todo.popleft()
+        center = [sum(pair)/2 for pair in box]
+        outer,point,value = _panel(indices,ds,polarization,box)
         if quantity=="R":
             outer,point = ([1-y,1-x0] for x0,y in (outer,point))
             value = None if value is None else 1-value
         if point[0]>limits[1] or point[1]<limits[0]:
-            return dict(id=id,status="fail",wavelength_nm=mid,value=value,point_range=point)
+            return dict(id=id,status="fail",wavelength_nm=center[0],angle_deg=center[1],
+                        scale=center[2],value=value,point_range=point)
         if outer[0]<limits[0] or outer[1]>limits[1]:
-            if count+len(todo)+2<=max_intervals and a<mid<b:
-                todo.extend(((a,mid),(mid,b)))
+            choices = [i for i,(a,b) in enumerate(box) if a<center[i]<b]
+            if count+len(todo)+2<=max_intervals and choices:
+                # Split along the axis producing the widest range by itself.
+                def width(i):
+                    line = tuple(pair if i==j else (center[j],center[j]) for j,pair in enumerate(box))
+                    bound,_,_ = _panel(indices,ds,polarization,line)
+                    return bound[1]-bound[0]
+                i = max(choices,key=width) if len(choices)>1 else choices[0]
+                a,b = box[i]
+                for half in ((a,center[i]),(center[i],b)):
+                    todo.append(box[:i]+(half,)+box[i+1:])
                 continue
-            unresolved.append([a,b])
+            unresolved.append(dict(range_nm=list(box[0]),angle_range_deg=list(box[1]),
+                                   scale_range=list(box[2])))
         count += 1
         lo,hi = min(lo,outer[0]),max(hi,outer[1])
     return dict(id=id,status="unresolved" if unresolved else "pass",intervals=count,
-                outer=[lo,hi],unresolved_nm=unresolved)
+                outer=[lo,hi],unresolved_nm=[b["range_nm"] for b in unresolved],
+                unresolved_boxes=unresolved)
