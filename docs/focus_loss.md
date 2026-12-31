@@ -668,3 +668,40 @@ white_A_sqrt_Hz 为输入端附加单边白噪声幅值谱密度。假定相干�
 另查 noise.status。近暗端或极短门可能有相消误差，不含共用光源
 涨落及跨门协方差。tests/focus_noise.py 独立积分协方差演化方程，
 合成首门标准差约 6.65 nA、6.31 fC、2.46 nA、2.63 nA。
+
+### Lateral backing temperature / 背衬横温
+
+In grid feedback, set for example
+`voxel_backing=dict(layers=1,pitch_nm=30,origin_xy_nm=[-30,0],shape_xy=[3,1])`.
+This replaces the first support_layers layer with a finite rectangular
+film. Outside its footprint the material is host. Choose any positive
+number of leading isotropic layers without n_z or dn_z_dK, leaving at
+least one planar layer. Their thicknesses must be positive integer
+multiples of the common cube pitch. Keep the original line_laws order.
+Give the first cube center in xy and extend towards +x and +y.
+Each cube samples its own reference volume and scatters jointly with
+the membrane, support and remaining uniform planar layers. Provide
+the corresponding thermal properties separately. Do not use local_columns.
+
+Keep the input bench geometry. User near_nm probes must be in the
+remaining planar layers. The rear face is unchanged. The returned
+steady case and optical rows use z relative to optical_origin_z_nm in
+the bench frame. Front analyzer offsets are transformed to preserve
+their original physical positions. In those cases backing cubes follow
+other cubes. backing_sites gives original bench coordinates with x
+fastest, then y and depth from the top within each original layer.
+Read backing_temperature_K in that order and backing_absorbed_W per
+line and cube before heat fractions in each iteration or endpoint.
+Check angular sampling, cube pitch and physical footprint separately.
+
+在原坐标中将最前若干各向同性背衬层替换为有限矩形薄片，外侧填宿主。
+每层厚度须为共同格距的正整数倍，余下至少一层平面基底。原材料律顺序
+不变。首格中心给横坐标和纵坐标，沿正向排列。按参考体积逐格取温，
+与支座、膜及剩余基底联立散射。另给对应热学参数。近场探针限剩余
+平面层。稳态输出光学原点为台架 optical_origin_z_nm，前端接收模
+自动换算以保持相位参考。backing_sites 仍为台架坐标，按原层顺序，
+层内 x 最快、其次 y、再沿深度。每次迭代或时段末给逐格温度和分谱
+热化前吸收。tests/focus_backing.py 合成三格为 305.601–305.692 K，
+前后接收约 769.89、9.74 µW，手动换原点重排体元核对双侧复振幅和
+热源。128×48 方位采样未决，112×80 通过原判据。未证体元收敛，
+不代表无限横变背衬。

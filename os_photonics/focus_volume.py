@@ -5,7 +5,7 @@ from .focus_feedback import deform
 from .focus_loss import solve
 
 
-def _registration(np, case, grid):
+def _registration(np, case, grid, depth=0.):
     shape = grid["shape"]
     if (grid["frame"]!="bench" or "generation_W_m3" in grid or len(shape)!=3
             or any(type(n)!=int or n<1 for n in shape)):
@@ -17,7 +17,7 @@ def _registration(np, case, grid):
     low = origin+np.indices(shape).reshape(3,-1,order="F").T*spacing
     high = low+spacing
     weights, parts = [],[]
-    top = 0.
+    top = -depth
     for layer in case["support_layers"]:
         bottom = top-layer["thickness_nm"]
         z0,z1 = np.maximum(low[:,2],bottom),np.minimum(high[:,2],top)
@@ -83,7 +83,7 @@ def _materials(case,line_laws,reference_K,valid_K):
 
 def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tolerance_W,
            max_steps=20,relaxation=1,mechanics=None,interval=None,local_columns=False,membrane=None,
-           finite_support=None):
+           finite_support=None,voxel_backing=None):
     """Map layer midpoint density and integrated cube losses to Physics, x fastest."""
     try:
         import numpy as np
@@ -116,8 +116,18 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
         case,line_laws,base = support(case,line_laws,**finite_support)
     if len(case)!=len(line_laws) or any(geometry(c)!=geometry(case[0]) for c in case):
         raise ValueError("supply common ordered geometry and one law list per line")
-    parts,weights = _registration(np,case[0],grid)
+    depth = 0.
+    if voxel_backing is not None:
+        from .focus_membrane import backing, shift_origin
+        if local_columns:
+            raise ValueError("use voxel_backing without local_columns")
+        case,line_laws,back_sites,depth = backing(case,line_laws,**voxel_backing)
+    parts,weights = _registration(np,case[0],grid,depth)
     points = [p for _,rows,_ in parts for p in rows]
+    if finite_support is not None:
+        end = len(case[0]["cells"])-(len(back_sites) if voxel_backing is not None else 0)
+        support_cells = slice(end-len(base),end)
+        support_rows = slice(len(parts)+end-len(base),len(parts)+end)
     for laws in line_laws:
         if len(laws)!=len(weights) or any(set(law)-{"heat_fraction","dn_dK","dn_z_dK"}
                 or not 0<=law.get("heat_fraction",1)<=1 for law in laws):
@@ -157,6 +167,8 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
                 for cell,site in zip(current["cells"],projection["displacement_field"]["sites"]):
                     cell["center_nm"] = [x+d for x,d in zip(cell["center_nm"],site["delta_nm"])]
             current["near_nm"] = points+list(c.get("near_nm",()))
+            if voxel_backing is not None:
+                current = shift_origin(current,depth)
             result = solve(**current)
             hot.append(current)
             results.append(result)
@@ -187,11 +199,17 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
                 (gain*np.bincount(groups,weights=o["cell_absorbed_W"][:len(sites)],
                                   minlength=len(membrane["counts"]))).tolist()
                 for gain,o in zip(scale,results)]
+        if voxel_backing is not None:
+            out.update(backing_sites=back_sites,optical_origin_z_nm=-depth)
+            record["backing_temperature_K"] = (reference_K+rise[-len(back_sites):]).tolist()
+            record["backing_absorbed_W"] = [
+                (gain*np.asarray(o["cell_absorbed_W"][-len(back_sites):])).tolist()
+                for gain,o in zip(scale,results)]
         if finite_support is not None:
             out["support_sites"] = base
-            record["support_temperature_K"] = (reference_K+rise[-len(base):]).tolist()
+            record["support_temperature_K"] = (reference_K+rise[support_rows]).tolist()
             record["support_absorbed_W"] = [
-                (gain*np.asarray(o["cell_absorbed_W"][-len(base):])).tolist()
+                (gain*np.asarray(o["cell_absorbed_W"][support_cells])).tolist()
                 for gain,o in zip(scale,results)]
         if local_columns:
             del record["layer_minus_window_W"]
@@ -199,7 +217,7 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
         if projection:
             out["mechanics"] = projection
             if not local_columns:
-                record["centers_nm"] = [c["center_nm"] for c in hot[0]["cells"]]
+                record["centers_nm"] = [[x,y,z-depth] for c in hot[0]["cells"] for x,y,z in [c["center_nm"]]]
         if any(o["status"]!="computed" for o in results):
             return dict(out,status="quadrature_unresolved")
         generation = total/prod(grid["spacing_m"])
@@ -261,7 +279,7 @@ def transient(*,times_s,power_scale,initial_K=None,readouts=None,**request):
                               iterations=len(step["history"]),endpoint=last,
                               temperature_K=state.tolist(),energy=step["thermal"]["intervals"][0],
                               receiver_J=[[float(p*dt) for p in line] for line in last["receiver_W"]]))
-    for key in ("membrane_sites","support_sites"):
+    for key in ("membrane_sites","support_sites","backing_sites","optical_origin_z_nm"):
         if key in step:
             out[key] = step[key]
     if readouts is not None:
