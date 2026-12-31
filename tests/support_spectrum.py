@@ -44,3 +44,27 @@ for row in (rows[0],rows[-1]):
 assert read_spectrum(packet, **dict(query,angle_deg=18,wavelength_nm=532))["status"] == "outside_domain"
 mixed = read_spectrum(packet, 532, 17, 26, [[.5,*jones],[.5,[-.6,0],[0,-.8]]])
 assert mixed["signal_W"] > 0 and mixed["frames"][0]["balanced_W"] == 0
+
+from os_photonics.cubepolar import read_beam
+
+device = {k:v for k,v in case.items() if k not in ("angle_deg","azimuth_deg")}
+beam = build(device, wavelengths_nm=[532,600], incidence_deg=[[17,26],[-18,45]])
+assert beam["status"] == "computed"
+rays = [dict(query, weight=.3, wavelength_nm=532),
+        dict(query, weight=.5, angle_deg=-18, azimuth_deg=45, wavelength_nm=600),
+        dict(query, weight=.2, angle_deg=-19, wavelength_nm=600)]
+with tempfile.TemporaryDirectory() as folder:
+    path = Path(folder)/"beam.json"
+    path.write_text(json.dumps(beam, allow_nan=False))
+    summary = json.loads(subprocess.check_output([sys.executable,"-I","-S",str(reader),str(path)],
+                                                input=json.dumps(dict(rays=rays)), text=True))
+assert summary["status"] == "partial" and summary["missing_weight"] == .2
+assert summary["covered_weight"] == .8
+direct = solve(dict(case, jones=jones, wavelength_nm=600, angle_deg=-18,
+                    azimuth_deg=45, operation="finite"))["result"]["finite"]["collection"]["receive"]
+assert direct["status"] == "computed"
+for i,frame in enumerate(summary["covered_contribution"]["frames"]):
+    for k in ("plus_W","minus_W","balanced_W"):
+        assert abs(frame[k]-.3*rows[0]["frames"][i][k]-.5*direct["frames"][i][k]) < 1e-24
+missing = read_beam(beam, [dict(rays[2], weight=1)])
+assert missing["status"] == "unavailable" and "covered_contribution" not in missing

@@ -459,3 +459,32 @@ support.feedback_rtol=1e-11 both modeled wavelengths pass the same
 polarization holdout. The 620 nm gap in material data remains.
 上方光谱例仅把间隙改零，默认反馈容差下 600 nm 留出未过。
 设 support.feedback_rtol=1e-11 后两点均通过原判据，620 nm 仍缺材料数据。
+
+## Angular scan with coverage / 角度扫描与覆盖
+
+```python
+from os_photonics.cubepolar import build, read_beam
+device = {k:v for k,v in case.items() if k not in ("angle_deg","azimuth_deg")}
+beam = build(device, wavelengths_nm=[532,600], incidence_deg=[[17,26],[-18,45]])
+query = dict(angle_deg=17, azimuth_deg=26, ensemble=[[1,[.6,0],[0,.8]]])
+rays = [dict(query, weight=.3, wavelength_nm=532),
+        dict(query, weight=.5, angle_deg=-18, azimuth_deg=45, wavelength_nm=600),
+        dict(query, weight=.2, angle_deg=-19, wavelength_nm=600)]
+print(read_beam(beam, rays))
+```
+
+Use case from the portable glass-side example with gap_nm=60.
+Build the Cartesian product of wavelengths and [angle_deg,azimuth_deg]
+pairs. For standalone replay pass {"rays": rays} in JSON. Each weight
+is a fraction of exposure time at fixed irradiance with the same
+reference settings. Polarization is in the local incident p,s basis.
+Powers and balanced differences add across exposures. No coherent
+sum of fields across directions or wavelengths. The −19° direction
+is absent. covered_contribution uses the original 0.3 and 0.5
+weights and is omitted if nothing is covered.
+
+沿用间隙 60 nm 的便携光谱例，建立各波长与角度对的组合。
+独立回读传入含 rays 的 JSON 对象。weight 为固定辐照度和参考设置下
+的曝光时间占比，偏振采用各自入射 p,s 基。跨方向和波长累加功率与
+差分读数，不能解释为相干照明。−19° 未覆盖，已覆盖贡献保留原权重
+0.3 和 0.5，全部缺失时省略该项。

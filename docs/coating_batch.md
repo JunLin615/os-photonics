@@ -423,3 +423,39 @@ the coating_record example above to replay from original bytes.
 未决。仅真实测量标 measured。按波段编号关联标定，限值仍放 detector。
 本地文件用 path 代替 text，独立标定同上。响应表保留仪器与文件摘要。
 用内嵌文本归档可从原字节复算。
+
+## Independent receiver exposure / 独立接收机留出
+
+```python
+from os_photonics import solve
+
+job = solve(dict(task="examples"))["coating_batch"]
+ray = dict(wavelength_nm=400, angle_deg=0, polarization="s", power_W=1,
+           responsivity_A_per_W=.5)
+held = dict(source="independent exposure", kind="synthetic", raw_A=.33, tolerance_A=.005)
+meter = dict(source="synthetic chain", dark_A=.01, holdout=held)
+job["bands"] = [dict(id="monitor", quantity="T", rays=[ray], detector=meter)]
+for p in solve(job)["result"]["products"]:
+    print(p["id"], p["status"], p["bands"][0]["detector"]["holdout"])
+```
+
+Use independent measured or synthetic data at the same illumination,
+geometry and settings. The caller establishes independence from witness,
+product and detector calibration data. Raw predicted minus observed
+current includes the same dark convention. Its interval must lie inside
+±tolerance_A (inclusive). Disjoint means fail and partial overlap is
+unresolved. Agreement joins the receiver grade after fitting. H150 passes
+at 0.33 A and H300 fails by a residual of +0.18 A. Changing the reading
+to 0.51 A reverses the grades without dropping either candidate.
+
+For a clipped reading provide saturated=true in holdout instead of raw_A
+and tolerance_A and specify detector.saturation_A. Agreement now tests
+only the lower bound at saturation. A clipped exposure always fails the
+receiver even if the prediction correctly anticipated clipping.
+
+在相同照明、几何和仪器设置下独立留出，实测标 measured。由调用者保证
+与见证、成品和标定数据独立。含暗底预测减读数的区间完全在正负容差内
+通过，相离失败，部分重叠未决。拟合后并入接收判定。0.33 A 时 H150
+通过，H300 偏高 0.18 A。换为 0.51 A 后判定反转，均仍保留。饱和读数
+改用 saturated=true 并指定探测饱和阈值，省略读数及容差。agreement 只
+检查下界，饱和曝光即使与预测相符也判接收失败。
