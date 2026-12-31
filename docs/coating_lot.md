@@ -438,7 +438,7 @@ parts share one convex blend t from baseline to alternative (0 to 1)
 and one additive dark drift in the given closed interval after calibration.
 Signal thresholds use the blended photocurrent. Saturation and held
 readings use the sum of that signal, the original dark and drift. Shifted
-dark must stay nonnegative. Missing or interval currents leave that
+dark must stay nonnegative. Missing or unbounded currents leave that
 band unresolved. The two shapes reports and their CSV rows remain
 unshifted diagnostics. See combined bounds and continuous for decisions.
 
@@ -468,7 +468,7 @@ python -I -m os_photonics.archive replay later.zip --atol 0 --rtol 0
 
 Use continuous.references for a band-to-reference mapping or add new
 bands in supplement via blend_references. Use the detector CSV format
-with baseline dark and saturation, and fixed endpoint responses.
+with baseline dark and saturation. Endpoints may carry error bounds.
 Each independent reading admits all blend and drift pairs for which
 some input wattage within its absolute bounds predicts raw current
 within its absolute bounds. All exposures must agree at the same
@@ -481,7 +481,27 @@ holdouts, then removes the temporary folder and replays both ZIPs.
 
 运行上例时用两个新文件名。参考曝光放在 continuous.references，后续可用
 blend_references 按波段增补。复用探测器 CSV 格式及原暗底、饱和阈值。
-两端谱形给定，参考功率和电流均允许独立绝对误差，在同一混合比例和暗漂
+两端谱形可带误差，参考功率和电流均允许独立绝对误差，在同一混合比例和暗漂
 下逐行求交。缺匹配、拒收或矛盾均保留未决，另核实采集独立性。合成两件
 初始通过数 [0,2]，独立参考约束后 [2,2]。两次光谱留出单独报告，未参与
 标定或通过数判定。删除临时输入后两份 ZIP 均可复算。
+
+### Interval current envelopes / 区间电流
+
+Run `python -I tests/lot_ranges.py`. Use abs_error_A and abs_error_W
+in either calibration CSV. At a fixed common mix and drift, the lower
+and upper signal bounds are affine blends of their endpoint values.
+A guaranteed pass needs the whole signal interval inside the allowed
+window. A possible pass needs a nonempty intersection of all constraints
+on the same signal, with strict saturation. Reference powers and
+responsivities use interval overlap too. For independent_envelopes,
+the endpoint errors may vary independently across readings. The upper
+count is an outer bound. It may not be jointly attainable when calibration
+errors are correlated. A reference status of outer_only leaves that
+question open. Inconsistent references still invalidate lot grading.
+
+标定文件可给电流与功率绝对误差。各端点电流上下界分别按共同参数混合。
+必过要求整个区间都合格，可能通过要求同一个波段信号同时满足所有约束，
+饱和点排除。合成例中留出允许至多 650 微安，指标至少 660 微安，即使
+两者各自与预测区间重叠也判失败。端点误差按各次曝光独立放宽，相关时
+通过数上界未必能达到。outer_only 仅表示参考未被外包范围排除。
