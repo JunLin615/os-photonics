@@ -656,6 +656,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             continue
         if save_traces:
             aligned = np.column_stack(current) @ rotation
+            if retain is not None:
+                row["native_H"] = [list(map(_pair_complex,v)) for v in current]
             row["aligned_H"] = [list(map(_pair_complex,v)) for v in aligned.T]
         # Radiation and Joule forms live at the facets and depend only on
         # the launch path. S already includes both paths at this point.
