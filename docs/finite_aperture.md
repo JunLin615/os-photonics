@@ -657,3 +657,26 @@ after installation to generate both formats and exercise damaged records.
 磁场 A/m，有符号法向通量 W/m²，标量沿用输入单位。读取时逐块核对摘要、
 共同输入和坐标，窗口内漏块或重叠报错。清单、共同输入、单块及所选窗口需
 放入内存。未核验上游或窗外块，摘要不证明文件来源。探测器与项目记录保留在原档。
+
+### Separate blocker load / 分离挡体热源
+
+With OS Physics installed, run `python -I tests/blocker.py`. Pass a positive
+shadow_clearance_m and blocker to camera_heat.return_surface or steady.
+Supply source, kind and bands as for convert, plus zero-based triangle
+indices and positive subdivisions m. Choose disjoint opaque front faces
+outside active pixels, wound with normal pointing into the material.
+Each displaced face uses m² equal-area centroid samples of the signed
+Poynting flux. Visibility includes the whole supplied triangle mesh.
+The blocker heat uses reference coordinates. Missing bands or negative
+sample flux withhold joint_heat. Steady starts from shadowed initial
+geometry and iterates both loads. The unshadowed reference stays available.
+Check source sampling, mesh, clearance and m independently. Unabsorbed
+power is untracked. Edge diffraction and scattered returns are omitted.
+
+安装 Physics 后运行上述合成例。正端点间隙配合 blocker，除独立的来源、
+类型与光热转换波段，还需给出从零起算的三角面 indices 和细分数
+subdivisions。选不与像元重叠的挡体迎光面，按法向指入材料排序。
+每面细分成 m² 个等面积三角形，在形变后重心处按全网格可见性计算
+带符号通量，按原坐标传热。缺波段或回流不提供联合负载 joint_heat。
+steady 由带遮挡的冷态启动联合迭代。仍保留无遮挡 reference。
+需分别检查采样、网格、间隙和细分数。未追踪剩余功率、边缘衍射及散射返回。
