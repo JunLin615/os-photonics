@@ -50,7 +50,7 @@ def _basis(count, width, scale, k, center, full):
 
 
 def _operator(side, scale, k, n, sector, loss, clad_loss):
-    if not isinstance(side, dict) or set(side) - {"center_nm","angle_rad"} != {"core_nm","n_core","n_clad"}:
+    if not isinstance(side, dict) or set(side) - {"center_nm","angle_rad","epsilon_lossless"} != {"core_nm","n_core","n_clad"}:
         raise ValueError("require core_nm, n_core and n_clad")
     a, c = side["n_core"], side["n_clad"]
     if not (_pair(side["core_nm"]) and _positive(a) and _positive(c) and a >= c):
@@ -86,14 +86,26 @@ def _operator(side, scale, k, n, sector, loss, clad_loss):
         core[:n*n,:n*n] = np.kron(x[ix],y[ix])
         core[n*n:,n*n:] = np.kron(x[iy],y[iy])
         curl_core = np.kron(x[ix],y[iy])
+    tensor = side.get("epsilon_lossless")
+    if "epsilon_lossless" in side:
+        from .hybrid_mechanics import _array
+        tensor = _array(tensor,(3,3))
+        if (not full or np.any(tensor[:2,2]) or not np.allclose(tensor,tensor.T,atol=1e-14,rtol=1e-14)
+                or np.linalg.eigvalsh(tensor)[0]<=0):
+            raise ValueError("use both sectors and a positive symmetric transverse block plus zz")
     if loss:
         a = complex(a,loss)
     if clad_loss:
         c = complex(c,clad_loss)
-    K = np.eye(n*n)/c**2 + (1/a**2-1/c**2)*curl_core
+    longitudinal = a**2 if tensor is None else tensor[2,2]+a**2-side["n_core"]**2
+    K = np.eye(n*n)/c**2 + (1/longitudinal-1/c**2)*curl_core
     P = np.eye(2*n*n)-D.T @ K @ D
     Q = np.eye(2*n*n)*c**2+(a*a-c*c)*core-G.T @ G
-    if a == c and not clad_loss:
+    if tensor is not None:
+        # u = (Ey, -Ex) for H=(Hx,Hy) up to a global sign.
+        J = np.array([[0,1],[-1,0]])
+        Q += np.kron(J @ tensor[:2,:2] @ J.T-side["n_core"]**2*np.eye(2),curl_core)
+    if tensor is None and a == c and not clad_loss:
         # Homogeneous medium has repeated polarizations with a real symmetric product.
         values, h = np.linalg.eigh(c*c*np.eye(2*n*n)-D.T @ D-G.T @ G)
     else:
@@ -102,6 +114,8 @@ def _operator(side, scale, k, n, sector, loss, clad_loss):
 
 
 def _admittance(side, scale, k, n, sector, length=None, loss=0, clad_loss=0):
+    if length is None and "epsilon_lossless" in side:
+        raise ValueError("tensor cores supported only inside finite sections")
     values,h,P,Q,curl = _operator(side, scale, k, n, sector, loss, clad_loss)
     c = side["n_clad"]
     if np.min(abs(values)) < 1e-12 or np.linalg.cond(h) > 1e10:

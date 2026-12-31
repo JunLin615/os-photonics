@@ -385,3 +385,41 @@ examples/guide_equilibrium.py 的合成轴向系数为 0.001/K，固定输入面
 不跟随时报告出口变位，跟随后若热网格不足则 incomplete。扩大热网格后
 长度从 500 nm 变为 500.403446 nm。逐步更新空间交叠，未求约束应力或
 材料迁移，跟随假定驱动相位在移动端面给定。
+
+## Constrained section return / 约束位移与应变光学
+
+With NumPy and one BLAS thread, run
+
+```sh
+python -I -m os_photonics --python-example hybrid_mechanics | python -I -m os_photonics.hybrid_mechanics
+python -I tests/hybrid_mechanics.py
+```
+
+Pass a hybrid_band request as band with polarization "both". Supply sections
+in layer order. face_m contains three pairs of mean signed displacements
+along the positive local width, height and bench z axes at the minus and
+plus faces, in metres. The first z face is fixed, shared z faces must agree.
+Transverse midpoints shift in the rotated geometry axes. Leads remain fixed
+in cross section and the outlet plane follows the last face. Use the returned
+reference planes for port_receiver and hybrid_heat.assemble. The result is a
+hybrid_band report with reference geometry and moved spans under mechanics.
+Material samples retain the evaluated tensors. Keep the input for replay.
+
+For each photoelastic record supply source, symmetric dimensionless bench
+strain (3 by 3) and samples of [vacuum nm, 6 by 6 real matrix]. Linear
+interpolation only. Multiply [xx,yy,zz,2yz,2xz,2xy] strain by the matrix
+to obtain [xx,yy,zz,yz,xz,xy] changes of optical impermeability B.
+Invert I/n² + ΔB after resolving the real core index. Add the unchanged
+scalar loss correction (n+ik)²−n² to the permittivity diagonal. The transverse
+block enters Maxwell matching and the zz term enters longitudinal field and
+Joule integration. Nonzero Bxz or Byz is unsupported. No mechanical solve,
+shape warping, changing loss law or cladding strain. Distinguish total face
+extension from the supplied optically active strain (e.g. elastic only if a
+thermal table includes free expansion). Avoid double counting thermal motion.
+
+合成示例按段提供局部宽、高和台架 z 轴负面与正面的有符号位移（米），
+入口固定，轴向共面连续。应变为台架坐标下的对称张量，按上述顺序将工程
+剪应变映射到无倍数的逆介电张量变化。光弹表按真空波长线性插值，表外不补。
+仅处理横向耦合和独立 zz，损耗修正保持原值。输出分列几何总伸长、光学应变、
+介电张量和多频端口，接收与热源须用新参考面。受约束的物理场由调用方提供，
+未解弹性方程或局部翘曲，温变材料与位移需避免重复计入自由膨胀。
