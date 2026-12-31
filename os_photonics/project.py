@@ -47,6 +47,29 @@ def _native(names):
     return facts
 
 
+def _peers(names):
+    """Identify installed peer source/data changes even at a constant version."""
+    result = {}
+    for name in sorted({"os-physics", "os-optics", "os-optics-lc"}.intersection(names)):
+        try:
+            files = metadata.files(name)
+        except metadata.PackageNotFoundError:
+            files = None
+        parts = []
+        for item in files or ():
+            if item.parts[0] != name.replace("-", "_") or item.suffix not in (
+                    ".py", ".json", ".toml", ".js", ".txt", ".csv"):
+                continue
+            try:
+                parts.append((str(item), hashlib.sha256(item.read_binary()).hexdigest()))
+            except OSError:
+                parts = []
+                break
+        result[name] = (dict(files=len(parts), sha256=hashlib.sha256(
+            repr(sorted(parts)).encode()).hexdigest()) if parts else None)
+    return result
+
+
 def capture(*, name, revisions, packages=None, native=False):
     """Keep only explicit revision labels and named distributions, never install paths."""
     if not isinstance(name, str) or not name.strip():
@@ -65,7 +88,7 @@ def capture(*, name, revisions, packages=None, native=False):
     if type(native) is not bool:
         raise ValueError("native must be boolean")
     return dict(schema="os-photonics/project/1", name=name, revisions=dict(revisions),
-                **_runtime(sorted(names)), **(dict(native=_native(sorted(names))) if native else {}))
+                **_runtime(sorted(names)), peer_sources=_peers(names), **(dict(native=_native(sorted(names))) if native else {}))
 
 
 def compare(manifest):
@@ -78,6 +101,8 @@ def compare(manifest):
     saved = manifest["engine"]
     now = engine()
     current = _runtime(project["distributions"])
+    if "peer_sources" in project:
+        current["peer_sources"] = _peers(project["distributions"])
     if "native" in project:
         current["native"] = _native(project["distributions"])
     changes = []

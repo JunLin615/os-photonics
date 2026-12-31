@@ -471,6 +471,24 @@ def campaign_example():
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
+    if operation == "contacts":
+        job = example("drift")
+        spec = job["steps"][-1]["arguments"]["study"]
+        model = spec["models"]["D"]
+        plus = dict(comb=model.pop("comb"), dark_A=model.pop("dark_A"))
+        minus = dict(dark_A=2e-7, comb=dict(plus["comb"],
+                     electronics=dict(tau_s=2e-13, initial_A=0.)))
+        model["comb"] = dict(contacts=dict(plus=plus, minus=minus))
+        for target in spec["records"][-2:]:
+            # Two complementary polarization outputs, swapped on the second line.
+            x = 2**-.5
+            a = [[[x,0],[x,0]],[[0,x],[0,-x]]]
+            b = [[[x,0],[-x,0]],[[0,-x],[0,-x]]]
+            target["interval_A"] = [-.002,.002]
+            target["detector"] = dict(plane="shared", contacts=dict(
+                plus=dict(weight=1., analyzers=a),
+                minus=dict(weight=-1., analyzers=b)))
+        return job
     if operation == "drift":
         job = campaign_example()
         _,plate,study = job["steps"]
