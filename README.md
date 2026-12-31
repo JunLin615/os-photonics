@@ -42,6 +42,8 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Will witness materials transfer to new designs? / 见证材料能否迁移到新设计 | [process_lots.solve](docs/processcover.md) with systems | `python -I tests/process_system.py` separates blind leakage budgets from independent lot rejection. |
+| Does constrained motion change both receivers? / 约束形变怎样影响双束读数 | [focus_feedback.run](docs/focus_loss.md) with grid and mechanics | `python -I tests/focus_volume_solid.py` with Physics and NumPy isolates displacement at fixed hot indices. |
 | Which designs pass together? / 哪些候选联合通过 | [coating_record](docs/coating_batch.md) or coating_files.run | `python -I examples/plate_lot.py` checks a two-sided plate against separate witness and product spectra. A passing witness alone cannot qualify a receiver. |
 | How many parts can pass? / 批中有几件合格 | [coating_lot](docs/coating_lot.md) | Three synthetic units, one missing record. The pass count stays between one and two. |
 | Can two parts share a calibration? / 两件能否共用标定 | [coating_manifest](docs/coating_lot.md) | `python -I examples/lot_transfer.py first.zip later.zip` adds independent synthetic meter references and replays both records. |
