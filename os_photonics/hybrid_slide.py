@@ -102,6 +102,9 @@ def reaction(C,g,tol):
 
 def load(ports,kc,spec):
     """Terminate antipodal radiation pairs with equal coherent H returns."""
+    if "matrix" in spec:
+        from .hybrid_track import vector_load
+        return vector_load(ports,kc,**spec)
     if set(spec)!={"amplitude","distance_nm"}:
         raise ValueError("give [real,imag] H reflection and one-way distance_nm")
     r = complex(*spec["amplitude"])

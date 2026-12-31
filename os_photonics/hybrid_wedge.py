@@ -137,7 +137,7 @@ def network(*,grid,k_W_mK,stops,local_stops,faces):
     return dict(links=links,convection=exchanges,contacts=contacts)
 
 
-def solve(*,physics_source,initial_K,capacity_J_K,intervals,_adaptive=None,_reference=None,**case):
+def solve(*,physics_source,initial_K,capacity_J_K,intervals,_snapshot=False,_adaptive=None,_reference=None,**case):
     """Use interval-start optics and exact linear heat evolution on each interval."""
     try:
         from os_physics import solve as evolve
@@ -146,7 +146,7 @@ def solve(*,physics_source,initial_K,capacity_J_K,intervals,_adaptive=None,_refe
     except ImportError as exc:
         return dict(status="missing_dependency",package=exc.name)
     from . import hybrid_band,hybrid_heat,hybrid_local,port_receiver
-    if not isinstance(physics_source,str) or not physics_source.strip() or not intervals:
+    if not isinstance(physics_source,str) or not physics_source.strip() or (not intervals and not _snapshot):
         raise ValueError("identify the Physics revision and nonempty intervals")
     project = hybrid_local.partition(**case)
     cfg = project["settings"]
