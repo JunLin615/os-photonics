@@ -429,3 +429,28 @@ when physically justified.
 按起面、末面依次填写同序通道。只求指定子集，固定横向基，模间不耦合。
 任一缺模则该频率整张矩阵缺失，按从零开始的序号检查缺模原因。
 如仅使用基模，须显式改用较小基组重算。
+
+### Project sampled fields onto a bidirectional link / 双向采样场导入
+
+```sh
+python -I -m os_photonics --python-example fiber_trace | python -I -m os_photonics.fiber_trace
+python -I tests/fiber_trace.py
+```
+
+Use fiber_trace.solve with the same fixed-axis fiber parameters and
+a single decimal frequency_Hz. Each end supplies [fiberport](fiberport.md)
+weighted samples, source and optional disk_window, or the string "dark"
+for a known zero incident field. Keep the same +z axis at both ends.
+Only forward coefficients on the left and backward ones on the right
+enter the incident line. Retain projections for omitted modes, finite
+window diagnostics and signed residuals. The receiver uses the nominal
+projection even if disk quadrature is unresolved. Check diagnostics
+before use. No estimate of an unknown exterior field, launch reflection
+or field consistency between planes. A zero projection has no receiver
+power report. The installed one-point example illustrates syntax only.
+The test integrates two unit HE11 modes with opposite directions.
+
+两端共用正 z 轴、横向坐标、峰值复场与面积权重。左端取正向、右端取反向，
+仅已知无入射才填 dark。原始投影保留反向波、未选模式及截窗诊断。
+即使积分未决也可计算名义投影，需另行检查误差。零投影不生成接收功率。
+单点示例仅演示输入，测试按芯包分区积分反向传播的两支单位瓦基模。
