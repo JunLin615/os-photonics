@@ -135,3 +135,56 @@ fit、verify、holdout 行用 instrument、counts、error_counts 取代归一化
 [0,1] 收至 [1,1]，留出与补测冲突仍可见。用有理数枚举边界交点独立核算
 松弛多边形增益极值。未证明连续光学全局极值，未处理漂移、饱和和参考功率
 不确定度，无实测验收。
+
+## Delivered watts and independent extrema / 整机功率与独立极值核算
+
+```python
+from os_photonics import solve
+from os_photonics.process_receiver import solve as receive
+job = solve(dict(task="guide", model="processcover"))["example"]
+report = receive(job=job, incident_W={"mirror":.001})
+print(report["bands"]["mirror"])
+```
+
+Pass the same arguments as JSON on stdin to
+`python -I -m os_photonics.process_receiver`. Each target row defines
+an incoherent system beam. Its ray weights give relative incident power.
+Provide total incident watts by target id. Use conditioned=True to include
+all verification rows. Read process_summary for lot decisions, probe plans
+and individual holdout overlap. Inspect conflicts before using a prediction.
+
+For each surviving box a separate characteristic matrix calculation
+checks the center and both ends of the main diagonal. Each point must
+fit all active observations. Raw channels are clipped as polygons in
+gain and dark using rational arithmetic on the floating inputs and
+recomputed optical fractions. The reported calibration strings give
+one feasible vertex per channel. Different bands can attain extremes
+at different processes. Each extreme includes the simultaneous fractions.
+
+When max_outside_fraction is zero, compare outer_W and sampled_W.
+The minimum lies between their lower ends and the maximum between their
+upper ends, subject to numerical error. A positive discrepancy flags
+disagreement with an optical box. Missing samples leave the inner
+estimate unknown. Excluded domains have no outer estimate either.
+The optical enclosure comes from processcover. Only the sampled
+calculation is independent. Use front films with constant or tabulated
+indices, constant real half spaces, and R, T or total A. Thick absorbers
+can overflow the independent matrix.
+
+Run `python -I tests/process_receiver.py` for a synthetic design from
+phase_design through process bounds, raw observations and delivered watts.
+At 532 nm the 66.5 nm recipe with ±6 nm drift transmits 640.000–644.630 µW
+from 1 mW before verification. Both sampled extrema match independent
+Airy extrema, including the interior minimum. Verification lowers the
+sampled maximum to 641.994 µW while an 800 nm holdout remains incompatible.
+The test also covers a lossy dispersive bilayer with oblique p and normal s.
+
+每个 target 给出整机光束的相对入射功率权重，按编号另给总瓦数。补测后
+用 conditioned=True，检查 process_summary 的留出冲突。每盒沿主对角线
+取两端及中心，以独立特征矩阵重算，原始仪器用有理数裁剪增益与暗计数
+多边形。极值样本各附共同工艺、标定顶点及各行功率比例。max_outside_fraction
+非零提示独立样本与光学包络冲突。考虑数值误差，最小值位于 outer_W
+与 sampled_W 两下界之间，最大值位于两上界之间。缺样本时内界未知。
+限正面常数或表格膜料、实常数外介质和 R、T、总 A。合成例 532 nm
+设计厚度 66.5 nm，独立 Airy 公式核对端点与内部极值。补测后透射样本
+上限下降，但 800 nm 留出不符，不能据此验收。
