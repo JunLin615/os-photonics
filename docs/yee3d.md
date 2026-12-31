@@ -1154,3 +1154,79 @@ axis,index 定法向，first,shape 沿循环两轴，允许负坐标。复场按
 相差 0.985%、0.938%。另一个 550 nm 同源六层吸收边界例在 z=33
 的有限时域与全衰减复场相差 6.15%、2.49%，仍未决。未修正亚格界面，
 原 600 nm 结论不变。
+
+### Open stratified support / 开放分层支撑
+
+Install NumPy. Use the synthetic example with a fresh installation.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -BI -m os_photonics.yee_stack --example | python -BI -m os_photonics.yee_stack
+python -BI tests/yee_stack.py
+```
+
+```python
+from os_photonics import yee_stack
+case = yee_stack.example()
+spec, = case.pop("windows")
+summary, read = yee_stack.prepare(**case)
+if read is not None:
+    maps = read(**spec)
+    ports = {name: m["reference"] for name,m in maps.items()}
+    print(yee_stack.project(window=maps["x"], pitch_nm=case["pitch_nm"], ports=ports))
+    print(read(**dict(spec,index=-3))["x"]["receiver"])
+```
+
+Use solve(**case) with windows for the CLI result. The yee_remote pulse,
+units, material and phase conventions apply. Each named excitations entry
+contains a separate list of simultaneous drives on the same clock. All
+columns share one dense material solve (≤640 material edges). New windows
+reuse the solved moments. The reference retains the support and removes
+the finite voxels. The signal includes their self-consistent return.
+
+The first support cell index is interface along +z, hence the tangential E
+reference plane is at (interface − ½) pitches from cell centre zero.
+List lossless isotropic layers in increasing z with real nondecreasing
+epsilon_r ≥ 1 and positive integer thickness cells. Omit cells on the final
+half-space. This excludes guided high-index films. Require t = ΩΔx/c
+in [0.15,1] and t√epsilon_r < 1.9. All driven, voxel and receiver edges
+must be strictly on the vacuum side within 24 pitches of the interface,
+spanning at most 24 pitches along x and y per call. Windows are z-normal
+with index, first, shape as in yee_remote. Budget memory for dense
+matrices and angular samples times source count. Read small windows.
+
+For transverse lattice momentum ρ use p² = t²ε − ρ² and outgoing
+q = 2 asin(p/2). The tangential E admittances proportional to sin(q)
+and sin(q)t²ε/p² follow by eliminating normal E and sharing the nodal
+mass equally between adjacent intervals. Compose tangential reflection
+with each round trip exp(2iq cells). Add the reflected dyad to the
+vacuum Green function before solving. Its integral uses 2 nodes per
+specified node per transverse axis on qᵢ = a − 0.42i sin(a). Independently
+integrate the real radiation spectrum with 2×nodes azimuths and nodes
+samples of normal momentum magnitude per critical interval. The negative-z
+vacuum hemisphere includes interference. The substrate separates waves
+propagating in vacuum from supercritical transmission through evanescent
+vacuum fields. Check balance_J_Hz and relative_residual and refine nodes
+(12–96), especially for thick layers. Computed means evaluated only.
+
+Supply optional named ports per window as in yee_remote. For joint
+projection stack E and impedance-scaled H, normalize columns, truncate
+singular values at rtol times the largest, then solve the Hermitian
+signed flux Gram system in that basis. Metric eigenvalues within rtol
+of zero give unresolved. Coefficients are in original template units,
+minimum norm in normalized coordinates. Projected, complementary and
+cross flux sum to the signed window reading. The complement tests mode
+truncation within that window. For planes upstream of every source
+and voxel, vacuum_minus_outward_window_J_Hz compares hemisphere flux
+with the finite outward reading. It includes interpolation and sampling
+differences as well as missing area. Neither difference measures absorption.
+
+正 z 方向透明单调分层，首层首格为 interface，切向电场参考面在其中心前半格。
+同一时钟下每组源单独一列，共用张量矩阵。参考仍含支撑，求解后可换真空侧
+接收窗。全部边距界面至多 24 格且不能接触界面，横向跨度各限 24 格，材料边
+最多 640。分列真空、基底锥内和超临界辐射。非正交端口按带符号通量联合投影，
+退化时保留未决。窗内模截断余量与半空间减去窗读数分列，后者含采样和插值差。
+合成双层算例 x 激励，节点数从 32 到 48，能量差除源功从约 8.24e−8 变为
+−9.13e−11。另用独立三节点方程检查两种偏振的传播及倏逝反射，去掉支撑
+对比原真空核。以上没有验证空间加密、厚层求积或真实样品，#1990 的有限
+时窗和吸收边界差仍未决。
