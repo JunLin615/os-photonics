@@ -18,6 +18,10 @@ def _records():
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
         "coating_record": ("solve", "coating_batch", _coating_record()),
+        "finite_aperture": ("solve", "finite_aperture", dict(
+            source="synthetic square aperture", origin_nm=[0,0], target_origin_nm=[-400,0],
+            plane=dict(field=[[[1,0]]], dx_nm=500, dy_nm=500, wavelength_nm=500),
+            shape=[1,3], dx_nm=400, dy_nm=400, gap_nm=1500, subcells=16)),
         "field_coupler": ("solve", "field_relay", dict(
             source="synthetic phase-locked arms", wavelength_nm=500, shape=[1,2],
             target_origin_nm=[-50,0], dx_nm=100, dy_nm=200, steps=[dict(gap_nm=125)],
