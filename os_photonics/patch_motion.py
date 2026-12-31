@@ -161,6 +161,9 @@ def _ledger(results, factors, parts, cells, sites, laws, window):
                          mapped_W=float(q[keep].sum()),omitted_W=float(q[~keep].sum()),
                          coarse_omitted_W=float(w*np.array(r["coarse"]["part_W"])[~keep].sum()),
                          **{k:w*v for k,v in fine["states"]["total"].items()}))
+        if "ports" in fine:
+            from . import patch_return
+            rows[-1]["ports"] = patch_return._scaled(fine["ports"],w)
     out = dict(lines=rows)
     for name,mask in (("mapped",keep),("omitted",~keep)):
         q = np.bincount(owner,weights=total*mask,minlength=len(sites))
@@ -283,6 +286,8 @@ def angles(filename, index, line, directions, *, power_scale=None, level="fine")
         raise ValueError("select a line and an archived quadrature")
     data = read(filename,index,None if power_scale is None else [power_scale],line=line)
     row = data["lines"][0]
+    if "external" in row:
+        raise ValueError("use patch_return.redrive for regular-wave archives")
     scale = data["power_scales"][0]
     h = data["job"]["case"]["pitch_nm"]
     t = 2*math.pi*h/row["wavelength_nm"]
