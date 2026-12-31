@@ -94,3 +94,32 @@ if __name__=="__main__":
     assert _window(bounded,"difference_A",[0,1])=="fail"
     limited = dict(raw,positive=dict(raw["positive"],limit_A=float(p*1.001)))
     assert near.calibrate(limited,**errors)["status"]=="unresolved"
+
+    # Independent polygon vertices for (.8±.3, .1±.5) and (0±.2, 1±.15).
+    for line in errors["lines"]:
+        line["R"][0]["collection"] = [.3,.5]
+        line["T"][0]["collection"] = [.2,.15]
+    ranges = near.calibrate(raw,**errors)
+    front = [(x,y,g) for x,y in [(.5,0),(1,0),(.5,.5)] for g in (-.04,.04)]
+    rear = [(x,y,g) for x,y in [(0,.85),(.15,.85),(0,1)] for g in (-.02,.02)]
+    expected = []
+    for cells in product(front,rear,front,rear):
+        x,y = 1e-20,2e-20
+        for i,(a,b,g) in enumerate(cells):
+            faces = raw["lines"][i//2]["optical"]["faces"]
+            z = faces["RT"[i%2]]["cell_absorbed_W"][0]*([.5,.4,.9,.4][i]+g)
+            x,y = x+a*z,y+b*z
+        expected.append([x,y,x-y,x+y])
+    dark = np.array([1,2,3,3])*1e-21
+    np.testing.assert_allclose(list(ranges["bounds"]["readings"].values()),
+                               np.array([np.min(expected,axis=0)-dark,np.max(expected,axis=0)+dark]).T,
+                               atol=0,rtol=1e-12)
+    print(ranges["bounds"]["readings"])
+    assert _window(ranges,"difference_A",[-2e-19,0])=="unresolved"
+    errors["lines"][0]["T"][0]["collection"] = [0,-.01]
+    try:
+        near.calibrate(raw,**errors)
+    except ValueError as exc:
+        assert "collection" in str(exc)
+    else:
+        raise AssertionError("negative collection radius")
