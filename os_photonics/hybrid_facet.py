@@ -391,7 +391,51 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
     return A @ a-B @ b, C @ a-D @ b, losses[::-1], volumes
 
 
-def _junction(sides, scale, k, n, sector, layers, traces=None):
+def _windows(side,scale,k,n,sector,Z,outgoing,guided,windows):
+    """Finite signed outward flux, retaining guided and near-field interference."""
+    result = {}
+    bound = np.zeros_like(outgoing)
+    for _,v in guided:
+        bound += np.outer(v,(Z@v).real@outgoing)
+    cache = {}
+    for spec in windows:
+        width,center = spec["width_nm"],spec["center_nm"]
+        angle,distance = spec["angle_rad"],spec["distance_nm"]
+        if (not _pair(width) or len(center)!=2 or
+                not all(type(x) in (int,float) and math.isfinite(x) for x in [*center,angle,distance])
+                or distance<0):
+            raise ValueError("give finite receiver center, angle, positive widths and outward distance")
+        if distance not in cache:
+            if distance:
+                _,transfer,_ = _admittance(side,scale,k,n,sector,length=distance)
+                cache[distance] = transfer@outgoing,transfer@bound
+            else:
+                cache[distance] = outgoing,bound
+        total,g = cache[distance]
+        overlap = _rectangle(n,width,center,scale,angle)
+        if sector=="both":
+            mask = np.kron(np.eye(2),overlap)
+        else:
+            # Hx is odd-odd in Ex symmetry, Hy is even-even.
+            even = (np.arange(n)[:,None]*2*n+np.arange(n)).ravel()
+            odd = even+n*(2*n+1)
+            parts = [overlap[np.ix_(ids,ids)] for ids in (even,odd)]
+            if sector=="Ex":
+                parts.reverse()
+            zero = np.zeros_like(parts[0])
+            mask = np.block([[parts[0],zero],[zero,parts[1]]])
+
+        def form(h):
+            power = h.conj().T@mask@(Z@h)
+            return (power+power.conj().T)/2
+        values = dict(total=form(total),guided=form(g),residual=form(total-g))
+        values["interference"] = values["total"]-values["guided"]-values["residual"]
+        result[spec["id"]] = dict(spec=spec,forms={
+            name:[list(map(_pair_complex,row)) for row in matrix] for name,matrix in values.items()})
+    return result
+
+
+def _junction(sides, scale, k, n, sector, layers, traces=None, windows=()):
     modes = [_admittance(side,scale,k,n,sector) for side in sides]
     ports = [(i,b,v) for i,(_,rows,_) in enumerate(modes) for b,v in rows]
     labels = ["left","right"]
@@ -419,6 +463,11 @@ def _junction(sides, scale, k, n, sector, layers, traces=None):
     drives = [dict() for _ in ports]
     for i,(Z,guided,_) in enumerate(modes):
         outgoing = outgoing_fields[i]
+        if windows:
+            selected = [w for w in windows if w["side"]==labels[i]]
+            if selected:
+                result.setdefault("windows",{}).update(
+                    _windows(sides[i],scale,k,n,sector,Z,outgoing,guided,selected))
         flux = outgoing.conj().T @ Z @ outgoing
         gram = (flux+flux.conj().T)/2
         power = np.diag(gram).real.copy()
@@ -473,18 +522,29 @@ def drive(trial, incident_sqrt_W):
     if "lead_absorption" in trial:
         other["lead_absorbed_W"] = {s:float(np.vdot(a,apply(g)).real)
                                     for s,g in trial["lead_absorption"].items()}
+    if "windows" in trial:
+        other["windows_W"] = {key:{name:float(np.vdot(a,apply(matrix)).real)
+                                    for name,matrix in window["forms"].items()}
+                              for key,window in trial["windows"].items()}
     remaining = power-sum(other.get("other_guided_W",{}).values())-sum(other.get("lead_absorbed_W",{}).values())
     return dict(status="computed",incident_W=power,**other,outgoing_sqrt_W=list(map(_pair_complex,out)),
                 absorbed_W=loss,radiation_W=rad,balance_W=remaining-sum(loss)-sum(rad.values())-float(np.vdot(out,out).real))
 
 
-def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None, _traces=None):
+def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None, _traces=None, windows=()):
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     if not (_positive(wavelength_nm) and _pair(scale_nm) and type(terms) is int
             and 4 <= terms <= (7 if polarization == "both" else 12)
             and polarization in ("Ex","Ey","both")):
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
+    if windows:
+        if (_traces is not None or not isinstance(windows,list)
+                or any(set(w)!={"id","side","width_nm","center_nm","angle_rad","distance_nm"}
+                       or w["side"] not in ("left","right") or not isinstance(w["id"],str)
+                       or not w["id"].strip() for w in windows)
+                or len({w["id"] for w in windows})!=len(windows)):
+            raise ValueError("give named distinct observation windows in a single facet solve")
     if layers is None:
         layers = []
     if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm","faces_nm"} != {"guide","length_nm"}
@@ -547,7 +607,7 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
                             or type(v[1]) not in (float,int) or not 0<=v[1]<math.inf for v in values)):
                     raise ValueError("require passive column_index [n,k] per padded column")
     k = math.tau/wavelength_nm
-    trials = [_junction((left,right),s,k,n,polarization,layers, _traces if n == terms and s is scale_nm else None) for s,n in
+    trials = [_junction((left,right),s,k,n,polarization,layers, _traces if n == terms and s is scale_nm else None,windows) for s,n in
               ((scale_nm,terms-2),(scale_nm,terms),([1.25*x for x in scale_nm],terms))]
     base,fine,wide = trials
     status = fine["status"]

@@ -1549,3 +1549,35 @@ fed back to solid nodes or change to optical geometry from contact force.
 阻碍压缩。拉开后反力为零，零压面热阻另串联间隙热阻。须同时检查
 开闭状态与间隙收敛。未将反力回施固体节点。实际间隙系数需要标定。
 See tests/guide_release.py for a synthetic thermal release with OS Physics.
+
+### Open receiver windows / 开放端面有限接收
+
+    from os_photonics import hybrid_facet as facet
+    from os_photonics.utilities import guide
+    p = guide("hybrid_facet")["example"]
+    window = dict(id="spot",side="right",center_nm=[80,-50],
+                  width_nm=[360,250],angle_rad=.47,distance_nm=190)
+    report = facet.solve(**p,windows=[window])
+    trial = report["fine"]
+    a = [[1,0]] + [[.3,.2]]*(len(trial["ports"])-1)
+    print(report["status"],facet.drive(trial,a)["windows_W"])
+
+Select left or right outgoing waves only. Advance H through the same
+lossless exterior guide by nonnegative distance_nm from the facet,
+using the outgoing modal propagator including decay. Rotate each rectangle
+counterclockwise from bench x in the bench x,y plane. Its center uses the
+original bench origin. Integrate Re(H†U) with 80 by 80 Gauss points.
+The Hermitian forms in trial.windows act on coherent guided incident
+amplitudes. drive returns signed watts for the full outgoing field,
+its guided projection, the remaining field and their interference.
+Residual includes evanescent waves. Negative local flux is possible.
+An overlapping window is a separate observation. No receiving load is
+added to the power balance. Compare all projections and vary the length
+scale before use. A finite projected spectrum can recur at large distances.
+
+限单频 hybrid_facet，按端面向外量距，在相同无损外引线传播含衰减的出射场。
+窗口中心沿台架 x,y 定位，宽度为全宽，正角从 x 逆时针转。复入射可离线
+重算各窗有符号功率。余场含倏逝项，保留导模干涉，未加探测器回扰。
+有限投影可能在远处重现，须比较基组与尺度，保留通道数不稳。
+tests/guide_windows.py 核对整面极限、象限对称与旋转分窗。合成均匀出射侧
+全窗约 0.860954 W，偏置斜窗约 0.239495 W，不代表辐射已收敛。
