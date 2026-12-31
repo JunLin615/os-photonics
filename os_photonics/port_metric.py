@@ -322,6 +322,26 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids
     return report
 
 
+def ensemble(*, scenarios, **request):
+    """Transport complete, correlated anchor and field realizations without dropping gaps."""
+    if not scenarios:
+        raise ValueError("supply joint calibration scenarios")
+    rows = []
+    seen = set()
+    for case in scenarios:
+        if (set(case)!={"id","weight","anchor","samples"} or not isinstance(case["id"],str)
+                or not case["id"].strip() or case["id"] in seen
+                or not _number(case["weight"]) or case["weight"]<=0 or case["anchor"] is None):
+            raise ValueError("require distinct named positive weights, anchors and samples")
+        seen.add(case["id"])
+        report = track(anchor=case["anchor"],samples=case["samples"],**request)
+        if report["status"]=="missing_dependency":
+            return report
+        rows.append(dict(id=case["id"],weight=case["weight"],report=report))
+    return dict(status="solved" if all(r["report"]["status"]=="solved" for r in rows)
+                else "unresolved",scenarios=rows)
+
+
 def apply(*, report, lines):
     """Drive exact sampled frequencies in native coefficients, retaining interference."""
     from .port_receiver import solve as receive
@@ -349,8 +369,9 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ensemble", action="store_true")
     mode.add_argument("--track", action="store_true", help="transport power coordinates across frequencies")
     mode.add_argument("--fields", action="store_true", help="integrate sampled face fields")
     args = parser.parse_args()
-    handler = track if args.track else from_fields if args.fields else solve
+    handler = ensemble if args.ensemble else track if args.track else from_fields if args.fields else solve
     print(json.dumps(handler(**json.load(sys.stdin)), allow_nan=False))

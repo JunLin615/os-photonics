@@ -789,3 +789,26 @@ Neither an overlap test nor a checkpoint certifies phase accuracy.
 按严格递增频率续算。保留可信断点和原始各段，失配后另起新段并
 独立给锚，禁止跨缺口插值。运行 python -BI tests/port_anchor.py
 核对变网格五频点、JSON 接续、失配和重新定相。合成锚无实测精度含义。
+
+### Correlated reference errors / 相关锚误差与跨频曝光
+
+Use port_metric.ensemble (CLI --ensemble) with the common track settings
+and scenarios instead of samples and anchor. Each id, positive weight,
+anchor and complete samples describes one joint calibration realization.
+Change anchor traces, measured fields and S together as needed. Retain
+every realization and its registration diagnostics. Use the same physical
+labels for the uncertain references. No continuous error guarantee.
+
+Pass the resulting report to port_receiver.gates (--gates) with a solve
+drive in tracked coordinates, analyzer (complex unit or attenuating mode,
+conjugated on projection), windows_s (start, stop pairs). Frequencies are
+positive rational strings. Phases refer to t=0. Exact line differences
+enter the rectangular beat integral. Supply mutually coherent lines.
+mean_W and covariance_W2 are population moments over normalized weights
+of the window-averaged powers. Missing requested data block both moments.
+Inspect per-line passivity separately. No electronic or shot noise.
+
+每一情形同时给出独立锚、全频端口场和散射矩阵，保留同一情形跨频误差。
+各频点入射复幅以同一时刻为相位原点。按矩形曝光积分拍频后，
+用情形权重汇总各窗均值与总体协方差。缺测不删情形。运行
+python -BI tests/port_ensemble.py 检查纯标准库离线接收及解析负相关。
