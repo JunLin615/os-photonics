@@ -350,3 +350,30 @@ and a standalone receiver. Two of three 1 W lines are covered.
 保留基不完整或模序不确定时传播系数为空。检查求解诊断、网格和扩窗差异。
 示例 2500 nm 第二模缺失。两转换器联算三条各 1 W 谱线，覆盖两条。
 假定端口配对匹配，未计算开放边界辐射、接头混模或传播误差界。
+
+### Open circular fiber / 开放圆光纤
+
+```sh
+python -I -m os_photonics --python-example fiber_path | python -I -m os_photonics.fiber_path
+python -I tests/fiber_path.py
+```
+
+Use `os_photonics.fiber_path.solve(**case)` for distinct vacuum wavelengths
+in nm. For a circuit link set `channels`, `source` and `fiber` (the same
+case without wavelengths_nm). Both ends must represent the same unit-W
+mode with aligned axes and phase conventions. Match by symmetry and
+radial order in a straight circular isotropic guide with infinite cladding.
+For [HE11](fiberhe.md) fix polarization_rad (default 0). Inspect dispersion
+separately from phase, especially at material knots. [TE01 and TM01](fiberhigher.md)
+retain the signed V margin. No higher hybrid modes or bend coupling.
+Supply real indices or sourced lossless models (table rows [nm,n,0]).
+The reciprocal factor is exp(iβL − αL/2), α an optional phenomenological
+power attenuation in inverse metres. The S matrix is unavailable if any
+requested branch is missing. Inspect paths before exporting solved lines.
+A solver_error preserves the diagnostic, including material or V limits.
+
+合成示例按圆对称性、径向阶数及固定偏振轴逐波长追踪。直纤无限包层，
+两端同模同参考约定，归一到瓦。无弯曲和端面失配，额外衰减按功率指定。
+独立调用给真空波长列表，级联用 fiber 键并删去 wavelengths_nm。
+TE01 在 2200 nm 截止，导出只含有解频点，需另存原报告。安装后运行上方
+测试，135 THz 截止，194 THz 缺测，193 THz 输入 1 W 得 exp(−0.001) W。
