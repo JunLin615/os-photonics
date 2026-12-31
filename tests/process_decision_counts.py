@@ -119,3 +119,21 @@ with TemporaryDirectory() as work:
         assert "exceed the repeat budget" in str(exc)
     else:
         raise AssertionError("repeat budget was reset")
+
+    # A narrow heating hull preserves the disagreement. Opposite misses
+    # on a wider hull still permit passing mixtures.
+    def mixed(power,limits):
+        alt = dict(path,power_W=power)
+        rows = [[dict(row,limits_A=limits,paths=[dict(p,port="+",responsivity_A_W=.7)])]
+                for p in (path,alt)]
+        hot = process_feedback.solve(bundle=bundle,illumination_vertices=[[path],[alt]],
+            rows=rows,source="synthetic",steps=3,layers=[dict(device="coating",layer=0,
+            max_rise_K=10,dn_K_inv=.001)],response_K_W=[[30000]])
+        return process_files.plan_counts(done,"test",[dict(bundle=hot["bundle"],rows=rows)],options,3)
+    narrow = mixed(.00099,[.00047,.001])
+    print(narrow["regions"])
+    assert [r["decision"] for r in narrow["regions"]]==["pass","fail"]
+    assert narrow["plan"]["selected"]==["fit"]
+    wide = mixed(.0003,[.00025,.0003])
+    assert all(v["acceptance"]=="fail" for v in wide["receivers"][0]["result"]["vertices"])
+    assert all(r["decision"]=="unresolved" for r in wide["regions"])

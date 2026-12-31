@@ -188,6 +188,23 @@ def _remeasure(saved,queries,stage,lp_limits,windows):
                 predictions=combined,**(dict(lp_usage=lp.used) if lp else {}))
 
 
+def _mixed_report(pt,bundle,rows):
+    """Grade one shared thermal hull without treating opposite misses as a failure."""
+    report = pt.mixture(bundle=bundle,rows=rows)
+    for i,cell in enumerate(report["cells"]):
+        vertices = [v["cells"][i] for v in report["vertices"]]
+        grade = "pass" if all(v["decision"]=="pass" for v in vertices) else "unresolved"
+        if bundle["data"]["base"]["confirmed"]:
+            for row,channel in zip(rows[0],cell["channels"],strict=True):
+                unit = "A" if "limits_A" in row else "W"
+                lo,hi = channel["predicted_"+unit]
+                a,b = row["limits_"+unit]
+                if hi<a or b<lo:
+                    grade = "fail"
+        cell["decision"] = grade
+    return report
+
+
 def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits=None,max_pairs=65536):
     """Cover opposing system decisions with count options, after validation."""
     from itertools import combinations_with_replacement,product
@@ -220,16 +237,20 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
         base = data["base"]
         system = base["id"]
         if (set(request)!={"bundle","rows"} or data["study_sha256"]!=digest or system not in tables
-                or data["format"] not in ("process-films-2","process-films-3")
-                or "illumination_vertices" in data.get("thermal",{})):
-            raise ValueError("use enclosed same_lot receivers from this archive with fixed heating")
+                or data["format"] not in ("process-films-2","process-films-3")):
+            raise ValueError("use enclosed same_lot receivers from this archive")
         expected = tables[system]
         if "thermal" in data or data["format"]=="process-films-3":
             expected = dict(expected,domain=[],models=[dict(m,ranges=[[] for _ in m["process_boxes"]])
                                                       for m in expected["models"]])
         if base!=expected:
             raise ValueError("receiver and archive conditioning differ")
-        report = pt.replay(**request)
+        if "illumination_vertices" in data.get("thermal",{}):
+            if not all(isinstance(vertex,list) for vertex in request["rows"]):
+                raise ValueError("give one detector row list per heating vertex")
+            report = _mixed_report(pt,**request)
+        else:
+            report = pt.replay(**request)
         reports.append(dict(bundle_sha256=bundle["sha256"],rows=request["rows"],result=report))
         links = base["conditioning"]["cell_regions"]
         grades = {}

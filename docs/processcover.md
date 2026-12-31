@@ -1616,7 +1616,7 @@ scans and same-lot thermal replay against an independent Airy calculation.
 
 After validation use the exact arguments of a completed process_regions
 archive to build one or more enclosed same_lot film bundles. Optionally
-apply thermal feedback with fixed heating. Each required configuration
+apply thermal feedback with fixed or mixed heating. Each required configuration
 supplies a bundle and detector rows. Run offline with
 `python -BI -m os_photonics.process_files plan-counts done.zip test`
 and JSON on stdin or call Python directly.
@@ -1642,19 +1642,28 @@ closed count intervals after reading errors. Ties prefer lower cost
 then fewer acquisitions. Remaining pairs use region IDs from this
 report. This score depends on the partition and gives no probabilities
 or guarantee of an inner witness. Inspect status before interpreting
-the decision. Use lp_limits for count projections. Mixed heating vertices
-are unsupported. A later recheck can condition on actual outcomes.
+the decision. Use lp_limits for count projections. For a thermal bundle with illumination_vertices,
+supply rows as one list per vertex in heating order. Use the same detector
+contract at every vertex. All vertices must pass for a cell to pass.
+A current or power hull entirely outside a channel limit can exclude
+the cell. Opposite endpoint misses alone remain unresolved, as do
+failures only of additional contrast or port constraints. A later recheck can condition on actual outcomes.
 
-验证后，按完成归档中的原参数生成同批连续膜系包，按需计算固定加热的热态。
+验证后，按完成归档中的原参数生成同批连续膜系包，按需计算固定或混合加热。
 每种必需工况给出包和探测行。任一工况确定失败则联合失败，全部通过才算
 通过，区域内分盒意见不一标未决。沿用 count_options 格式，任选批次给
 1–12 项。未决区域可能通过或失败，保留自身配对。预算内最大化扣除读数误差
 后仍能分离的相反判定对数，同分优先低成本再少测次。剩余配对按本报告区域
 编号查询。分数受分盒影响，不代表概率或存在性证明。限制 max_pairs 及
-lp_limits，不支持混合加热顶点。实测后可另做 recheck。
+lp_limits。混合加热时 rows 按各加热顶点顺序提供多组探测行，保持探测定义
+一致。所有顶点通过才判该盒通过；电流或功率包络整体越界可判该盒失败。
+两端向相反方向越界或仅对比度、端口约束失败仍保留未决。实测后可另做 recheck。
 `python -BI tests/process_decision_counts.py` checks two synthetic
 Airy counts, 166.976 and 343.048, a hot-only disagreement and an
-offline budget choice. 合成两材料冷态均通过，热态出现分歧。
+offline budget choice. The 0.99–1 mW mixture preserves the split,
+while opposite misses over 0.3–1 mW remain unresolved.
+合成两材料冷态均通过，0.99–1 mW 热态出现分歧，0.3–1 mW 两端反向
+越界时保留未决。
 
 ### Independent designs from one lot / 同批独立设计
 
