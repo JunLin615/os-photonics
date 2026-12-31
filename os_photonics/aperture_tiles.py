@@ -122,7 +122,7 @@ class _Strips:
             yield from _sources(plane,self.subcells,[0,0],first)
 
 
-def external(*, path, tile_shape, strip_columns, source_shape, illumination, screens=None):
+def external(*, path, tile_shape, strip_columns, source_shape, illumination, screens=None, include=None):
     """Propagate row-major JSONL strips supplied by caller-owned iterables."""
     if not _pair(source_shape,1) or not path["steps"]:
         raise ValueError("supply a source shape and at least one gap")
@@ -134,7 +134,8 @@ def external(*, path, tile_shape, strip_columns, source_shape, illumination, scr
     streams = {i:iter(lines) for i,lines in feeds.items()}
     with _spool(path,strip_columns,(source_shape,iter(illumination),streams)) as (last,emitters):
         for args in _windows(last,tile_shape):
-            yield _tile(**args,emitters=emitters)
+            if include is None or include(tuple(args["first"])):
+                yield _tile(**args,emitters=emitters)
 
 
 def _read(lines,first,width,names):
