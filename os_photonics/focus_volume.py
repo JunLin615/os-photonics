@@ -556,3 +556,91 @@ def assess(result,*,readout,limits,source,time_sqrt_W,model_sqrt_W):
     return dict(status=next((s for s in ("fail","unresolved") if any(c["status"]==s for c in checks)),
                             "pass"),checks=checks,source=source,readout=record,
                 time_sqrt_W=time_sqrt_W,model_sqrt_W=model_sqrt_W)
+
+
+def assess_joint(result, *, readout, limits, source, model_sqrt_W, sigma,
+                 time_sqrt_W=None, comparison=None):
+    """Conditional noise margins for linear combinations of equal-unit gate readings."""
+    from math import fsum, sqrt, isfinite
+    if not limits or type(sigma) not in (float,int) or not 0<sigma<float("inf"):
+        raise ValueError("supply joint limits and a positive noise multiplier")
+    if (time_sqrt_W is None)==(comparison is None):
+        raise ValueError("give time radii or an independent time grid")
+    if result["status"]!="computed":
+        return dict(status="unresolved",reason=result["status"])
+    if comparison is not None:
+        if comparison["status"]!="computed":
+            return dict(status="unresolved",reason=comparison["status"])
+        # The two traces are right-endpoint holds. Compare at every overlap
+        # rather than interpolating across discontinuities.
+        line,receiver = readout["line"],readout["receiver"]
+        def field(row):
+            z = complex(*row["endpoint"]["receiver_sqrt_W"][line][receiver])
+            if not isfinite(abs(z)):
+                raise ValueError("invalid comparison field")
+            return z
+        rows = comparison["intervals"]
+        if (not rows or rows[-1]["end_s"]!=result["intervals"][-1]["end_s"]
+                or any(not a<b["end_s"] for a,b in zip([0]+[r["end_s"] for r in rows],rows))):
+            raise ValueError("require matching total time and increasing endpoints")
+        time_sqrt_W = []
+        i = 0
+        for row in result["intervals"]:
+            z = field(row)
+            errors = []
+            while True:
+                errors.append(abs(z-field(rows[i])))
+                if rows[i]["end_s"]>=row["end_s"]:
+                    i += int(rows[i]["end_s"]==row["end_s"])
+                    break
+                i += 1
+            time_sqrt_W.append(max(errors))
+    labels = {("end_IQ_A",0):"end_I_A",("integrated_IQ_C",0):"integrated_I_C",
+              ("demodulated_XY_A",0):"X_A",("demodulated_XY_A",1):"Y_A"}
+    tests = []
+    for limit in limits:
+        terms = limit["terms"]
+        lo,hi = limit["range"]
+        if (not terms or not -float("inf")<lo<=hi<float("inf")
+                or len({t["channel"][-1] for t in terms})!=1):
+            raise ValueError("give ordered limits and same-unit terms")
+        for t in terms:
+            w = t["weight"]
+            if ((t["channel"],t["component"]) not in labels or type(w) not in (float,int)
+                    or not isfinite(w) or not w):
+                raise ValueError("require nonzero weights on physical noise channels")
+            tests.append(dict(t,range=[lo,hi]))
+    base = assess(result,readout=readout,limits=tests,source=source,
+                  time_sqrt_W=time_sqrt_W,model_sqrt_W=model_sqrt_W)
+    joint = base["readout"].get("joint_noise")
+    if joint is None:
+        raise ValueError("enable cross_gate_noise on both arms")
+    out = dict(source=source,sigma=sigma,readout=base["readout"],model_sqrt_W=model_sqrt_W,
+               time_sqrt_W=time_sqrt_W,time_method="grid_difference" if comparison is not None else "supplied",
+               checks=[])
+    if joint["status"]!="computed" or ("rin_band_Hz" in joint and "covariance_max" not in joint):
+        return dict(out,status="unresolved",reason="incomplete_noise_budget")
+    low = joint.get("covariance_min",joint["covariance"])
+    high = joint.get("covariance_max",joint["covariance"])
+    checks = iter(base["checks"])
+    for limit in limits:
+        parts = []
+        for t in limit["terms"]:
+            label = labels[t["channel"],t["component"]]
+            index = len(joint["labels"])*t["gate"]+joint["labels"].index(label)
+            parts.append((index,t["weight"],next(checks)))
+        variance = fsum(x*y*(high if x*y>=0 else low)[i][j]
+                        for i,x,_ in parts for j,y,_ in parts)
+        if not 0<=variance<float("inf"):
+            return dict(out,status="unresolved",reason="invalid_variance")
+        center = fsum(w*c["nominal"] for _,w,c in parts)
+        time,model = [fsum(abs(w)*c[k] for _,w,c in parts) for k in ("time_error","model_error")]
+        noise = sigma*sqrt(variance)
+        radius = time+model+noise
+        lo,hi = limit["range"]
+        status = ("pass" if lo<=center-radius and center+radius<=hi else
+                  "fail" if center+radius<lo or center-radius>hi else "unresolved")
+        out["checks"].append(dict(test=limit,nominal=center,time_error=time,model_error=model,
+                                  noise_margin=noise,bounds=[center-radius,center+radius],status=status))
+    return dict(out,status=next((s for s in ("fail","unresolved")
+                if any(c["status"]==s for c in out["checks"])),"pass"))

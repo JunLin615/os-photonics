@@ -917,3 +917,26 @@ Noise covariance and floating point error stay separate.
 传播滤波记忆，交叉误差归入模型项。适用精确本振、电路参数和初态，未计
 统计噪声与舍入。完全包含为通过，不相交为失败，交叠未决。运行
 tests/focus_limits.py 复算关光后的解析余流和双臂 16 个扰动。
+
+### Joint gate limits / 跨窗联合验收
+
+Use focus_volume.assess_joint with the same readout and model_sqrt_W
+as assess, both arms with noise, cross_gate_noise=True and a positive
+sigma multiplier. Each limit has range and terms, each term specifying
+weight, gate, channel and component. Combine currents with currents or
+charges with charges. Only measured I and demodulated X,Y have noise.
+The nominal covariance enters as wᵀCw with signed weights. Spectral
+RIN needs an outside variance bound. Supply time_sqrt_W or comparison,
+a second trace of the same physical run, receiver, basis and duration.
+The largest overlapping held-field difference per interval estimates
+grid sensitivity. Preserve both inputs. The caller must verify registration.
+
+This is a conditional engineering margin at the nominal noise operating
+point. It supplies neither a continuum time bound nor a joint confidence
+level. Time and model radii add conservatively across terms.
+See tests/focus_joint_limits.py for cancellation and switch-off.
+
+双臂启用跨窗噪声。按同单位加权读数的完整协方差计算标称噪声裕量，
+时步与模型半径另按绝对权重叠加。可给同一工况、基底、接收机与总时长的
+第二时间网格，按所有重叠时段取复场差最大值。须自行核对配准并保留两份
+输入。网格差只估计时步敏感性，噪声按标称态，不能推断联合置信度。
