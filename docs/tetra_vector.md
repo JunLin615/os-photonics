@@ -273,3 +273,71 @@ Run `python -BI tests/tetra_vector_open.py`. At the synthetic dimensions
 above on 12×5 cells with only TE10 retained, r≈0.55494+0.10221i against
 0.55254+0.10260i from an independent cosine aperture transform with the
 same cutoff. 合成单模对照使用同一谱截断的连续余弦孔径独立积分，非实测。
+
+## Loaded chain and lateral windows / 开放端反灌与侧壁窗
+
+~~~python
+from os_photonics import tetra_vector as tv, tetra_mesh
+lead = dict(rectangle=dict(width_nm=750,height_nm=325,cells_xy=[8,3]),
+            n=1.5,count=4,frequency_Hz=200e12,evanescent_count=4)
+chain = tv.cascade(sections=[lead,dict(lead,n=.8)],lengths_nm=[211],
+                   radiation=dict(exterior_n=1.2),incident_sqrt_W=[[1,0]])
+print(chain["radiation"]["evanescent_net_W"],chain["radiated_W"])
+
+mesh = tetra_mesh.box(axes_nm=[[125*i for i in range(7)],[0,100,200,325],
+                               [0,100,200,300,450]],
+                      regions=[[["g"]*4 for j in range(3)] for i in range(6)])
+window = tv.sidewall(mesh=mesh,n={"g":1.5},frequency_Hz=200e12,count=3,
+                     evanescent_count=3,incident_sqrt_W=[[1,0],[0,0]],
+                     opening="xmax",radiation=dict(exterior_n=1.))
+print(window["outgoing_W"],window["radiated_W"])
+~~~
+
+Use --cascade or --sidewall with the respective keyword object on stdin.
+For cascade, adding radiation (exterior_n and optional quadrature settings
+as in radiate) replaces the right external port with a finite final segment.
+Append its length to lengths_nm. Only left propagating channels drive the
+system and S now contains reflection. With P the diagonal segment advance,
+the last seam sees P[(D+Y)⁻¹2D−I]P, including **both** directions of every
+retained evanescent trace. radiation.forward and backward refer to the
+flange. With a drive, compare propagating_net_W + evanescent_net_W there
+with radiated_W. Check guide_imag_W against exterior_evanescent_imag_W.
+For both solvers radiated_gram is G for incident column a giving a†Ga watts,
+and unitarity_error tests S†S + G against identity.
+
+上述两个命令行分别读取示例的具名参数对象。级联给 radiation 时，末段改为有限长度，
+在 lengths_nm 末尾增加其长度。只从左侧传播模驱动，S 只含反射。按上述矩阵在末缝
+联立传播模与双向倏逝波。末端振幅以法兰为参考。比较传播净功率加倏逝干涉净功率与
+辐射功率，虚部另核。两个入口均将辐射二次型计入幺正残差。
+
+sidewall is a separate 3D solve. Use the same real indices and mode settings
+at both z ends (left and right name the groups, default zmin and zmax).
+The tetrahedral region labels at each port extend into the corresponding
+semi-infinite lead. Drive and S follow junction order at the actual mesh
+planes. outgoing_W lists individual propagating powers. All other surfaces
+are PEC except one named group on the maximum x or maximum y plane, with
+an infinite PEC flange and the same half-space model. Omit both opening
+and radiation for a closed wall. The azimuth axes are y,z or z,x respectively.
+Substitute modal line voltages at the ends of the Whitney curl-curl system
+and constrain rim edges to zero. Divide the volume matrix by −2iωμ₀,
+add D on end coordinates and Y on free window edges, and drive the ends
+with twice each incident propagating amplitude. center_E_V_m and center_H_A_m
+are peak fields in tetrahedron order. Check mesh, end basis, Fourier
+cutoff and quadrature separately. No simultaneous end and side openings,
+lossy media, unbounded lateral guide modes or edge singularity correction.
+
+sidewall 单独求解三维体。两端组取 z 最小、最大面，按端面相邻材料向外无限延伸，
+同一实折射率字典与模数设置。参考面为网格原端面，驱动和 S 排列同 junction。
+逐传播通道列出出射功率。仅在 x 最大面或 y 最大面给一个边界组作开窗，外侧无限
+理想导体法兰，方位轴分别是 y,z 或 z,x。省略 opening 和 radiation 得封闭侧壁。
+按上述弱式替入端面模电压与窗口边导纳。逐体心输出峰值复场。两种开放边界目前不能
+同时使用，未含无限横向开放导模、有损介质和棱边奇异修正。
+
+Run tests/tetra_vector_load.py and tests/tetra_vector_wall.py with python -BI.
+Synthetic TE10, single trace, 211 nm cutoff extension gives r≈0.35237−0.24478i
+against 0.35276−0.24899i using continuous axial constants with the same
+single-pattern load. The side-window check reconstructs tangential E from
+volume E,H and integrates with different sampling. The x opening changes
+from 0.05943 to 0.06460 W with mesh refinement, unresolved in #1990.
+合成截止段使用同一口径导纳、独立连续传播常数。侧窗以体场重建并独立采样核查读出，
+网格差未决。均非实测。

@@ -387,11 +387,12 @@ def _field(basis,z,plus,minus):
                 E_V_m=guide._pack(e), H_A_m=guide._pack(h))
 
 
-def cascade(*, sections, lengths_nm, incident_sqrt_W=None, apertures=None):
+def cascade(*, sections, lengths_nm, incident_sqrt_W=None, apertures=None,
+            radiation=None):
     """Solve a finite chain of PEC steps with uniform interior segments."""
     import numpy as np
-    if len(sections) < 2 or len(lengths_nm) != len(sections)-2:
-        raise ValueError("need two leads and one length per interior section")
+    if len(sections) < 2 or len(lengths_nm) != len(sections)-2+int(radiation is not None):
+        raise ValueError("give lengths for interior sections and any radiation segment")
     if apertures is None:
         apertures = [None]*(len(sections)-1)
     if len(apertures) != len(sections)-1:
@@ -404,6 +405,8 @@ def cascade(*, sections, lengths_nm, incident_sqrt_W=None, apertures=None):
     if any(s["frequency_Hz"] != frequency for s in bases):
         raise ValueError("different frequencies")
     nl,nr = [len(s["neff"]) for s in (bases[0],bases[-1])]
+    if radiation is not None:
+        nr = 0
     if not nl+nr:
         raise ValueError("need at least one propagating input")
     drive = None if incident_sqrt_W is None else guide._complex(incident_sqrt_W,(nl+nr,))
@@ -429,6 +432,14 @@ def cascade(*, sections, lengths_nm, incident_sqrt_W=None, apertures=None):
         phase = np.diag(np.exp(length*wave))
         p,q = sides[i][1],sides[i+1][0]
         link[p,q] = link[q,p] = phase
+    if radiation is not None:
+        # Reflect the full trace, including incidence from a cutoff section.
+        end = bases[-1]
+        d = data[-1][2]
+        reflection,diagnostics,evaluate = _termination(end,d,**radiation)
+        advance = np.exp(lengths[-1]*np.r_[1j*np.asarray(end["beta_rad_nm"]),
+                                            -np.asarray(_alpha(end))])
+        link[start:,start:] = advance[:,None]*reflection*advance
     # Assemble the weak equations directly, without inverting local steps.
     matrix,rhs = np.zeros_like(link),np.zeros_like(source)
     seams = []
@@ -462,57 +473,81 @@ def cascade(*, sections, lengths_nm, incident_sqrt_W=None, apertures=None):
                 u,v = fwd @ drive,rev @ drive
                 port["field"] = _field(basis,seam["z_nm"],u+v,u-v)
             seam[key] = port
-    return dict(frequency_Hz=frequency, channel_counts=[nl,nr],
+    extra = {}
+    balance = np.eye(nl+nr)-s.conj().T@s
+    if radiation is not None:
+        arrival = advance[:,None]*out[start:]
+        returned = reflection@arrival
+        gram = evaluate(arrival+returned)
+        terminal = dict(z_nm=math.fsum(lengths),forward=guide._pack(arrival),
+                        backward=guide._pack(returned),radiated_gram=guide._pack(gram),
+                        **diagnostics)
+        balance -= gram
+        if drive is not None:
+            u,v = arrival@drive,returned@drive
+            terminal["field"] = _field(end,terminal["z_nm"],u+v,u-v)
+            terminal.update(evaluate(u+v))
+            m = len(end["neff"])
+            flux = (u+v)*(d*(u-v)).conj()
+            terminal.update(propagating_net_W=float(flux[:m].real.sum()),
+                            evanescent_net_W=float(flux[m:].real.sum()),
+                            guide_imag_W=float(flux.imag.sum()))
+            power = float(np.vdot(drive,drive).real)
+            reflected = float(np.vdot(s@drive,s@drive).real)
+            extra.update(incident_W=power,reflected_W=reflected,
+                         radiated_W=terminal["radiated_W"],
+                         balance_W=power-reflected-terminal["radiated_W"])
+        extra["radiation"] = terminal
+    return dict(**extra,frequency_Hz=frequency, channel_counts=[nl,nr],
                 basis_sha256=[_identity(b) for b in bases],
                 mode_counts=[[len(b["neff"]),len(_alpha(b))] for b in bases],
                 flux_gram_error=[t[3] for t in data], seams=seams, S=guide._pack(s),
                 condition=float(np.linalg.cond(matrix)),
                 match_error=float(np.max(abs(matrix@out-rhs))),
                 reciprocity_error=float(np.max(abs(s-s.T))),
-                unitarity_error=float(np.max(abs(s.conj().T@s-np.eye(nl+nr)))))
+                unitarity_error=float(np.max(abs(balance))))
 
 
 def _quadrature(basis, order):
     """Duffy points and area-weighted tangential E traces in SI."""
     import numpy as np
+    tri = np.array(basis["vertices_nm"])[basis["triangles"]]*1.e-9
+    return _duffy(tri,_traces(basis)[:,:,0,:2],order)
+
+
+def _duffy(tri,field,order):
+    import numpy as np
+    if type(order) is not int or order < 2:
+        raise ValueError("triangle_order >= 2 required")
     r,w = np.polynomial.legendre.leggauss(order)
     r,w = (r+1)/2,w/2
     u,v = np.meshgrid(r,r)
     b = np.stack([1-u,u*(1-v),u*v],axis=-1).reshape(-1,3)
-    tri = np.array(basis["vertices_nm"])[basis["triangles"]]*1.e-9
     det = abs(np.linalg.det(tri[:,1:]-tri[:,:1]))
     weights = np.outer(det,(u*np.outer(w,w)).ravel()).ravel()
     xy = (b@tri).reshape(-1,2)
-    field = _traces(basis)[:,:,0,:2]
     values = (b@field.reshape(len(tri),3,-1)).reshape(len(xy),2,-1)
     return xy,weights,values
 
 
-def radiate(*, section, exterior_n, incident_sqrt_W, radial_order=12,
-            azimuth_count=32, evanescent_limit=4., triangle_order=3):
-    """Load a PEC guide flush with an infinite flange by a dielectric half-space."""
+def _halfspace(frequency,xy,w,e,*,exterior_n,radial_order=12,azimuth_count=32,
+               evanescent_limit=4.,triangle_order=3):
+    """Half-space flux operator for arbitrary real tangential trace functions."""
     import numpy as np
     if any(type(v) is not int or v < 2 for v in
            (radial_order,azimuth_count,triangle_order)) or azimuth_count%2:
         raise ValueError("orders >= 2 and even azimuth count required")
     limit = guide._real(evanescent_limit,positive=True)
     n = guide._real(exterior_n,positive=True)
-    basis = modes(**section)
-    p = len(basis["neff"])
-    if not p:
-        raise ValueError("no propagating drive")
-    drive = guide._complex(incident_sqrt_W,(p,))
-    _,area,d,error = _self(basis)
-    xy,w,e = _quadrature(basis,triangle_order)
     # A global translation cancels from all flux products.
     xy -= xy[0].copy()
-    k = 2*math.pi*basis["frequency_Hz"]*n/C
+    k = 2*math.pi*frequency*n/C
     phi = (2*math.pi/azimuth_count)*np.arange(azimuth_count)
     tm = np.stack([np.cos(phi),np.sin(phi)],axis=1)
     te = tm[:,::-1]*[-1,1]
     x,g = np.polynomial.legendre.leggauss(radial_order)
     # Integrate in u = abs(kz)/k. Jacobian u cancels the grazing TM pole.
-    load = np.zeros((len(d),len(d)),complex)
+    load = np.zeros((e.shape[-1],e.shape[-1]),complex)
     gram = np.zeros_like(load)
     rings = []
     samples = (w[:,None,None]*e).reshape(len(w),-1)
@@ -530,47 +565,204 @@ def radiate(*, section, exterior_n, incident_sqrt_W, radial_order=12,
                 load += factor*n/(2*MU*C)*z*m
             if not near:
                 rings.append((u,factor*n/(2*MU*C),spectra))
-    source = 2*np.eye(len(d),p)
+
+    def evaluate(a):
+        if a.ndim == 2:
+            return a.conj().T@((load+load.conj().T)/2)@a
+        exterior = np.vdot(a,load@a).conjugate()
+        far = []
+        for u,factor,(s,t) in rings:
+            far.append(dict(cos_theta=float(u),TE_W=(factor*u*u*abs(s@a)**2).tolist(),
+                            TM_W=(factor*abs(t@a)**2).tolist()))
+        rad = math.fsum(sum(row["TE_W"])+sum(row["TM_W"]) for row in far)
+        norm = w @ np.sum(abs(e@a)**2,axis=1)
+        tail = norm-np.vdot(a,gram@a).real
+        return dict(exterior_evanescent_imag_W=float(exterior.imag),radiated_W=rad,
+                    angular_bins=far, azimuth_rad=phi.tolist(),
+                    truncation=dict(max_transverse_rad_m=k*math.sqrt(1+limit**2),
+                                    aperture_E2_V2=float(norm), residual_E2_V2=float(tail),
+                                    omitted_power_W=None))
+
+    return load,dict(exterior_n=n,quadrature=dict(radial_order=radial_order,
+                     azimuth_count=azimuth_count,evanescent_limit=limit,
+                     triangle_order=triangle_order)),evaluate
+
+
+def _termination(basis,d,*,triangle_order=3,**settings):
+    import numpy as np
+    load,report,evaluate = _halfspace(basis["frequency_Hz"],*_quadrature(basis,triangle_order),
+                                      triangle_order=triangle_order,**settings)
+    source = 2*np.diag(d)
     lhs = np.diag(d)+load
     voltage = np.linalg.solve(lhs,source)
-    reflection = voltage-source/2
-    a = voltage@drive
+    report.update(condition=float(np.linalg.cond(lhs)),
+                  match_error=float(np.max(abs(lhs@voltage-source))))
+    return voltage-np.eye(len(d)),report,evaluate
+
+
+def radiate(*, section, exterior_n, incident_sqrt_W, radial_order=12,
+            azimuth_count=32, evanescent_limit=4., triangle_order=3):
+    """Load a PEC guide flush with an infinite flange by a dielectric half-space."""
+    import numpy as np
+    basis = modes(**section)
+    p = len(basis["neff"])
+    if not p:
+        raise ValueError("no propagating drive")
+    drive = guide._complex(incident_sqrt_W,(p,))
+    _,area,d,error = _self(basis)
+    reflection,report,evaluate = _termination(basis,d,exterior_n=exterior_n,
+            radial_order=radial_order,azimuth_count=azimuth_count,
+            evanescent_limit=evanescent_limit,triangle_order=triangle_order)
+    reflection = reflection[:,:p]
     out = reflection@drive
-    exterior = np.vdot(a,load@a).conjugate()
+    a = out.copy()
+    a[:p] += drive
+    report.update(evaluate(a))
+    report["truncation"].update(omitted_eligible=basis["omitted"],
+                                 min_neff=basis["min_neff"],
+                                 nonreal_roots=len(basis["nonreal_neff_squared"]),
+                                 omitted_evanescent=basis["omitted_evanescent"],
+                                 excluded_by_min_neff=basis["excluded_by_min_neff"])
     power = np.vdot(drive,drive).real
     reflected = np.vdot(out[:p],out[:p]).real
     reactive = (d[p:]*abs(out[p:])**2).imag.sum()
-    far = []
-    for u,factor,(s,t) in rings:
-        far.append(dict(cos_theta=float(u),TE_W=(factor*u*u*abs(s@a)**2).tolist(),
-                        TM_W=(factor*abs(t@a)**2).tolist()))
-    rad = math.fsum(sum(row["TE_W"])+sum(row["TM_W"]) for row in far)
-    norm = w @ np.sum(abs(e@a)**2,axis=1)
-    tail = norm-np.vdot(a,gram@a).real
-    return dict(frequency_Hz=basis["frequency_Hz"], exterior_n=n, area_nm2=area,
+    return dict(frequency_Hz=basis["frequency_Hz"], **report, area_nm2=area,
                 basis_sha256=_identity(basis), z_nm=basis["z_nm"],
                 S=guide._pack(reflection[:p]), outgoing=guide._pack(reflection),
-                quadrature=dict(radial_order=radial_order,azimuth_count=azimuth_count,
-                                evanescent_limit=limit, triangle_order=triangle_order),
                 incident_W=float(power), reflected_W=float(reflected),
                 reflected_sqrt_W=guide._pack(out[:p]),
                 evanescent_sqrt_W=guide._pack(out[p:]),
                 evanescent_alpha_nm_inv=_alpha(basis),
                 guide_evanescent_imag_W=float(reactive),
-                exterior_evanescent_imag_W=float(exterior.imag),
-                radiated_W=rad, balance_W=float(power-reflected-rad),
-                angular_bins=far, azimuth_rad=phi.tolist(),
-                truncation=dict(omitted_eligible=basis["omitted"],
-                                min_neff=basis["min_neff"],
-                                nonreal_roots=len(basis["nonreal_neff_squared"]),
-                                omitted_evanescent=basis["omitted_evanescent"],
-                                excluded_by_min_neff=basis["excluded_by_min_neff"],
-                                max_transverse_rad_m=k*math.sqrt(1+limit**2),
-                                aperture_E2_V2=float(norm), residual_E2_V2=float(tail),
-                                omitted_power_W=None),
-                flux_gram_error=error, condition=float(np.linalg.cond(lhs)),
-                reciprocity_error=float(np.max(abs(reflection[:p]-reflection[:p].T))),
-                match_error=float(np.max(abs(lhs@voltage-source))))
+                balance_W=float(power-reflected-report["radiated_W"]),
+                flux_gram_error=error,
+                reciprocity_error=float(np.max(abs(reflection[:p]-reflection[:p].T))))
+
+
+def _wall_basis(vertices,faces,axes,order):
+    """Edge line integrals in V, with a PEC rim around each opening."""
+    import numpy as np
+    triangles = [sorted(t) for t in faces]
+    mult = Counter(e for t in triangles for e in combinations(t,2))
+    edges = {e:i for i,e in enumerate(e for e,m in mult.items() if m == 2)}
+    if not edges or max(mult.values()) > 2:
+        raise ValueError("refine wall opening or check manifold")
+    xy = vertices[:,axes]
+    tri = xy[triangles]
+    g = np.linalg.solve(tri[:,1:]-tri[:,:1],np.broadcast_to([[-1.,1,0],[-1,0,1]],(len(tri),2,3)))
+    field = np.zeros((len(faces),3,2,len(edges)))
+    for j,t in enumerate(triangles):
+        for a,b in combinations(range(3),2):
+            idx = edges.get((t[a],t[b]))
+            if idx is not None:
+                field[j,a,:,idx] = g[j,:,b]
+                field[j,b,:,idx] = -g[j,:,a]
+    return edges,_duffy(tri,field,order)
+
+
+def sidewall(*,mesh,n,frequency_Hz,count,incident_sqrt_W,evanescent_count=0,
+             left="zmin",right="zmax",opening=None,radiation=None):
+    """Solve a finite edge FEM guide with a flanged opening in one plane."""
+    import numpy as np
+    from scipy.sparse import coo_matrix, block_diag, csc_matrix
+    from scipy.sparse.linalg import splu
+    from .tetra_wave import _elements
+    mesh = guide.tetra_mesh.validate(mesh)
+    groups = mesh["boundaries"]
+    vertices = np.array(mesh["vertices_nm"])*1.e-9
+    f = guide._real(frequency_Hz,positive=True)
+    k = 2*math.pi*f/C
+    bases = [modes(mesh=mesh,boundary=name,n=n,frequency_Hz=f,count=count,
+                   evanescent_count=evanescent_count) for name in (left,right)]
+    if [b["z_nm"] for b in bases] != [fun(v[2] for v in mesh["vertices_nm"])
+                                       for fun in (min,max)]:
+        raise ValueError("expected left and right at minimum and maximum z")
+    channels = [len(b["neff"]) for b in bases]
+    if not sum(channels):
+        raise ValueError("no propagating input")
+    drive = guide._complex(incident_sqrt_W,(sum(channels),))
+    local,volume,mean,curl,mass = _elements(vertices,mesh["tetrahedra"])
+    edges,inverse = np.unique(local.reshape(-1,2),axis=0,return_inverse=True)
+    index = inverse.reshape(-1,6)
+    numbers = {tuple(e):i for i,e in enumerate(edges)}
+    exterior = {numbers[e] for faces in groups.values() for t in faces
+                for e in combinations(sorted(t),2)}
+    interior = sorted(set(range(len(edges)))-exterior)
+    eps = np.array([guide._real(n[r],positive=True)**2 for r in mesh["regions"]])
+    operator = volume[:,None,None]*(curl@curl.transpose(0,2,1))-k*k*eps[:,None,None]*mass
+    rows = np.broadcast_to(index[:,:,None],operator.shape)
+    K = coo_matrix((operator.ravel(),(rows.ravel(),rows.transpose(0,2,1).ravel())),
+                   shape=(len(edges),)*2).tocsc()
+    # Substitute modal voltage coordinates at both ends. Boundary edges
+    # around each port and the wall window remain zero.
+    entries,ri,ci = [],[],[]
+    loads,prop,errors = [],[],[]
+    offset = 0
+    for basis,p in zip(bases,channels):
+        _,_,d,error = _self(basis)
+        loads.append(np.diag(d))
+        errors.append(error)
+        prop.extend(range(offset,offset+p))
+        values = _traces(basis)[:,:,0,:2]
+        mult = Counter(e for t in basis["triangles"] for e in combinations(sorted(t),2))
+        for t,field in zip(basis["triangles"],values):
+            for i,j in combinations(sorted(t),2):
+                if mult[i,j] != 2:
+                    continue
+                mult[i,j] = 0
+                a,b = (basis["vertex_ids"][q] for q in (i,j))
+                voltage = (vertices[b,:2]-vertices[a,:2])@field[t.index(i)]
+                entries.extend(voltage.real)
+                ri.extend([numbers[a,b]]*len(d))
+                ci.extend(range(offset,offset+len(d)))
+        offset += len(d)
+    side = {}
+    wall = []
+    if opening is not None:
+        if opening not in groups or opening in (left,right) or not isinstance(radiation,dict):
+            raise ValueError("supply wall group and radiation settings")
+        faces = groups[opening]
+        axis = [i for i in (0,1) if np.all(vertices[faces,i] == vertices[:,i].max())]
+        if len(axis) != 1:
+            raise ValueError("wall must lie on the maximum x or maximum y plane")
+        axes = (1,2) if axis[0] == 0 else (2,0)
+        order = radiation.get("triangle_order",3)
+        wall_edges,samples = _wall_basis(vertices,faces,axes,order)
+        wall = [numbers[e] for e in wall_edges]
+        load,side,evaluate = _halfspace(f,*samples,**radiation)
+        loads.append(load)
+        side.update(axes=list(axes),opening=opening)
+    elif radiation is not None:
+        raise ValueError("missing wall group")
+    free = wall+interior
+    transform = coo_matrix((entries+[1.]*len(free),(ri+free,ci+list(range(offset,offset+len(free))))),
+                         shape=(len(edges),offset+len(free))).tocsc()
+    system = (transform.T@K@transform)/(-2j*k*MU*C)+block_diag(
+        loads+[csc_matrix((len(interior),len(interior)))],format="csc")
+    rhs = np.zeros((system.shape[0],len(prop)),complex)
+    rhs[prop] = 2*np.eye(len(prop))
+    solution = splu(system.tocsc()).solve(rhs)
+    s = solution[prop]-np.eye(len(prop))
+    gram = np.zeros_like(s)
+    if wall:
+        aperture = solution[offset:offset+len(wall)]
+        gram = evaluate(aperture)
+        side.update(evaluate(aperture@drive))
+    u = (transform@solution@drive)[index]
+    electric = np.einsum("bi,bij->bj",u,mean)
+    magnetic = np.einsum("bi,bij->bj",u,curl)/(1j*k*MU*C)
+    incident = float(np.vdot(drive,drive).real)
+    powers = abs(s@drive)**2
+    radiated = side.get("radiated_W",0.)
+    return dict(frequency_Hz=f,channel_counts=channels,S=guide._pack(s),
+                basis_sha256=[_identity(b) for b in bases],flux_gram_error=errors,
+                incident_W=incident,outgoing_W=powers.tolist(),radiated_W=radiated,
+                radiation=side,radiated_gram=guide._pack(gram),
+                balance_W=incident-float(powers.sum())-radiated,
+                center_E_V_m=guide._pack(electric),center_H_A_m=guide._pack(magnetic),
+                match_error=float(np.max(abs(system@solution-rhs))),
+                reciprocity_error=float(np.max(abs(s-s.T))),
+                unitarity_error=float(np.max(abs(s.conj().T@s+gram-np.eye(len(prop))))))
 
 
 def step(*, left, right):
@@ -584,7 +776,9 @@ def example():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--radiate"]:
+    if sys.argv[1:] == ["--sidewall"]:
+        result = sidewall(**json.load(sys.stdin))
+    elif sys.argv[1:] == ["--radiate"]:
         result = radiate(**json.load(sys.stdin))
     elif sys.argv[1:] == ["--cascade"]:
         result = cascade(**json.load(sys.stdin))
