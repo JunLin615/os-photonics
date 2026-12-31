@@ -170,6 +170,49 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
 
 
 
+def gates(*,report,windows_s,analyzer,**drive):
+    """Rectangular coherent exposures and population covariance across joint realizations."""
+    from math import pi, sin, cos
+    n = len(drive["channels"])
+    mode = _vector(analyzer,n)
+    if drive["power_unit"]!="W" or not 0<_power(mode)<=1+1e-12 or not windows_s:
+        raise ValueError("require watts, nonzero passive analyzer and time windows")
+    for a,b in windows_s:
+        if not _number(a) or not _number(b) or a>=b:
+            raise ValueError("give increasing window endpoints in seconds")
+    results = []
+    ids = set()
+    for item in report["scenarios"]:
+        if item["id"] in ids or not _number(item["weight"]) or item["weight"]<=0:
+            raise ValueError("give distinct scenarios with positive weights")
+        ids.add(item["id"])
+        rec = solve(report=item["report"],**drive)
+        row = dict(id=item["id"],weight=item["weight"],receiver=rec,mean_W=None)
+        results.append(row)
+        if rec["status"]!="computed":
+            continue
+        lines = [(_frequency(r["frequency_Hz"]),sum(x.conjugate()*y for x,y in
+                 zip(mode,_vector(r["outgoing"],n)))) for r in rec["lines"]]
+        def beat(df,a,b):
+            # Reduce phase in cycles before evaluating, even at large time offsets.
+            span = df*(Fraction(b)-Fraction(a))
+            angle = 2*pi*float((df*Fraction(a)+span/2)%1)
+            sinc = sin(pi*float(span%2))/(pi*float(span)) if span else 1.
+            return complex(cos(angle),-sin(angle))*sinc
+        row["mean_W"] = [fsum((z*v.conjugate()*beat(f-g,a,b)).real
+                              for f,z in lines for g,v in lines) for a,b in windows_s]
+    if not results:
+        raise ValueError("empty ensemble")
+    out = dict(windows_s=windows_s,analyzer=analyzer,scenarios=results)
+    if any(r["mean_W"] is None for r in results):
+        return dict(out,status="unresolved")
+    total = fsum(r["weight"] for r in results)
+    means = [fsum(r["weight"]*r["mean_W"][i] for r in results)/total for i in range(len(windows_s))]
+    cov = [[fsum(r["weight"]*(r["mean_W"][i]-u)*(r["mean_W"][j]-v)
+                 for r in results)/total for j,v in enumerate(means)] for i,u in enumerate(means)]
+    return dict(out,status="computed",mean_W=means,covariance_W2=cov)
+
+
 def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=None,
                 sample_errors=None, analyzers=None, gauges=None, **request):
     """Use validated linear S segments for missing modal lines only."""
@@ -429,7 +472,10 @@ def main():
     parser.add_argument("report", type=Path, nargs="?", help="circuit report in place of inline report")
     parser.add_argument("--heat-fraction",type=float,help="evaluate saved hybrid section heat")
     parser.add_argument("--interpolate",action="store_true",help="check held frequencies for S interpolation")
+    parser.add_argument("--gates",action="store_true")
     args = parser.parse_args()
+    if args.gates and (args.interpolate or args.heat_fraction is not None):
+        parser.error("gate exact ensembles separately")
     if args.interpolate and args.heat_fraction is not None:
         parser.error("heat requires exact frequencies")
     try:
@@ -438,7 +484,7 @@ def main():
             if "report" in request:
                 raise ValueError("supply report only once")
             request["report"] = json.loads(args.report.read_text(encoding="utf8"))
-        output = ((interpolate if args.interpolate else solve)(**request) if args.heat_fraction is None
+        output = ((gates if args.gates else interpolate if args.interpolate else solve)(**request) if args.heat_fraction is None
                   else heat(**request,heat_fraction=args.heat_fraction))
         print(json.dumps(output, allow_nan=False))
     except (OSError, ValueError, ZeroDivisionError, OverflowError, KeyError, TypeError) as exc:
