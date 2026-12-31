@@ -600,6 +600,7 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [guide2ds](docs/guide2ds.md) · Guided scattering matrix with width check / 导模散射矩阵与扩窗诊断
 - [guide2d](docs/guide2d.md) · Finite slab-guide scattering / 有限平板波导段散射
 - [modalport](docs/modalport.md) · Adjacent-plane modal flux / 相邻截面离散模通量
+- [stack_modes](docs/stack_modes.md) · Guided multilayer poles and residues / 多层导模与留数
 - [fdfdmode](docs/fdfdmode.md) · High-contrast stratified port modes / 高折射率反差分层端口导模
 - [circuit](docs/circuit.md) · Connected multiport networks / 多端口连接求解
 - [channelcheck](docs/channelcheck.md) · Channel mode mesh and window checks / 波导模式网格与窗口检验
