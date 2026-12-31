@@ -1,12 +1,36 @@
 """Replay costed, predeclared follow-up readings on calibrated hot films."""
 import argparse
+from itertools import combinations, product
 import json
 import sys
 
 from . import film_lots, film_readings
 
 
-def solve(*, study, costs, budget, unit, rounds):
+def _score(ids, scores, hypotheses):
+    """Test disjoint boxes while retaining common feasible cells across probes."""
+    if len(ids) == 1:
+        return scores[ids[0]]["score"], []
+    if any(scores[k]["score"] is None for k in ids):
+        return None, []
+    supports = [scores[k]["by_hypothesis_A"] for k in ids]
+    # All support lists come from the same trial loop, in feasible cell order.
+    active = supports[0]
+    total = weight = 0.
+    separated = []
+    for a, b in combinations(active, 2):
+        w = hypotheses[a]["weight"]*hypotheses[b]["weight"]
+        total += w
+        left = zip(*(d[a] for d in supports))
+        right = zip(*(d[b] for d in supports))
+        if all(any(x > v or y < u for (x, y), (u, v) in zip(first, second))
+               for first, second in product(left, right)):
+            weight += w
+            separated.append([a, b])
+    return weight/total, separated
+
+
+def solve(*, study, costs, budget, unit, rounds, bundles=None):
     """Replay actual choices, ranking prospective separation per unit cost."""
     records = study["records"]
     candidates = {r["id"]: r for r in records if r["split"] == "probe"}
@@ -16,6 +40,15 @@ def solve(*, study, costs, budget, unit, rounds):
         raise ValueError("declare integer budget and positive cost per planned probe")
     if len({r["id"] for r in records}) != len(records):
         raise ValueError("duplicate record")
+    choices = {k: ([k], c) for k, c in costs.items()}
+    for key, offer in (bundles or {}).items():
+        ids, cost = offer["ids"], offer["cost"]
+        if (not key.strip() or key in choices or not isinstance(ids, list)
+                or len(ids) < 2 or len(set(ids)) != len(ids) or not candidates.keys() >= set(ids)
+                or len({candidates[k]["clock_s"] for k in ids}) != 1
+                or type(cost) is not int or cost <= 0):
+            raise ValueError("give a distinct bundle ID, simultaneous probes and positive total cost")
+        choices[key] = ids, cost
     training = [r for r in records if r["split"] in ("hot", "standard", "anchor")]
     fixed = [r for r in records if r["split"] != "probe"]
     if (not training or any(r["split"] == "blind" and r["exposure"] == p["exposure"]
@@ -36,12 +69,16 @@ def solve(*, study, costs, budget, unit, rounds):
             job.pop("hypotheses")
         report = film_lots._solve(cache=cache, **job)
         options = []
-        for item in report.get("followup", {}).get("scores", []):
-            key = item["id"]
-            cost = costs[key]
-            valid = spent+cost <= budget and item["score"] is not None
-            options.append(dict(id=key, cost=cost, separation=item["score"],
-                                per_cost=item["score"]/cost if valid else None))
+        scores = {item["id"]: item for item in report.get("followup", {}).get("scores", [])}
+        for key, (ids, cost) in choices.items():
+            if not candidates.keys() >= set(ids):
+                continue
+            score, pairs = _score(ids, scores, study["hypotheses"])
+            valid = spent+cost <= budget and score is not None
+            option = dict(id=key, cost=cost, separation=score, per_cost=score/cost if valid else None)
+            if len(ids) > 1:
+                option.update(ids=ids, separated=pairs)
+            options.append(option)
         best = max((o["per_cost"] or 0 for o in options), default=0)
         step = dict(clock_s=clock, remaining=budget-spent, options=options,
                     recommended=[o["id"] for o in options if best and o["per_cost"] == best],
@@ -51,21 +88,30 @@ def solve(*, study, costs, budget, unit, rounds):
             break
         event = rounds[i]
         key = event["id"]
-        if key not in candidates or spent+costs[key] > budget:
+        ids, cost = choices.get(key, ([], 0))
+        if not ids or not candidates.keys() >= set(ids) or spent+cost > budget:
             raise ValueError("expired, repeated, unknown or unaffordable probe")
-        probe = candidates[key]
-        plan = {k: v for k, v in probe.items() if k not in
-                ("clock_s", "source", "kind", "half_width_A")}
-        plan["split"] = "hot"
-        reading, = film_readings.ingest([plan], **event["log"])
-        if reading["clock_s"] != probe["clock_s"]:
+        plans = []
+        for k in ids:
+            plan = {field: v for field, v in candidates[k].items() if field not in
+                    ("clock_s", "source", "kind", "half_width_A")}
+            plans.append(dict(plan, split="hot"))
+        readings = film_readings.ingest(plans, **event["log"])
+        clock = candidates[ids[0]]["clock_s"]
+        if any(r["clock_s"] != clock for r in readings):
             raise ValueError("acquisition clock does not match scheduled probe")
-        fixed.append(reading)
-        spent += costs[key]
-        clock = reading["clock_s"]
-        step.update(acquired=key, acquisition=reading["acquisition"])
+        fixed.extend(readings)
+        spent += cost
+        step.update(acquired=key)
+        if len(ids) == 1:
+            step.update(acquisition=readings[0]["acquisition"])
+        else:
+            step.update(acquisitions={r["id"]: r["acquisition"] for r in readings})
         candidates = {k: r for k, r in candidates.items() if r["clock_s"] > clock}
-    return dict(history=history, unit=unit, spent=spent, budget=budget, costs=costs, report=report)
+    result = dict(history=history, unit=unit, spent=spent, budget=budget, costs=costs, report=report)
+    if bundles:
+        result["bundles"] = bundles
+    return result
 
 
 def example():

@@ -612,3 +612,58 @@ exp(−iωt) 约定下合场平方积分。标定相位只含模拟路径之后�
 暗电荷之和除窗长参与拟合。pair_C 含对角和两侧交叉项，未含暗电荷。
 限锁相、单一相干输出、瞬时平方律，无额外参考和任意电子滤波。
 热源仍按光态非相干求和。示例为合成，误差预算需另给。
+
+### Shared comb standards and simultaneous readings / 多谱共标与同步补测
+
+Run `python -BI tests/film_joint.py` from the checkout after installing
+OS Photonics, OS Optics, NumPy and SciPy. It builds a synthetic two-line
+plate instrument and calls film_campaign.solve. The same job as JSON
+on stdin works with `python -BI -m os_photonics.film_campaign`.
+
+In film_lots.solve, set each model's comb.transfers in wavelength order,
+for example `[null,"shared"]`. A null keeps the nominal field coefficient.
+A name multiplies it by the dimensionless complex calibration.references
+curve at clock_s, interpolated in real and imaginary parts without
+extrapolation. Reuse a key across instruments for a common factor.
+Use separate keys driven by the same calibration.axes coordinate to
+model different sensitivities to a common disturbance. These coordinates
+share a mesh with process variables. Read the effective complex
+coefficients in comb_nodes[].response_sqrt_A_W, in √(A/W).
+
+An anchor can supply signal.plane, signal.wavelengths_nm and
+signal.projected_sqrt_W (one [real,imag] per carrier at gate clock zero)
+instead of a separate reference. These are known, constant envelopes
+after optical projection, before receiver gain. Supply gate_s and a
+raw interval as for a hot record, omitting detector and exposure.
+Each beat is averaged over the gate with a sinc factor. A common phase
+is unobservable. The example uses a known complex direction for drift.
+A single current cannot generally resolve two free quadratures.
+Midpoint checks do not bound interpolation error everywhere.
+
+For a quoted joint cost, pass film_campaign.solve an optional
+`bundles={"both":{"ids":["p","q"],"cost":3}}` alongside individual costs.
+Members must share a slow clock. Select the bundle ID in a round with
+one CSV containing all planned IDs and distinct acquisition IDs.
+Charge its positive integer total once. Each feasible cell contributes
+one box of raw reading intervals per hypothesis. Count a pair once if
+every cross-hypothesis box pair separates on at least one reading.
+This preserves cell membership but discards correlations inside each
+box, so some distinguishable pairs may go uncounted. Compare the listed
+offers per cost, without optimizing later rounds. Use independent
+acquisitions for blind checks. All example prices and signals are synthetic.
+
+安装 OS Photonics、OS Optics、NumPy 与 SciPy 后，在仓根运行上述测试。
+各仪器按波长顺序给 comb.transfers。null 保持原复响应，同名项共用
+calibration.references 中无量纲复因子，实虚部按慢时钟线性内插。
+不同曲线可由同一标定轴驱动，与工艺变量共同约束。节点有效复系数
+response_sqrt_A_W 的单位为 √(A/W)。光学标准用 anchor 行，signal
+内给平面、波长序列和投影后、接收前的恒包络 projected_sqrt_W，
+每路为快时钟零点实虚对，不再给 detector、exposure 或 reference。
+给门窗和原始读数区间。拍频按 sinc 积分。共同相位不可观，单一读数
+通常不能辨识两个自由正交分量。中点检查不能证明全域误差。
+
+bundles 可给多个同刻候选的联合总价，保留单项价格。实际补测按组合
+编号导入多行 CSV，每行须有独立采集编号，按组合正整数费用扣一次。
+每个假设按可行单元保留多读数区间盒。若两假设间每对盒至少一维分离，
+该假设对计一次分。盒内相关性未用，可能低估可分性。只比较所列报价
+的单位费用分数，不优化后续轮次。盲检独立采集。示例费用与信号均为合成。
