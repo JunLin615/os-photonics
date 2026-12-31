@@ -397,7 +397,11 @@ function solve(input,cache) {
     return [mul(e,jones[0]),mul(e,jones[1]),zero()];
   }
   const history=[];
-  let result=voxel.focus(request,drive);
+  const shifts=input.center_shifts_nm;
+  if(shifts!==undefined&&(!focus||sphere||!Array.isArray(shifts)||shifts.length!==cells.length||
+      shifts.some(row=>!Array.isArray(row)||row.length!==3||!row.every(Number.isFinite))))
+    throw Error("expected a displacement vector per focused site");
+  let result=voxel.focus(request,drive,shifts);
   function failure() {
     return {status:result.status==="over_budget"?"over_budget":"inner_unresolved",
       inner_status:result.status,budget:result.budget,residual:result.residual,history};
@@ -426,7 +430,7 @@ function solve(input,cache) {
     result=voxel.focus(request,r=>{
       const index=lookup.get(r.join(','));
       return external[index].map((z,a)=>add(z,reflected[index][a]));
-    });
+    },shifts);
     if (result.status!=="converged") return failure();
     previous=reflected;
   }
