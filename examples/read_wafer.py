@@ -35,14 +35,18 @@ def main(path,digest,stage,readings):
     archive = raw.get("results",raw)
     p = archive["packet"]
     actual = hashlib.sha256(json.dumps(p,sort_keys=True,allow_nan=False).encode()).hexdigest()
-    if (p["schema"]!="wafer-campaign/1" or actual!=digest or archive["prediction_sha256"]!=digest
+    batch = "parallel" in p["schedule"]
+    if (p["schema"]!=("wafer-campaign/2" if batch else "wafer-campaign/1") or actual!=digest or archive["prediction_sha256"]!=digest
             or not p["boxes"]):
         raise ValueError("invalid or infeasible prediction")
     lots = p["study"]["lots"]
     if stage=="receipt":
+        selected = p["design"]["selected"]
         specs = {(k,r["id"],r["channel"]) for k,l in lots.items() for r in l["candidates"]
-                 if r["id"]==p["design"]["selected"]}
+                 if r["id"] in (selected if batch else [selected])}
     elif stage=="blind":
+        if p["design"].get("reserved"):
+            raise ValueError("pending receipts")
         specs = {(k,r["id"],r["channel"]) for k,l in lots.items() for r in l["blind"]}
     else:
         raise ValueError("specify blind or receipt")
@@ -59,12 +63,15 @@ def main(path,digest,stage,readings):
             lot,key,ch = row[:3]
             specs.remove((lot,key,ch))
             observed[lot,key] = interval(row)
-    if specs:
+    if not observed or (specs and (stage=="blind" or not batch)):
         raise ValueError("missing observations")
     keep = []
     for i,b in enumerate(p["boxes"]):
         for (lot,key),(lo,hi) in observed.items():
-            a,z = b["offer"] if stage=="receipt" else b["forecast"][lot][key]
+            if stage=="receipt":
+                a,z = b["offers"][key] if batch else b["offer"]
+            else:
+                a,z = b["forecast"][lot][key]
             if a>hi or z<lo:
                 break
         else:

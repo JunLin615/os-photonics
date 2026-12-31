@@ -106,6 +106,9 @@ def _choose(boxes,units,quotes,budget,horizon=None,conditional=False,reading_cel
                      if {x,y}=={"pass","fail"})
         if weight:
             conflicts.append((a,b,weight))
+    if schedule and "parallel" in schedule:
+        from .film_parallel import choose
+        return choose(conflicts,boxes,quotes,budget,horizon,reading_cells,schedule)
     if reading_cells is not None:
         from .film_policy import calibrated
         return calibrated(conflicts,boxes,quotes,budget,horizon,reading_cells,_fit,schedule)
@@ -147,6 +150,8 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
     if schedule is None:
         del frozen["schedule"]
     else:
+        if "parallel" in schedule and instruments is None:
+            raise ValueError("parallel batches require frozen instruments")
         start,deadline = schedule["start_s"],schedule["deadline_s"]
         if (reading_cells is None or not all(map(_number,(start,deadline)))
                 or not 0<=start<=deadline):
@@ -179,7 +184,14 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
             or any(not k.strip() or type(n)!=int or n<1 for k,n in divisions.items())
             or type(width_cells)!=int or width_cells<1 or width_cells*prod(divisions.values())>512):
         raise ValueError("supply provenance, budget and 1 to 512 cells")
-    widths = _cells(width_nm,width_cells)
+    separate = instruments is not None and any("slit" in spec for spec in instruments.values())
+    if separate:
+        from .film_parallel import grid as slit_grid
+        if width_nm is not None or width_cells!=1 or any("slit" not in spec for spec in instruments.values()):
+            raise ValueError("set width_nm=null, width_cells=1 and register every instrument slit")
+        widths = slit_grid(instruments,prod(divisions.values()),_cells)
+    else:
+        widths = _cells(width_nm,width_cells)
     if instruments is None:
         _cells(gain,1)
     sites = raw._positions(sites_csv,lots)
@@ -210,6 +222,11 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
             if instruments is not None:
                 if ch in ("R","T"):
                     film_surface.setting(initial,r)
+                    if separate:
+                        slit = instruments[r["instrument"]]["slit"]
+                        a,b = r["range_nm"]
+                        if a>=b or a+slit["offset_nm"][0]<=slit["width_nm"][1]:
+                            raise ValueError("require nonempty settings with positive shifted wavelengths")
                 if r in l["training"] and r.get("time_s",0)>start:
                     raise ValueError("training must precede scheduled purchases")
             if ch in ("R","T") and drift is not None:
@@ -244,7 +261,16 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
     cache = {}
     def read(name,row,box):
         span = tuple(box["axes"][k] for k in tensor.axes(lots[name]))
-        width = box["width_nm"] if row["channel"] in ("R","T") else None
+        width = None
+        if row["channel"] in ("R","T"):
+            if separate:
+                slit = box["slits"][row["instrument"]]
+                width = slit["width_nm"]
+                a,b = row["range_nm"]
+                l,h = slit["offset_nm"]
+                row = dict(row,range_nm=[a+l,b+h])
+            else:
+                width = box["width_nm"]
         ident = row if row["channel"]!="current_A" else {k:row[k] for k in ("plate","spot","receiver")}
         key = name,None if row["role"]=="standard" else span,width,json.dumps(ident,sort_keys=True)
         if key not in cache:
@@ -277,6 +303,8 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
     grid = [[(i/n,(i+1)/n) for i in range(n)] for n in divisions.values()]
     for width,*ranges in product(widths,*grid):
         b = dict(axes=dict(zip(divisions,ranges)),width_nm=width,gain=list(gain) if instruments is None else initial)
+        if separate:
+            b["slits"] = b.pop("width_nm")
         if drift is not None:
             x,y = gain
             u,v = drift["end_gain"]
