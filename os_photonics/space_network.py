@@ -122,6 +122,7 @@ class _Carrier:
         self.m = len(self.read)
         self.wave = float(_real(spec["wavelength_nm"], ()))
         self.nodes = [_Interface(s, count) for s in spec["interfaces"]]
+        self.branches = []
         self.paths = []
         self.delays = []
         self.setup = 0
@@ -140,6 +141,7 @@ class _Carrier:
             routing = _pairs(np.vstack([np.zeros((n, m)), np.eye(m)]))
             c, = space_comb.bench(channels=[dict(**ch, wavelength_nm=self.wave,
                                                  routing=routing)])["comb"]
+            self.branches.append(c.get("branches", ch.get("branches")))
             fir = path.get("filters")
             self.setup += len(c["taps"])*(1 if fir is None else len(fir))
             if self.setup > remaining:
@@ -156,23 +158,14 @@ class _Carrier:
 
     def step(self, source, heat):
         incident = dict(zip(self.sources, source))
-        gap = storage = unassigned = 0.
+        gap = storage = 0.
         for _, receive, line, _ in self.paths:
             field = sum(A@self.delays[j] for _, A, _, j in line)
             allocated = sum(w*_power(self.delays[j]) for _, _, w, j in line)
             gap += allocated-_power(field)
             storage -= allocated
             incident.update(zip(receive, field))
-        outgoing = {}
-        losses = []
-        for node in self.nodes:
-            x = np.array([incident[p] for p in node.inputs])
-            y = node.S@x
-            outgoing.update(zip(node.outputs, y))
-            watts = abs(y[len(node.outputs):])**2
-            np.add.at(heat, node.sinks, watts)
-            losses.append(watts.tolist())
-            unassigned += _power(x)-_power(y)
+        outgoing, losses, unassigned = self.scatter(incident, heat)
         changes = []
         launches = []
         for emit, _, line, previous in self.paths:
@@ -187,6 +180,20 @@ class _Carrier:
         return (dict(read=_pairs(read), dump=_pairs(dump), launches=launches,
                      absorbed_W=losses),
                 [_power(source), _power(read), _power(dump), unassigned, gap, storage], changes)
+
+    def scatter(self, incident, heat):
+        unassigned = 0.
+        outgoing = {}
+        losses = []
+        for node in self.nodes:
+            x = np.array([incident[p] for p in node.inputs])
+            y = node.S@x
+            outgoing.update(zip(node.outputs, y))
+            watts = abs(y[len(node.outputs):])**2
+            np.add.at(heat, node.sinks, watts)
+            losses.append(watts.tolist())
+            unassigned += _power(x)-_power(y)
+        return outgoing, losses, unassigned
 
 
 def solve(*, carriers, frames, zones, links, windows, max_products):
