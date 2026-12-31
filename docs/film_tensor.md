@@ -86,3 +86,30 @@ states 给出各自膜系、单值波长角度和双侧空气入射。部分相�
 权重平方根后非相干求和。反射端读前侧，透射端读后侧。观测需记录电流、
 合成或实测及来源。仅按见证片绝对残差筛选，缺测不能确认通过。此处使用
 中心值与标定协方差，不保证连续电流界，来源独立性仍需使用者核实。
+
+## Continuous calibrated current / 连续标定电流
+
+Call film_tensor.current_range(model, states, process=...) or the same
+workflow entry. Pass one optional process hypothesis and the incoherent
+states described above, now allowing intervals as in solve. The incident
+vectors are fixed. Use air on both sides. The port is set by the calibration.
+This does not change the witness selection rule in transfer.
+
+For each state propagate the S disks to two output amplitudes. Bound the
+four detector quadratics by the triangle inequality. At fixed field the
+fitted detector and each covariance coordinate are bilinear in every
+spectral and angular cell. Evaluate all clipped cell vertices, including
+interior grid knots. Add the states in the common calibration coordinates
+with one dark term. The Euclidean norm of the outer coordinate box gives
+calibration_sigma_upper_A. It is a separate upper estimate of fitted standard
+deviation, outside the deterministic current_range_A. Both can overestimate
+variation by dropping dependencies. Floating point is not outward rounded.
+No measurement, statistical coverage or model discrepancy bound is implied.
+See tests/film_current.py.
+
+以 transfer 中单个候选作为可选 process，输入非相干状态列表，双侧空气，
+入射振幅固定，谱角与膜系参数可用 solve 的连续区间。传播复散射误差圆盘
+到检偏二次型，在谱角标定网格逐个检查裁剪后单元的顶点，包括内部节点。
+多状态共用标定协方差坐标，暗流只加一次。电流范围不包含单列的标定标准差
+上估计。忽略相关性可能使区间偏宽，浮点无向外舍入。缺域、未解或标定
+不可用时不给区间。此入口不改变见证片筛选规则，不代表统计覆盖或真实测量。

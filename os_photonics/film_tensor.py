@@ -257,3 +257,74 @@ def transfer(model, candidates, exposures, *, witness_limit_A):
         reports[key] = dict(witness_status=status, predictions=results)
     return dict(candidates=candidates, exposures=records, reports=reports,
                 witness_limit_A=witness_limit_A, calibration_source=model["source"])
+
+
+def current_range(model, states, *, process=None):
+    """Enclose calibrated exposure current over continuous films and detector cells."""
+    if not states or model["port"] not in ("reflection", "transmission"):
+        raise ValueError("supply illuminated states and a calibrated port")
+    if model["status"] not in ("physical", "boundary"):
+        return dict(status=model["status"], current_range_A=None)
+    axes = film_instrument._axes(model)
+    ranges, missing = [], []
+    for i, state in enumerate(states):
+        vertices = []
+        for axis, name in zip(axes, ("wavelength_nm", "angle_deg")):
+            lo, hi = np.broadcast_to(np.asarray(state[name],float),(2,))
+            if not np.isfinite([lo,hi]).all() or hi < lo:
+                raise ValueError("invalid illumination interval")
+            if lo < axis[0] or hi > axis[-1]:
+                missing.append(i)
+                break
+            vertices.append(sorted({lo, hi, *axis[(lo < axis) & (axis < hi)]}))
+        ranges.append(vertices)
+    if missing:
+        return dict(status="uncovered", missing_indices=missing, current_range_A=None)
+
+    # First column gives fitted current. Others are coordinates in the
+    # common whitened calibration space. Count the dark row only once.
+    size = 4*len(axes[0])*len(axes[1])+1
+    root = film_instrument._array(model["covariance_root"], (size,size))
+    beta = np.r_[np.array(model["response_A_W"]).ravel(), model["dark_A"]]
+    columns = np.column_stack((beta,root))
+    low = columns[-1].copy()
+    high = low.copy()
+    start = 0 if model["port"] == "reflection" else 2
+    arm = slice(start,start+2)
+    center = []
+    for state,(waves,angles) in zip(states,ranges):
+        layers = state["layers"] if process is None else _fabricate(state["layers"],process)
+        data = solve(layers, wavelength_nm=state["wavelength_nm"], angle_deg=state["angle_deg"],
+                     incident=state["incident"])
+        if not data["resolved"]:
+            return dict(status="unresolved", state_index=len(center), current_range_A=None)
+        field = np.array(data["outgoing"])[arm]
+        s,p = field@[1,1j]
+        u,v = np.array(data["radius"])[arm]@abs(np.array(state["incident"])@[1,1j])
+        cross = 2*(abs(s)*v+abs(p)*u+u*v)
+        spread = np.array([u*(2*abs(s)+u), v*(2*abs(p)+v), cross, cross])
+        center.append(dict(sp_sqrt_W=field.tolist(),wavelength_nm=(waves[0]+waves[-1])/2,
+                           angle_deg=(angles[0]+angles[-1])/2))
+        # Every fixed-field response is bilinear inside a calibration cell.
+        # Bound each vertex over the same two complex field disks.
+        lower, upper = [], []
+        for w in waves:
+            for a in angles:
+                coeff = np.zeros((4,size+1))
+                for i,x in film_instrument._weights(axes[0],w):
+                    for j,y in film_instrument._weights(axes[1],a):
+                        offset = 4*(i*len(axes[1])+j)
+                        coeff += (x*y)*columns[offset:offset+4]
+                sp = s.conjugate()*p
+                nominal = np.array([abs(s)**2,abs(p)**2,2*sp.real,-2*sp.imag])@coeff
+                radius = spread@abs(coeff)
+                lower.append(nominal-radius)
+                upper.append(nominal+radius)
+        low += np.min(lower,axis=0)
+        high += np.max(upper,axis=0)
+    sigma = np.linalg.norm(np.maximum(abs(low[1:]),abs(high[1:])))
+    if not np.isfinite([low[0],high[0],sigma]).all():
+        raise ArithmeticError("unresolved calibrated range")
+    return dict(status="covered", current_range_A=[float(low[0]),float(high[0])],
+                calibration_sigma_upper_A=float(sigma), center=film_instrument.read(model,center),
+                calibration_source=model["source"])
