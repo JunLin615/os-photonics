@@ -1150,3 +1150,30 @@ Lead lengths follow facet positions, with no separate lead strain law.
 Synthetic check / 合成对照 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_lead_return.py`
 with OS Physics 3b4f004. Independent series thermal resistance check /
 一维独立热阻核对，左右芯区 300.29490、301.15321 K，窗内总热 164.103 nW。
+
+### Iterated end relief / 迭代端面
+
+For hybrid_loop with one sampled both-sector layer, use
+`settings["mechanics"] = dict(solid=solid, stress_free_K=300,
+tolerance_m=1e-18, relief_snap_nm=.001)`. Use one core thermal law,
+a thermal grid covering the deformed section and a linear solid
+covering both original faces. Keep the earliest occupied entrance at
+z=0 after snapping. Each iteration resamples axial displacement from
+the original solid and rebuilds the masked cascade, including the
+right lead length when configured. The device core temperature uses
+occupied volume over all current slabs (mapping.slabs). Convergence
+requires both snapped maps to repeat in addition to thermal tests.
+Inspect history[].relief and repeat with finer snapping and more
+columns. This mode omits transverse motion, strain optics and
+transverse or cladding temperature feedback in the device.
+
+hybrid_loop 单段双偏振可用上式设置线性实体和端面取整间距。输入一条
+芯区温变律，热格覆盖变形后的器件，实体覆盖原始两端。取整后最早的
+占用入口须在 z=0。每轮从原实体重采样轴向位移，重建掩膜级联，按需
+更新右引线长度。按 mapping.slabs 各段芯区实际体积合并温度。除热判据
+外，两面取整高度图也须稳定。查看 history[].relief 并细化间距和柱数。
+该模式略去横向位移、光弹、器件内横向和包层温变回算。
+
+`OPENBLAS_NUM_THREADS=1 python -BI tests/guide_moving_faces.py` with
+OS Physics 3b4f004. Synthetic lateral gradient, independent triangle
+and occupied-volume checks / 合成横温差，三角面插值及分柱体积独立核对。

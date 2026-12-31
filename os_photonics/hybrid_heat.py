@@ -515,6 +515,24 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
                 expansion_per_K=expansion_per_K,**outcome)
 
 
+def _relief_mapping(mapping):
+    """Recombine moving slabs into a single thermal material by occupied volume."""
+    # Exclude feed volumes from the device mean. Each slab has uniform
+    # transverse pitch, so its core volume is occupied count times length.
+    weights = np.zeros(len(mapping["core_fraction"]))
+    for slab,layer in zip(mapping["sections"],mapping["reference_layers"]):
+        nx,ny,_ = layer["shape"]
+        count = sum(map(sum,layer["core_mask"])) if "core_mask" in layer else nx*ny
+        for i,w in slab["core_weights"]:
+            weights[i] += count*layer["length_nm"]*w
+    total = math.fsum(weights)
+    summary = dict(index=0,core_weights=[[int(i),float(weights[i]/total)] for i in np.flatnonzero(weights)])
+    slabs = mapping["sections"]
+    for field in ("heat_W","mapped_W","outside_W","flux_loss_W","quadrature_delta_W"):
+        summary[field] = math.fsum(s[field] for s in slabs)
+    mapping.update(slabs=slabs,sections=[summary])
+
+
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
            expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False,
            follow_solid_m=None, surface_patches=None, lead_materials=None, **receiver):
@@ -542,6 +560,9 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     temperatures = [m["reference_K"] for m in materials]
     clad = [m["clad"]["reference_K"] if "clad" in m else None for m in materials]
     use_clad = any(t is not None for t in clad)
+    moving_faces = mechanics is not None and mechanics.get("relief_snap_nm") is not None
+    if moving_faces and (transverse or use_clad or len(materials)!=1):
+        raise ValueError("moving relief requires a single mean core law")
     lead_K = {}
     if lead_materials is not None:
         if not isinstance(lead_materials,dict) or not lead_materials:
@@ -559,6 +580,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
                            include_leads=bool(lead_K),**receiver)
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
+        if moving_faces:
+            _relief_mapping(mapping)
         problem = dict(kind="thermal",grid=dict(mapping["grid"],**thermal))
         if surface_patches is not None:
             from .hybrid_solid import surface_baths
@@ -601,14 +624,20 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             clad = update["clad_mean_K"]
         if mechanics is not None or transverse:
             history[-1]["grid_delta_K"] = grid_delta
-        if mechanics is not None:
-            history[-1].update(mechanical_residual_N=update["mechanical"]["residual_N"],
-                               spans_nm=[s["spans_nm"] for s in update["report"]["mechanics"]["sections"]])
         motion_settled = True
+        if mechanics is not None:
+            history[-1].update(mechanical_residual_N=update["mechanical"]["residual_N"])
+            if moving_faces:
+                profile = update["report"]["relief"]
+                motion_settled = all(profile[k]==report.get("relief",{}).get(k)
+                                     for k in ("entrance_nm","exit_nm"))
+                history[-1].update(relief=profile,faces_settled=motion_settled)
+            else:
+                history[-1]["spans_nm"] = [s["spans_nm"] for s in update["report"]["mechanics"]["sections"]]
         if follow_solid_m is not None:
             moved = update["mechanical"]["deformed_m"]
             delta = float(np.max(abs(np.asarray(moved)-update["sample_nodes_m"])))
-            motion_settled = delta<=follow_solid_m
+            motion_settled = motion_settled and delta<=follow_solid_m
             target = thermal_box(initial_target,reference,moved)
             history[-1].update(node_delta_m=delta,next_target=target)
             if surface_patches is not None:
