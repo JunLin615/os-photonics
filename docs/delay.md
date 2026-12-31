@@ -246,3 +246,48 @@ radius reaches 0.03877 turn, rounded up.
 两轴边界不能任意拼合。10 GHz 空气工况即使有相容二次曲线也会漏掉
 解析导数对。利用规定玻璃模型的三阶余项后，12 项均保留解析对。
 任意未知器件需要独立给出模型偏差，不能沿用此余项。
+
+## Thickness gradients of GD and GDD / 群延迟与色散的逐层膜厚梯度
+
+Run with standard Python. Use a copy of film_phase.py on a receiving
+machine to recompute from the original stack. The test also needs Node.
+
+~~~sh
+python -I -m os_photonics --python-example film_phase | python -I -S os_photonics/film_phase.py
+python -I tests/film_phase.py
+~~~
+
+film_phase.solve accepts the coherent film parameters wavelength_nm,
+angle_deg, polarization, incident_n, substrate_n and layers. Use a
+transparent incident medium. The same tangential fields and phase planes
+as delay apply. Supply indices as positive n, [n,k], a sourced linear
+wavelength table strictly between knots, or Sellmeier or Lorentz models
+strictly inside valid_nm. Reject exact cutoff. Keep the input and source.
+
+layer_gradients follows the stack order. Differentiate one physical
+thickness in nm at fixed incidence, materials and all other thicknesses.
+A scaled characteristic matrix for a layer has diagonal (1+p²)/2 and
+off-diagonals (1−p²)/(2Y) and (1−p²)Y/2 where p is forward propagation
+and Y is admittance. Carry two angular-frequency derivatives through
+the exit-to-entrance product. Contract each differentiated layer with
+the remaining entrance row and exit column, retaining both derivatives.
+For complex amplitude a, the imaginary part of (∂a/∂d)/a and its first
+two frequency derivatives supply phase, GD and GDD sensitivities in
+linear work over layers. Reference planes move with the film faces.
+Check per-port status. At or below amplitude_floor, default 1e−14,
+phase and its derivatives are null. R and T gradients remain available.
+Check conditioning near resonances, zeros and opaque stacks. These local
+values do not bound finite process changes.
+
+标准库程序可从原始配方独立复算，时间约定与首末界面参考同上。折射率表
+须在相邻波长之间，色散模型限有效域内部。固定角度、材料与其余层厚，
+每次改变一层，末参考面随膜移动。缩放特征矩阵前后各扫一次，同时传播
+角频率的一阶与二阶导数。按输入层序给出每 nm 对复振幅、功率、相位、
+群延迟和群延迟色散的影响。振幅过低保留功率梯度，相关相位量为空。
+局部梯度不保证有限制造误差，强共振或近零点须独立核验。
+
+Synthetic tests include a quarter-wave antireflection zero, a 50% splitter,
+a high reflector and a narrow cavity at 600.5 nm (T 0.451268, transmission
+GD 191.667 fs, GDD 79932.56 fs²). 与递归内核 delay 的 local 方法独立对照，
+三层色散有损膜在 43°、s/p、反射和透射下用 ±0.001 nm 差分核验，
+GD 和 GDD 膜厚梯度最大绝对差在相应单位均小于 1e−8。

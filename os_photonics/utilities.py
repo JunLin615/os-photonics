@@ -69,6 +69,8 @@ def _records():
                        shape=[1,2], center_nm=[0,0], pitch_nm=[100,200])),
                    dict(gap_nm=150, jones=[[[[[1,0],[0,0]],[[0,0],[.5,0]]]]],
                         detector=dict(shape=[1,1], center_nm=[0,0], pitch_nm=[200,200]))])),
+        "film_phase": ("solve", "delay", dict(wavelength_nm=600, polarization="s",
+            substrate_n=1, layers=[dict(n=2,thickness_nm=37.5)])),
         "delay_alias": ("solve", "delay", dict(
             frequency_Hz=[193000000000000,193370000000000,194000000000000,195000000000000],
             phase_turns=[.49,.119,.19,-.11], radius_turns=[.002]*4,
