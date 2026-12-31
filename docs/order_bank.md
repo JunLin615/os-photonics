@@ -1402,3 +1402,50 @@ a synthetic comparison or one node cannot validate a real fabrication box.
 独立性。tests/order_holdouts.py 的合成差分 −5 × 10⁻²⁷ A，半宽
 3 × 10⁻²⁷ A 通过，缩至 1 × 10⁻²⁷ A 未决，再加反号记录失败，
 均不改变原工艺名单。非实测验证。
+
+### Invert phase-stepped currents / 多帧电流反演
+
+Use NumPy and the same frame convention as photocurrent. Supply one
+stable detector, a single objective and distinct spectral lines. The
+following synthetic currents use a 1 nA dark offset. Frame 4 is withheld.
+
+~~~python
+import math
+from os_photonics import order_process
+
+frames = {str(i): dict(objective="mode", output="plus", references=[
+    dict(wavelength_nm=600, reference_sqrt_W=[1e-4,0], phase_rad=i*math.pi/2)])
+    for i in range(5)}
+observations = {str(i): dict(current_A=v*1e-9, error_A=1e-12, holdout=i==4)
+                for i,v in enumerate([11,6,1,6,11])}
+fit = order_process.invert_frames(
+    frames=frames, observations=observations, limit_A=1e-6,
+    response=[dict(wavelength_nm=600, A_per_W=.5)],
+    source="synthetic quadrature", kind="synthetic")
+print(fit["signals"], fit["comparisons"]["4"])
+~~~
+
+Subtract half the gain-weighted reference power from each reading.
+Fit a shared intercept (dark plus half the gain-weighted signal power)
+and both signal quadratures per line against the signed, rotated reference.
+Divide each training equation by its positive absolute current error and
+normalize columns before SVD. Use at least 1 + 2 × line count independent
+training frames. Vary relative line phases to distinguish wavelengths.
+Possible training overload or deficient rank gives unresolved. Inspect
+scaled singular values and component_error_sqrt_W even at full rank.
+
+Errors propagate as sums of absolute linear coefficients times input
+bounds, including training sample reuse in predicted-minus-observed
+residuals. They assume exact gains, phases, amplitudes and stable signals.
+No model error, drift, floating-point margin or confidence level is
+included. computed records an estimate only. Inspect all comparisons,
+including overloaded holdouts. Use kind measured, synthetic, analytic or
+independent_numerical according to provenance. Verify independence externally.
+
+同一探测器和接收模式逐帧读数，按谱线给定固定增益、复参考和相位。先减
+参考自项，再联合反演共同截距和各线实虚分量。截距含暗流及信号自项。
+训练帧按绝对误差倒数缩放，列归一后奇异值分解。训练可能过载或秩不足
+均未决。留出帧不参与拟合。逐项核对预测减观测残差和误差界，假定参考、
+响应度和模型准确，未计漂移和舍入。上例复场约 [0.0001,0] √W。
+tests/order_invert.py 另核 450、900 nm 合成双谱线、改变留出帧、
+退化相位及有限阵列两档网格正向电流反演。没有实测校验。

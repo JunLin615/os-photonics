@@ -787,26 +787,113 @@ def _phase_read(row,waves,half,fit,coefficients,*,delay=None,window_A,tolerance_
     return result
 
 
-def _reference_ports(job,frames,channels):
-    """Replay both balanced outputs using a new external local oscillator."""
+def _reference_settings(lines,modes,frames):
     import cmath
-    modes = list(job["objectives"])
-    if (set(frames)-set(channels) or set(frames)&set(modes) or
-            not all("glass_pupil" in line for line in job["lines"])):
-        raise ValueError("register separate frame channel names for focused modes")
     settings = {}
     for name,spec in frames.items():
         if (set(spec)!={"objective","output","references"} or spec["objective"] not in modes
-                or spec["output"] not in ("plus","minus") or len(spec["references"])!=len(job["lines"])):
+                or spec["output"] not in ("plus","minus") or len(spec["references"])!=len(lines)):
             raise ValueError("require focused objective, plus or minus output, and references for each line")
         refs = []
-        for line,ref in zip(job["lines"],spec["references"]):
+        for line,ref in zip(lines,spec["references"]):
             if (set(ref)!={"wavelength_nm","reference_sqrt_W","phase_rad"} or
                     ref["wavelength_nm"]!=line["wavelength_nm"] or len(ref["reference_sqrt_W"])!=2):
                 raise ValueError("register each reference amplitude and phase at its line wavelength")
             z = complex(*(_real(v,False) for v in ref["reference_sqrt_W"]))
             refs.append((1 if spec["output"]=="plus" else -1)*z*cmath.exp(1j*_real(ref["phase_rad"],False)))
         settings[name] = modes.index(spec["objective"]),refs
+
+    return settings
+
+
+def invert_frames(*, frames, observations, response, limit_A, source, kind):
+    """Estimate complex mode amplitudes from phase-stepped currents on one detector."""
+    import numpy as np
+
+    if (not frames or set(frames)!=set(observations) or not source.strip()
+            or kind not in ("synthetic","measured","analytic","independent_numerical")):
+        raise ValueError("register matching frames and attributed current observations")
+    objective = next(iter(frames.values()))["objective"]
+    waves = [_real(line["wavelength_nm"]) for line in response]
+    gains = [_real(line["A_per_W"]) for line in response]
+    if (not waves or len(set(waves))!=len(waves) or not isinstance(objective,str)
+            or not objective.strip() or any(set(line)!={"wavelength_nm","A_per_W"} for line in response)):
+        raise ValueError("give one gain per distinct wavelength and one objective")
+    settings = _reference_settings(response,[objective],frames)
+    limit = _real(limit_A)
+    names = list(frames)
+    design,offset,values,errors,fit,overload = [],[],[],[],[],[]
+    for name in names:
+        data = observations[name]
+        if (set(data)-{"current_A","error_A","holdout"} or type(data.get("holdout",False)) is not bool):
+            raise ValueError("give frame current, positive absolute error and optional holdout flag")
+        current = _real(data["current_A"],False)
+        error = _real(data["error_A"])
+        if current+error>limit and not data.get("holdout",False):
+            overload.append(name)
+        values.append(current)
+        errors.append(error)
+        fit.append(not data.get("holdout",False))
+        _,refs = settings[name]
+        offset.append(math.fsum(g*abs(r)**2/2 for g,r in zip(gains,refs)))
+        design.append([1.]+[g*v for g,r in zip(gains,refs) for v in (r.real,r.imag)])
+
+    # Fit one common intercept (dark + half of gain-weighted signal power).
+    # Subtract only known local-oscillator power before inversion.
+    out = dict(source=source,kind=kind,frames=frames,observations=observations,
+               response=response,limit_A=limit,objective=objective,status="unresolved")
+    if overload:
+        return dict(out,reason="possible_overload",channels=overload)
+    if not any(fit):
+        raise ValueError("require training observations")
+    X = np.array(design)
+    y = np.array(values)-offset
+    e = np.array(errors)
+    train = np.array(fit)
+    weights = e[train].min()/e[train]
+    matrix = X[train]*weights[:,None]
+    scale = np.linalg.norm(matrix,axis=0)
+    scale[scale==0] = 1
+    u,s,vh = np.linalg.svd(matrix/scale,full_matrices=False)
+    rank = int((s>s[0]*max(matrix.shape)*np.finfo(float).eps).sum())
+    out.update(rank=rank,unknowns=X.shape[1],scaled_singular_values=s.tolist())
+    if rank<X.shape[1]:
+        return dict(out,reason="rank_deficient")
+    inverse = ((vh.T/s)@u.T)*weights/scale[:,None]
+    estimate = inverse@y[train]
+    radius = abs(inverse)@e[train]
+    signals = []
+    for i,w in enumerate(waves):
+        pair = slice(1+2*i,3+2*i)
+        signals.append(dict(wavelength_nm=w,signal_sqrt_W=estimate[pair].tolist(),
+                            component_error_sqrt_W=radius[pair].tolist()))
+    predicted = X@estimate+offset
+    # Propagate the same training errors through the residual, including
+    # subtraction of that sample for training rows. Holdouts are independent.
+    rows = {}
+    column = 0
+    for i,name in enumerate(names):
+        if not fit[i] and values[i]+errors[i]>limit:
+            rows[name] = dict(holdout=True,reason="possible_overload",predicted_A=float(predicted[i]))
+            continue
+        projection = X[i]@inverse
+        if fit[i]:
+            projection[column] -= 1
+            column += 1
+        bound = abs(projection)@e[train]+(0 if fit[i] else e[i])
+        rows[name] = dict(predicted_A=float(predicted[i]),residual_A=float(predicted[i]-values[i]),
+                          residual_error_A=float(bound),holdout=not fit[i])
+    return dict(out,status="computed",signals=signals,intercept_A=float(estimate[0]),
+                intercept_error_A=float(radius[0]),comparisons=rows)
+
+
+def _reference_ports(job,frames,channels):
+    """Replay both balanced outputs using a new external local oscillator."""
+    modes = list(job["objectives"])
+    if (set(frames)-set(channels) or set(frames)&set(modes) or
+            not all("glass_pupil" in line for line in job["lines"])):
+        raise ValueError("register separate frame channel names for focused modes")
+    settings = _reference_settings(job["lines"],modes,frames)
 
     def extend(row):
         if row["status"]!="within_tolerance":
