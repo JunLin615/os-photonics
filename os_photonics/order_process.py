@@ -450,9 +450,8 @@ def _dark_read(fit,row,name,waves,blank,*,limit_A,window_A,tolerance_A,standards
     low,high = min(map(min,bounds)),max(map(max,bounds))
     lo,hi = window_A
     result = dict(status="unresolved",current_ranges_A=bounds,mesh_change_max_A=max(changes))
-    if blank is not None:
-        result["total_ranges_W"] = [p for p,_ in power]
-        result["total_mesh_max_W"] = [delta for _,delta in power]
+    result["total_ranges_W"] = [p for p,_ in power]
+    result["total_mesh_max_W"] = [delta for _,delta in power]
     if high>limit_A:
         result.update(reason="possible_overload")
     elif max(changes)>tolerance_A:
@@ -464,7 +463,41 @@ def _dark_read(fit,row,name,waves,blank,*,limit_A,window_A,tolerance_A,standards
     return result
 
 
-def photocurrent(report,*,channels,source,kind,background=None):
+def _contrast(values,fits,waves,*,coefficients,window_A,tolerance_A):
+    """Sequential aperture measurements with the same detector and standards."""
+    lo,hi = (_real(x,False) for x in window_A)
+    if (not coefficients or any(_real(c,False)==0 for c in coefficients.values())
+            or lo>hi or _real(tolerance_A,False)<0):
+        raise ValueError("require nonzero contrast coefficients, ordered window and mesh tolerance")
+    if any("reason" in values[k] for k in coefficients):
+        return dict(status="unresolved",reason="channel")
+    fit = fits[next(iter(coefficients))]
+    # Combine all terms at a wavelength before optimizing its one gain.
+    dark_factor = math.fsum(coefficients.values())
+    currents = [[],[]]
+    for pitch,result in enumerate(currents):
+        terms = []
+        for w in fit["wavelengths_nm"]:
+            terms.append([math.fsum(c*values[k]["total_ranges_W"][i][pitch][side if c>0 else 1-side]
+                                    for k,c in coefficients.items() for i,wave in enumerate(waves) if wave==w)
+                          for side in (0,1)])
+        for point in fit["points"]:
+            for side,fn in enumerate((min,max)):
+                result.append(dark_factor*point["dark_A"]+math.fsum(
+                    fn(t[side]*g for g in gain) for t,gain in zip(terms,point["gain_ranges_A_per_W"])))
+    bounds = [[min(x),max(x)] for x in currents]
+    low,high = min(map(min,bounds)),max(map(max,bounds))
+    mesh = math.fsum(abs(c)*values[k]["mesh_change_max_A"] for k,c in coefficients.items())
+    status = "unresolved"
+    if mesh<=tolerance_A:
+        if lo<=low and high<=hi:
+            status = "pass"
+        elif low>hi or high<lo:
+            status = "fail"
+    return dict(status=status,current_ranges_A=bounds,mesh_bound_A=mesh)
+
+
+def photocurrent(report,*,channels,source,kind,background=None,contrasts=None):
     """Read independent objective currents from a two-pitch finite patch archive."""
     if (report["status"]!="computed" or not channels or not source.strip()
             or kind not in ("synthetic","measured","fitted")):
@@ -478,6 +511,12 @@ def photocurrent(report,*,channels,source,kind,background=None):
                                             for specs in background.values()):
         raise ValueError("match blank powers to channel and illumination order")
     fits = {name:_dark_fit(waves,**spec) for name,spec in channels.items() if "standards_csv" in spec}
+    contrasts = {} if contrasts is None else contrasts
+    for spec in contrasts.values():
+        keys = spec["coefficients"]
+        if (not keys or set(keys)-set(fits)
+                or len({(channels[k]["standards_csv"],channels[k]["limit_A"]) for k in keys})!=1):
+            raise ValueError("use the same raw detector standards and limit across a contrast")
     def read(row,name,*,dark_A,response,window_A,tolerance_A):
         lo,hi = (_real(v,False) for v in window_A)
         if (not 0<=lo<=hi or _real(dark_A,False)<0 or _real(tolerance_A,False)<0
@@ -510,10 +549,12 @@ def photocurrent(report,*,channels,source,kind,background=None):
         for label,row in scenarios.items():
             values = {k:(_dark_read(fits[k],row,k,waves,background.get(k),**c) if k in fits else read(row,k,**c))
                       for k,c in channels.items()}
-            rows[label] = dict(status=_decision([v["status"] for v in values.values()]),channels=values)
+            signed = {k:_contrast(values,fits,waves,**spec) for k,spec in contrasts.items()}
+            states = [v["status"] for v in (*values.values(),*signed.values())]
+            rows[label] = dict(status=_decision(states),channels=values,contrasts=signed)
         designs[design] = dict(status=_decision([v["status"] for v in rows.values()]),scenarios=rows)
     return dict(status="computed",designs=designs,channels=channels,source=source,kind=kind,
-                objectives=job["objectives"],lines=job["lines"],fits=fits,background=background)
+                objectives=job["objectives"],lines=job["lines"],fits=fits,background=background,contrasts=contrasts)
 
 
 def _decision(states):

@@ -1080,3 +1080,22 @@ gains. No field phase is reconstructed from power.
 散射项相干，完全相消可能出现在功率区间内部。tests/order_blank.py
 对合成普通角通道核对相消、非相干及原始标定联算。未求解完整有限束
 照射下的散射，也未将平面波通量直接当作空白功率。
+
+### Sequential detector contrasts / 切换孔径差分
+
+In photocurrent give optional contrasts such as
+{"Q":{"coefficients":{"x":1,"y":-1},"window_A":[-1e-6,0],"tolerance_A":1e-9}}.
+Switch apertures on the same stable detector. Repeat identical raw
+standards_csv and limit_A in every participating channel. Use the same
+illumination each time. Check individual current windows and the signed
+combination. Sum coefficients before applying dark, and combine power
+ranges with signs at each wavelength before optimizing its common gain.
+Individual calibration or mesh problems suppress the contrast.
+The absolute coefficient sum weighted by individual mesh changes bounds
+the contrast change. Background uncertainties across apertures are
+treated independently. No simultaneous beamsplitter loss is assumed.
+
+同一稳定探测器顺次切换孔径，逐波长先合并有符号功率再用共同响应。
+差分消去暗流，各通道仍独立检查饱和和窗口。tests/order_contrast.py
+合成正交检偏器各自电流范围重叠，联合差分两档合计范围为
+[−2.117,−0.9335] × 10⁻²⁶ A，过载风险保留未决。
