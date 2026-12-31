@@ -1,0 +1,79 @@
+"""Independent marginal check of a registered forecast. Standard library only."""
+import csv
+import hashlib
+import itertools
+import json
+import math
+import sys
+
+
+def interval(row):
+    lot,key,channel,*data = row
+    if channel in ("current_A","thickness_nm"):
+        if any(data[2:]):
+            raise ValueError("unexpected count data")
+        data = data[:2]
+    edges = []
+    for value,err in zip(data[::2],data[1::2]):
+        x,d = float(value),float(err)
+        if d<0 or not all(map(math.isfinite,(x-d,x+d))):
+            raise ValueError("invalid interval")
+        edges.append((x-d,x+d))
+    if len(edges)==1:
+        return edges[0]
+    if edges[1][0]<=edges[2][1]:
+        raise ValueError("dark overlaps reference")
+    corners = [(v-d)/(r-d) for v,r,d in itertools.product(*edges)]
+    if not all(map(math.isfinite,corners)):
+        raise ValueError("nonfinite count ratio")
+    return min(corners),max(corners)
+
+
+def main(path,digest,stage,readings):
+    with open(path,encoding="utf8") as f:
+        raw = json.load(f)
+    archive = raw.get("results",raw)
+    p = archive["packet"]
+    actual = hashlib.sha256(json.dumps(p,sort_keys=True,allow_nan=False).encode()).hexdigest()
+    if (p["schema"]!="wafer-campaign/1" or actual!=digest or archive["prediction_sha256"]!=digest
+            or not p["boxes"]):
+        raise ValueError("invalid or infeasible prediction")
+    lots = p["study"]["lots"]
+    if stage=="receipt":
+        specs = {(k,r["id"],r["channel"]) for k,l in lots.items() for r in l["candidates"]
+                 if r["id"]==p["design"]["selected"]}
+    elif stage=="blind":
+        specs = {(k,r["id"],r["channel"]) for k,l in lots.items() for r in l["blind"]}
+    else:
+        raise ValueError("specify blind or receipt")
+    if not specs:
+        raise ValueError("no registered rows")
+    observed = {}
+    with open(readings,encoding="utf8",newline="") as f:
+        rows = csv.reader(f,strict=True)
+        if next(rows)!=("lot,id,channel,value,error,reference,reference_error,dark,dark_error").split(","):
+            raise ValueError("wrong header")
+        for row in rows:
+            if len(row)!=9 or any(x.strip()!=x for x in row):
+                raise ValueError("malformed row")
+            lot,key,ch = row[:3]
+            specs.remove((lot,key,ch))
+            observed[lot,key] = interval(row)
+    if specs:
+        raise ValueError("missing observations")
+    keep = []
+    for i,b in enumerate(p["boxes"]):
+        for (lot,key),(lo,hi) in observed.items():
+            a,z = b["offer"] if stage=="receipt" else b["forecast"][lot][key]
+            if a>hi or z<lo:
+                break
+        else:
+            keep.append(i)
+    states = [p["boxes"][i]["decisions"] for i in keep]
+    counts = None if not keep else [min(s.count("pass") for s in states),
+        max(len(s)-s.count("fail") for s in states)+p["study"]["missing"]]
+    print(json.dumps(dict(marginal_overlap=keep,receipt_count_cover=counts if stage=="receipt" else None)))
+
+
+if __name__=="__main__":
+    main(*sys.argv[1:])

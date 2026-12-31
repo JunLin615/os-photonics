@@ -128,15 +128,22 @@ def _choose(boxes,units,quotes,budget,horizon=None,conditional=False,reading_cel
                 conflict_weight=sum(w for a,b,w in conflicts),remaining=budget)
 
 
-def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
+def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=None,
           divisions,budget,cost_unit,kind,source,permission,rounds=(),blind_csv=None,
           expected_registration=None,horizon=None,conditional=False,reading_cells=None,
-          drift=None,expected_prediction=None,schedule=None):
+          drift=None,expected_prediction=None,schedule=None,instruments=None):
     """Enclose registered unit counts. Replan one witness at a time."""
     frozen = dict(locals())
     for k in ("rounds","blind_csv","expected_registration"):
         del frozen[k]
     del frozen["expected_prediction"]
+    if instruments is None:
+        del frozen["instruments"]
+    else:
+        from . import film_surface
+        if gain is not None or drift is not None or schedule is None or rounds or blind_csv is not None:
+            raise ValueError("use instruments alone with schedule, then film_frozen.update")
+        initial = film_surface.register(instruments)
     if schedule is None:
         del frozen["schedule"]
     else:
@@ -173,7 +180,8 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             or type(width_cells)!=int or width_cells<1 or width_cells*prod(divisions.values())>512):
         raise ValueError("supply provenance, budget and 1 to 512 cells")
     widths = _cells(width_nm,width_cells)
-    _cells(gain,1)
+    if instruments is None:
+        _cells(gain,1)
     sites = raw._positions(sites_csv,lots)
     train = raw._read(training_csv,raw._specs(lots,"training"))
     held = raw._specs(lots,"blind")
@@ -199,6 +207,11 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             quotes[key] = name,q
         for r in l["training"]+l["candidates"]+l["blind"]:
             role,ch = r["role"],r["channel"]
+            if instruments is not None:
+                if ch in ("R","T"):
+                    film_surface.setting(initial,r)
+                if r in l["training"] and r.get("time_s",0)>start:
+                    raise ValueError("training must precede scheduled purchases")
             if ch in ("R","T") and drift is not None:
                 if not _number(r.get("time_s")) or not 0<=r["time_s"]<=duration:
                     raise ValueError("register optical reading time within gain interval")
@@ -263,7 +276,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
     boxes = []
     grid = [[(i/n,(i+1)/n) for i in range(n)] for n in divisions.values()]
     for width,*ranges in product(widths,*grid):
-        b = dict(axes=dict(zip(divisions,ranges)),width_nm=width,gain=list(gain))
+        b = dict(axes=dict(zip(divisions,ranges)),width_nm=width,gain=list(gain) if instruments is None else initial)
         if drift is not None:
             x,y = gain
             u,v = drift["end_gain"]
@@ -283,6 +296,16 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             b["current_A"] = [read(u["lot"],dict(u,role="blind",channel="current_A"),b) for u in units]
             b["decisions"] = [fm._score(v,u["limits_A"])["status"] for u,v in zip(units,b["current_A"])]
             boxes.append(b)
+    if instruments is not None:
+        from .film_frozen import freeze
+        for b in boxes:
+            b["unscaled"] = {k:read(name,q,b) for k,(name,q) in quotes.items()}
+            b["targets"] = {name:{r["id"]:read(name,r,b) for r in lot["blind"]}
+                            for name,lot in lots.items()}
+        archive = freeze(frozen,boxes)
+        if expected_prediction is not None and archive["prediction_sha256"]!=expected_prediction:
+            raise ValueError("frozen prediction changed")
+        return archive
     history = []
     for reading in [*rounds,None]:
         if not boxes:
