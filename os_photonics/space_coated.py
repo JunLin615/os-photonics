@@ -257,6 +257,18 @@ def example():
     return job
 
 
+def spectrum(**options):
+    """Stationary spectral camera without the optional Optics project adapter."""
+    from .space_spectrum import solve
+    return solve(**options)
+
+
+def spectral_example():
+    """Two displaced absorbing stacks and opposite circular analyzers."""
+    from .space_spectrum import example
+    return example()
+
+
 if __name__ == "__main__":
     print(json.dumps(example() if sys.argv[1:] == ["--example"] else solve(**json.load(sys.stdin)),
                      allow_nan=False))
