@@ -37,3 +37,25 @@ for bad in [partial,dict(device,sites=device["sites"]*2)]:
     except ValueError:
         continue
     raise AssertionError("accepted incomplete or duplicated heat")
+
+# Repeated exposures share one spectral coefficient. Order of input
+# calibration records is immaterial. Compare against separate heat solves.
+lines = [dict(thermal["local_conversion"],wavelength_nm=532),
+         dict(source="synthetic second",wavelength_nm=550,layer_fractions=[.8,.1])]
+thermal["local_conversion"] = dict(spectrum=lines[::-1])
+repeated = read_focus(packet,[dict(exposures[0],weight=.2),exposures[1],dict(exposures[0],weight=.2)])["device"]
+assert repeated["wavelengths_nm"]==[532,550]
+spectral = project(repeated)
+assert spectral["conversion"]["wavelengths_nm"]==[532,550]
+for bad in [lines[:1],lines[:1]*2]:
+    thermal["local_conversion"] = dict(spectrum=bad)
+    try:
+        project(repeated)
+    except ValueError:
+        continue
+    raise AssertionError("accepted missing or repeated coefficient")
+thermal["local_conversion"] = dict(source="synthetic second",layer_fractions=[.8,.1])
+second = project(dict(case,wavelength_nm=550,support=dict(support,polarization=exposures[1]["ensemble"][0][1:])))
+for i,v in enumerate(spectral["volume"]["power_W"]):
+    assert abs(v-.4*direct[0]["volume"]["power_W"][i]-.6*second["volume"]["power_W"][i])<1e-16
+print(spectral["heat"]["total_W"],spectral["conversion"]["total_other_W"])

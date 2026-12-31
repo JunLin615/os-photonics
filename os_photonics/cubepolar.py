@@ -584,6 +584,7 @@ def _focus_device(packet, samples, flux):
     # Dispersion can remove an index-matched site from one solve. Merge by
     # original patch lattice coordinate, never by serialized list position.
     sites = {}
+    wavelengths = {}
     pitch = None
     for s in samples:
         if not s["weight"] or s["status"]!="computed":
@@ -594,21 +595,25 @@ def _focus_device(packet, samples, flux):
         if pitch is not None and pitch != local["pitch_nm"]:
             raise ValueError("inconsistent patch pitches")
         pitch = local["pitch_nm"]
+        wavelengths[s["wavelength_nm"]] = None
         for site in local["sites"]:
             info = dict(site)
             value = info.pop("absorption_W")
             key = tuple(site["ijk"])
-            previous, terms = sites.setdefault(key,(info,[]))
+            previous, terms = sites.setdefault(key,(info,{}))
             if previous != info:
                 raise ValueError("inconsistent patch site")
-            terms.append(s["weight"]*value)
+            terms.setdefault(s["wavelength_nm"],[]).append(s["weight"]*value)
     ledger = flux["covered_contribution"]["ledger"]
-    combined = [dict(info,absorption_W=fsum(terms)) for info,terms in sites.values()]
+    combined = []
+    for info,terms in sites.values():
+        powers = [fsum(terms.get(w,[])) for w in wavelengths]
+        combined.append(dict(info,absorption_W=fsum(powers),spectral_W=powers))
     delta = fsum(s["absorption_W"] for s in combined)-ledger["absorption_W"]
     ok = (ledger["status"]=="computed" and abs(delta)<=1e-10*ledger["absorption_W"]
-          and all(s["absorption_W"]>=0 for s in combined))
+          and all(min(s["spectral_W"])>=0 for s in combined))
     return dict(meta,status=flux["status"] if ok else "unresolved", pitch_nm=pitch, sites=combined,
-                ledger=ledger, mapping_error_W=delta)
+                ledger=ledger, wavelengths_nm=list(wavelengths), mapping_error_W=delta)
 
 
 def _focus_line(case, w, objectives):
