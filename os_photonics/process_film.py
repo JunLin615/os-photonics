@@ -8,7 +8,28 @@ from . import process_table as pt
 
 def solve(*, device, source, stack, samples, distance_nm=(0,0)):
     """Sample both ports from front incidence coordinates, optionally drive each mode."""
-    return _solve(kernel,device,source,stack,samples,distance_nm)
+    if "substrate_thickness_nm" not in stack:
+        return _solve(kernel,device,source,stack,samples,distance_nm)
+    layers = stack.get("layers",[])+stack.get("back_layers",[])
+    flat,_,info = _plate(stack,layers,[])
+    return dict(_solve(kernel,device,source,flat,samples,distance_nm),**info)
+
+
+def _plate(stack,layers,widths,shift=0,radius=0):
+    """Insert a coherent substrate without applying coating-scale errors to it."""
+    if "substrate_thickness_nm" not in stack:
+        return dict(stack,layers=layers),widths,{}
+    allowed = {"incident_n","layers","substrate_n","substrate_thickness_nm",
+               "back_layers","exit_n","coherence","alpha_power_m_inv"}
+    if (set(stack)-allowed or stack.get("coherence")!=1
+            or stack.get("alpha_power_m_inv",0)!=0):
+        raise ValueError("phase export requires a coherent plate without separate power attenuation")
+    at = len(stack.get("layers",[]))
+    gap = dict(n=stack["substrate_n"],thickness_nm=stack["substrate_thickness_nm"]+shift)
+    layers = layers[:at]+[gap]+layers[at:]
+    widths = widths[:at]+[(radius,0)]+widths[at:]
+    flat = dict(incident_n=stack.get("incident_n",1),layers=layers,substrate_n=stack.get("exit_n",1))
+    return flat,widths,dict(substrate_index=at)
 
 
 def _solve(run,device,source,stack,samples,distance_nm,widths=None,heat_basis=False):
@@ -159,11 +180,11 @@ def _stacks(system,indices,point,selected,box):
         if d["id"] not in selected:
             continue
         stack = d["stack"]
-        if set(stack)-{"layers","incident_n","substrate_n"}:
+        if "substrate_thickness_nm" not in stack and set(stack)-{"layers","incident_n","substrate_n"}:
             raise ValueError("use front coatings between two transparent half spaces")
         layers = []
         widths = []
-        for i,layer in enumerate(stack["layers"]):
+        for i,layer in enumerate(stack["layers"]+stack.get("back_layers",[])):
             axis = d["axes"][i]
             dd = layer["thickness_nm"]*radius[0]
             thickness = layer["thickness_nm"]*point[0]
@@ -179,7 +200,12 @@ def _stacks(system,indices,point,selected,box):
                   if error else 0)
             widths.append((dd,dn))
             layers.append(dict(thickness_nm=thickness,n=_shift(n,error,axes)))
-        yield d["id"],dict(stack,layers=layers),widths
+        shift = spread = 0
+        if "substrate_error" in d:
+            gap = d["substrate_error"]
+            shift = gap["delta_nm"]*axes[gap["axis"]]
+            spread = abs(gap["delta_nm"])*axis_radius[gap["axis"]]
+        yield d["id"],*_plate(stack,layers,widths,shift,spread)
 
 
 def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=None):
@@ -215,11 +241,12 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
             for i,box in enumerate(m["process_boxes"]):
                 point = [a+(b-a)/2 for a,b in box]
                 outputs = []
-                for name,stack,widths in _stacks(system,models[m["id"]]["indices"],point,selected,box):
+                for name,stack,widths,info in _stacks(system,models[m["id"]]["indices"],point,selected,box):
                     f = selected[name]
-                    outputs.append(_solve(run,name,system["source"],stack,f["samples"],
-                                          f.get("distance_nm",(0,0)),widths if enclose else None,
-                                          f.get("heat_basis",False)))
+                    film = _solve(run,name,system["source"],stack,f["samples"],
+                                  f.get("distance_nm",(0,0)),widths if enclose else None,
+                                  f.get("heat_basis",False))
+                    outputs.append(dict(film,**info))
                 data["cells"].append(dict(model=m["id"],index=i,point=point,films=outputs))
     return dict(data=data,sha256=pt._digest(data))
 

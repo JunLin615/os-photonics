@@ -184,3 +184,30 @@ digests. The default uses training material selection. Check with
 `python -BI tests/process_posterior.py`.
 原始研究结束后可在 bind 指定联合或补测前筛选，默认仍按训练筛选。
 离线光路与热量结果均保留后验阶段、保留材料和对应证据摘要。
+
+### Finite coherent plates / 有限厚相干基板
+
+For process_film.solve or bind, supply substrate_thickness_nm,
+coherence=1, substrate_n, optional exit_n (default 1) and
+back_layers ordered from plate to exit. The process stack uses
+method="taylor". Its axes, offsets and index shifts count front then
+rear coatings only. Use substrate_error=dict(axis="run",delta_nm=-.6)
+on the device to link thickness to a normalized error axis. Coating
+scale never multiplies substrate thickness. The exported stack and
+all heat vectors include the substrate at zero-based substrate_index.
+The exterior rear port is now in the exit medium. The stack coherence
+describes internal round trips, independent of launch coherence.
+Use the existing power table for partial round-trip coherence or
+nonzero alpha_power_m_inv. Neither alone specifies Jones amplitudes.
+
+solve 和 bind 可处理有限厚相干基板，参数见上。背膜由基板向出口
+排列。工艺误差依次编号正背膜，基板厚度仅用独立指定的有符号轴系数，
+不乘镀膜比例。导出膜系和层热向量均在从零起的 substrate_index
+处插入基板，背端口在出口介质。往返相干度与双侧入射的相干度分开。
+部分相干往返和另给体衰减的情形仍用功率表，不能据此推得复幅。
+
+python -BI tests/process_faces.py compares both s,p ports at 36°
+with independent characteristic matrices over two process cells.
+For the synthetic 120 µm plate, a 1 mW two-sided launch gives rear
+coating loads of 65.788 and 64.105 µW at their centers.
+合成双侧照明和独立特征矩阵对照，非实测。
