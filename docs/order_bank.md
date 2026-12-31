@@ -640,3 +640,44 @@ changes. Omitted errors mean exact electrical coefficients.
 吸收功率重新应用各批次标定和独立数值留出。原读数和求积变化逐值一致，
 关闭前侧响应失败，缺留出或暗流误差跨界未决。保留原工艺和光学报告供追溯。
 这只复核电学数据流，未独立验证光学模型、真实批次或仪器。
+
+### Isolated-cell standards / 逐格独立标定
+
+Use `order_process.reference(optical_report, **inputs)` or
+`python -BI -m os_photonics.order_process reference optical.json < standards.json`.
+Provide source, kind (synthetic or measured), positive_limit_A, negative_limit_A
+and two CSV strings. The dark_csv header is
+
+```csv
+positive_A,positive_A_error,negative_A,negative_A_error
+```
+
+The cells_csv header is
+
+```csv
+wavelength_nm,side,x_nm,y_nm,distance_nm,absorbed_W,absorbed_W_error,A_per_absorbed_W,A_per_absorbed_W_error,positive_A,positive_A_error,negative_A,negative_A_error
+```
+
+For each wavelength and R or T cell at its exact center in outward
+coordinates, expose only that cell. Supply independently known absorbed
+power and full-collection gain. A contact current alone identifies only
+the product of collection and gain after dark subtraction and power
+normalization. All error columns are absolute hard radii in the preceding
+quantity's units. Repeat rows as needed under one stationary dark,
+gain and collection model. Freeze these inputs independently of holdouts.
+
+Subtract the intersected dark range from each current and divide by the
+positive reference power and gain intervals. Intersect repeat collection
+ranges and project onto passive fractions. Decimal reference endpoints
+are combined as rationals, then converted to floating point for replay.
+The resulting box discards dependencies between dark, gain, power and
+collection. Nonempty intervals alone cannot prove joint consistency.
+Possible reference overload, missing cells and empty intersections
+suppress the batch. Keep the raw record. On computed status put
+`result["batch"]` under its ID in replay's batches.
+
+按波长、两侧和向外距离登记单格照明，须独立给出吸收功率和全收集响应。
+各误差为绝对半宽。暗流、响应和收集率分别取重复区间交集，再按双端无源
+条件裁剪。各项相关性未保留，可能放宽外包。tests/order_replay.py 用
+合成原始读数恢复正负端 0.8 和 0.1，加入功率和响应误差后留出未决。
+缺格、重复数据矛盾或可能过载均不生成标定。尚无实测标准或漂移验证。
