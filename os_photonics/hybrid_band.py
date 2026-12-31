@@ -100,6 +100,56 @@ def _retain(reference,current,groups,signature,counts,minimum):
     return np.column_stack(selected),scores,order
 
 
+def _project_waves(reference,current,groups,signature,waves,anchor):
+    """Fixed plane receiver in the local guided span, no eigenvalue assignment."""
+    width = sum(map(len,waves.values()))
+    result = np.zeros((len(current),width))
+    scores = []
+    old = new = start = 0
+    for side,original,available in zip(("left","right"),groups,signature):
+        count = len(waves[side])
+        m,n = sum(original),sum(available)
+        if count:
+            launch = np.asarray(waves[side])
+            if (launch.shape!=(count,m) or launch.dtype.kind not in "fiu" or
+                    not np.isfinite(launch).all() or
+                    not np.allclose(launch.astype(float) @ launch.astype(float).T,
+                                    np.eye(count),rtol=0,atol=1e-12)):
+                raise ValueError("supply real orthonormal rows over the anchor ports on each end")
+            if n<count:
+                return "insufficient_guided_rank"
+            target = np.column_stack(reference[old:old+m]) @ launch.T
+            basis = np.column_stack(current[new:new+n])
+            if anchor:
+                transform = launch.T
+                score = 1.
+            else:
+                # First project physical H traces, then take the nearest
+                # power isometry in native wave coordinates.
+                coefficients,_,rank,_ = np.linalg.lstsq(basis,target,rcond=None)
+                if rank<n or np.linalg.matrix_rank(coefficients)<count:
+                    return "unresolved_projection"
+                u,_,vt = np.linalg.svd(coefficients,full_matrices=False)
+                transform = u @ vt
+                a,b = (np.linalg.qr(v)[0] for v in (target,basis @ transform))
+                score = float(np.linalg.svd(a.T @ b,compute_uv=False)[-1])
+            result[new:new+n,start:start+count] = transform
+            scores.append(score)
+        old += m
+        new += n
+        start += count
+    return result,scores
+
+
+def _residual_outputs(trial,rotation):
+    """Express the orthogonal guided remainder in the original power basis."""
+    matrix = np.array([[complex(*z) for z in row] for row in trial["S"]])
+    outgoing = matrix @ rotation
+    residual = outgoing-rotation @ (rotation.T @ outgoing)
+    return [dict(native_index=i,side=p["side"],S=list(map(_pair_complex,row)))
+            for i,(p,row) in enumerate(zip(trial["ports"],residual))]
+
+
 def _other_outputs(trial,rotation,order):
     rows = []
     for i,(port,values) in enumerate(zip(trial["ports"],trial["S"])):
@@ -175,7 +225,7 @@ def _materials(parameters, waves):
             yield local,evidence,issue
 
 
-def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None):
+def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None, project_waves=None):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -189,6 +239,11 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
     if retain is not None and (assignment_gap is not None or not isinstance(retain,list)
             or len(retain)!=2 or any(type(x) is not int or x<0 for x in retain) or not sum(retain)):
         raise ValueError("supply [left,right] retained counts without assignment_gap")
+    if project_waves is not None:
+        if (assignment_gap is not None or retain is not None or not isinstance(project_waves,dict)
+                or set(project_waves)!={"left","right"} or not any(project_waves.values())
+                or any(not isinstance(rows,list) for rows in project_waves.values())):
+            raise ValueError("supply left and right project_waves without retain or assignment_gap")
     frequencies = sorted(map(_hz, frequencies_Hz), key=Fraction, reverse=True)
     waves = [float(299792458000000000/Fraction(f)) for f in frequencies]
     if len(set(waves)) != len(waves):
@@ -201,6 +256,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         table["assignment_gap"] = assignment_gap
     if retain is not None:
         table["retain"] = retain
+    if project_waves is not None:
+        table["project_waves"] = project_waves
     for hz, wave, (local,evidence,issue) in zip(frequencies, waves, list(_materials(parameters,waves))):
         row = dict(frequency_Hz=hz, wavelength_nm=wave, S=None)
         samples.append(row)
@@ -227,7 +284,25 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         if report["status"] != "computed":
             continue
         signature = [d["multiplicities"] for d in trial["diagnostics"]]
-        if retain is not None:
+        if project_waves is not None:
+            anchor = hz==frequencies[0]
+            if anchor:
+                reference,groups = current,signature
+            if reference is None:
+                row.update(status="missing_reference")
+                continue
+            match = _project_waves(reference,current,groups,signature,project_waves,anchor)
+            if isinstance(match,str):
+                row.update(status=match)
+                continue
+            rotation,scores = match
+            labels = [(side,i) for side in ("left","right") for i in range(len(project_waves[side]))]
+            row.update(native_ports=trial["ports"],
+                       ports=[dict(side=s,projected_wave=i) for s,i in labels],
+                       other_guided=_residual_outputs(trial,rotation))
+            table.update(channels=[f"{s}{i}" for s,i in labels],
+                         reference_planes_nm=[report["reference_planes_nm"][int(s=="right")] for s,_ in labels])
+        elif retain is not None:
             if hz==frequencies[0]:
                 reference,groups = current,signature
             if reference is None:

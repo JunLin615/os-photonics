@@ -725,3 +725,39 @@ order, skipping holes. Material assignment in the host is caller input.
 几何未计剪切和段内翘曲，整芯光弹仍可使用全应变张量。相邻段轴向面平均
 位移须相容。此路径暂用分段温度均值，不接 column_index。上方合成脚本
 检查缺角扰动、相干吸收、缺失单元拒绝及约束自热，宿主材料仍需另给。
+
+### Projected receiver waves / 变维导模子空间接收
+
+Call hybrid_band.solve with e.g.
+`project_waves={"left":[[0.6,0.8]],"right":[[-0.8,0.6]]}` when each end
+has two guided inputs at the highest frequency. Each row specifies one
+real unit power-wave combination in that end's **native anchor gauge**.
+Rows on each side must be orthogonal. Use [] to omit one end. Omit
+assignment_gap and retain. Supply complex drives in this projected
+basis. Save the anchor ports and terms, scale and local_from_reference.
+The projected waves are defined at the reference planes. They can mix
+different propagation constants and have no single effective index.
+
+For each side, fit anchor H traces by least squares in the full guided
+span at each other frequency. Use the polar factor of the coefficient
+matrix as a power isometry U. Require full projected rank and minimum
+principal trace cosine at least min_overlap. This tests the span, not
+the fidelity of each channel's field. Even a changing degenerate block
+can supply a smaller receiver. Unstable port counts under grid refinement
+remain unresolved. Unselected input is zero. Output is Uᵀ S U and
+other_guided stores (I−U Uᵀ) S U in native coordinates. Sum squared
+moduli **after** coherent drive. Keep the full record for heat and
+other_guided_W when exporting the reduced matrix.
+
+`python -I tests/guide_projection.py` checks synthetic changing
+multiplicity algebra, a square guide with two input polarizations per end
+and a separate four-to-two port cutoff against direct native drives.
+The standalone port_receiver reads the heat and the guided remainder.
+
+在最高频两端的原生功率基内分别指定实正交单位行，可留一端为空。
+接收组合按参考面定义，跨传播常数时没有单一有效折射率。逐端将参考
+磁场迹向局部全部导模最小二乘投影，以系数矩阵极分解得到功率等距映射。
+检查秩和子空间最小主夹角余弦，不能由此保证逐通道场形。允许简并块变维，
+加密时端口数不稳仍未决。未选入射置零，补空间复振幅按原生基保存，
+相干叠加后再计功率。导出降维方阵时另存原报告以复核余量和热源。
+上述脚本区分合成变维代数、方芯偏振对及实际求解的四端口到两端口截止。
