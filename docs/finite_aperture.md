@@ -938,3 +938,22 @@ A passing comparison cannot establish the isolated-array limit.
 4.0924 到 6.1703 ×10⁻¹⁷ W，逐格绝对变化之和 2.1267 ×10⁻¹⁷ W。
 零容限未决，禁止交付热源。该差包含周期副本及入射谱采样变化，
 不能作为开域误差上界。
+
+### Dielectric gaps / 异质介质间隔
+
+For stack or windows set media_n to one positive real index per medium,
+from front.n through the gaps to back.n. Each sheet sits at an interface.
+Zero admittance leaves a bare dielectric boundary even outside the
+pattern in a padded window. Plane waves are referenced to the outer sheets.
+The Fourier admittance times vacuum impedance is h I + k kᵀ/h, where
+k is the transverse wave vector in vacuum wave number units and
+h = sqrt(n² − |k|²) has nonnegative imaginary part. The solver matches
+both gap waves and the magnetic jump simultaneously. residual_V_m covers
+the electric propagation errors and the magnetic jump scaled by 376.730313 Ω.
+Inspect evanescent_bins_by_side. Grazing bins are excluded.
+
+stack、windows 可按前侧、各间隔、后侧给出 media_n 正实折射率。每层膜位于
+两介质界面，补零区仍存在介质界面。首尾照明参考面在最外两膜。联立间隔
+双向传播和磁场跃变，磁场残差乘真空阻抗。未知量较多，迭代不足时不交热源。
+运行 python -BI tests/sheet_media.py，核对均匀背景三膜图案和异质双膜
+TE、TM 独立四波解，含一侧或两侧倏逝。仍为横向周期窗，未覆盖有损间隔。
