@@ -48,6 +48,9 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How does a returned vector mode change absorption? / 外部复模双向回扰与热场 | [workflow.example external_return](docs/patch_return.md) | tests/patch_return.py |
+| How much heat follows a sliding guide? / 惯性支座与随动热 | [workflow.example carriage](docs/hybrid_dynamic.md) | tests/hybrid_dynamic.py |
+| Which camera pixels resolve a beat? / 非共线拍频与门限标定 | [workflow.example beat](docs/space_beat.md) | tests/space_beat.py |
 | Can a hot deformed scatterer resume a pulse? / 各向异性热网和场档续算 | [workflow.example conjugate](docs/patch_conjugate.md) | tests/patch_conjugate.py |
 | When does the heated guide open? / 导波连续横移与开闭 | [workflow.example track](docs/hybrid_track.md) | tests/hybrid_track.py |
 | Do overlapping pulses cross a pixel threshold? / 运动光阑与旋转面逐像元曝光 | [workflow.example shutter](docs/space_shutter.md) | tests/space_shutter.py |
