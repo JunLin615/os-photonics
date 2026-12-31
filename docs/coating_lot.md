@@ -329,3 +329,40 @@ CSV。保留原始基准和逐件厚度，同一方案整批共用，重算设�
 若同时指定接收机谱形，枚举全组合，开销随组合数增加。不推断方案间连续值或
 批次概率。顶层采集摘要对应基准，另查 materials 下逐表摘要。CSV 的 overall
 列汇总所有组合。合成两表在见证波长相同，泵浦波长不同，合格下限从一降到零。
+
+## Plan a discriminating observation / 比较补测条件
+
+```python
+from os_photonics.lot_probes import plan
+from os_photonics.study import record
+from os_photonics.utilities import guide
+
+job = guide("coating_manifest")["example"]
+job["protocol"]["design"]["candidates"] = guide("coating_record")["example"]["design"]["candidates"][:2]
+saved = record(dict(utility="coating_manifest", arguments=job), source="synthetic")
+p = dict(wavelength_nm=600, angle_deg=0, polarization="s", quantity="R", abs_error=.01)
+print(plan(saved=saved, unit="A", probes=[p, dict(p, wavelength_nm=532, angle_deg=45)]))
+```
+
+Pass the same arguments as JSON to `python -I -m os_photonics.lot_probes`.
+Use a registered site for mapped products. Predict specular power fractions
+for retained stacks under their saved incident side, material, substrate
+and coherence assumptions. Detector alternatives share the same optical
+predictions. All material hypotheses remain separate. Neither holdout
+grades nor acceptance decisions filter the model list. Missing models
+or solver failures prevent a separation claim. Indices start at zero.
+
+A probe separates all predictions when the closest gap exceeds twice
+the supplied absolute fraction error. Include model and instrument
+uncertainty in that bound. This point calculation omits beam averaging.
+Predeclare fresh observations separately from repeated conditions.
+In tests/lot_probes.py, both synthetic designs coincide at 600 nm.
+A new 532 nm, 45° s probe predicts 0.03659 and 0.12848 reflection, leaving
+0.07189 after two 0.01 errors. This is a forecast only.
+
+按成品已存入射侧、基底和相干条件，预测单色点的反射或透射功率比。带测点
+的产品须指定 site。保留各材料表和所有拟合候选，不用接收或留出结果筛选。
+缺模型或求解失败时不判可区分。最近两预测差超过绝对误差两倍才分离，误差
+须自行包含模型与仪器偏差。未作光束平均。索引从零起，区分重复工况与新观测。
+合成例在 600 nm 重合，另用 532 nm、45°、s 时扣除两侧各 0.01 后相隔
+0.07189，仅为预测。
