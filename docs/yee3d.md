@@ -121,3 +121,27 @@ These differences do not bound the error against infinite space.
 磁储能交叉项用无阻尼预测。场内存只随扩展体积增长，另存探针、源时序和
 局部振子。斜入射仍反射，近场可能受扰。需改变真空间隔、层数、强度、
 步长和时窗对照。上述合成探针差值仅比较有限厚度，不保证无限域精度。
+
+## Infinite-lattice check / 无限格点频域对照
+
+With either open option add wavelengths_nm=[420,600] and nodes=24.
+The optional spectrum compares each probe's rectangular Fourier integral
+(dt times sum with exp(+iωt), origin at zero) to an outgoing open3d
+Green solve with the same current histories at half steps. Complex pairs
+are real then imaginary in V s/m. Relative L2 uses the infinite result
+across probes and is null for zero norm. Vary duration until transients
+decay. Residual charge, undamped modes and spectral zeros can invalidate
+this comparison. Check the absolute differences too.
+
+Use Ω = 2 sin(ω dt/2)/dt for staggered curls and iJ/(ε₀ Ω) as impressed
+polarization in electric-field units. Evaluate conductivity and Lorentz
+susceptibilities at Ω/cos(ω dt/2) from their midpoint updates. The origin
+shift to open3d puts voxel zero at the origin. Refine quadrature from
+nodes to twice nodes. Limit to 640 distinct edges spanning ten pitches,
+8–48 starting nodes, below Nyquist and 0.15 ≤ Ω dx/c ≤ 1.
+
+两种开放选项可加波长列表。按实际交错时刻积分复探针及源，保持同一离散
+材料、网格和时间差分符号，独立解无限格点出射格林函数。复数按实虚部，
+单位 V s/m。相对差分母为零返回空。检查尾场、残余电荷、未衰减模式及
+谱零点。tests/yee_spectrum.py 合成 200 步九层的两波长相对差约 0.00649
+和 0.01296，含截窗和吸收边界影响，不能验证连续介质空间离散精度。
