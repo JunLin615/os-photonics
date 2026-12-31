@@ -90,9 +90,70 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
                 output_power=None if missing else subtotal)
 
 
+def _quadratic(matrix, a):
+    if len(matrix)!=len(a):
+        raise ValueError("expected one loss matrix row per channel")
+    return fsum((x.conjugate()*v*y).real for row,x in zip(matrix,a)
+                for v,y in zip(_vector(row,len(a)),a))
+
+
+def heat(*, report, heat_fraction, **request):
+    """Evaluate sampled Joule matrices without the optical solver or NumPy."""
+    from math import prod
+    if (not _number(heat_fraction) or not 0<=heat_fraction<=1 or report["power_unit"]!="W"
+            or report["tables"][0].get("model")!="hybrid_band"):
+        raise ValueError("require hybrid_band in watts and heat_fraction in [0,1]")
+    receiver = solve(report=report,**request)
+    samples = {_frequency(s["frequency_Hz"]):s for s in report["samples"]}
+    layers = report["tables"][0]["parameters"].get("layers",[])
+    if not layers or any("shape" not in layer for layer in layers):
+        raise ValueError("sample all finite layers")
+    sections = []
+    for line,drive in zip(receiver["lines"],request["lines"]):
+        if line["status"]!="computed":
+            continue
+        sample = samples[_frequency(line["frequency_Hz"])]
+        a = _vector(drive["incident"],len(receiver["channels"]))
+        line["radiation_W"] = {k:_quadratic(sample["radiation"][k],a) for k in ("left","right")}
+        losses = [_quadratic(m,a) for m in sample["absorption"]]
+        line["absorbed_W"] = losses
+        line["balance_W"] = (line["incident_power"]-fsum(line["outgoing_power"])
+                             -fsum(line["radiation_W"].values())-fsum(losses))
+        if len(losses)!=len(layers) or len(sample["volumes"])!=len(layers):
+            raise ValueError("incomplete section records")
+        for i,v in enumerate(sample["volumes"]):
+            layout = {k:v[k] for k in ("origin_nm","spacing_nm","shape","regions","angle_rad")}
+            count = prod(layout["shape"])
+            if len(v["absorption"])!=count or len(layout["regions"])!=count:
+                raise ValueError("incomplete thermal volume")
+            if len(sections)==i:
+                sections.append(dict(layout=layout,absorbed_W=[0.]*count,outside_W=0.,flux_loss_W=0.))
+            total = sections[i]
+            if total["layout"]!=layout:
+                raise ValueError("incompatible spectral grids")
+            total["outside_W"] += _quadratic(v["outside"],a)
+            total["flux_loss_W"] += losses[i]
+            for j,m in enumerate(v["absorption"]):
+                total["absorbed_W"][j] += _quadratic(m,a)
+    for section in sections:
+        layout = section.pop("layout")
+        pitch = [v*1e-9 for v in layout["spacing_nm"]]
+        heat_W = [v*heat_fraction for v in section["absorbed_W"]]
+        angle = layout["angle_rad"]
+        grid = dict(origin_m=[v*1e-9 for v in layout["origin_nm"]],spacing_m=pitch,
+                    shape=layout["shape"],frame="bench",generation_W_m3=[v/prod(pitch) for v in heat_W])
+        if angle:
+            grid.update(frame="rotated_section",angle_rad=angle)
+        section.update(grid=grid,heat_W=heat_W,regions=layout["regions"],
+                       quadrature_delta_W=fsum(section["absorbed_W"])+section["outside_W"]-section["flux_loss_W"])
+    return dict(status=receiver["status"],receiver=receiver,heat_fraction=heat_fraction,
+                covered_sections=sections,grids=[s["grid"] for s in sections] if receiver["status"]=="computed" else None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, nargs="?", help="circuit report in place of inline report")
+    parser.add_argument("--heat-fraction",type=float,help="evaluate saved hybrid section heat")
     args = parser.parse_args()
     try:
         request = json.load(sys.stdin)
@@ -100,7 +161,9 @@ def main():
             if "report" in request:
                 raise ValueError("supply report only once")
             request["report"] = json.loads(args.report.read_text(encoding="utf8"))
-        print(json.dumps(solve(**request), allow_nan=False))
+        output = (solve(**request) if args.heat_fraction is None
+                  else heat(**request,heat_fraction=args.heat_fraction))
+        print(json.dumps(output, allow_nan=False))
     except (OSError, ValueError, ZeroDivisionError, OverflowError, KeyError, TypeError) as exc:
         parser.error(str(exc))
 
