@@ -205,7 +205,9 @@ def _compare(full,probes,tolerance_A):
             changes[level] = {}
             for k,value in full[level].items():
                 values = [value-r[level][k]]
-                if "bounds" in full:
+                if "vertex_readings" in full:
+                    values = [a[level][k]-b[level][k] for a,b in zip(full["vertex_readings"],r["vertex_readings"])]
+                elif "bounds" in full:
                     values.extend(x-y for x,y in zip(_range(full,level,k),_range(r,level,k)))
                 changes[level][k] = values
                 if max(map(abs,values))>tolerance_A:
@@ -420,6 +422,146 @@ def reference(report,*,source,kind,dark_csv,cells_csv,positive_limit_A,negative_
     return dict(status="computed",raw=raw,batch=batch)
 
 
+def _intersection(equations):
+    """Exact unique solution of a square rational system, or None."""
+    matrix = [list(row)+[rhs] for row,rhs in equations]
+    for j in range(len(matrix)):
+        pivot = next((i for i in range(j,len(matrix)) if matrix[i][j]),None)
+        if pivot is None:
+            return None
+        matrix[j],matrix[pivot] = matrix[pivot],matrix[j]
+        row = matrix[j] = [v/matrix[j][j] for v in matrix[j]]
+        for i,r in enumerate(matrix):
+            if i!=j and r[j]:
+                matrix[i] = [v-r[j]*w for v,w in zip(r,row)]
+    return [r[-1] for r in matrix]
+
+
+def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000):
+    """Intersect mixed-illumination standards with a convex family of whole detectors."""
+    from fractions import Fraction
+    from itertools import combinations
+    if (report["status"]!="computed" or not source.strip() or kind not in ("synthetic","measured")
+            or not anchors or type(max_systems)!=int or max_systems<1):
+        raise ValueError("require attributed standards, anchor maps and positive system budget")
+    raw = dict(source=source,kind=kind,anchors=anchors,powers_csv=powers_csv,
+               currents_csv=currents_csv,max_systems=max_systems)
+    def unresolved(reason,**kw):
+        return dict(status="unresolved",reason=reason,raw=raw,**kw)
+    def exact(value):
+        _real(float(value),False)
+        return Fraction(str(value))
+    def dot(a,b):
+        return sum(x*y for x,y in zip(a,b))
+    detector = report["detector"]
+    contacts = ("positive","negative")
+    limits = [exact(_real(anchors[0][k]["limit_A"])) for k in contacts]
+    maps = []
+    for anchor in anchors:
+        if set(anchor)!={"positive","negative","calibrations"} or len(anchor["calibrations"])!=len(detector["lines"]):
+            raise ValueError("use point calibrations covering every line")
+        dark = [exact(_real(anchor[k]["dark_A"],False)) for k in contacts]
+        if (any(not 0<=v<=limit for v,limit in zip(dark,limits))
+                or limits!=[exact(_real(anchor[k]["limit_A"])) for k in contacts]):
+            raise ValueError("match limits and require dark within range")
+        factors = {}
+        for line,cal in zip(detector["lines"],anchor["calibrations"]):
+            wave = line["wavelength_nm"]
+            if cal["wavelength_nm"]!=wave:
+                raise ValueError("match anchor wavelength")
+            for side,face in zip("RT",("front","rear")):
+                cells = line[face]["cells"]
+                if len(cal[side])!=len(cells):
+                    raise ValueError("match all anchor cells")
+                for cell,row in zip(cells,cal[side]):
+                    key = wave,side,tuple(cell["center_nm"])
+                    a,b = (exact(_real(x,False)) for x in row["collection"])
+                    gain = exact(_real(row["A_per_absorbed_W"],False))
+                    if (key in factors or cell["center_nm"]!=row["center_nm"]
+                            or min(a,b,gain)<0 or a+b>1):
+                        raise ValueError("require unique registered passive anchor cells")
+                    factors[key] = [gain,a*gain,b*gain]
+        maps.append((dark,factors))
+
+    powers = {}
+    columns = "exposure wavelength_nm side x_nm y_nm distance_nm absorbed_W".split()
+    for r in _csv_rows(powers_csv,columns):
+        mask = powers.setdefault(r["exposure"],{})
+        key = float(r["wavelength_nm"]),r["side"],tuple(float(r[k]) for k in ("x_nm","y_nm","distance_nm"))
+        w = exact(r["absorbed_W"])
+        if key not in maps[0][1] or key in mask or w<0:
+            raise ValueError("require unique registered mask cells and nonnegative absorbed power")
+        mask[key] = w
+    n = len(maps)
+    planes = [([Fraction(-int(i==j)) for j in range(n)],Fraction(0)) for i in range(n)]
+    cols = "exposure positive_A positive_A_error negative_A negative_A_error".split()
+    for row in _csv_rows(currents_csv,cols):
+        if row["exposure"] not in powers:
+            raise ValueError("unknown or duplicate exposure")
+        mask = powers.pop(row["exposure"])
+        for i,k in enumerate(contacts):
+            mid,rad = exact(row[k+"_A"]),exact(row[k+"_A_error"])
+            if rad<0:
+                raise ValueError("negative current error")
+            if mid+rad>limits[i]:
+                return unresolved("possible_reference_overload",exposure=row["exposure"])
+            values = [dark[i]+sum(w*f[key][1+i] for key,w in mask.items()) for dark,f in maps]
+            planes.extend([(values,mid+rad),([-v for v in values],rad-mid)])
+    if powers or len(planes)==n:
+        raise ValueError("pair each mask with one exposure reading")
+    count = math.comb(len(planes),n-1)
+    if count>max_systems:
+        return unresolved("system_budget",systems=count)
+    vertices = set()
+    simplex = ([Fraction(1)]*n,Fraction(1))
+    for active in combinations(planes,n-1):
+        x = _intersection([simplex,*active])
+        if x is not None and all(dot(a,x)<=b for a,b in planes):
+            vertices.add(tuple(x))
+    if not vertices:
+        return unresolved("inconsistent_masks",systems=count)
+
+    def mix(weights):
+        out = deepcopy(anchors[0])
+        for i,k in enumerate(contacts):
+            out[k]["dark_A"] = float(dot(weights,[d[i] for d,f in maps]))
+        for cal in out["calibrations"]:
+            cal.update(source=source,kind="fitted")
+            for side in "RT":
+                for row in cal[side]:
+                    key = cal["wavelength_nm"],side,tuple(row["center_nm"])
+                    gain,a,b = [dot(weights,c) for c in zip(*(f[key] for d,f in maps))]
+                    row.update(A_per_absorbed_W=float(gain),
+                               collection=[float(a/gain),float(b/gain)] if gain else [0,0])
+        return out
+    ordered = sorted(vertices)
+    return dict(status="computed",raw=raw,systems=count,weights=[list(map(str,x)) for x in ordered],
+                batch=dict(joint=[mix(x) for x in ordered]))
+
+
+def _joint_readout(raw,detector,joint):
+    if not joint or any("errors" in c or "joint" in c for c in joint):
+        raise ValueError("expect nonempty joint point maps")
+    rows = [_recompute(raw,detector,**c) for c in joint]
+    if rows[0]["readings"] is None:
+        return rows[0]
+    levels = ("readings","coarse")
+    values = [{level:r[level] for level in levels} for r in rows]
+    bounds = {}
+    for level in levels:
+        bounds[level] = {}
+        for k in rows[0][level]:
+            v = [r[level][k] for r in rows]
+            bounds[level][k] = [min(v),max(v)]
+    # Different overloaded contacts at opposite vertices may admit a feasible interior.
+    status = "unresolved"
+    if all(r["status"]=="within_tolerance" for r in rows):
+        status = "within_tolerance"
+    elif all(r["status"]=="overload" for r in rows) and any(all(r["overload"][j] for r in rows) for j in (0,1)):
+        status = "overload"
+    return dict(rows[0],status=status,bounds=bounds,vertex_readings=values)
+
+
 def _evidence(report,batches,holdouts_csv):
     columns = "batch design scenario reading observed_A tolerance_A kind source".split()
     rows = []
@@ -435,7 +577,15 @@ def _evidence(report,batches,holdouts_csv):
     return rows
 
 
-def _recompute(raw,detector,*,positive,negative,calibrations,errors=None):
+def _recompute(raw,detector,**batch):
+    if set(batch)=={"joint"}:
+        if "missing_knots_nm" in raw:
+            return raw
+        return _joint_readout(raw,detector,batch["joint"])
+    return _point_readout(raw,detector,**batch)
+
+
+def _point_readout(raw,detector,*,positive,negative,calibrations,errors=None):
     from . import order_near
     if "missing_knots_nm" in raw:
         return raw
@@ -480,7 +630,7 @@ def replay(report,*,batches,holdouts_csv,required):
                 current = _decision([e["status"] for e in evidence])
                 system = _decision(list(windows.values()))
                 # Keep repeated electronic results compact. Original optical records stay in report.
-                keep = ("status","readings","coarse","bounds","offsets_A","shifts_A","missing_knots_nm")
+                keep = ("status","readings","coarse","bounds","offsets_A","shifts_A","missing_knots_nm","vertex_readings")
                 scenarios[key] = dict(windows=windows,current=current,system=system,comparisons=evidence,
                                       readout={k:result[k] for k in keep if k in result},
                                       status=_decision([system,current]))
@@ -496,10 +646,10 @@ if __name__=="__main__":
     else:
         import argparse
         parser = argparse.ArgumentParser()
-        parser.add_argument("operation",choices=["estimate","arrays","replay","reference"])
+        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks"])
         parser.add_argument("report")
         args = parser.parse_args()
-        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference}[args.operation]
+        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks}[args.operation]
         with open(args.report,encoding="utf8") as f:
             result = run(json.load(f),**json.load(sys.stdin))
     json.dump(result,sys.stdout,allow_nan=False)
