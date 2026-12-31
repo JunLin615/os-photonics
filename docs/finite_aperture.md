@@ -1168,3 +1168,21 @@ counts against max_angular_samples.
 有限束驱动亦计角谱预算。用 python -BI tests/sheet_beam.py 复算合成
 600 nm 单侧独立 Airy 积分及双侧相位。单侧入射 423.215 aW，间隔背景
 187.453 aW、交叉 −13.839 aW，总计 177.966 aW。
+
+### Guided receivers / 导模分窗接收
+
+With contour_depth supply guided_splits=[] for TE and TM separately,
+or an ordered list of effective indices between the larger exterior
+index and the peak index. Place cuts **between** known poles. Each
+contour returns to the real axis at its own ends. guided_channels reports
+each interval up to the numerical cutoff. azimuth_W includes quadrature
+weights in order 2πj/azimuth_nodes from +u toward +v. Sum it for power_W.
+A band isolates a mode only when independently known to contain one
+pole of that polarization. No root count or phase is inferred. Keep
+signed numerical residuals, including negative empty bands. refine also
+checks L1 change in band powers, excluding angular redistribution.
+
+透明背景下按有效折射率分窗，切点避开极点，TE 和 TM 分列，方位功率已含
+权重。从 +u 朝 +v 均分一圈。窗内单模须独立确认，多模时为合计。加密比较
+逐窗功率，不判别窗内角分布。tests/sheet_guided.py 在 1.18 切开两基模，
+深度 .125，96 点 TE 相对差 3.90e−6 未达 1e−8，192 点通过，空窗保留符号。
