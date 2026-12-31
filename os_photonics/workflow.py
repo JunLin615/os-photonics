@@ -46,6 +46,7 @@ _OPERATIONS = {
     "film_lots": ("solve","joint_jitter"),
     "film_grid": ("solve","recipes"),
     "film_acquisition": ("solve",),
+    "mueller_scan": ("solve",),
     "film_map": ("solve","forecast","probes","update"),
     "film_batch": ("solve","select","validate"),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),

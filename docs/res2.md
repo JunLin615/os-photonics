@@ -1261,3 +1261,31 @@ instrument accuracy is inferred.
 For an offline count audit and end-to-end synthetic replay see
 [complementary acquisition records](analyzer_records.md). 该入口保留
 原始双路记录、校准摘要及采集分组，不为公开样片补充任何实测数据。
+
+## Incoherent current from partial scans / 实测归一化谱与条件电流
+
+Run `python -BI examples/res2_current.py` after installation. This reuses
+the two credited extracts above. Both angles now enter an illustration
+of a receiver. The frozen transfer test in res2_holdout.py stays separate.
+Use mueller_scan.solve directly or as a workflow step. Register one
+whitespace text scan per incidence in degrees with header
+`nm M12 M21 M33 M44 M34 M43`, source, kind and permission, in the same
+frame and wavelength convention as the beam. Only exact recorded points
+are used. The caller supplies independent calibration provenance.
+Each incoherent bin has incident W, responsivity bounds A/W, normalized
+Stokes Q,U,V and optionally a trace-one analyzer in the same convention.
+Lobes give angle, wavelength, normalized weight, absolute six-entry L2
+error radius and absolute unpolarized return M11 (null if unknown).
+Compute the polarized power before summing detected currents. A missing
+sample, unknown error, incompatible completion or missing scale leaves
+the passive range [0,1] for that contribution. Inspect individual states
+even when the aggregate limits hold. Weight total variation multiplies
+the response span. Up to wing of the total weight can be unrecorded.
+No interpolation, phase, correlation or blind qualification is implied.
+
+沿用上述署名的 30° 和 45° 数据，600–604 nm 共十个实测点等权。
+假设 p 入射 1 mW、响应度 0.5 A/W、六元误差半径 0.003、权重总变差
+0.01、翼部上限 0.002。原数据缺绝对 M11，电流仅能保留 0–500 µA。
+**另假设**各点 M11 为 0.3，才得到 118.867–121.287 µA，
+直接按 1+M12 求和的标称值为 119.817 µA。该标定与电流均非实测。
+请保留完整原文及摘要，勿把本例当作新批次验收，原留出失败仍保留。
