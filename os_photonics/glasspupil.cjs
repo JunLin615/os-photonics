@@ -121,6 +121,28 @@ function focus(input,jones,k,m) {
       }
       return field;
     };
+    sample.glass=([x,y,z])=>{
+      const X=k*(x-origin_xy_nm[0]),Y=k*(y-origin_xy_nm[1]),Z=k*z;
+      if(!(Math.hypot(X,Y)*na/(input.background_n??1)<32&&Math.abs(Z)*m<=24))
+        throw Error("excessive glass probe phase span");
+      function component(up) {
+        let field=[[0,0],[0,0],[0,0]];
+        for(const {waves,V,q,density,ts,tp} of rows) {
+          const rs=add(ts,[-1,0]),rp=add([1,0],scale(tp,-1/m));
+          for(const {a,b,s,p} of waves) {
+            const angle=q*(X*a+Y*b)+(up?1:-1)*Z*V;
+            const f=scale([Math.cos(angle),Math.sin(angle)],density);
+            const S=mul(f,up?s:mul(rs,s)),P=scale(mul(f,up?p:mul(rp,p)),1/m);
+            const D=scale(P,V);
+            const values=[add(scale(D,a),scale(S,-b)),add(scale(D,b),scale(S,a)),scale(P,up?-q:q)];
+            field=field.map((v,i)=>add(v,values[i]));
+          }
+        }
+        return field;
+      }
+      const incident=component(true),returning=component(false);
+      return {incident,returning,empty:incident.map((v,i)=>add(v,returning[i]))};
+    };
     // Integrate the two outgoing cross terms against empty-interface
     // amplitudes in glass solid angle. Only the incident pupil overlaps.
     sample.cross=(spectrum,[x,y])=>{
@@ -235,6 +257,17 @@ function focus(input,jones,k,m) {
       empty_W:abs2(empty),scattered_W:r.signal_W,interference_W:difference,
       change_W:difference+r.signal_W,amplitude_change_sqrt_W:error,frames};
   }
-  return {drive,diagnostics,flux,receive};
+  function glass(site) {
+    const fields=full.glass(site);
+    function change(other) {
+      const row=other.glass(site);
+      return Math.max(...Object.keys(row).map(key=>
+        norm(row[key].map((v,i)=>add(v,scale(fields[key][i],-1))))/Math.sqrt(omega)));
+    }
+    diagnostics.radial_change=Math.max(diagnostics.radial_change,change(r));
+    diagnostics.azimuth_change=Math.max(diagnostics.azimuth_change,change(a));
+    return fields;
+  }
+  return {drive,diagnostics,flux,receive,glass};
 }
 module.exports={prepare,focus};

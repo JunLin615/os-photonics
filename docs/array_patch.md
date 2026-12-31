@@ -911,7 +911,7 @@ Run tests/focus_near.py for matched-index dipole checks and Jones replay.
 
 给出界面坐标系中的外部点，包含从上方趋近界面的极限。电场用同一旋转基，
 按参考辐照度对应的背景平面波幅值归一。保存后可按波长和偏振重读。
-分别核对空界面、直接、反射、合成复场及积分状态。未求玻璃内部场，
+分别核对空界面、直接、反射、合成复场及积分状态。玻璃内部场见下文，
 不能由局部电场模方直接推断净功率。近格点仍须另做网格检验。
 
 ### Site-specific optical tables / 逐点温变光学常数
@@ -952,3 +952,32 @@ Omitting displacement_m preserves existing offsets.
 按原位置交叠体积平均；不支持体元重叠、穿入基底、连续应变或基底弯曲。
 热源仍回传至参考构型。tests/focus_temperature.py 将合成位移的两颗
 偶极与改变间隙、移除中间单元的独立静态布局比较。未求结构平衡。
+
+### Glass near field / 玻璃内部复近场
+
+Use negative z′ in support.near_nm for probes inside the glass, e.g.
+`[[7,4,0],[7,4,-0.01],[0,0,-60]]`. Zero retains the upper limit.
+Use the **same host** electric reference on both sides. At the glass
+probes empty = incident + returning (bare interface), and
+total = empty + transmitted. The latter scattered amplitude sums three
+Weyl integrals, grouped by transverse wavenumber divided by the host
+wavenumber k. The ordinary sector lies below one, supercritical runs
+from one to m = glass index / host index, and evanescent lies above m.
+Only the last decays on the glass side. These are complex fields,
+not power fractions. Check beam separately for total watts.
+
+For host longitudinal cosine w and glass vertical wave number kv,
+the transmitted p dyad has factors (v eᵣ + q e_z)(w eᵣ + q e_z)
+times (1 + rₚ)/m², where q is normalized transverse wavenumber.
+Propagate each plane wave through both positive distances. Keep
+k times source height ≥0.005, combined depth ≤24/k and horizontal
+distance ≤min(6/k,4 source heights). Check near.status. Glass
+green_change compares coarse and refined fields per source and
+sector, normalized by 1 plus the refined norm. This diagnostic
+excludes the finite tail and dipole model error.
+
+负 z′ 的探针在玻璃内部，零仍取上方极限。两侧采用相同的背景电场标度。
+空界面场含入射和反射，偶极透射散射场分普通、超临界及双侧倏逝三部分。
+各项保留复相位，求功率另查 beam。tests/focus_glass.py 在非均匀涡旋
+光瞳下检验界面切向电场和法向电位移连续，并在折射率匹配时与解析偶极场
+比较。仅支持无损、半无限、各向同性玻璃。
