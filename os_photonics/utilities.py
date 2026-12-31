@@ -26,6 +26,8 @@ def _records():
                 indices=[["a","b","a"],["a","b","b"],["a","a","a"]])]),
             nodes=[dict(wavelength_nm=600,angle_deg=19,azimuth_deg=31,materials=dict(a=1,b=1.4))],
             harmonics=[1,2],tolerance=.04)),
+        "open3d": ("solve", "open3d", dict(source="synthetic dielectric rod", wavelength_nm=532,
+            pitch_nm=40, cells=[dict(ijk=[i,0,0], n=[1.8,.02]) for i in range(2)])),
         "rcwa": ("solve", "rcwa", dict(source="synthetic ternary cell", wavelength_nm=600,
             period_nm=900, angle_deg=12, polarization="p", harmonics=[5, 9], tolerance=.003,
             layers=[dict(thickness_nm=150, segments=[[150,1],[300,[1.4,.02]],[450,1.2]])],
@@ -450,6 +452,7 @@ def guide(name=None):
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["order_bank"].update(requires_node=True, requires_python_packages=["numpy"])
+    catalog["open3d"]["requires_python_packages"] = ["numpy"]
     catalog["rcwa"]["requires_python_packages"] = ["numpy"]
     catalog["focus_loss"]["requires_python_packages"] = ["numpy"]
     catalog["open_facet"]["requires_python_packages"] = ["numpy"]

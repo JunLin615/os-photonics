@@ -1,0 +1,160 @@
+"""Infinite-lattice vector Maxwell scattering on a finite set of Yee edges."""
+import itertools
+import json
+import math
+import sys
+
+try:
+    import numpy as np
+except ModuleNotFoundError as exc:
+    if exc.name != "numpy":
+        raise
+    np = None
+
+
+def _green(t, radius, n):
+    # Outgoing (exp(-iwt)) resolvent. Deform each positive half interval
+    # below its real axis. Even symmetry gives a cosine transform.
+    x = np.pi*(np.arange(n)+.5)/n
+    q = x-.65j*np.sin(x)
+    weight = (1-.65j*np.cos(x))/n
+    symbol = 4*np.sin(q/2)**2
+    kernel = 1/(symbol[:, None, None]+symbol[:, None]+symbol-t*t)
+    basis = weight*np.cos(np.arange(radius+1)[:, None]*q)
+    for _ in range(3):
+        kernel = np.tensordot(kernel, basis, axes=(0, 1))
+    return kernel
+
+
+def _dyadic(t, xyz2, axes, n):
+    delta = xyz2[:, None]-xyz2
+    g = _green(t, int(abs(delta).max())//2+2, n)
+    unit = np.eye(3, dtype=int)[axes]
+    def value(x):
+        return g[tuple((abs(x)//2).transpose(2, 0, 1))]
+    # Electric edge offsets in half-cells. The two staggered derivatives
+    # together sample only integer offsets of the scalar Green function.
+    a, b = unit[:, None], unit[None, :]
+    return (t*t*(axes[:, None] == axes)*value(delta)
+            + value(delta+a+b)-value(delta+a-b)-value(delta-a+b)+value(delta-a-b))
+
+
+def _radiate(t, h, positions, axes, polarization, rays):
+    # Transform the exact lattice shell p_i=2sin(q_i/2)=t*u_i.
+    q = 2*np.arcsin(t*rays/2)
+    jac = 1/np.cos(q/2).prod(axis=1)
+    moments = polarization[:, None]*np.eye(3)[axes]
+    vector = np.empty((len(q), 3), complex)
+    for i in range(0, len(q), 256):
+        vector[i:i+256] = np.exp(-1j*(q[i:i+256] @ positions.T)) @ moments
+    transverse = vector-rays*(vector*rays).sum(axis=1, keepdims=True)
+    return (h*t*t/(4*np.pi))**2*jac*(abs(transverse)**2).sum(axis=1)
+
+
+def _run(t, h, positions2, axes, chi, incident, cell_edges, loss, n, rays):
+    kernel = _dyadic(t, positions2, axes, n)
+    system = np.eye(len(axes))-kernel*chi
+    field = np.linalg.solve(system, incident)
+    residual = float(np.max(abs(system @ field-incident)))
+    moment = chi*field
+    # Quarter of each edge dual volume lies inside each adjacent cube.
+    absorption = t*h*h*loss*(abs(field[cell_edges])**2).sum(axis=1)/4
+    extinction = t*h*h*np.vdot(incident, moment).imag
+    mu, w = np.polynomial.legendre.leggauss(n//2)
+    phi = np.arange(n)*2*np.pi/n
+    x = np.sqrt(1-mu[:, None]**2)*np.exp(1j*phi)
+    shell = np.stack((x.real, x.imag, np.broadcast_to(mu[:, None], x.shape)), axis=-1)
+    intensity = _radiate(t, h, positions2/2, axes, moment, shell.reshape(-1, 3))
+    scatter = (2*np.pi/n)*(w @ intensity.reshape(-1, n).sum(axis=1))
+    differential = _radiate(t, h, positions2/2, axes, moment, rays)
+    return dict(nodes=n, residual=residual, extinction_nm2=float(extinction),
+                absorption_nm2=float(absorption.sum()), cell_absorption_nm2=absorption.tolist(),
+                scattering_nm2=float(scatter), differential_nm2_sr=differential.tolist(),
+                balance_nm2=float(extinction-absorption.sum()-scatter)), field
+
+
+def _number(x):
+    if type(x) not in (float, int) or not math.isfinite(x):
+        raise ValueError("expected finite real number")
+    return x
+
+
+def _complex(x):
+    if isinstance(x, list) and len(x) == 2:
+        return complex(*map(_number, x))
+    return complex(_number(x))
+
+
+def _unit(v):
+    if len(v) != 3 or not math.isclose(math.hypot(*map(_number, v)), 1, rel_tol=1e-12):
+        raise ValueError("expected real unit vector")
+    return np.array(v)
+
+
+def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
+          polarization=(1, 0, 0), rays=((0, 0, 1), (0, 0, -1)), nodes=24, rtol=.001):
+    """Solve a vacuum-host finite object. Double contour and angular sampling."""
+    if np is None:
+        return dict(status="missing_dependency", package="numpy")
+    if (not isinstance(source, str) or not source.strip() or _number(wavelength_nm) <= 0
+            or _number(pitch_nm) <= 0 or _number(rtol) <= 0 or type(nodes) is not int
+            or not 8 <= nodes <= 48 or not 1 <= len(cells) <= 128 or not 1 <= len(rays) <= 512):
+        raise ValueError("invalid source, dimensions, tolerance or sampling budget")
+    t = 2*np.pi*pitch_nm/wavelength_nm
+    if not .15 <= t <= 1:
+        raise ValueError("require 0.15 <= vacuum wavenumber times pitch <= 1")
+    d = _unit(direction)
+    e = np.array([_complex(x) for x in polarization])
+    norm = np.linalg.norm(e)
+    if len(e) != 3 or not 0 < norm < np.inf or abs(d @ e) > 1e-12*norm:
+        raise ValueError("require nonzero transverse polarization")
+    e /= norm
+    samples = np.array([_unit(ray) for ray in rays])
+    edges, centers, contrast, incidence = {}, set(), [], []
+    for cell in cells:
+        if set(cell) != {"ijk", "n"}:
+            raise ValueError("expected complete cubes with ijk and n")
+        p = tuple(cell["ijk"])
+        index = _complex(cell["n"])
+        if (len(p) != 3 or any(type(i) is not int or abs(i)>10**6 for i in p)
+                or p in centers or index.real <= 0 or index.imag < 0):
+            raise ValueError("require distinct integer centers and passive dielectric")
+        centers.add(p)
+        contrast.append(index**2-1)
+        ids = []
+        for axis in range(3):
+            for a, b in itertools.product((-1, 1), repeat=2):
+                v = [2*i for i in p]
+                v[(axis+1)%3] += a
+                v[(axis+2)%3] += b
+                key = (tuple(v), axis)
+                ids.append(edges.setdefault(key, len(edges)))
+        incidence.append(ids)
+    xyz2 = np.array([key[0] for key in edges])
+    axes = np.array([key[1] for key in edges])
+    if len(edges) > 640 or np.ptp(xyz2, axis=0).max() > 20:
+        raise ValueError("limit object to 640 edges and ten pitches per axis")
+    chi = np.zeros(len(edges), complex)
+    np.add.at(chi, incidence, np.array(contrast)[:, None]/4)
+    q = 2*np.arcsin(t*d/2)
+    incident = e[axes]*np.exp(.5j*(xyz2 @ q))
+    args = (t, pitch_nm, xyz2, axes, chi, incident, np.array(incidence), np.imag(contrast))
+    coarse, old = _run(*args, nodes, samples)
+    fine, field = _run(*args, 2*nodes, samples)
+    scale = fine["absorption_nm2"]+fine["scattering_nm2"]
+    change = max(abs(fine[k]-coarse[k]) for k in ("extinction_nm2","scattering_nm2","absorption_nm2"))
+    error = max(abs(fine["balance_nm2"]), change)
+    score = max(float(np.max(abs(field-old))), fine["residual"], error/scale if scale else error)
+    result = dict(schema="os-photonics/open3d/1", source=source, wavelength_nm=wavelength_nm,
+                  pitch_nm=pitch_nm, cells=cells, direction=direction, polarization=polarization,
+                  rays=rays, rtol=rtol, phase_step_rad=q.tolist(), coarse=coarse, fine=fine,
+                  max_change=score, grid_refinement_verified=False,
+                  edge_xyz_nm=(xyz2*pitch_nm/2).tolist(), edge_axis=axes.tolist(),
+                  edge_E=np.stack((field.real, field.imag), axis=-1).tolist(),
+                  status="within_tolerance" if score <= rtol else "unresolved")
+    json.dumps(result, allow_nan=False)
+    return result
+
+
+if __name__ == "__main__":
+    json.dump(solve(**json.load(sys.stdin)), sys.stdout, allow_nan=False)
