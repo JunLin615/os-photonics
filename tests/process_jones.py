@@ -111,3 +111,45 @@ for bad in [pair(B,B),pair(B,C)[:1]]:
     except ValueError:
         continue
     raise AssertionError("invalid joint ports")
+
+# Sided pairs pass alone at either sign. Only opposing reflection signs
+# conserve power under simultaneous drive.
+def bilateral(sign,error=0):
+    result = []
+    for name,gain in zip(("RF","TF","RB","TB"),(.6,.6,sign*.6,.6)):
+        channel = dict(device(name,gain*np.eye(2)),side=name[1],quantity=name[0],device="shared")
+        channel["samples"][0]["error_norm"] = error
+        result.append(channel)
+    return result
+
+for bad in (bilateral(1),bilateral(-1,.09),bilateral(-1,-.01)):
+    try:
+        process_table.attach(table=base,converters=bad)
+    except ValueError:
+        continue
+    raise AssertionError("unsupported joint gain or error")
+channels = bilateral(-1,.02)
+both = reader(table=base,converters=channels)
+vec = [[2**-.5,0],[0,0]]
+def launch(name):
+    return dict(jones=vec,counter_jones=vec,power_W=.001,
+                steps=[dict(channel=name,ray=dict(ray,polarization="jones"))])
+power = dict(id="sum",limits_W=[.0007,.00075],paths=[launch("RF")])
+null = dict(id="null",limits_A=[0,.000001],paths=[dict(launch("TF"),port="+",responsivity_A_W=.5)])
+result = reader(table=both,rows=[power,null])
+print(result)
+assert result["acceptance"]=="unresolved"
+np.testing.assert_allclose(result["channels"][0]["predicted_W"],.002*np.square([.58,.62]))
+np.testing.assert_allclose(result["channels"][1]["predicted_A"],[0,4e-7])
+# Independent complex-field perturbations of all four blocks.
+rng = np.random.default_rng(32)
+for _ in range(100):
+    err = rng.normal(size=(4,2,2))+1j*rng.normal(size=(4,2,2))
+    r,t,u,v = err*(.02/np.linalg.norm(err,ord=2,axis=(1,2)))[:,None,None]
+    eye = .6*np.eye(2)
+    S = np.block([[eye+r,eye+v],[eye+t,-eye+u]])
+    assert np.linalg.norm(S,2)<=1
+    out = S@np.array([1,0,1,0])/np.sqrt(2)
+    for x,(k,unit,gain) in zip(result["channels"],[(0,"W",.001),(2,"A",.0005)]):
+        lo,hi = x["predicted_"+unit]
+        assert lo<=gain*np.linalg.norm(out[k:k+2])**2<=hi

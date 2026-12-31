@@ -130,6 +130,53 @@ def _scalar(pair):
     return complex(real,imag)
 
 
+def _passive(rows,error):
+    """Pivoted Schur test for S* S <= (1-error)^2 I in power coordinates."""
+    if error>1:
+        return False
+    columns = list(zip(*rows))
+    gram = [[(1-error)**2*(i==j)-sum(x.conjugate()*y for x,y in zip(a,b))
+             for j,b in enumerate(columns)] for i,a in enumerate(columns)]
+    active = list(range(len(columns)))
+    while active:
+        p = max(active,key=lambda i: gram[i][i].real)
+        d = gram[p][p].real
+        if d<=1e-14:
+            return all(abs(gram[i][j])<=1e-14 for i in active for j in active)
+        active.remove(p)
+        for i in active:
+            for j in active:
+                gram[i][j] -= gram[i][p]*gram[p][j]/d
+    return True
+
+
+def _ports_passive(sides):
+    if len(sides)>2:
+        raise ValueError("a paired converter has at most two incident sides")
+    first = next(iter(sides.values()))
+    domain = next(iter(first.values()))[0].keys()
+    planes = set()
+    for pair in sides.values():
+        if set(pair)!={"R","T"} or any(values.keys()!=domain for values,_ in pair.values()):
+            raise ValueError("pair both ports on the same sample domain")
+        planes.update(plane for _,plane in pair.values())
+    if len(sides)==2 and len(planes)!=1:
+        raise ValueError("use one common phase convention for simultaneous inputs")
+    for key in domain:
+        left = []
+        errors = []
+        for side,pair in enumerate(sides.values()):
+            (r,er),(t,et) = (pair[q][0][key] for q in ("R","T"))
+            errors.extend((er,et))
+            if side==0:
+                left = r+t
+            else:
+                # S = [[R_left,T_right],[T_left,R_right]].
+                left = [a+b for a,b in zip(left,t+r)]
+        if not _passive(left,sqrt(fsum(e*e for e in errors))):
+            raise ValueError("cannot guarantee joint passivity within Jones error bounds")
+
+
 def _converters(data):
     known = {row["id"] for row in data["domain"]}
     result = {}
@@ -146,34 +193,32 @@ def _converters(data):
         lookup = result[name] = {}
         for item in channel["samples"]:
             key = _power(item["wavelength_nm"]),_power(item["angle_deg"])
-            if (set(item)!={"wavelength_nm","angle_deg","matrix"} or key in lookup
+            if (set(item)-{"error_norm"}!={"wavelength_nm","angle_deg","matrix"} or key in lookup
                     or not key[0] or key[1]>=90):
                 raise ValueError("give unique positive wavelengths and incidence in [0,90)")
             matrix = tuple(tuple(map(_scalar,r)) for r in item["matrix"])
-            if len(matrix)!=2 or any(len(r)!=2 for r in matrix) or _singular(matrix)[1]>1+1e-14:
+            error = _power(item.get("error_norm",0))
+            if len(matrix)!=2 or any(len(r)!=2 for r in matrix) or sqrt(_singular(matrix)[1])+error>1+1e-14:
                 raise ValueError("expected a passive 2 by 2 Jones matrix")
-            lookup[key] = matrix
+            lookup[key] = matrix,error
         if "device" in channel:
             device = channel["device"]
             if not isinstance(device,str) or not device.strip():
                 raise ValueError("name the paired converter device")
-            pair = groups.setdefault((device,channel["side"]),{})
+            pair = groups.setdefault(device,{}).setdefault(channel["side"],{})
             if channel["quantity"] in pair:
                 raise ValueError("duplicate port for a paired converter")
-            pair[channel["quantity"]] = lookup
-    for pair in groups.values():
-        if set(pair)!={"R","T"} or pair["R"].keys()!=pair["T"].keys():
-            raise ValueError("pair both ports on the same sample domain")
-        for key,r in pair["R"].items():
-            # Largest eigenvalue of R*R + T*T in the common launch basis.
-            rows = r+pair["T"][key]
-            x,y = (sum(abs(z)**2 for z in col) for col in zip(*rows))
-            z = sum(a.conjugate()*b for a,b in rows)
-            if (x+y+sqrt((x-y)**2+4*abs(z)**2))/2>1+1e-14:
-                raise ValueError("joint port gain exceeds launch power")
+            pair[channel["quantity"]] = lookup,channel["planes"]
+    for sides in groups.values():
+        _ports_passive(sides)
     if not result:
         raise ValueError("supply converter channels")
-    return result
+    partners = {}
+    for a in data["converters"]:
+        if "device" in a and len(groups[a["device"]])==2:
+            other = next(pair for side,pair in groups[a["device"]].items() if side!=a["side"])
+            partners[a["id"]] = other["R" if a["quantity"]=="T" else "T"][0]
+    return result,partners
 
 
 def attach(*, table, converters=(), observations=()):
@@ -215,7 +260,7 @@ def attach(*, table, converters=(), observations=()):
     return dict(data=data,sha256=_digest(data))
 
 
-def _paths(row,domain,ports,converters):
+def _paths(row,domain,ports,converters,partners):
     """Compile routes on a common process box, retaining missing branches."""
     current = "limits_A" in row
     fields = {"limits_A","uncovered_A"} if current else {"limits_W","uncovered_W"}
@@ -231,6 +276,8 @@ def _paths(row,domain,ports,converters):
                 fields.add("responsivity_A_W")
         if "jones" in path:
             fields.add("jones")
+            if "counter_jones" in path:
+                fields.add("counter_jones")
         if set(path)!=fields or not path["steps"]:
             raise ValueError("give launch watts, steps and detector settings for currents")
         weight = _power(path["power_W"])
@@ -242,11 +289,13 @@ def _paths(row,domain,ports,converters):
                 if path["port"]=="-":
                     weight = -weight
         route = []
+        error = 0
         matrix = _turn(0)
         labels = ("s","p")
         if "jones" in path:
             x,y = map(_scalar,path["jones"])
-            if abs(abs(x)**2+abs(y)**2-1)>1e-14:
+            u,v = map(_scalar,path.get("counter_jones",[[0,0],[0,0]]))
+            if abs(abs(x)**2+abs(y)**2+abs(u)**2+abs(v)**2-1)>1e-14:
                 raise ValueError("launch Jones vector must have unit norm")
             labels = ("jones",)
             matrix = ((x,0),(y,0))
@@ -264,6 +313,8 @@ def _paths(row,domain,ports,converters):
                 raise ValueError("require a matching s, p or jones launch label and finite basis turn")
             if j==0:
                 launch = wave,ray["polarization"]
+                if "counter_jones" in path and (turn!=0 or step["channel"] not in partners):
+                    raise ValueError("launch both vectors in local bases on a two-sided converter")
             if (wave,ray["polarization"])!=launch:
                 raise ValueError("keep wavelength and launch label, use turn_deg to change basis")
             if j==0 and launch[1]=="p":
@@ -276,7 +327,14 @@ def _paths(row,domain,ports,converters):
                 if value is None:
                     route = None
                 else:
-                    matrix = _compose(value,matrix)
+                    nominal,radius = value
+                    # Telescoping products of contractions bound the net field error.
+                    error += radius
+                    matrix = _compose(nominal,matrix)
+                    if j==0 and "counter_jones" in path:
+                        other,second = partners[step["channel"]][wave,ray["angle_deg"]]
+                        error = radius*sqrt(abs(x)**2+abs(y)**2)+second*sqrt(abs(u)**2+abs(v)**2)
+                        matrix = tuple((z+c*u+d*v,0) for (z,_),(c,d) in zip(matrix,other))
                 continue
             offset,channel = domain[step["channel"]]
             if j+1<len(path["steps"]) and channel["quantity"] not in ("R","T"):
@@ -286,7 +344,7 @@ def _paths(row,domain,ports,converters):
             active = {0} if not route else {i for i,index in enumerate(route[-1][1]) if index is not None}
             indices = [None,None]
             for i,label in enumerate("sp"):
-                if not any(matrix[i][k] for k in active):
+                if not error and not any(matrix[i][k] for k in active):
                     continue
                 target = dict(ray,polarization=label)
                 if target not in channel["samples"]:
@@ -294,10 +352,11 @@ def _paths(row,domain,ports,converters):
                     break
                 indices[i] = offset+channel["samples"].index(target)
             if route is not None:
-                route.append((matrix,indices))
+                route.append((matrix,indices,error))
+                error = 0
                 matrix = _turn(0)
-        if route is not None and (not route or matrix!=_turn(0)):
-            route.append((matrix,None))
+        if route is not None and (not route or error or matrix!=_turn(0)):
+            route.append((matrix,None,error))
         if ports:
             samples = ports[path["port"]]["samples"]
             if wave not in samples:
@@ -313,14 +372,17 @@ def _bounds(route,ranges):
         return 0,1
     a,b = (1,1),(0,0)
     total = (1,1)
-    for matrix,indices in route:
-        if matrix!=_turn(0):
+    for matrix,indices,error in route:
+        if error or matrix!=_turn(0):
             low,high = _singular(matrix)
+            delta = error*sqrt(total[1])
+            if error:
+                low,high = max(0,sqrt(low)-error)**2,min(1,sqrt(high)+error)**2
             def component(row):
                 c,s = map(abs,row)
                 lo = max(0,c*sqrt(a[0])-s*sqrt(b[1]),s*sqrt(b[0])-c*sqrt(a[1]))
                 hi = c*sqrt(a[1])+s*sqrt(b[1])
-                return lo*lo,min(total[1]*high,hi*hi)
+                return max(0,lo-delta)**2,min(total[1]*high,(hi+delta)**2)
             a,b = tuple(map(component,matrix))
             total = max(total[0]*low,a[0]+b[0]),min(total[1]*high,a[1]+b[1])
         if indices is None:
@@ -337,7 +399,7 @@ def _score(table, rows, grades):
     data = table["data"]
     if data["format"] not in ("process-power-1","process-jones-1") or _digest(data)!=table["sha256"]:
         raise ValueError("unrecognized or changed process table")
-    converters = _converters(data) if data["format"]=="process-jones-1" else {}
+    converters,partners = _converters(data) if data["format"]=="process-jones-1" else ({},{})
     domain = {}
     start = 0
     for channel in data["domain"]:
@@ -363,7 +425,7 @@ def _score(table, rows, grades):
         ports = _ports(row)
         terms,unknown = [],[]
         if "paths" in row:
-            for i,(route,weight) in enumerate(_paths(row,domain,ports,converters)):
+            for i,(route,weight) in enumerate(_paths(row,domain,ports,converters,partners)):
                 if route is None:
                     unknown.append(i)
                 terms.append((route,weight))
@@ -374,7 +436,7 @@ def _score(table, rows, grades):
                    for k in ("wavelength_nm","angle_deg")) or ray["wavelength_nm"]<=0:
                 raise ValueError("give finite angle and positive wavelength")
             if ray in channel["samples"]:
-                terms.append(([(_turn(0),(offset+channel["samples"].index(ray),None))],watts))
+                terms.append(([(_turn(0),(offset+channel["samples"].index(ray),None),0)],watts))
             else:
                 terms.append((None,watts))
                 unknown.append(i)

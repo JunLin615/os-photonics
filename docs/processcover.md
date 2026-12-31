@@ -792,11 +792,9 @@ and launch polarization in ray. A positive turn rotates coordinates to
 successive matrices coherently. At each diagonal power response discard
 relative phase and propagate component bounds through the next matrix
 block by triangle inequalities and total power by singular values.
-Check passivity for each port separately. Branch completeness and joint
-R/T energy, provenance and calibration remain the caller's responsibility.
-These fixed nominal samples apply to all process boxes. Supply separate
-tables for uncertainty scenarios. No angular interpolation or coherent
-path recombination.
+The same samples apply to all process boxes. Without device ids, passivity
+is checked per port. For joint checks and calibration bounds see below.
+No angular interpolation or general path recombination.
 
 在导出的功率表上用 attach 一次加入定值转换器，独立脚本同样可读写。
 给出唯一编号、来源、数据种类、入射侧、反射或透射、参考面与精确工况。
@@ -884,12 +882,12 @@ splitter add the same device and incident side to two converter channels,
 one R and one T, using the same input basis and exact sample domain.
 The reader requires R†R + T†T ≤ I at each sample even for elliptical
 inputs. This check applies to named pairs. It does not prove reciprocity,
-passivity under simultaneous two-sided drive or correct branch counting.
+correct branch counting or passivity of an undeclared opposite side.
 
 路径 jones 给出首个转角前的 s,p 单位向量，两分量均为实虚对，每步
 ray.polarization 设为 "jones"。非相干混合用多条路径按瓦数加权。
 同入射侧的转换器用相同 device 配对 R 与 T，须共用输入基和采样域。
-逐样本检查所有偏振的两端口总功率，不能据此证明互易或双侧同时激励无源。
+逐样本检查所有偏振的两端口总功率，不能据此证明互易或未声明的另一侧无源。
 `python -BI tests/process_jones.py` 在 23° 换基下两种圆偏振分别得
 ±500 µA，两个端口若错误地重复选通同一圆偏振则拒绝建表。
 
@@ -913,3 +911,39 @@ transfer_standards 只填编号、来源和预先确定的比例区间。跨文�
 唯一，重复采集分别约束同一比例。保留原文以核对摘要和行号。
 `python -BI tests/process_transfer.py` 以合成三文件复算，第二台表的
 标准件误差 ±5 计数对应增益 1990–2010，独立预报 741.4–748.6 计数。
+
+### Coherent two-sided launch and calibration bounds / 双侧相干照明与标定界
+
+Declare both R and T for each of two distinct sides of one converter device.
+Supply the same sample keys and planes string, aligned s,p bases and a
+common phase reference for all four blocks. Use matched exterior media
+and corresponding propagation modes at the same angle. The reader checks
+the full scattering matrix [[R₁,T₂],[T₁,R₂]] for passivity, including
+cross terms. A single declared side still uses the stacked R,T test.
+
+Optionally give each matrix sample a nonnegative error_norm, an absolute
+operator 2-norm bound on complex field error (default zero). Include
+phase and basis calibration errors in that bound. For joint checks the
+root sum of squared block bounds plus the nominal operator norm must
+fit within unity. This sufficient test can reject correlated errors.
+Across passive stages the reader sums field radii, then bounds each
+component and total power before each diagonal intensity step. It
+requires both polarization samples wherever uncertainty can mix them.
+
+Set path.counter_jones alongside path.jones. Normalize the four complex
+components together to unit norm and give combined power_W. Launch in
+local coordinates with first turn zero. For first step R₁ the outgoing
+field is R₁ jones + T₂ counter_jones. For T₁ it is T₁ jones + R₂
+counter_jones. Use one path per output, counting the input once in
+external power budgets. No coherent return loops.
+
+同一 device 给两侧各自的 R、T，共用精确采样域、参考面声明与相位基准，
+限两侧相同外介质、对应角度与模式。按完整四端口矩阵检查无源性。
+逐样本 error_norm 是复振幅矩阵绝对谱范数误差上界，默认零，须计入基和
+相位标定。名义谱范数加各块误差平方和开根须不超过一，相关误差可能被
+保守拒绝。连续无源级的场误差相加，遇功率表前分别包络分量及总功率。
+首步转角为零，jones 与 counter_jones 两侧四个复分量合计单位范数，
+power_W 为总入射功率，每个出射口各列一路。无相干反馈。
+`python -BI tests/process_jones.py` 用合成双侧同相照明和每块 0.02
+误差，亮端 672.8–768.8 µW，暗端 0–0.4 µA，100 组独立复矩阵扰动
+均落在界内。两侧反射同号时即使单侧检查均通过也拒绝。
