@@ -103,9 +103,41 @@ def _material_table(law,cell,reference,low,high,real):
     return evaluate
 
 
+def probe_spectrum(*, optical, wavelengths_nm, gates=None):
+    """Finite-record probe integrals, also valid after time-dependent material changes."""
+    import numpy as np
+    steps,dt = optical["steps"],optical["dt_s"]
+    traces = np.asarray([p["E_V_m"] for p in optical["probes"]])
+    if (optical["status"]!="computed" or not len(traces) or traces.shape!=(len(traces),steps)
+            or traces.dtype.kind not in "fiu" or not np.isfinite(traces).all()
+            or type(dt) not in (int,float) or not 0<dt<math.inf):
+        raise ValueError("require completed optical probe traces")
+    if (not isinstance(wavelengths_nm,list) or not wavelengths_nm or
+            not all(type(x) in (int,float) and 2*C*dt*1e9<x<math.inf for x in wavelengths_nm)
+            or len(set(wavelengths_nm))!=len(wavelengths_nm)):
+        raise ValueError("give distinct sub-Nyquist vacuum wavelengths")
+    if gates is None:
+        gates = [[0,steps]]
+    if (not isinstance(gates,list) or not gates or
+            any(not isinstance(g,list) or len(g)!=2 or not all(type(i) is int for i in g)
+                or not 0<=g[0]<g[1]<=steps for g in gates)):
+        raise ValueError("give nonempty half-open sample index ranges")
+    records = []
+    for start,stop in gates:
+        samples = np.arange(start+1,stop+1,dtype=float)
+        lines = []
+        for wavelength in wavelengths_nm:
+            phase = math.tau*C*dt/(wavelength*1e-9)
+            z = traces[:,start:stop] @ (dt*np.exp(1j*phase*samples))
+            lines.append(dict(wavelength_nm=wavelength,trace_V_s_m=np.column_stack((z.real,z.imag)).tolist()))
+        records.append(dict(indices=[start,stop],lines=lines))
+    return dict(phase="exp(-iwt)",time_origin="pulse_start",dt_s=dt,
+                probes=[dict(ijk=p["ijk"],axis=p["axis"]) for p in optical["probes"]],gates=records)
+
+
 def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
           pulses, integrator="backward_euler", substrate=None,
-          feedback=False, sample_s=(), source_steps=(), peak_limit=None, spatial_error=None):
+          feedback=False, sample_s=(), source_steps=(), peak_limit=None, spatial_error=None, probe_readout=None):
     """Rebuild the optical material at each isolated pulse's initial temperature."""
     try:
         import numpy as np
@@ -291,6 +323,8 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
         else:
             optical = solve(**case)
         run["optical"] = optical
+        if probe_readout is not None:
+            run["probe_spectrum"] = probe_spectrum(optical=optical,**probe_readout)
         transfer = optical["heat"]
         log = transfer["generation_history"]
         grid = dict(transfer["grid"] if substrate is None else substrate,**thermal)

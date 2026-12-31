@@ -576,3 +576,23 @@ in conductance, capacity or bath temperature.
 乘脉宽累加，冷却不扣减。仅总判定扩展上下界，各脉冲原峰温上界仍按
 标称源。tests/yee_spatial.py 用错位格和两次脉冲核对 3 K 与累计 5 K
 的假设预算，不能据此推断实机误差。
+
+### Hot pulse spectra / 热态脉冲读谱
+
+    options = dict(wavelengths_nm=[400, 2000/3], gates=[[0,80],[0,10],[10,80]])
+    trace = yee3d.probe_spectrum(optical=run["optical"], **options)
+
+Use any completed solve with probes, or pass probe_readout=options
+to train for each pulse, including feedback=True. The default gate
+uses the whole record. Gates are zero-based half-open sample indices.
+At index j use the recorded E after any material switch at (j+1)dt.
+Sum E exp(+iωt) dt from that pulse's own time origin. Each line returns
+[real,imaginary] in V s/m in probe order. Keep sub-Nyquist frequencies.
+Read overlapping gates independently. These windowed spectra include
+transient mixing and boundary returns. They provide neither stationary
+Green functions nor power normalized transfer coefficients.
+
+脉冲内热反馈可直接计算任意亚奈奎斯特频率复谱。每个脉冲起点为相位零点，
+分窗不重置时钟。按从零编号的左闭右开样本区间读出，单位 V s/m。
+未计脉冲之间的相位关系。tests/yee_readout.py 核对解析正余弦和热态双探针
+两条谱线，分窗复数相加与整段逆 FFT 比较。稳态格林对照仍限固定介质。
