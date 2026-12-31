@@ -3,7 +3,7 @@ from bisect import bisect_left
 import cmath
 from cmath import exp
 from collections import deque
-from math import asin, remainder, cosh, exp as real_exp, isfinite, log, pi, radians, sin, sinh, sqrt
+from math import hypot, asin, remainder, cosh, exp as real_exp, isfinite, log, pi, radians, sin, sinh, sqrt
 
 from .finite_aperture import _number
 
@@ -319,19 +319,62 @@ def _phase_error(indices, ds, pol, box, channel, target, delay, split, thickness
             point[1] if point else None)
 
 
+def _unit(vector):
+    if (not isinstance(vector,(list,tuple)) or len(vector)!=2
+            or any(not isinstance(z,(list,tuple)) or len(z)!=2 or not all(map(_number,z))
+                   for z in vector)):
+        raise ValueError("supply s,p Jones vector of real and imaginary pairs")
+    norm = hypot(*(v for z in vector for v in z))
+    if not 0<norm<float("inf"):
+        raise ValueError("supply nonzero Jones vector")
+    return [complex(*z)/norm for z in vector]
+
+
+def _project(indices, ds, box, channel, weights, spread, split, thickness):
+    depths = list(_depths(ds,box))
+    if thickness is not None:
+        depths.insert(split,(thickness,thickness))
+    fields = [_passive(indices,ds,p,box,"amplitudes",depths=depths) for p in "sp"]
+    if None in fields:
+        return [0.,1.],[0.,1.],None
+
+    def bound(i):
+        (s,ds),(p,dp) = [field[i][channel] for field in fields]
+        a,b = weights
+        value = abs(a*s+b*p)
+        radius = 1e-13+abs(a)*ds+abs(b)*dp
+        if i==0:
+            radius += 2*sin(spread/2)*abs(b*p)
+        return [max(0.,value-radius)**2,min(1.,value+radius)**2],value**2
+    outer,_ = bound(0)
+    point,value = bound(1)
+    return outer,point,value
+
+
 def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max_intervals=1024,
           angle_range_deg=None, scale_range=(1.,1.), layer_errors_nm=None,
-          target_rad=None, delay_fs=0.):
+          target_rad=None, delay_fs=0., analyzer=None, phase_halfwidth_rad=0.,
+          max_fraction_width=None):
     """Check inclusive pointwise limits on a wavelength, angle and thickness box."""
+    projected = quantity in ("r_analyzed","t_analyzed")
+    if projected:
+        if (not _number(phase_halfwidth_rad) or not 0<=phase_halfwidth_rad<=pi
+                or (max_fraction_width is not None and
+                    (not _number(max_fraction_width) or not 0<max_fraction_width<=1))):
+            raise ValueError("supply p phase halfwidth in [0,pi] and positive fraction width <=1")
+        weights = [u*v.conjugate() for u,v in zip(_unit(polarization),_unit(analyzer))]
+    elif analyzer is not None or phase_halfwidth_rad!=0 or max_fraction_width is not None:
+        raise ValueError("analyzer options require r_analyzed or t_analyzed")
     phase = quantity in ("r_error_rad","t_error_rad")
     derivative = quantity in ("r_gd_fs","t_gd_fs","r_gdd_fs2","t_gdd_fs2")
     if phase:
         if not _number(target_rad) or not _number(delay_fs):
             raise ValueError("supply a finite phase target and delay")
-    elif (not derivative and quantity not in ("R","T","A")) or target_rad is not None or delay_fs!=0:
+    elif (not projected and not derivative and quantity not in ("R","T","A")) or target_rad is not None or delay_fs!=0:
         raise ValueError("use power, phase or delay limits")
     if (not isinstance(id,str) or not id.strip()
-            or not _number(angle_deg) or abs(angle_deg)>=90 or polarization not in (("s","p","ps") if phase or derivative else ("s","p"))
+            or not _number(angle_deg) or abs(angle_deg)>=90
+            or (not projected and polarization not in (("s","p","ps") if phase or derivative else ("s","p")))
             or len(range_nm)!=2 or not all(map(_number,range_nm)) or not 0<range_nm[0]<range_nm[1]
             or len(limits)!=2 or not all(map(_number,limits)) or limits[0]>limits[1]
             or (not derivative and not 0<=limits[0]<=limits[1]<=(pi if phase else 1))
@@ -349,8 +392,8 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
         if (not _number(d) or d<=0 or not _number(mu) or not 0<=mu<=1
                 or not _number(alpha) or alpha<0):
             raise ValueError("require positive thickness, coherence in [0,1] and nonnegative attenuation")
-        if (phase or derivative) and (mu!=1 or alpha):
-            raise ValueError("phase requires a coherent plate without matched attenuation")
+        if (phase or derivative or projected) and (mu!=1 or alpha):
+            raise ValueError("complex amplitudes require a coherent plate without matched attenuation")
         layers.extend(stack.get("back_layers",[]))
     if set(stack)-keys or isinstance(stack.get("incident_n"),dict):
         raise ValueError("use a constant entrance and supported film or plate fields")
@@ -405,6 +448,9 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
             return spans
 
     def evaluate(box):
+        if projected:
+            return _project(indices,ds,box,int(quantity=="t_analyzed"),weights,
+                            phase_halfwidth_rad,split,d if plate else None)
         if derivative:
             return enclose(indices,polarization,box,quantity,slopes,depths)
         if phase:
@@ -441,7 +487,8 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
         undefined = outer is None
         if undefined:
             outer = [0.,pi]
-        if undefined or outer[0]<limits[0] or outer[1]>limits[1]:
+        if (undefined or outer[0]<limits[0] or outer[1]>limits[1]
+                or (max_fraction_width is not None and outer[1]-outer[0]>max_fraction_width)):
             choices = [i for i,(a,b) in enumerate(box) if a<center[i]<b]
             if count+len(todo)+2<=max_intervals and choices:
                 # Split along the axis producing the widest range by itself.
@@ -463,3 +510,30 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
     return dict(id=id,status="unresolved" if unresolved else "pass",intervals=count,
                 outer=None if unbounded else [lo,hi],unresolved_nm=[b["range_nm"] for b in unresolved],
                 unresolved_boxes=unresolved)
+
+
+def readout(stack, *, source, bins, limits_A, scale_range=(1.,1.), layer_errors_nm=None):
+    """Sum incoherent incident bins with arbitrary distributions inside each bin."""
+    if (not isinstance(source,str) or not source.strip() or not bins
+            or len(limits_A)!=2 or not all(map(_number,limits_A)) or not 0<=limits_A[0]<=limits_A[1]):
+        raise ValueError("supply source, illumination and inclusive current limits")
+    rows = []
+    seen = set()
+    for item in bins:
+        band = dict(item)
+        power = band.pop("incident_W")
+        response = band.pop("responsivity_A_W")
+        if (not _number(power) or power<=0 or len(response)!=2 or not all(map(_number,response))
+                or not 0<=response[0]<=response[1] or band["id"] in seen
+                or band["quantity"] not in ("r_analyzed","t_analyzed")):
+            raise ValueError("supply unique analyzed bins with power and nonnegative response bounds")
+        seen.add(band["id"])
+        result = check(stack,**band,limits=[0.,1.],scale_range=scale_range,layer_errors_nm=layer_errors_nm)
+        current = [power*f*r for f,r in zip(result["outer"],response)]
+        rows.append(dict(bin=item,fraction=result,current_A=current))
+    low,high = [sum(row["current_A"][i] for row in rows) for i in (0,1)]
+    if not isfinite(high):
+        raise ArithmeticError("current overflow")
+    lo,hi = limits_A
+    status = "pass" if lo<=low<=high<=hi else "fail" if high<lo or low>hi else "unresolved"
+    return dict(source=source,status=status,current_A=[low,high],limits_A=limits_A,bins=rows)
