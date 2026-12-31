@@ -704,3 +704,21 @@ raw_csv 可另带 holdout 对象，仍给 source、text 与同一表头。主文
 python -BI tests/process_quadratic.py，合成标准在 −10、0、10 秒暗场
 分别 15、20、75，恢复每秒 3 计数和 q=0.25，20 秒留出 540 计数可行，
 改至 550 后排除而训练及盲算不变。无实测。
+
+### Replicate acquisitions / 原始重复观测
+
+Set raw_csv.replicates to "joint" to allow distinct acquisitions at the
+same lot and row, including in a separate holdout file. Supply all times,
+meters and absolute errors. Every reading must hold on the same optical
+box. Within each meter subtract pairs of strips for that row to eliminate
+the common fraction and offset, constraining drift even for a broad cell.
+Different meters retain their own calibration, so a coarse cell may
+remain unresolved. extra_readings counts observations after the first.
+Use only for an unchanged optical condition. The default rejects repeats.
+
+在 raw_csv 顶层给 replicates="joint" 后，同批同观测行可以多次采集，
+每次单独给时间、仪器、绝对误差及唯一编号。要求光学条件不变，全部
+约束同一个工艺盒。同一仪器重复读数相减消去光学比例和暗场常数项，
+不取平均。运行 python -BI tests/process_replicates.py，合成三批两仪器
+复测，留出第二台从 730 改为 750 计数导致联合排除，训练不变。
+同表同刻的 540±1 和 543±1 在宽工艺盒内仍互斥。
