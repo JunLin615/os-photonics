@@ -258,7 +258,7 @@ def transient(*,times_s,power_scale,initial_K=None,readouts=None,**request):
     t = np.asarray(times_s,float)
     gains = np.asarray(power_scale,float)
     low,high = request["valid_K"]
-    if ("capacity_J_m3K" not in grid or t.ndim!=1 or len(t)<2 or t[0]!=0
+    if (("capacity_J_m3K" not in grid and "materials" not in grid) or t.ndim!=1 or len(t)<2 or t[0]!=0
             or not np.all(np.diff(t)>0) or not np.isfinite(t).all()
             or gains.shape!=(len(t)-1,len(request["case"])) or not np.isfinite(gains).all()
             or gains.min()<0 or state.shape!=(count,) or not np.all((state>=low)&(state<=high))):
