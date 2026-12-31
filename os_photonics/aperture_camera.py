@@ -4,6 +4,7 @@ import json
 import sys
 
 from . import solve as kernel
+from .camera_csv import attach
 from .aperture_path import solve as propagate
 from .finite_aperture import _number
 from .screen_power import _response
@@ -88,12 +89,15 @@ def solve(*, source, modes, calibration, observations, response=None, criterion=
     metric = {k+"_m": [x/1e9 for x in geometry[k+"_nm"]] for k in ("center", "pitch", "active")}
     prediction = dict(source=source, status=status, shape=[ny, nx], pixel_W=equivalent,
                       pixel_coverage=[[1]*nx for _ in range(ny)], **metric)
+    calibration, observations, files = attach(calibration, observations, [ny, nx])
     check = kernel(dict(task="pixelcal", prediction=prediction, calibration=calibration,
                         observations=observations))["result"]
     result = dict(source=source, status=status, geometry=geometry, modes=records,
                   response=response, missing_modes=missing, backflow=negative,
                   signed_pixel_W=signed, signed_active_W=fsum(map(fsum, signed)),
                   equivalent_pixel_W=equivalent, comparison=check)
+    if files:
+        result["csv_records"] = files
     if criterion is not None:
         result["acceptance"] = assess(check, **criterion)
     json.dumps(result, allow_nan=False)
