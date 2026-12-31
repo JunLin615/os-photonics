@@ -1,11 +1,12 @@
 """Independent feasible optical extrema witnesses for processcover system bands."""
 from fractions import Fraction as Q
+import cmath
 import json
 import math
 import sys
 
 from . import solve as kernel
-from .lot_receiver import _powers
+from .lot_receiver import _powers, _n
 
 
 def _clip(vertices, a, b, c):
@@ -45,16 +46,87 @@ def _table(n):
     return [(0,index),(sys.float_info.max,index)]
 
 
+def _plate(stack, layers, ray, span):
+    """Independent characteristic matrix, with one random round-trip phase."""
+    w = ray["wavelength_nm"]
+    x = _n(_table(stack.get("incident_n",1)),w).real*math.sin(math.radians(ray["angle_deg"]))
+
+    def mode(n):
+        q = cmath.sqrt(n*n-x*x)
+        return q, q if ray["polarization"]=="s" else n*n/q
+
+    def port(name):
+        return mode(_n(_table(stack.get(name,1)),w))[1].real
+
+    def propagate(films,e,h):
+        fields = [(e,h)]
+        for d,table in reversed(films):
+            q,y = mode(_n(table,w))
+            phase = 2*math.pi*d*q/w
+            c,s = cmath.cos(phase), -1j*cmath.sin(phase)
+            e,h = c*e+s*h/y, s*y*e+c*h
+            fields.append((e,h))
+        return fields[::-1]
+
+    def flux(e,h):
+        return (e*h.conjugate()).real
+
+    y0 = port("incident_n")
+    m = len(stack["layers"])
+    if "substrate_thickness_nm" in stack:
+        ye,ys = port("exit_n"),port("substrate_n")
+        ns = _n(_table(stack["substrate_n"]),w).real
+        q = mode(ns)[0].real
+        d = stack["substrate_thickness_nm"]
+        mu = ray.get("coherence",stack.get("coherence"))
+        P = math.exp(-stack.get("alpha_power_m_inv",0)*d*1e-9*ns/q)
+        phase = 4*math.pi*q*d/w if mu else 0
+        rear = propagate(layers[m:],1,ye)
+        e,h = rear[0]
+        a,b = (e+h/ys)/2,(e-h/ys)/2*P*cmath.exp(1j*phase)
+        # With unit outgoing E, front fields are proportional to A+B Z.
+        # Incident E has the same form, so divide before averaging flux.
+        A = propagate(layers[:m],a,ys*a)
+        B = propagate(layers[:m],b,-ys*b)
+    else:
+        ye = port("substrate_n")
+        A = propagate(layers,1,ye)
+        B = [(0,0)]*len(A)
+        mu,P = 0,1
+
+    i0 = (A[0][0]+A[0][1]/y0)/2
+    g = -(B[0][0]+B[0][1]/y0)/(2*i0)
+    D = abs(1-mu*g)**2
+    variance = 0 if mu==1 else (1-mu**2)/((1-abs(g)**2)*D)
+    weight = P*(1/D+abs(g)**2*variance)/abs(i0)**2
+
+    def front(i):
+        mean = [(a+b*mu)/(i0*(1-mu*g)) for a,b in zip(A[i],B[i])]
+        response = [(b+a*g)/i0 for a,b in zip(A[i],B[i])]
+        return (flux(*mean)+variance*flux(*response))/y0
+
+    R,T = 1-front(0),weight*ye/y0
+    values = dict(R=R,T=T,A=1-R-T)
+    if "substrate_thickness_nm" in stack:
+        values["substrate_A"] = front(m)-weight*flux(*rear[0])/y0
+    if span:
+        l,h = span
+        selected = front(l)-front(min(m,h)) if l<m else 0
+        if h>m:
+            selected += weight*(flux(*rear[max(0,l-m)])-flux(*rear[h-m]))/y0
+        values["selected_A"] = selected
+    return values
+
+
 def _point(job, coords, roles):
     f, *delta = coords
     factors = {a["id"]:z for a,z in zip(job.get("error_axes",[]),delta[len(job["layer_radius_nm"]):])}
     devices = {}
     for device in job["stacks"]:
         stack = device["stack"]
-        if stack.get("back_layers") or "substrate_thickness_nm" in stack:
-            raise ValueError("receiver requires front layers only")
+        coatings = stack["layers"]+stack.get("back_layers",[])
         layers = [(layer["thickness_nm"]*f+(0 if axis is None else delta[axis]), _table(layer["n"]))
-                  for axis, layer in zip(device["axes"],stack["layers"])]
+                  for axis, layer in zip(device["axes"],coatings)]
         for i, error in enumerate(device.get("index_errors", [])):
             if error is not None:
                 shift = factors[error["axis"]]*complex(error.get("delta_n",0),error.get("delta_k",0))
@@ -67,6 +139,8 @@ def _point(job, coords, roles):
             continue
         stack, layers = devices[row["device"]]
         def ray(r):
+            if "substrate_thickness_nm" in stack or row["quantity"]=="selected_A":
+                return _plate(stack,layers,r,row.get("layer_span"))[row["quantity"]]
             rt = _powers(stack, layers, r, r["polarization"])
             if row["quantity"] == "A":
                 return 1-rt["R"]-rt["T"]

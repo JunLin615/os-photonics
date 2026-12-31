@@ -56,8 +56,9 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
   let longest=0
   for(const {id,stack,axes,unit,index_errors,method='reflection'} of stacks){
     check(['reflection','taylor'].includes(method),'Use reflection or taylor')
-    if(method==='taylor')check(['back_layers','exit_n','coherence','alpha_power_m_inv',
-      'substrate_thickness_nm'].every(k=>stack[k]===undefined),'Taylor requires a front stack only')
+    if(method==='taylor'&&stack.substrate_thickness_nm===undefined)
+      check(['back_layers','exit_n','coherence','alpha_power_m_inv'].every(k=>stack[k]===undefined),
+        'Rear data require substrate_thickness_nm')
     const layers=stack.layers.concat(stack.back_layers??[])
     check(named(id)&&!devices.has(id)&&layers.length&&Array.isArray(axes)&&axes.length===layers.length,
       'Name each stack and map every layer to a process axis or null')
@@ -86,7 +87,7 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
         return {coordinate:coordinate(e.axis),delta_n,delta_k}
       })
     }
-    devices.set(id,{stack,axes,unit,method,errors})
+    devices.set(id,{stack,axes,unit,method,errors,layers})
   }
   check(Number.isInteger(min_pass)&&min_pass>0&&min_pass<=units.size,'Check required lot count')
   const ids=new Set(),probes=[],fit=[],verify=[],held=[]
@@ -98,9 +99,13 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     check(named(id)&&!ids.has(id)&&devices.has(device)&&
       Array.isArray(samples)&&samples.length,'Check row id, device, quantity and samples')
     ids.add(id)
-    const {stack,axes,unit,method,errors}=devices.get(device)
+    const {stack,axes,unit,method,errors,layers}=devices.get(device)
     const loss=method==='taylor'
-    check((loss?['R','T','A','selected_A']:['R','T']).includes(quantity),'Unsupported power quantity')
+    const enclose=stack.substrate_thickness_nm===undefined?
+      require('./batchloss.cjs'):require('./process_plate.cjs')
+    const quantities=loss?['R','T','A','selected_A']:['R','T']
+    if(loss&&stack.substrate_thickness_nm!==undefined)quantities.push('substrate_A')
+    check(quantities.includes(quantity),'Unsupported power quantity')
     check(quantity==='selected_A'?pair(span)&&span.every(Number.isInteger)&&span[0]>=0&&
       span[0]<span[1]&&span[1]<=axes.length:span===undefined,'Give a half-open layer_span for selected_A only')
     if(role==='target'){
@@ -140,14 +145,14 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
       check(absolute?Number.isFinite(efficiency)&&efficiency>=0&&efficiency*(1+Math.abs(slope??0))<=1:
         efficiency===undefined,'Supply passive efficiency for absolute response only')
       const range=loss?(absolute||channel!==null?
-        require('./batchloss.cjs')(stack,[r],r.weight,span,errors):null):errors?
+        enclose(stack,[r],r.weight,span,errors):null):errors?
         require('./process_index.cjs')(stack,r,errors,axes):compile(stack,r)
       return {weight:r.weight/total,slope:slope??0,efficiency:efficiency??1,range}
     })
     const joint=loss&&!absolute&&channel===null?
-      require('./batchloss.cjs')(stack,samples,total,span,errors):null
+      enclose(stack,samples,total,span,errors):null
     return box=>{
-      const thickness=loss?stack.layers.map(({thickness_nm:d},i)=>box[0].map((f,j)=>
+      const thickness=loss?layers.map(({thickness_nm:d},i)=>box[0].map((f,j)=>
         d*f+(axes[i]===null?0:box[axes[i]+1][j]))):null
       if(joint){
         const range=joint(thickness,box)[quantity]
