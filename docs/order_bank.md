@@ -250,3 +250,28 @@ evanescent waves and higher harmonics outside the accuracy claim.
 L 形器件两束新工况，接收锥插值与直接计算为 1.968539 和 1.968821 mW，
 同相输入的有限像元为 855.575 和 855.698 nW。仅为离散计算对照，
 未保证连续误差，未含倏逝场或未保留的高阶谐波。
+
+### Exterior near fields / 外域近场
+
+Call order_bank.solve with solver="crossed", exterior_fields=True.
+For a trusted exact-node bank, call order_near.read or pipe its arguments
+to `python -I -S path/to/order_near.py bank.json`. Use wavelength_nm,
+angle_deg and azimuth_deg as in the bank, side R or T, ps_V_m (two complex
+pairs, peak incident electric amplitudes), points_nm (each x, y and
+nonnegative distance **outward** from that face), tolerance_V_m and
+tolerance_A_m. Output contains outgoing E and H only, signed +z flux
+and Euclidean changes under harmonic refinement. Check overall status,
+which also retains the propagating matrix screen. Exact nodes only.
+Use `python -I tests/order_near.py` for a two-sided decay and power check.
+
+The optional crossed.exterior_fields flag exports dimensionless Kx,Ky
+and signed complex q in units of vacuum k0, and xy_ps giving tangential
+electric amplitudes per incident p,s electric amplitude at each face.
+Each node saves both truncations. Evanescent components decay outwards.
+Do not treat xy_ps as flux-normalized Jones orders. At a material step
+the finite series does not resolve a pointwise discontinuity.
+
+精确谱角方位节点可保存两次截断下的全部外域复谐波。入射 p、s 以峰值
+电场复数对给出。坐标第三项从相应界面向外量取，反射侧不加原入射场，
+通量仍取正 z 方向。用电磁场各自的绝对变化和传播级原判据联合判断。
+倏逝分量不能直接当作功率级次，截断差不保证收敛。降阶插值仍只对传播级。

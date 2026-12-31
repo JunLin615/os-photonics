@@ -1515,3 +1515,7 @@ mirror diagnostics and near fields require uniform pixels.
 
 傅里叶远场可逐层指定正列宽与行高，分别加和为周期。平移前从负半周期起算。
 直接和逆规则都按矩形积分，不做像素取整。近场与专用对照仍需等宽像素。
+
+For outgoing complex fields including evanescent orders set exterior_fields
+to true. See [exact-node tables](order_bank.md#exterior-near-fields--外域近场).
+双侧外域切向电场可含倏逝级，归一化和坐标见表格说明。

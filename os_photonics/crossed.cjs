@@ -349,6 +349,9 @@ module.exports=function crossed(request) {
       (base.layers??[base]).some(l=>l?.widths_x_nm!==undefined || l?.widths_y_nm!==undefined))
     check([grid,nearfield,static_cell,mirror,elements,base.longitudinal_harmonics].every(v=>v===undefined),
       'Unequal widths require Fourier far fields without static, mirror or tail controls')
+  if (base.exterior_fields!==undefined)
+    check(typeof base.exterior_fields==='boolean' && [grid,beam,coherent].every(v=>v===undefined),
+      'Exterior fields require a single Fourier illumination')
   const result=run({...base,nearfield,coherent})
   if (mirror!==undefined || elements!==undefined) {
     check(mirror===undefined || elements===undefined,'Choose a single mirror control')
@@ -693,12 +696,19 @@ function run(request,grid,hybrid,output) {
     const A=[loss[0][0][0],loss[1][1][0]]
     const minimum_loss=(A[0]+A[1])/2-Math.hypot((A[0]-A[1])/2,...loss[0][1])
     check(Number.isFinite(minimum_loss) && minimum_loss>=-1e-7,'Unresolved passive response')
-    return {f,layer_loss,R,T,A,loss,minimum_loss,spectrum}
+    const exterior_fields=request.exterior_fields ? orders.flatMap(({m,n,K},i)=>
+      ['R','T'].map(side=>{
+        const field=side==='R'?reflected:transmitted
+        const q=side==='R'?scale(front.q[i],-1):back.q[i]
+        return {side,m,n,K,q,xy_ps:[i,i+N].map(j=>[read(field[j],0),read(field[j],1)])}
+      })) : undefined
+    return {f,layer_loss,R,T,A,loss,minimum_loss,spectrum,exterior_fields}
   }
-  const {f,layer_loss,R,T,A,loss,minimum_loss,spectrum}=scatter(input)
+  const {f,layer_loss,R,T,A,loss,minimum_loss,spectrum,exterior_fields}=scatter(input)
   const incident={direction:[sx/ni,sy/ni,q0/ni],s_axis:[-s,c,0],
     p_axis:[c*q0/ni,s*q0/ni,-Math.sin(theta)]}
   const local={}
+  if (exterior_fields) local.exterior_fields=exterior_fields
   if (tail) local.longitudinal={harmonics:h,added_modes:tail.high.length,
     min_k_over_material_k:tail.ratio,residual:material.residual,
     warnings:['quasistatic_tail_only','compare_full_harmonics']}
