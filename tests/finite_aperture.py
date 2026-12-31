@@ -6,6 +6,7 @@ from os_photonics.study import record, replay
 
 case = guide("finite_aperture")["example"]
 study = record(dict(utility="finite_aperture", arguments=case), source="synthetic")
+assert study["result"]["status"] == "propagated"
 assert replay(study, atol=0, rtol=0)["matches"]
 left, center, right = [complex(*v) for v in study["result"]["plane"]["field"][0]]
 assert abs(left-right) < 1e-14 and abs(center) > abs(left)
