@@ -1028,3 +1028,27 @@ done
 安装后按上例运行。光栅示例偏差后最小线宽不合格，计算成功仍无入选设计。
 多膜示例输出整体残差和各层热量。用 python -BI tests/process_installed.py
 检查命令行、归档入口和同环境复算，移机后另查依赖和适用性。
+
+### Compare fields on another installation / 跨环境逐场复算
+
+Run the following from a matching checkout after installation.
+
+```sh
+python -BI -m os_photonics.field_archive tests/field_vector32.zip
+python -BI -m os_photonics.field_archive tests/field_vector32.zip --tolerances '{"plane.ex":[1e-15,1e-12]}'
+```
+
+Use field_archive.replay(filename,tolerances={}) for the full audit.
+Inspect matches (exact), same_sources, worker and replay_runtime independently
+of within_tolerance. CLI exit 1 means at least one tile exceeded its rules.
+Each reported channel accepts [absolute,relative] in saved units, applied
+componentwise to real and imaginary parts. Use the larger of the absolute
+limit and relative times the larger magnitude. Omitted channels, geometry
+and diagnostics stay exact. The example tolerance only illustrates syntax.
+A digest check requires a trusted manifest. No accuracy claim follows.
+
+在另一安装上可按通道逐块比较，空规则表示精确复算。分列源文件、运行环境、
+原值一致性、最大绝对差及路径。横向场按保存数值比较，须另看 field_unit_v_m。
+容差按实虚分量分别判断，未给项、几何和诊断保持精确。命令示例仅说明语法。
+合成测试档由 Python 3.12.14 生成，另在同机 Python 3.13.5 安装复算。运行
+python -BI tests/field_audit.py 可检查容差、错位与退出路径。仅用可信归档。
