@@ -358,3 +358,38 @@ with injected x = −0.5 and +0.5. The retained intervals are approximately
 the computed hot temperatures and a separate analytic free-drift range.
 合成两批见证片和成品，跨步门积分以独立多次反射公式核对，热态温度仍由
 原求解器给出。另核无漂移标准时的解析范围。无新增实测。
+
+### Gate a returning instrument / 闭环整机曝光
+
+~~~sh
+python -BI -m os_photonics.workflow --example bench | python -BI -m os_photonics.workflow
+~~~
+
+Use film_lots.bench_example() for the solve arguments. Replace any exposure
+by an object with film (the transient exposure before adding batch process
+and bath) and feedback (the remaining [space_feedback.solve](space_guide.md)
+arguments). Keep external returns and network absent. Use detector instead
+of footprint on each associated record, for example
+`{"sp_modes":[4,5],"angle_deg":0}`. Supply two free indices on one window,
+numbering modes across windows from zero. The caller registers these
+orthogonal modes to the s,p basis, propagation sense, port and phase of
+the calibrated detector. Each sample uses their coherent vector after
+all patch contributions, at the bench wavelength. Other modes and
+uncaptured radiation are excluded. The readout consumes that outgoing
+beam with no additional optical return.
+
+Every knot and midpoint repeats the coupled solve. The gate clips the
+right-endpoint currents to the indicated shutter. Each table reports
+the largest final amplitude residual over those time steps and samples.
+Unresolved feedback stops inference. Residuals do not bound power errors.
+The interpolation allowance, grid, time steps and propagation model still
+limit inference. This synthetic two-patch splitter uses a prescribed
+scattering matrix. The native directional and lens checks are separate.
+
+上述合成示例保留见证、独立标准和成品盲测，将整机读数改为第三窗两正交模。
+同窗两个未回接的模式由调用者按仪器 s,p 顺序、方向、相位和端口配准，各片
+贡献先相干合成。外部无附加回返。每个工艺节点和中点逐步解光热闭环，
+记录最大末次场残差，未决时拒绝推断。4–7 µs 跨两步，包含标定漂移的原始
+电荷范围约为 12.94–13.61 和 13.17–13.84 pC。见 tests/workflow_bench.py。
+结果依赖分段插值和给定误差，残差不代表功率误差界。按给定分光矩阵联算，
+原生方向与透镜联调另见 tests/space_directional.py。均为合成数据。

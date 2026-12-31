@@ -48,6 +48,8 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| What reaches a detector after thermal feedback? / 热膜回馈与曝光 | [workflow.example bench](docs/film_feedback.md#gate-a-returning-instrument--闭环整机曝光) | tests/workflow_bench.py and tests/space_feedback.py |
+| How do incidence directions and lens apertures change imaging? / 逐方向偏振与薄透镜 | [space_field.solve](docs/space_guide.md) | tests/space_directional.py with OS Optics |
 | Can new coherent drives reuse a layered solve? / 分层全波离线重配 | [yee_stack and workflow.example stratified](docs/yee3d.md#offline-coherent-illumination--离线重配相干激励) | tests/yee_stack.py and tests/stack_bank.py |
 | Can two lots share drifting receivers? / 多批热膜与仪器漂移 | [film_lots.solve](docs/film_feedback.md) | tests/film_lots.py, conditional piecewise interpolation |
 | Can I add planes after solving a spectrum? / 跨谱存档和离线增窗 | [current_store and workflow.bound](docs/workflow.md#spectral-current-checkpoints--跨谱材料解与离线增窗) | tests/current_store.py, vacuum background |
