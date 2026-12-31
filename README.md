@@ -48,6 +48,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How can clients chain calls offline? / 离线组合与批量摘要 | [workflow.catalog and solve](docs/workflow.md) | tests/workflow.py, JSONL and study replay |
+| Can two coatings couple through glass? / 双面各向异性与见证片转移 | [film_tensor.solve and transfer](docs/film_tensor.md) | tests/film_tensor.py with NumPy and SciPy |
+| How large is interpolation error at the detector? / 复材表留出与相干接收 | [patch_table.reduce, read and receive](docs/patch_table.md) | tests/patch_table.py, detached stdlib reader |
+| Can modal fields predict bend coupling? / 矢量模场接头与转角分区 | [space_bend.path and space_grid.partition](docs/space_guide.md) | tests/space_bend.py, tests/space_partition.py with OS Physics |
+| Can hot planes be recovered and read again? / 热态续算与流读 | [yee3d.train and project_train](docs/yee3d.md) | tests/yee_train_restart.py with OS Physics |
 | Can a native optical path return light to a hot guide? / 原生光路和热态回扰 | [port_load.optics, trace, thermal, validate](docs/port_load.md) | tests/port_load.py with OS Optics and OS Physics, tests/port_validation.py |
 | How do ports rotate in space? / 空间弯扭端口与热源 | [space_guide.solve, heat and space_grid.project](docs/space_guide.md) | tests/space_guide.py, tests/space_grid.py with OS Physics |
 | How do two incident waves reach a hot plane? / 双向源与热态截面 | [yee3d.sheet_drives and plane_readout](docs/yee3d.md) | tests/yee_plane_source.py, tests/yee_plane_hot.py |
