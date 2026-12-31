@@ -11,7 +11,12 @@ python -I tests/wedge.py
 The front is z=0, the rear z=d+x tan α with d=substrate_thickness_nm and
 α=wedge_deg. Use [film](film.md) layers from incident medium to substrate,
 back_layers from substrate to exit. Coatings can absorb and disperse.
-Use positive constant real incident_n, substrate_n, exit_n. Slits measure
+For incident_n, substrate_n and exit_n use positive real constants or
+the same material specifications as film, transparent at all input lines.
+Both wedge and wedge_system evaluate each before computing the incident
+spectrum, Snell angles, admittances and phases. See media_by_beam in
+input order. Missing wavelength coverage and nonzero extinction at a
+requested line are errors. Slits measure
 signed outward normal Poynting flux over increasing intervals in nm.
 slit_R_nm runs along x from (0,0), slit_T_nm along (cos α,sin α) from
 (0,d) in the x,z plane. Both integrate over y. Missing power includes
@@ -105,3 +110,22 @@ absence alone cannot prove incompatibility.
 满足。左右各一个宽度 1/128 的边界段未决。将泄漏上限改为 425 µW
 后，每个条件仍分别可达，已无共同可用相干度。测试另以直接回波配对
 在 377 个相干度上复核功率和判定，并保留未知效率与不足回波的状态。
+
+## Dispersive glass and ports / 色散基底和端口
+
+```python
+from os_photonics import wedge
+from os_photonics.utilities import guide
+request = guide("wedge")["example"]
+request["substrate_n"] = dict(model="sellmeier", source="synthetic",
+                              valid_nm=[500,700], terms=[[1.2,10000]])
+print(wedge.solve(**request)["media_by_beam"])
+```
+
+入射介质、基底、出射介质均可采用膜系的材料表或色散模型。按各束光
+的真空波长重算折射率，再算角谱、传播和回波。越界或工作波长处有
+吸收的这三种介质均拒绝。膜层仍可吸收。上例的合成基底在 532、
+660 nm 的折射率分别约为 1.497983、1.492714。
+`python -I tests/wedge_dispersion.py` compares a synthetic Sellmeier
+substrate and two tabulated external media against separate single-line
+runs with manually evaluated indices. 此项为计算对照，没有实测。
