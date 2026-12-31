@@ -238,3 +238,29 @@ alpha_power_m_inv。路径功率按折射后距离衰减，不改变界面导纳
 均匀随机相位时按同一横波数计算前膜正反向与背膜响应，利用互易性和单调性
 包住多次返回的总功率。预算不足保留未决。运行 python -BI tests/film_plate.py
 核对裸玻璃反射 1/13 和双面有损膜 599–601 nm、35–37° 的独立散射结果。
+
+### Circular phase acceptance / 连续相位验收
+
+In film_accept.check or film_seed.solve bands use quantity r_error_rad or
+t_error_rad with polarization s, p or ps (p minus s, tangential electric
+basis). Use the front face for reflection and the exit face for transmission,
+exp(−iωt). The target is target_rad + ω delay_fs with ω in rad/fs.
+Limits apply to absolute circular error in [0,π]. A phase match alone
+does not guarantee a useful signal. Check power separately.
+
+    check(dict(substrate_n=1.5,layers=[dict(n=[2,.06],thickness_nm=78)]),
+          id="retarder",angle_deg=36,angle_range_deg=[35,37],range_nm=[598,602],
+          polarization="ps",quantity="t_error_rad",limits=[0,.18],target_rad=0,
+          scale_range=[.999,1.001],layer_errors_nm=[[-.1,.1]])
+
+Each transfer amplitude disk excluding zero subtends a half-angle
+asin(radius/abs(center)). Add both radii for ps and the maximum target
+excursion on the segment. A disk reaching zero requires subdivision
+or unresolved even for a π tolerance. Existing floating guards apply.
+Finite plates require coherence=1 and zero matched attenuation.
+
+反射以入面为准，透射以出面为准。相位目标为常数加角频率乘延迟，
+ps 指切向电场基下 p 减 s。联合细分波长、角度、共用厚度倍率及逐层
+加性误差，圆周绝对偏差按弧度验收。振幅圆盘含零时未必存在相位，
+预算耗尽仍未决。有限基板限全相干且无额外匹配衰减。合成对照见
+tests/film_phase_box.py，0.42 fs 目标失败，0.50 fs 通过同一门限。

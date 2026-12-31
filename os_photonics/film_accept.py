@@ -3,7 +3,7 @@ from bisect import bisect_left
 import cmath
 from cmath import exp
 from collections import deque
-from math import cosh, exp as real_exp, isfinite, log, pi, radians, sin, sinh, sqrt
+from math import asin, remainder, cosh, exp as real_exp, isfinite, log, pi, radians, sin, sinh, sqrt
 
 from .finite_aperture import _number
 
@@ -288,13 +288,51 @@ def _plate(indices,ds,pol,box,quantity,split,thickness,coherent):
     return outer,point,dict(R=reflection,T=transmission,A=1-reflection-transmission)[quantity]
 
 
+def _phase_error(indices, ds, pol, box, channel, target, delay, split, thickness):
+    """Absolute circular distance from a constant or linear-frequency phase law."""
+    depths = list(_depths(ds,box))
+    if thickness is not None:
+        depths.insert(split,(thickness,thickness))
+    fields = [_passive(indices,ds,p,box,"amplitudes",depths=depths) for p in pol]
+    a,b = box[0]
+    mid = (a+b)/2
+    slope = 2*pi*299.792458*delay
+    offset = slope/mid
+    spread = abs(slope)*max(1/a-1/mid,1/mid-1/b)
+
+    def arc(i):
+        angle = -target-offset
+        radius = 1e-13*(1+abs(offset)+abs(target)) + (spread if i==0 else 0.)
+        for sign,field in zip((1,-1),fields):
+            if field is None:
+                return None
+            z,r = field[i][channel]
+            if abs(z)<=r:
+                return None
+            angle += sign*cmath.phase(z)
+            radius += asin(r/abs(z))
+        error = abs(remainder(angle,2*pi))
+        return [max(0.,error-radius),min(pi,error+radius)],error
+
+    panel,point = arc(0),arc(1)
+    return (panel[0] if panel else None,point[0] if point else [0.,pi],
+            point[1] if point else None)
+
+
 def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max_intervals=1024,
-          angle_range_deg=None, scale_range=(1.,1.), layer_errors_nm=None):
+          angle_range_deg=None, scale_range=(1.,1.), layer_errors_nm=None,
+          target_rad=None, delay_fs=0.):
     """Check inclusive pointwise limits on a wavelength, angle and thickness box."""
-    if (not isinstance(id,str) or not id.strip() or quantity not in ("R","T","A")
-            or not _number(angle_deg) or abs(angle_deg)>=90 or polarization not in ("s","p")
+    phase = quantity in ("r_error_rad","t_error_rad")
+    if phase:
+        if not _number(target_rad) or not _number(delay_fs):
+            raise ValueError("supply a finite phase target and delay")
+    elif quantity not in ("R","T","A") or target_rad is not None or delay_fs!=0:
+        raise ValueError("use power or phase limits")
+    if (not isinstance(id,str) or not id.strip()
+            or not _number(angle_deg) or abs(angle_deg)>=90 or polarization not in (("s","p","ps") if phase else ("s","p"))
             or len(range_nm)!=2 or not all(map(_number,range_nm)) or not 0<range_nm[0]<range_nm[1]
-            or len(limits)!=2 or not all(map(_number,limits)) or not 0<=limits[0]<=limits[1]<=1
+            or len(limits)!=2 or not all(map(_number,limits)) or not 0<=limits[0]<=limits[1]<=(pi if phase else 1)
             or type(max_intervals)!=int or max_intervals<1):
         raise ValueError("supply band, inclusive limits, direction, polarization and positive budget")
     plate = "substrate_thickness_nm" in stack
@@ -309,6 +347,8 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
         if (not _number(d) or d<=0 or not _number(mu) or not 0<=mu<=1
                 or not _number(alpha) or alpha<0):
             raise ValueError("require positive thickness, coherence in [0,1] and nonnegative attenuation")
+        if phase and (mu!=1 or alpha):
+            raise ValueError("phase requires a coherent plate without matched attenuation")
         layers.extend(stack.get("back_layers",[]))
     if set(stack)-keys or isinstance(stack.get("incident_n"),dict):
         raise ValueError("use a constant entrance and supported film or plate fields")
@@ -351,6 +391,9 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
         raise ValueError("cannot bound longitudinal wavenumber across this segment")
 
     def evaluate(box):
+        if phase:
+            return _phase_error(indices,ds,polarization,box,int(quantity=="t_error_rad"),
+                                target_rad,delay_fs,split,d if plate else None)
         if plate:
             if alpha or 0<mu<1:
                 return _partial(indices,ds,polarization,box,quantity,split,d,mu,alpha)
@@ -365,7 +408,7 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
     if len(todo)>max_intervals:
         raise ValueError("budget must cover all material segments")
     unresolved = []
-    lo,hi = 1.,0.
+    lo,hi = (pi if phase else 1.),0.
     count = 0
     while todo:
         box = todo.popleft()
@@ -378,14 +421,17 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
             return dict(id=id,status="fail",wavelength_nm=center[0],angle_deg=center[1],
                         scale=center[2],value=value,point_range=point,
                         **(dict(layer_errors_nm=center[3:]) if errors else {}))
-        if outer[0]<limits[0] or outer[1]>limits[1]:
+        undefined = outer is None
+        if undefined:
+            outer = [0.,pi]
+        if undefined or outer[0]<limits[0] or outer[1]>limits[1]:
             choices = [i for i,(a,b) in enumerate(box) if a<center[i]<b]
             if count+len(todo)+2<=max_intervals and choices:
                 # Split along the axis producing the widest range by itself.
                 def width(i):
                     line = tuple(pair if i==j else (center[j],center[j]) for j,pair in enumerate(box))
                     bound,_,_ = evaluate(line)
-                    return bound[1]-bound[0]
+                    return pi if bound is None else bound[1]-bound[0]
                 i = max(choices,key=width) if len(choices)>1 else choices[0]
                 a,b = box[i]
                 for half in ((a,center[i]),(center[i],b)):
