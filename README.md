@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How do bandwidth and common calibration affect balanced charges? / 共钟多谱差分 | [workflow.example balanced](docs/workflow.md#balanced-comb--共钟多谱差分) | tests/comb_meter.py with OS Optics |
 | Can two hot regions share a calibrated detector? / 双区补测至多谱整机 | [workflow.example campaign](docs/workflow.md#two-zone-campaign--双区补测至多谱整机) | tests/workflow_campaign.py and tests/film_comb.py with OS Optics |
 | How do reflective leads change depth heating and detector charge? / 引线回扰、分层吸热和多窗电荷 | [stack_experiment](docs/workflow.md#layered-camera-and-thermal-network--分层多窗与热网) | tests/stack_experiment.py and tests/stack_loaded.py with OS Physics |
 | Where does a finite terminal return energy? / 双向引线和吸收半空间 | [yee_feedback](docs/yee3d.md) | tests/yee_feedback.py |
