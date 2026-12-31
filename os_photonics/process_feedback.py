@@ -25,9 +25,11 @@ def _warm(layer,width,law,span):
 
 
 def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices):
-    selected = {f["converters"][0]["device"]:f for f in cell["films"]}
+    states = pt._states(data,cell)
+    devices = [{f["converters"][0]["device"]:f for f in films} for _,films in states]
+    selected = devices[0]
     indices = data["materials"][cell["model"]]["indices"]
-    cold = list(pf._stacks(data["system"],indices,cell["point"],selected,box))
+    cold = list(pf._stacks(data["system"],indices,cell["point"],selected,box,data.get("phase_states",[{}])[0].get("one_way_rad")))
     keys = [(name,j) for name,stack,_,_ in cold for j in range(len(stack["layers"]))]
     lookup = {(a["device"],a["layer"]):i for i,a in enumerate(laws)}
     if set(lookup)!=set(keys) or len(lookup)!=len(laws):
@@ -37,7 +39,7 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices):
     spans = [[0,a["max_rise_K"]] for a in laws]
     history = []
     for _ in range(steps):
-        updated = dict(cell,films=[])
+        outputs = [[] for _ in states]
         geometry = {}
         for name,stack,widths,info in cold:
             film = selected[name]
@@ -51,10 +53,14 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices):
                               for l,(e,_) in zip(layers,spread)]
             distances = [c["samples"][0]["reference"]["distance_nm"] for c in film["converters"][::2]]
             samples = [{k:v for k,v in s.items() if k!="launch"} for s in film["samples"]]
-            hot = pf._solve(run,name,film["source"],dict(stack,layers=layers),samples,distances,spread,True,info.get("matched"))
-            updated["films"].append(dict(hot,**info))
+            for state,export in zip(devices,outputs):
+                matched = state[name].get("matched")
+                hot = pf._solve(run,name,film["source"],dict(stack,layers=layers),samples,
+                                distances,spread,True,matched)
+                export.append(dict(hot,**dict(info,matched=matched)) if matched else dict(hot,**info))
+        updated = dict(cell,states=outputs) if "states" in cell else dict(cell,films=outputs[0])
         def evaluate(paths):
-            result = pt._trace_cell(updated,paths)
+            result = pt._trace_cell(updated,paths,data)
             power = []
             for a in laws:
                 loads = result["loads"].get(a["device"])
@@ -104,7 +110,7 @@ def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,
         detectors = [r for vertex in rows for r in vertex]
     else:
         detectors = rows
-    if ("thermal" in data or data["format"]!="process-films-2" or bundle["sha256"]!=pt._digest(data)
+    if ("thermal" in data or data["format"] not in ("process-films-2","process-films-3") or bundle["sha256"]!=pt._digest(data)
             or not isinstance(source,str) or not source.strip() or not n or not (paths or illumination_vertices)
             or not rows or any("paths" not in row for row in detectors)
             or (response_K_W is None)==(columns is None)
@@ -118,7 +124,7 @@ def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,
     for row in response_K_W or []:
         for k in row:
             pt._power(k)
-    units = sum(len(f["samples"]) for c in data["cells"] for f in c["films"])*9*steps
+    units = sum(len(f["samples"]) for c in data["cells"] for _,state in pt._states(data,c) for f in state)*9*steps
     if units>max_samples:
         raise ValueError("thermal film sample budget exceeded")
     settings = dict(source=source,paths=paths,layers=layers,response_K_W=response_K_W,

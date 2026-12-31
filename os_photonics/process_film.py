@@ -15,13 +15,13 @@ def solve(*, device, source, stack, samples, distance_nm=(0,0)):
     return dict(_solve(kernel,device,source,flat,samples,distance_nm,plate=info.get("matched")),**info)
 
 
-def _plate(stack,layers,widths,shift=0,radius=0):
+def _plate(stack,layers,widths,shift=0,radius=0,phase=None):
     """Insert a coherent substrate without applying coating-scale errors to it."""
     if "substrate_thickness_nm" not in stack:
         return dict(stack,layers=layers),widths,{}
     allowed = {"incident_n","layers","substrate_n","substrate_thickness_nm",
                "back_layers","exit_n","coherence","alpha_power_m_inv"}
-    if set(stack)-allowed or stack.get("coherence")!=1:
+    if set(stack)-allowed or (phase is None and stack.get("coherence")!=1):
         raise ValueError("phase export requires a coherent plate")
     at = len(stack.get("layers",[]))
     gap = dict(n=stack["substrate_n"],thickness_nm=stack["substrate_thickness_nm"]+shift)
@@ -30,8 +30,8 @@ def _plate(stack,layers,widths,shift=0,radius=0):
     flat = dict(incident_n=stack.get("incident_n",1),layers=layers,substrate_n=stack.get("exit_n",1))
     alpha = pt._power(stack.get("alpha_power_m_inv",0))
     info = dict(substrate_index=at)
-    if alpha:
-        info["matched"] = [at,alpha,0]
+    if alpha or phase is not None:
+        info["matched"] = [at,alpha,phase or 0]
     return flat,widths,info
 
 
@@ -271,7 +271,7 @@ def _shift(n,error,axes):
     return [a+dn,b+dk]
 
 
-def _stacks(system,indices,point,selected,box):
+def _stacks(system,indices,point,selected,box,phases=None):
     radius = [max(x-a,b-x) for x,(a,b) in zip(point,box)]
     start = 1+len(system["layer_radius_nm"])
     axes = {a["id"]:point[start+i] for i,a in enumerate(system.get("error_axes",[]))}
@@ -308,14 +308,14 @@ def _stacks(system,indices,point,selected,box):
             gap = d["substrate_error"]
             shift = gap["delta_nm"]*axes[gap["axis"]]
             spread = abs(gap["delta_nm"])*axis_radius[gap["axis"]]
-        yield d["id"],*_plate(stack,layers,widths,shift,spread)
+        yield d["id"],*_plate(stack,layers,widths,shift,spread,(phases or {}).get(d["id"]))
 
 
-def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=None):
+def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=None,phase_states=None):
     """Bind calibration evidence and simulated two-port films to fresh process cells."""
     from . import process_lots, session
     from copy import deepcopy
-    study,films = deepcopy((study,films))
+    study,films,phase_states = deepcopy((study,films,phase_states))
     systems = {s["id"]:s for s in study["systems"]}
     system = systems[system_id]
     selected = {f["device"]:f for f in films}
@@ -326,13 +326,29 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
                    for f in films)
             or type(max_samples) is not int or max_samples<1):
         raise ValueError("export process boxes and give distinct system films, samples and a positive budget")
+    if phase_states is not None:
+        from math import isfinite
+        partial = {d["id"]:d["stack"]["coherence"] for d in system["stacks"]
+                   if d["id"] in selected and d["stack"].get("coherence",1)!=1}
+        if not enclose or not phase_states or not partial:
+            raise ValueError("give continuous films and nonempty partial phase states")
+        for state in phase_states:
+            if (set(state)!={"weight","one_way_rad"} or not pt._power(state["weight"])
+                    or set(state["one_way_rad"])!=set(partial)
+                    or any(type(v) not in (int,float) or not isfinite(v) for v in state["one_way_rad"].values())):
+                raise ValueError("give a positive weight and phase for each partial plate")
+        total = fsum(state["weight"] for state in phase_states)
+        for name,mu in partial.items():
+            moment = sum(s["weight"]/total*exp(2j*s["one_way_rad"][name]) for s in phase_states)
+            if abs(moment-mu)>1e-12:
+                raise ValueError("phase distribution must reproduce first round-trip moment")
     result = process_lots.solve(**study)
     view = process_lots.posterior(result,stage=conditioning) if conditioning is not None else result
     base = next(s["table"]["data"] for s in view["systems"] if s["id"]==system_id)
     count = sum(len(m["process_boxes"]) for m in base["models"])
     if not count:
         raise ValueError("no retained material")
-    if count*sum(len(f["samples"])*(9 if f.get("heat_basis") else 1) for f in films)>max_samples:
+    if count*len(phase_states or [None])*sum(len(f["samples"])*(9 if f.get("heat_basis") else 1) for f in films)>max_samples:
         raise ValueError("film sample budget exceeded")
     models = {m["id"]:m for m in study["models"]}
     evidence = {k:v for k,v in result.items() if k in (
@@ -341,18 +357,29 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
                 kind="simulated",system=system,base=base,
                 study_sha256=pt._digest(study),evidence=evidence,materials=models,cells=[],
                 shared_instruments=study.get("shared_instruments",[]))
+    if phase_states:
+        # The power table uses wrapped Cauchy moments, not this joint law.
+        base = dict(base,domain=[],models=[dict(m,ranges=[[] for _ in m["process_boxes"]])
+                                          for m in base["models"]])
+        data.update(base=base,format="process-films-3",phase_states=phase_states)
     with session() as run:
         for m in base["models"]:
             for i,box in enumerate(m["process_boxes"]):
                 point = [a+(b-a)/2 for a,b in box]
-                outputs = []
-                for name,stack,widths,info in _stacks(system,models[m["id"]]["indices"],point,selected,box):
-                    f = selected[name]
-                    film = _solve(run,name,system["source"],stack,f["samples"],
-                                  f.get("distance_nm",(0,0)),widths if enclose else None,
-                                  f.get("heat_basis",False),info.get("matched"))
-                    outputs.append(dict(film,**info))
-                data["cells"].append(dict(model=m["id"],index=i,point=point,films=outputs))
+                states = []
+                for state in phase_states or [None]:
+                    phases = state["one_way_rad"] if state else None
+                    outputs = []
+                    for name,stack,widths,info in _stacks(system,models[m["id"]]["indices"],point,selected,box,phases):
+                        f = selected[name]
+                        film = _solve(run,name,system["source"],stack,f["samples"],
+                                      f.get("distance_nm",(0,0)),widths if enclose else None,
+                                      f.get("heat_basis",False),info.get("matched"))
+                        outputs.append(dict(film,**info))
+                    states.append(outputs)
+                cell = dict(model=m["id"],index=i,point=point)
+                cell.update(dict(states=states) if phase_states else dict(films=states[0]))
+                data["cells"].append(cell)
     return dict(data=data,sha256=pt._digest(data))
 
 
