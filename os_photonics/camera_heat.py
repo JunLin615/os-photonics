@@ -112,7 +112,7 @@ def return_pose(case, *, conversion, nodes_m, triangles, displacement_m, mesh_fr
 
 
 def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh_frame,
-                   source, tolerance_m):
+                   source, tolerance_m, temperature_K=None):
     """Sample the vector field at moved cell centers with oriented area from four corners."""
     from copy import deepcopy
     from os_physics import solve as physics
@@ -132,7 +132,7 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
             queries.append([x+(a*y+b*z)/2 for x,y,z in zip(point,u,v)])
     surface = physics(dict(kind="transfer", operation="surface", mesh_frame=mesh_frame,
                            nodes_m=nodes_m, triangles=triangles, displacement_m=displacement_m,
-                           frame="bench", source=source, points_m=queries, tolerance_m=tolerance_m))
+                           frame="bench", source=source, temperature_K=temperature_K, points_m=queries, tolerance_m=tolerance_m))
     result = dict(status="unresolved", surface=surface, reference=cold, reference_heat=load)
     if surface["uncovered_indices"]:
         return dict(result, reason="missing_displacement")
@@ -202,6 +202,7 @@ def steady(case, *, conversion, assembly, max_iterations, tolerance_W):
         optical = return_surface(case, conversion=conversion, nodes_m=structure["nodes_m"],
                                  triangles=assembly["triangles"], mesh_frame=structure["frame"],
                                  displacement_m=state["structure"]["displacement_m"],
+                                 temperature_K=state["temperature_K"],
                                  source="static assembly displacement",
                                  tolerance_m=assembly["tolerance_m"])
         result.update(input_heat=load, equilibrium=state, optical=optical)

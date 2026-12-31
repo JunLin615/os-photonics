@@ -571,3 +571,29 @@ projections can raise a Physics error.
 每步回读相对初始位置的位移并重算入射通量。材料与上游光路固定。
 三步最高温约 303.33923 K，子格热功率变化绝对值之和约
 6.1e−18 W。独立核对散热与覆盖。未证明稳定性、唯一性或离散精度。
+
+## Hot readout / 热态读数
+
+Pass nodal temperature_K to return_surface or use the converged steady
+result. See examples/sensor_equilibrium.py. camera_readout.extract with
+drift saves center temperatures and fractional changes in area magnitude
+(current over reference minus one). Reuse its state in camera_readout.solve
+or the same JSON CLI without Physics. For each exact wavelength multiply
+the nominal DN/W at each material subcell by
+
+    1 + per_K (temperature_K − reference_K) + per_area_strain area_strain
+
+Sum corrected powers within each pixel before applying its original
+dark and flat maps. The reference wavelength also needs slopes. A missing
+band or any subcell outside the inclusive ranges leaves the affected
+pixel unresolved. Omit drift for fixed responsivity. Slopes are treated
+as known. This model leaves the dark offset, saturation, detector noise
+parameters and optical heating fractions unchanged. It does not fit
+slopes or resolve shear. Calibrate independently for the instrument.
+
+可在 return_surface 传入节点温度，或用收敛的 steady 输出。指定 drift 时
+按材料子格保存中心温度及面积相对变化，离线按波长分别修正响应后再累加。
+参考波长也须给系数。缺波长或超范围则相应像元未决。暗场、饱和阈值、
+噪声参数和吸热比例不变，未计斜率不确定度及剪切。需独立标定。上述
+合成算例预测 78.075 DN，留出 80 DN。tests/camera_drift.py 另以非均匀
+温度与照度核对 88 DN。
