@@ -288,3 +288,46 @@ def constrain(state,row,limits,response=None):
     meters = dict(state["meters"])
     meters[key] = modified
     return dict(state,meters=meters)
+
+
+def adaptive_scan(row, response):
+    """Bisect the most exposed unresolved response interval in one process cell."""
+    bands = scan_bands(row)
+    path = row["scan"]
+    config = row["refine"]
+    limit,tol = config["max_segments"],config["power_span"]
+    if type(limit)!=int or limit<len(bands) or not _number(tol) or not 0<=tol<=1:
+        raise ValueError("need segment capacity for input path and passive span in [0,1]")
+    width = row["scan_halfwidth_nm"]
+    def evaluate(band):
+        lo,hi = response(band)
+        if not _number(lo) or not _number(hi) or not 0<=lo<=hi<=1:
+            raise ValueError("expected ordered passive power bounds")
+        return [lo,hi]
+
+    leaves = [(a,b,evaluate(band)) for a,b,band in zip(path,path[1:],bands)]
+
+    def priority(item):
+        (t,x,r),(u,y,s),(lo,hi) = item
+        return (u-t)*(r+s)*(hi-lo) if hi-lo>tol and x!=y else 0
+
+    while len(leaves)<limit:
+        i = max(range(len(leaves)),key=lambda j:priority(leaves[j]))
+        a,b,parent = leaves[i]
+        if not priority(leaves[i]):
+            break
+        mid = [x/2+y/2 for x,y in zip(a,b)]
+        if not a[0]<mid[0]<b[0] or mid[1] in (a[1],b[1]):
+            break
+
+        def child(left,right):
+            x,y = sorted([left[1],right[1]])
+            lo,hi = evaluate([x-width,y+width])
+            pair = [max(lo,parent[0]),min(hi,parent[1])]
+            if pair[0]>pair[1]:
+                raise ValueError("inconsistent parent and child response covers")
+            return left,right,pair
+
+        leaves[i:i+1] = [child(a,mid),child(mid,b)]
+    return dict(scan=[path[0]]+[b for a,b,p in leaves],segments=[p for a,b,p in leaves],
+                unresolved=[i for i,(a,b,(l,h)) in enumerate(leaves) if h-l>tol and a[2]+b[2]>0])

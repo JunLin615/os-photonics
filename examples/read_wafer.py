@@ -29,6 +29,43 @@ def interval(row):
     return min(corners),max(corners)
 
 
+def remaining(packet):
+    """Independently sum committed quote and selector charges, then missed-slot credits."""
+    study = packet["study"]
+    quotes = {r["id"]:r for lot in study["lots"].values() for r in lot["candidates"]}
+    stations = study["schedule"].get("stations",{})
+
+    def charge(plan):
+        total = sum(quotes[k]["cost"] for k in plan["selected"])
+        total += sum(stations[c["station"]]["switch_cost"] for c in plan.get("switches",[]))
+        if total!=plan["cost"]:
+            raise ValueError("inconsistent reservation charge")
+        return total
+
+    balance = study["budget"]
+    for event in packet["history"]:
+        if "rebook" in event:
+            continue
+        design = event["design"]
+        if "amend" in event:
+            if "revised" not in event:
+                return None  # Older amendments did not retain the revised plan.
+            if design.get("reserved"):
+                balance += charge(event["previous"])
+            balance -= charge(event["revised"])
+        elif not design.get("reserved"):
+            balance -= charge(design)
+        for k,value in event.get("refunds",{}).items():
+            if k not in design["selected"] or value!=quotes[k].get("refund",0):
+                raise ValueError("invalid missed-slot credit")
+            balance += value
+        if balance<0:
+            raise ValueError("budget exceeded")
+    if balance!=packet["remaining"]:
+        raise ValueError("inconsistent final balance")
+    return balance
+
+
 def main(path,digest,stage,readings):
     with open(path,encoding="utf8") as f:
         raw = json.load(f)
@@ -36,11 +73,12 @@ def main(path,digest,stage,readings):
     p = archive["packet"]
     actual = hashlib.sha256(json.dumps(p,sort_keys=True,allow_nan=False).encode()).hexdigest()
     batch = "parallel" in p["schedule"]
-    if (p["schema"] not in ("wafer-campaign/5","wafer-campaign/4","wafer-campaign/3","wafer-campaign/2" if batch else "wafer-campaign/1")
+    if (p["schema"] not in ("wafer-campaign/6","wafer-campaign/5","wafer-campaign/4","wafer-campaign/3","wafer-campaign/2" if batch else "wafer-campaign/1")
             or actual!=digest or archive["prediction_sha256"]!=digest
             or not p["boxes"]):
         raise ValueError("invalid or infeasible prediction")
     lots = p["study"]["lots"]
+    balance = remaining(p) if batch and p["schema"]=="wafer-campaign/6" else None
     if stage=="receipt":
         selected = p["design"]["selected"]
         specs = {(k,r["id"],r["channel"]) for k,l in lots.items() for r in l["candidates"]
@@ -80,7 +118,10 @@ def main(path,digest,stage,readings):
     states = [p["boxes"][i]["decisions"] for i in keep]
     counts = None if not keep else [min(s.count("pass") for s in states),
         max(len(s)-s.count("fail") for s in states)+p["study"]["missing"]]
-    print(json.dumps(dict(marginal_overlap=keep,receipt_count_cover=counts if stage=="receipt" else None)))
+    report = dict(marginal_overlap=keep,receipt_count_cover=counts if stage=="receipt" else None)
+    if p["schema"]=="wafer-campaign/6":
+        report["verified_remaining"] = balance
+    print(json.dumps(report))
 
 
 if __name__=="__main__":
