@@ -454,3 +454,52 @@ when the study and thermal input dictionaries change.
 证据，若各端点分别超出相反的限值，内部仍可能通过，保留未决。
 运行 python -BI tests/process_illumination.py，独立 Airy 迭代检查 41 组
 分光比例。合成电流包络约 485.824–531.465 µA。无相干合束或实测。
+
+### Lateral thermal diffusion / 横向热扩散
+
+In process_feedback.solve use one registered device per illuminated
+or unilluminated patch, with columns as above, and add e.g.
+
+~~~python
+lateral = [dict(devices=["X","Y"],half_widths_m=[.5e-6,.5e-6],
+                length_m=1e-4,contact_m2K_W=1e-8)]
+~~~
+
+This selects a layer-center finite volume model for **all** patches.
+Omit profile. Each patch has one temperature and one integrated source
+per layer. Axial neighbors connect through both half layers and the
+contact. A bath connects through one half layer and the exterior
+resistance. Only one sink per connected component is necessary.
+List each neighboring pair once, with distances from centers to the
+common face, its in-plane length and area-specific thermal resistance.
+Layer j connects to layer j through area length times the smaller
+local thickness. Divide this area by the sum of the two distance/k
+terms and the contact resistance to get W/K. Use conformal layer
+coordinates, fixed lateral dimensions and insulated unlisted edges.
+The caller registers footprints and optical spot powers. No edge
+diffraction, sloped interfaces or subcell error estimate is included.
+
+Eliminate each thermal node with nonnegative conductances g. Move
+its source to neighbors with fractions gᵢ/Σg and add pair conductances
+gᵢgⱼ/Σg. Bound each fraction with its own conductance at one endpoint
+and the others at the opposite endpoint. Back substitute using the same
+fractions. Geometry intervals include expansion. Set max_star_updates
+(default 100000) to cap pair updates per network evaluation. Inspect
+diffusion on the final cell or each illumination vertex. Each edge
+lists layer-law indices, signed flow_W from first to second and the
+temperature gradient_K_m along that direction. Inspect status before
+interpreting any final image as a steady enclosure.
+
+每片横向区域单独登记器件和热柱。指定 lateral 后全部改用层中心
+有限体积，省略 profile。法向串联两侧半层热阻及接触热阻，横向按
+同层两侧中心至界面距离、共享边长、较薄层厚度及面接触热阻传热。
+各连通分量至少有一个热沉。未列边绝热，横向尺寸固定，调用方负责
+足迹与入射功率配准。输出按层参数编号，热流从前一片到后一片为正，
+梯度沿同方向。限额计每次热网络消元的邻居对更新数。不含网格误差、
+倾斜界面或边缘衍射。
+
+Run python -BI tests/process_lateral.py. With only X heated and only
+Y sunk, independent dense balances and Airy iteration at nominal
+thickness give 2.58901 and 0.748215 K in the first layers and a
+703.667 µW weak-probe equivalent transmission for 1 mW normalization.
+合成双区独立矩阵与光学迭代对照，另核厚度区间两端、断热及预算。
