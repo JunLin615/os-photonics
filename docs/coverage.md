@@ -35,7 +35,8 @@ unless marked public. No device qualification follows from a match.
 | Open hybrid / 开放矩形导模 | partial 部分 | open_path.solve, path_ports.solve | tests/open_path.py, tests/rectbound.cjs | Leading Ex or Ey, no PEC. Check basis and frequency steps / 分段追踪，待补高阶模简并 |
 | Mode conversion / 模式转换 | partial 部分 | open_facet.solve | tests/open_facet.py | Scalar weak guidance, even-even radiation projection / 弱导双偶扇区，非矢量端口 |
 | Vector junction / 矢量端面 | partial 部分 | hybrid_facet.solve | tests/hybrid_facet.py | Centered, one symmetry. Radiation unresolved under refinement / 居中单扇区，辐射未收敛 |
-| Offset junction / 错位端面 | missing 缺失 | hybrid_facet.solve, fiber_trace.solve | tests/hybrid_facet.py, tests/fiber_trace.py | No displaced vector matching / 偏移投影不含自洽反射 |
+| Offset junction / 错位端面 | partial 部分 | hybrid_facet.solve | tests/hybrid_offset.py | Full parity, port count unstable / 错位全扇区，通道数未决 |
+| Degenerate facets / 简并端面 | missing 缺失 | hybrid_facet.solve, vectortrack | tests/hybrid_offset.py, tests/vectortrack.cjs | No guided subspace matching at degeneracy / 待接简并子空间 |
 | Fiber fields / 纤内复场 | implemented 已实现 | fiber_trace.solve, fiber_lines.solve, examples/read_fiber.py | tests/fiber_lines.py, tests/read_fiber.py | Fixed guided subset, prescribed traces / 给定端面场，限指定导模 |
 | Ports / 多端口 | implemented 已实现 | path_ports.solve, touchstone.solve, touchstone.export_snp, port_receiver.solve | tests/path_ports.py, tests/touchstone_fixture.py | Exact frequencies, W or W/m / 缺频不插值，瓦和瓦每米分开 |
 | Exchange / 热学交换 | partial 部分 | voxelheat, volumegrid, feedback.steady, pupilheat | examples/joint.py, examples/receiver_exchange.py, examples/volume_heat.py, tests/voxelheat.cjs | OS Physics required for coupled runs. Bench m, integrated W / 核对坐标、功率、质心及覆盖，见 #7 |
