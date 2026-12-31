@@ -440,3 +440,72 @@ See tests/patch_thermal.py for an independent resistance chain.
 相对参考温度线性更新复折射率，未列段固定。适温范围针对均温。
 按未松弛最大残差判停，求积失败不送热。几何固定，未计局部温差
 导致的周期间失配，仍需检查格距、稳定性和多解。
+
+### Finite emitters over lossy substrates / 有限照明与有损基片
+
+Use NumPy and an installed copy. The steady example also uses OS Physics
+(tested with 223ad8d6bdf02816ecc7521b261350a09e0aed25). Synthetic inputs only.
+
+```python
+from os_photonics import patch_beam as beam
+out = beam.solve(**beam.example())
+print(out["results"][0]["fine"]["states"]["interference"]["support_W"])
+hot = beam.steady(**beam.hot_example())
+print(hot["status"], hot["history"])
+```
+
+`python -BI -m os_photonics.patch_beam` accepts the solve arguments as stdin
+JSON. Use 1–256 nonoverlapping boxes (low_nm to high_nm, arbitrary spacing,
+one per period or split into segments). Vacuum z ≤ 0 faces a stack along +z.
+The grid corner at [0,0,0] is on the first interface. Each of 1–32 incoherent
+lines specifies vacuum wavelength_nm, one passive n or [n,k] per box, and
+support layers with common interval counts and line-specific relative
+permittivity. End in an absorbing half-space. The pitch and dense limits
+above apply with coordinates inside ±12 pitches and total sampled support
+depth ≤24. Boxes are cut at pitch boundaries, with volume-weighted
+susceptibility for each direction on four surrounding Yee edges.
+
+On each line use 1–32 coherent electric dipoles in vacuum above the array.
+ijk gives the integer starting corner of an edge along +axis. The peak complex
+P_over_eps0_V_m pair ([real,imaginary], exp(−iωt), common time origin) times
+ε₀h³ gives dipole moment in C m, with pitch h in metres. Back-action changes
+source work. The outgoing power plus total support dissipation and box heat
+should match source_W. For each channel read the empty stack (background),
+induced dipoles alone, coherent total and signed interference. layer_W covers
+each slab, halfspace_W includes all flux entering the final medium. The
+independent local edge sum window_W is [z,y,x], starting at xy corner first,
+with xy shape, all slabs and depth intervals into the half-space. tail_W
+is the full plane residual at depth. outside_xy_W subtracts both window and
+tail from support_W. Do not add interference twice. Returned edges are in
+half-pitch offsets from the centre of cell zero, paired with axis 0,1,2.
+
+Compare nodes and twice nodes. Changes use L1 powers divided by the larger
+fine source work (with or without array), field differences and linear
+residual divided by peak drive. Include fine energy balances. No relative
+guarantee for faint terms. The hot loop stops on unresolved quadrature.
+Keep the bench grid and origin convention above. Give one law per box,
+using its own volume-mean temperature. Move each corner by
+(corner − anchor_nm) × alpha_per_K × ΔT componentwise, remesh and remap.
+This prescribes free strain. Mechanical coupling, overlap after dilation and
+support displacement are unsupported. Conductivity stays fixed. Only the
+boxes and local window enter the thermal solve. Supply max_omitted_W to
+stop when the absolute omitted power exceeds this budget. A converged local
+iteration alone cannot establish a whole-substrate temperature.
+
+用无重叠长方体逐周期或逐段给出实际位置，真空在 z≤0，向 +z 入射，
+支撑末层为吸收半空间。每谱线独立给各段复折射率与支撑介电常数。
+有限电偶极阵列在条带上方，ijk 是正向格边起点，峰值复极化除以 ε₀
+按 V/m 输入，时间约定 exp(−iωt)。线内相干、线间功率相加。核对源功、
+上行辐射、条带热和支撑总热。空支撑背景、感应场自项、总场和有符号
+干涉项逐线分列。局部热窗按 z、y、x 存放，另列横向漏热及深层余热。
+按较大源功归一化求积变化，微弱项相对精度须另验。每个条带独立按
+体均温改复折射率并绕指定锚点三向自由伸缩，重新切格并双向传热。
+未计约束力、支撑位移与导热系数变化，热态重叠拒算。
+
+Synthetic check / 合成复算 `python -BI tests/patch_beam.py` checks the
+uniform-substrate vertical dipole against a separate angular integral,
+splitting an identical medium and six-neighbour thermal balance. 均匀极限
+竖直偶极上行功率独立积分约 1.08940944 nW。同材拆层及六邻域热平衡已核。
+两谱例 12→24 节点差 0.003784、0.008574 超过 0.001，停热。24→48 时
+局部热回读两步，仅映射约 0.383 nW、窗外约 16.06 nW。可设 max_omitted_W
+限制漏热。局部迭代收敛不能证明整片温度或格距精度。旧 20 nm 误差见 #1990。
