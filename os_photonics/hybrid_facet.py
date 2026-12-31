@@ -76,6 +76,9 @@ def _admittance(side, scale, k, n, sector):
     if np.min(abs(values)) < 1e-12 or np.linalg.cond(h) > 1e10:
         raise ValueError("unresolved grazing or defective basis")
     b = np.sqrt(values.astype(complex))
+    # Roundoff in a repeated forward eigenvalue can create a conjugate pair.
+    near_real = (b.real > c) & (abs(b.imag) < 1e-12)
+    b[near_real] = b[near_real].real
     b[b.imag < 0] *= -1
     u = (P @ h)/b
     Z = u @ np.linalg.inv(h)
@@ -83,22 +86,42 @@ def _admittance(side, scale, k, n, sector):
     if error > 1e-7 or np.linalg.eigvalsh((Z+Z.conj().T)/2)[0] < -1e-8:
         raise ValueError("unresolved outgoing operator")
     propagating = np.flatnonzero(b.imag == 0)
-    ports = []
+    groups = []
     for j in sorted(propagating,key=lambda j: -b[j].real):
         beta = float(b[j].real)
         if abs(beta-c) < 1e-9:
             raise ValueError("unresolved continuum threshold")
         if beta < c:
             continue
-        if ports and abs(beta-ports[-1][0]) < 1e-8:
-            raise ValueError("unresolved guided degeneracy")
-        v = h[:,j].real
-        flux = v @ (Z @ v).real
-        if flux <= 0 or beta > side["n_core"]:
+        if beta > side["n_core"]:
             raise ValueError("unresolved guided flux")
-        v = v * (np.sign(v[np.argmax(abs(v))])/math.sqrt(flux))
-        ports.append((beta,v))
-    return Z,ports,dict(operator_residual=float(error),
+        if not groups or abs(beta-b[groups[-1][0]].real) > 1e-10:
+            groups.append([])
+        groups[-1].append(j)
+    ports = []
+    for group in groups:
+        beta = float(np.mean(b[group].real))
+        basis = h[:,group]
+        # Recover a real spanning set even for conjugate roundoff pairs.
+        if len(group) == 1:
+            vectors = basis.real
+        else:
+            vectors = np.linalg.svd(np.hstack((basis.real,basis.imag)),full_matrices=False)[0][:,:len(group)]
+        gram = vectors.T @ Z.real @ vectors
+        normalized = vectors @ np.linalg.inv(np.linalg.cholesky(gram).T)
+        # Select a reproducible gauge by projecting the strongest remaining coordinate.
+        for _ in group:
+            strengths = np.sum(normalized**2,axis=1)
+            pivot = np.flatnonzero(strengths >= strengths.max()*(1-1e-10))[0]
+            direction = normalized[pivot]/math.sqrt(strengths[pivot])
+            v = normalized @ direction
+            ports.append((beta,v))
+            normalized = normalized-np.outer(v,direction)
+    if ports:
+        H = np.column_stack([v for _,v in ports])
+        if np.linalg.norm(H.T @ Z @ H-np.eye(len(ports))) > 1e-7:
+            raise ValueError("unresolved guided power basis")
+    return Z,ports,dict(operator_residual=float(error), multiplicities=list(map(len,groups)),
                         decaying=len(b)-len(propagating),continuum=len(propagating)-len(ports))
 
 
@@ -114,16 +137,23 @@ def _junction(sides, scale, k, n, sector):
     rhs = np.column_stack([2*(1-2*i)*modes[i][0] @ v for i,b,v in ports])
     field = np.linalg.solve(modes[0][0]+modes[1][0],rhs)
     S = []
+    radiation = {}
     drives = [dict() for _ in ports]
     for i,(Z,guided,_) in enumerate(modes):
         launch = np.column_stack([v if i == j else np.zeros_like(v) for j,b,v in ports])
         outgoing = launch-(1-2*i)*field
-        power = np.sum(outgoing.conj()*(Z @ outgoing),axis=0).real
+        flux = outgoing.conj().T @ Z @ outgoing
+        gram = (flux+flux.conj().T)/2
+        power = np.diag(gram).real.copy()
         bound = np.zeros(len(ports))
         for _,v in guided:
             amplitude = (Z @ v).real @ outgoing
             S.append(list(map(_pair_complex, amplitude)))
             bound += abs(amplitude)**2
+            gram -= np.outer(amplitude.conj(),amplitude)
+        if np.linalg.eigvalsh(gram)[0] < -1e-7:
+            raise ValueError("unresolved radiation power")
+        radiation[labels[i]] = [list(map(_pair_complex,row)) for row in gram]
         for a,drive in enumerate(drives):
             drive[labels[i]] = dict(guided_W=float(bound[a]), radiation_W=float(power[a]-bound[a]))
     for drive in drives:
@@ -133,7 +163,31 @@ def _junction(sides, scale, k, n, sector):
     if (error > 1e-7 or any(abs(d["balance_W"]) > 1e-7 or
             min(d[s]["radiation_W"] for s in labels) < -1e-7 for d in drives)):
         raise ValueError("unresolved flux or reciprocity")
-    return dict(result,status="computed",S=S,drives=drives,reciprocity_error=error)
+    return dict(result,status="computed",S=S,radiation=radiation,drives=drives,reciprocity_error=error)
+
+
+def drive(trial, incident_sqrt_W):
+    """Coherent guided incidence on one saved projection, without repeating the solve."""
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    if trial.get("status") != "computed" or "radiation" not in trial:
+        raise ValueError("require a single computed projection with radiation matrices")
+    n = len(trial["ports"])
+    if (not isinstance(incident_sqrt_W,list) or len(incident_sqrt_W) != n
+            or any(not isinstance(z,list) or len(z) != 2
+                   or any(type(t) not in (int,float) or not math.isfinite(t) for t in z)
+                   for z in incident_sqrt_W)):
+        raise ValueError("one complex power wave per port")
+    a = np.array([complex(*z) for z in incident_sqrt_W])
+
+    def apply(matrix):
+        return np.array([[complex(*z) for z in row] for row in matrix]) @ a
+
+    out = apply(trial["S"])
+    rad = {side: float(np.vdot(a,apply(matrix)).real) for side,matrix in trial["radiation"].items()}
+    power = float(np.vdot(a,a).real)
+    return dict(status="computed",incident_W=power,outgoing_sqrt_W=list(map(_pair_complex,out)),
+                radiation_W=rad,balance_W=power-sum(rad.values())-float(np.vdot(out,out).real))
 
 
 def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization):
