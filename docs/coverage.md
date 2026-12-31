@@ -52,7 +52,8 @@ unless marked public. No device qualification follows from a match.
 | Bends / 弯曲导波 | partial 部分 | hybrid_bend.solve, hybrid_bend.sections | tests/hybrid_bend.py | Open sampled S-bends / 阶梯分段，平面轨迹见下行 |
 | Bend heat / 弯曲热源 | partial 部分 | hybrid_heat.assemble | tests/hybrid_assemble.py, examples/bend_heat.py | Common bench grid / 错位分段共同热网格，混合材料需另给 |
 | Curved sections / 法向截面 | partial 部分 | hybrid_bend.normal_sections | tests/hybrid_normal.py | Planar cubic Hermite / 平面曲线法向等宽，仍需分段加密 |
-| Twisted guides / 扭转波导 | missing 缺失 | hybrid_bend.normal_sections | tests/hybrid_normal.py | Adjacent planar solver only / 缺三维旋转截面及扭转 |
+| Twisted guides / 扭转波导 | partial 部分 | hybrid_facet.solve, hybrid_bend.solve | tests/hybrid_twist.py | Fixed projection twist / 端口数未决，待接热源 |
+| Rotated heat / 旋转热网格 | missing 缺失 | hybrid_heat.assemble | tests/hybrid_assemble.py | Aligned grids only / 当前仅台架轴平行网格 |
 | Fiber fields / 纤内复场 | implemented 已实现 | fiber_trace.solve, fiber_lines.solve, examples/read_fiber.py | tests/fiber_lines.py, tests/read_fiber.py, tests/tilted_fiber.py | Fixed guided subset, prescribed traces / 给定端面场，限指定导模 |
 | Ports / 多端口 | implemented 已实现 | path_ports.solve, touchstone.solve, touchstone.export_snp, port_receiver.solve | tests/path_ports.py, tests/touchstone_fixture.py | Exact frequencies, W or W/m / 缺频不插值，瓦和瓦每米分开 |
 | Exchange / 热学交换 | partial 部分 | voxelheat, volumegrid, feedback.steady, pupilheat | examples/joint.py, examples/receiver_exchange.py, examples/volume_heat.py, tests/voxelheat.cjs | OS Physics required for coupled runs. Bench m, integrated W / 核对坐标、功率、质心及覆盖，见 #7 |

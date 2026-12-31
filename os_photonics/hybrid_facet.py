@@ -6,17 +6,40 @@ import sys
 from .open_facet import _positive, _pair, _pair_complex, np
 
 
+def _hermite(count,u):
+    h = [np.exp(-.5*u*u)/math.pi**.25]
+    h.append(math.sqrt(2)*u*h[0])
+    for j in range(2, 2*count):
+        h.append(math.sqrt(2/j)*u*h[-1]-math.sqrt((j-1)/j)*h[-2])
+    even, odd = np.array(h[::2]), np.array(h[1::2])
+    return even,odd
+
+
+def _rectangle(n, widths, center, scale, angle):
+    """Full scalar overlap on one physical rectangle in the fixed bench basis."""
+    co,si = math.cos(angle),math.sin(angle)
+    nodes,w = np.polynomial.legendre.leggauss(80)
+    a,b = (s/2 for s in widths)
+    u,v = a*nodes[:,None],b*nodes[None,:]
+    sx,sy = scale
+    x = (center[0]+co*u-si*v)/sx
+    y = (center[1]+si*u+co*v)/sy
+    if max(abs(x).max(),abs(y).max())>8:
+        raise ValueError("increase Hermite scale for rotated rectangle")
+    hx,hy = (np.vstack(_hermite(n,t.ravel())) for t in (x,y))
+    values = (hx[:,None,:]*hy[None,:,:]).reshape((2*n)**2,-1)
+    weights = np.outer(w,w).ravel()*(a/sx)*(b/sy)
+    matrix = (values*weights) @ values.T
+    return (matrix+matrix.T)/2
+
+
 def _basis(count, width, scale, k, center, full):
     half = width/(2*scale)
     if half+abs(center/scale) > 8:
         raise ValueError("increase Hermite scale")
     nodes, weights = np.polynomial.legendre.leggauss(80)
     u = nodes*half + center/scale
-    h = [np.exp(-.5*u*u)/math.pi**.25]
-    h.append(math.sqrt(2)*u*h[0])
-    for j in range(2, 2*count):
-        h.append(math.sqrt(2/j)*u*h[-1]-math.sqrt((j-1)/j)*h[-2])
-    even, odd = np.array(h[::2]), np.array(h[1::2])
+    even, odd = _hermite(count,u)
     m = np.arange(count)
     derivative = (np.diag(-np.sqrt(m+.5)) + np.diag(np.sqrt(m[1:]),1))/(scale*k)
     if full:
@@ -27,7 +50,7 @@ def _basis(count, width, scale, k, center, full):
 
 
 def _operator(side, scale, k, n, sector, loss, clad_loss):
-    if not isinstance(side, dict) or set(side) - {"center_nm"} != {"core_nm","n_core","n_clad"}:
+    if not isinstance(side, dict) or set(side) - {"center_nm","angle_rad"} != {"core_nm","n_core","n_clad"}:
         raise ValueError("require core_nm, n_core and n_clad")
     a, c = side["n_core"], side["n_clad"]
     if not (_pair(side["core_nm"]) and _positive(a) and _positive(c) and a >= c):
@@ -38,6 +61,9 @@ def _operator(side, scale, k, n, sector, loss, clad_loss):
             any(type(x) not in (int,float) or not math.isfinite(x) for x in center)
             or (not full and any(center))):
         raise ValueError("finite [x,y] centers, choose both for offsets")
+    angle = side.get("angle_rad",0)
+    if type(angle) not in (int,float) or not math.isfinite(angle) or (angle and not full):
+        raise ValueError("choose both for finite rotation angle_rad")
     (x,dx),(y,dy) = [_basis(n,w,s,k,t,full) for w,s,t in zip(side["core_nm"],scale,center)]
     if full:
         n *= 2
@@ -46,7 +72,8 @@ def _operator(side, scale, k, n, sector, loss, clad_loss):
         X,Y = np.kron(dx,I),np.kron(I,dy)
         D = np.hstack((-Y,X))
         G = np.hstack((X,Y))
-        curl_core = np.kron(x,y)
+        curl_core = (_rectangle(n//2,side["core_nm"],center,scale,angle)
+                     if angle else np.kron(x,y))
         core = np.kron(np.eye(2),curl_core)
     else:
         ix = int(sector == "Ex")  # Hx odd-odd in Ex sector
@@ -285,6 +312,8 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
                     or any(type(x) is not int or x<0 for x in pad)):
                 raise ValueError("supply shape and nonnegative [x,y] padding in cells")
         if "shape" in layer or "nodes" in layer:
+            if isinstance(layer["guide"],dict) and layer["guide"].get("angle_rad"):
+                raise ValueError("rotated layer needs a rotated heat grid, omit shape")
             shape = layer.get("shape")
             if (not isinstance(shape,list) or len(shape) != 3
                     or any(type(m) is not int or m < 1 for m in shape)
