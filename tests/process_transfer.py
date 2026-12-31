@@ -76,6 +76,8 @@ assert process_lots.solve(**study)["raw_csv"]["standards"]==dict(
 # 25+0.36*g at t=5. The reserve lot does not narrow this prediction.
 raw["standards"]["text"] = csv.replace("1018,0","1018,5")
 _,band,_ = run()
+train = process_lots.solve(**study,calibration_ranges=True)["models"][1]["shared_training"]
+assert train["outer_calibration"][1]["gain_counts"]==[1990,2010]
 print(band)
 assert abs(band[0]-741.4)<1e-5 and abs(band[1]-748.6)<1e-5
 for bad in (csv.replace("grey","red"),csv.replace("n,N","c,N"),
