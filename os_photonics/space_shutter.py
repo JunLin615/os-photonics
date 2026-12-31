@@ -171,8 +171,8 @@ def _response(a, b, begin, end, tau):
     return np.where(tau > 0, tail+direct, during)/(b-a)
 
 
-def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, pulses,
-          trajectory, electronics, subdivisions):
+def _propagate(*, project, source, observation, branch, wavelength_nm, pitch_nm, pulses,
+               trajectory, subdivisions):
     """Integrate overlapping rectangular envelopes in the common source carrier frame."""
     from os_optics.config import NumericalConfig
     from os_optics.contracts import ProjectSnapshot
@@ -216,10 +216,6 @@ def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, puls
     pitch = float(_real(pitch_nm, ()))*1e-6
     grid = paths._grid(*shape, pitch)
     active = np.ones(shape, bool) if radius is None else np.linalg.norm(grid, axis=-1) <= radius
-    gain, tau, dark, begin, end, threshold = [_real(electronics[key], shape) for key in
-        ("A_W", "tau_s", "dark_A", "open_s", "close_s", "threshold_C")]
-    if np.any((gain < 0) | (tau < 0) | (dark < 0) | (end <= begin) | (threshold < 0)):
-        raise ValueError("need nonnegative pixel parameters and positive gate duration")
     windows = []
     edges = set()
     for p in pulses:
@@ -241,8 +237,6 @@ def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, puls
     lo, hi = min(edges), max(edges)
     edges = sorted(edges | {x for x in breaks if lo < x < hi})
     rows = []
-    photo = np.zeros(shape)
-    energy = np.zeros(shape)
     for a, b in zip(edges, edges[1:]):
         live = [u for lo, hi, u in windows if lo <= a and b <= hi]
         if not live:
@@ -275,18 +269,36 @@ def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, puls
                 continue
             if min(row["detector_deficit_J"], row["remap_deficit_J"]) < -1e-10*source_J:
                 row.update(status="unresolved_gain")
-                continue
-            early, _, late = np.moveaxis(row["arrival_s"], -1, 0)
-            weight = _response(early, late, begin, end, tau)
-            energy += row["pixel_J"]
-            photo += gain*np.asarray(row["pixel_J"])*weight
     status = next((r["status"] for r in rows if r["status"] != "arrived"), "solved")
     out = dict(status=status, slices=rows, inactive_pixels=int((~active).sum()),
                source_J=sum(r["source_J"] for r in rows),
                interference_J=sum(r["interference_J"] for r in rows),
                uncovered_source_J=sum(r["source_J"] for r in rows
                                       if r["status"] not in ("arrived", "unresolved_gain")))
-    if status == "solved":
+    return out
+
+
+def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, pulses,
+          trajectory, electronics, subdivisions):
+    """Integrate overlapping rectangular envelopes in the common source carrier frame."""
+    if not pulses:
+        raise ValueError("need pulses")
+    shape = np.shape(pulses[0]["field_sqrt_J"])[:2]
+    gain, tau, dark, begin, end, threshold = [_real(electronics[key], shape) for key in
+        ("A_W", "tau_s", "dark_A", "open_s", "close_s", "threshold_C")]
+    if np.any((gain < 0) | (tau < 0) | (dark < 0) | (end <= begin) | (threshold < 0)):
+        raise ValueError("need nonnegative pixel parameters and positive gate duration")
+    out = _propagate(project=project, source=source, observation=observation, branch=branch,
+                     wavelength_nm=wavelength_nm, pitch_nm=pitch_nm, pulses=pulses,
+                     trajectory=trajectory, subdivisions=subdivisions)
+    if out["status"] == "solved":
+        photo = np.zeros(shape)
+        energy = np.zeros(shape)
+        for row in out["slices"]:
+            early, _, late = np.moveaxis(row["arrival_s"], -1, 0)
+            weight = _response(early, late, begin, end, tau)
+            energy += row["pixel_J"]
+            photo += gain*np.asarray(row["pixel_J"])*weight
         background = dark*(end-begin)
         total = photo+background
         out["readout"] = dict(pixel_J=energy.tolist(), photo_C=photo.tolist(),
