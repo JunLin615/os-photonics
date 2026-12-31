@@ -73,7 +73,7 @@ module.exports = function patch({
   if (supported) {
     const keys=['n','gap_nm','panels','azimuth_nodes','feedback_steps','feedback_rtol',
       'quadrature_rtol','rtol','max_iterations','restart','collection','collections']
-    if (focused) keys.push('glass_pupil','polarization')
+    if (focused) keys.push('glass_pupil','polarization','near_nm')
     check(support && typeof support==='object' && Object.keys(support).every(k=>keys.includes(k)) &&
       (support.gap_nm===0 || positive(support.gap_nm)) && [nodes,polar_nodes,rtol,receivers,iterative].every(v=>v===undefined),
       'Use a nonnegative gap_nm and subvoxel settings under support alone')

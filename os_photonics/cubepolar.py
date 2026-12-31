@@ -715,6 +715,29 @@ def focus_far(packet, wavelength_nm, jones, directions, power_W=None):
                 rows=[sample(**d) for d in directions])
 
 
+def focus_near(packet, wavelength_nm, jones):
+    """Read normalized complex host electric fields at registered exterior probes."""
+    if packet.get("kind")!="focused_patch" or not _wavelength(wavelength_nm):
+        raise ValueError("expected focused packet and wavelength")
+    x,y=(complex(*z) for z in jones)
+    _check_states([(1.,x,y)])
+    line,=[r for r in packet["rows"] if r["wavelength_nm"]==wavelength_nm] or [dict(status="outside_domain")]
+    if line["status"]!="computed":
+        return dict(status=line["status"])
+    near=line.get("near")
+    if not near:
+        return dict(status="probes_unavailable")
+    if any(r["status"]!="computed" for r in near):
+        return dict(status="probe_unresolved")
+    result=[]
+    for a,b in zip(near[0]["rows"],near[1]["rows"]):
+        row=dict(point_nm=a["point_nm"],nearest_nm=a["nearest_nm"])
+        for key in ("empty","direct","reflected","total"):
+            row[key]=[_pair(x*complex(*u)+y*complex(*v)) for u,v in zip(a[key],b[key])]
+        result.append(row)
+    return dict(status="computed",reference_W_m2=near[0]["reference_W_m2"],rows=result)
+
+
 def _focus_line(case, w, objectives):
     from . import solve
 
@@ -760,6 +783,7 @@ def _focus_line(case, w, objectives):
                 probes=diagnostics, local=_focus_sites(rows), flux=forms, holdout_error_W=errors,
                 interface_z_nm=rows[0]["interface_z_nm"], warnings=rows[0]["warnings"],
                 thermal_sites=rows[0].get("thermal_sites"),
+                **({"near":[r["finite"]["near"] for r in rows]} if "near" in rows[0]["finite"] else {}),
                 radiation=_focus_moments(rows) if case.get("export_models") else None,
                 indices_at_wavelength=rows[0].get("indices_at_wavelength", {}))
 
@@ -1121,6 +1145,8 @@ def _check_states(states):
 
 def _read(packet, query):
     if packet.get("kind") == "focused_patch":
+        if set(query)=={"wavelength_nm","jones"}:
+            return focus_near(packet,**query)
         if "directions" in query:
             return focus_far(packet, **query)
         if "holdout" in query:

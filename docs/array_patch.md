@@ -889,3 +889,27 @@ in subvoxel applies to the default illumination.
 余弦分段线性插值。用立体角均方根归一，功率指调制后入瞳瓦数。
 整数 vortex 给出绕正 z′ 轴的相位绕数，超临界比例按功率加权。
 仅支持共同复振幅，未包含随角变化的偏振图或真实物镜标定。
+
+### Host near field / 基底附近复近场
+
+Set support.near_nm to e.g. `[[12,3,6],[0,0,0]]` for a focused patch
+with adequate clearance. Supply 1–256 points in interface coordinates
+[x,−y,interface_z_nm−z] nm, on the host side including its limit at
+zero and strictly outside all occupied closed cubes. Existing subvoxel
+height and lateral span restrictions apply per reflected pair. Read
+finite.near or use cubepolar.build then
+`cubepolar.focus_near(packet,532,[[.6,0],[0,.8]])`.
+The isolated reader takes wavelength_nm and jones. Check near.status
+separately from power. Each electric phasor (exp(−iωt), pupil origin)
+has three complex components in the same rotated frame, normalized to
+a host plane wave at reference_W_m2. Multiply by
+√(2 Z₀ reference_W_m2 / background_n) for peak V/m. The empty-interface
+drive plus the direct and substrate-reflected dipole fields gives total.
+green_change accumulates reflected dyadic refinement diagnostics.
+Inspect nearest_nm and refine the grid, especially near a cube.
+Run tests/focus_near.py for matched-index dipole checks and Jones replay.
+
+给出界面坐标系中的外部点，包含从上方趋近界面的极限。电场用同一旋转基，
+按参考辐照度对应的背景平面波幅值归一。保存后可按波长和偏振重读。
+分别核对空界面、直接、反射、合成复场及积分状态。未求玻璃内部场，
+不能由局部电场模方直接推断净功率。近格点仍须另做网格检验。
