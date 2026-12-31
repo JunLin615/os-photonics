@@ -68,7 +68,7 @@ def _environment(np,media,positions,k0,rho,tm):
 
 
 def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights,
-             directions,limit,apertures,iteration,cells,blocks,depth,panels,usage,cap):
+             directions,limit,apertures,iteration,cells,blocks,depth,panels,usage,cap,beams):
     drive = np.zeros(len(layer),complex)
     for wave in waves:
         side = 0 if wave["side"]=="front" else -1
@@ -87,6 +87,8 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     # square-root endpoint singularities of the radial spectrum.
     lossy = np.any(media.imag)
     cuts = sorted({0.,*media.real,*apertures.values(),media.real.max()*np.hypot(1,limit)})
+    if beams:
+        cuts = sorted(set(cuts)|{b["na"] for b in beams})
     if panels>1:
         cuts = cuts[:-1]+np.linspace(cuts[-2],cuts[-1],panels+1)[1:].tolist()
     exterior = max(media[0].real,media[-1].real)
@@ -114,12 +116,31 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
                 f = basis(directions*(rho/media[0]))
                 test = basis(directions*(rho.conjugate()/media[0])) if shadow else f
                 for tm,d in ((True,directions),(False,directions[:,::-1]*[-1,1])):
-                    response,adm,_ = _environment(np,media,positions,k0,rho,tm)
-                    yield rho,measure,f*d[:,axis],response,adm,test*d[:,axis] if shadow else None
+                    response,adm,q = _environment(np,media,positions,k0,rho,tm)
+                    yield rho,measure,f*d[:,axis],response,adm,test*d[:,axis] if shadow else None,d,q
+
+    m = len(positions)
+    def background(rho,d,q,response,adm):
+        incoming = np.zeros((len(d),2),complex)
+        for b in beams:
+            if rho>=b["na"]:
+                continue
+            side = 0 if b["side"]=="front" else -1
+            sign = 1 if side==0 else -1
+            phase = sign*q[side]*(positions[side]-b["center_nm"][2])-rho*(directions@b["center_nm"][:2])
+            radius = b["radius_nm"]
+            amp = pi*radius**2*np.exp(-(.5*k0*rho*radius)**2+1j*k0*phase)
+            incoming[:,side] += amp*(d@np.array([complex(*v) for v in b["E_uv_V_m"]]))
+        return incoming,(2*incoming*adm[[0,-1]])@response[:,[0,-1]].T
+
+    if beams:
+        for rho,w,f,response,adm,_,d,q in samples(False):
+            _,bare = background(rho,d,q,response,adm)
+            drive += w*np.sum(f.conj()*bare[:,layer],axis=0)
 
     rows = [np.flatnonzero(layer==i) for i in range(len(positions))]
     if iteration is None:
-        for rho,w,f,response,_,test in samples(True):
+        for rho,w,f,response,_,test,_,_ in samples(True):
             for i,ids in enumerate(rows):
                 operator[ids] += ((f if test is None else test)[:,ids].conj().T@f)*(w*response[i,layer])
         current = np.linalg.solve(operator,drive)
@@ -134,7 +155,7 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
             out = np.zeros_like(drive)
             for (_,_,_,ids,_),block in zip(cells,blocks):
                 out[ids] += block@vector[ids]
-            for _,w,f,response,_,test in samples(True):
+            for _,w,f,response,_,test,_,_ in samples(True):
                 sources = np.stack([f[:,ids]@vector[ids] for ids in rows],axis=1)
                 field = sources@response[:len(rows)].T
                 for i,ids in enumerate(rows):
@@ -156,25 +177,54 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     m = len(rows)
     gap_loss = np.zeros(m-1)
     guided = 0.
-    for rho,w,f,response,adm,test in samples(lossy or depth):
+    incident = 0.
+    # Accumulate bare, interference and total independently.
+    gaps = np.zeros((3,m-1))
+    outputs = {k:np.zeros(3) for k in radiation}
+    pupils = {k:np.zeros(3) for k in apertures}
+    def gap_power(e,h):
+        left = (h[:,:m-1]-2*h[:,2*m-1:])*adm[1:-1]
+        right = (2*h[:,m:2*m-1]-h[:,1:m])*adm[1:-1]
+        return np.sum((e[:,:m-1].conj()*left-e[:,1:m].conj()*right).real,axis=0)
+
+    for rho,w,f,response,adm,test,d,q in samples(lossy or depth):
         sources = np.stack([f[:,ids]@current[ids] for ids in rows],axis=1)
         if test is not None:
             projected = np.stack([test[:,ids]@current[ids] for ids in rows],axis=1)
             guided += float(.5e-18*(w*np.vdot(projected,sources@response[:m].T)).real)
             continue
+        scattered = -sources@response.T
+        scale = .5e-18*w
         if lossy:
-            # Signed normal fluxes include counterpropagating interference.
-            fields = sources@response.T
-            electric = fields[:,:m]
-            left_h = (electric[:,:-1]-2*fields[:,2*m-1:])*adm[1:-1]
-            right_h = (2*fields[:,m:2*m-1]-electric[:,1:])*adm[1:-1]
-            gap_loss += .5e-18*w*np.sum((electric[:,:-1].conj()*left_h
-                                        -electric[:,1:].conj()*right_h).real,axis=0)
+            gap_loss += scale*gap_power(scattered,scattered)
+        if beams:
+            incoming,bare = background(rho,d,q,response,adm)
+            total = bare+scattered
+            if lossy:
+                gaps[0] += scale*gap_power(bare,bare)
+                gaps[1] += scale*(gap_power(bare,scattered)+gap_power(scattered,bare))
+                gaps[2] += scale*gap_power(total,total)
         for side,i in (("front",0),("back",-1)):
-            power = float(.5e-18*w*adm[i].real*np.sum(abs(sources@response[:m][i])**2))
+            weight = scale*adm[i].real
+            out = scattered[:,i if i==0 else m-1]
+            power = float(weight*np.vdot(out,out).real)
             radiation[side] += power
+            if beams:
+                incident += float(weight*np.vdot(incoming[:,i],incoming[:,i]).real)
+                empty = bare[:,i if i==0 else m-1]-incoming[:,i]
+                parts = weight*np.array([np.vdot(empty,empty).real,2*np.vdot(empty,out).real,
+                                         np.vdot(empty+out,empty+out).real])
+                outputs[side] += parts
             if side in apertures and rho<apertures[side]:
                 collected[side] += power
+                if beams:
+                    pupils[side] += parts
+    if beams:
+        diagnostics["incident_W"] = incident
+        for j,name in enumerate(("background","cross","total")):
+            diagnostics[name] = dict(gap_loss_W=gaps[j].tolist(),
+                outgoing_W={k:float(v[j]) for k,v in outputs.items()},
+                collected_W={k:float(v[j]) for k,v in pupils.items()})
     if depth:
         diagnostics.update(guided_W=guided,contour_depth=depth)
     if lossy:
@@ -186,7 +236,7 @@ class _Exhausted(Exception):
     pass
 
 
-def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanescent_limit,
+def solve(*,frame,wavelength_nm,n,sheets,waves=None,beams=None,radial_nodes,azimuth_nodes,evanescent_limit,
           max_unknowns=None,media_n=None,collection_na=None,iteration=None, gap_k=None, contour_depth=None,
           tail_panels=1,max_angular_samples=None):
     """Compute edge currents, radiation into each half space and registered heat."""
@@ -195,7 +245,9 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     except ImportError:
         return dict(status="missing_dependency",package="numpy")
     axes = np.array(_basis(frame))
-    if (not sheets or not waves or not all(_number(x) and x>0 for x in (wavelength_nm,n,evanescent_limit))
+    if bool(waves)==bool(beams):
+        raise ValueError("choose plane waves or finite beams")
+    if (not sheets or not all(_number(x) and x>0 for x in (wavelength_nm,n,evanescent_limit))
             or type(radial_nodes)!=int or radial_nodes<1 or type(azimuth_nodes)!=int
             or azimuth_nodes<4 or azimuth_nodes%2
             or max_unknowns is not None and (type(max_unknowns)!=int or max_unknowns<1)):
@@ -230,7 +282,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
                     max_angular_samples=max_angular_samples,**usage)
     if max_angular_samples is not None and (tail_panels+2)*radial_nodes*azimuth_nodes>max_angular_samples:
         return exhausted()
-    layered = tail_panels>1 or contour_depth is not None or gap_k is not None or iteration is not None or media_n is not None or collection_na is not None
+    layered = bool(beams) or tail_panels>1 or contour_depth is not None or gap_k is not None or iteration is not None or media_n is not None or collection_na is not None
     media = np.asarray([n]*(len(sheets)+1) if media_n is None else media_n)
     if (len(media)!=len(sheets)+1 or not all(_number(v) and v>0 for v in
             ([n] if media_n is None else media_n)) or media[0]!=n
@@ -247,7 +299,14 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
                    for side,v in pupils.items())):
         raise ValueError("require front/back numerical aperture inside exterior light cone")
     drive = np.zeros(count,complex)
-    for wave in waves:
+    for b in beams or []:
+        if (set(b)!={"na","side","center_nm","radius_nm","E_uv_V_m"} or b["side"] not in ("front","back")
+                or not _number(b["na"]) or not 0<b["na"]<=indices[0 if b["side"]=="front" else -1]
+                or not _number(b["radius_nm"]) or b["radius_nm"]<=0 or len(b["center_nm"])!=3
+                or not all(map(_number,b["center_nm"])) or len(b["E_uv_V_m"])!=2
+                or not all(map(_pair,b["E_uv_V_m"]))):
+            raise ValueError("give a finite Gaussian beam within its incident light cone")
+    for wave in waves or []:
         p,e = wave["k_uv"],wave["E_uv_V_m"]
         if (set(wave)!={"k_uv","E_uv_V_m","side"} or wave["side"] not in ("front","back")
                 or not _pair(p) or sum(a*a for a in p)>=1 or len(e)!=2 or not all(map(_pair,e))):
@@ -274,9 +333,9 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
         positions = np.array([s["offset_nm"][2] for s in sheets])
         try:
             answer = _layered(
-                np,media,positions,k/n,layer,axis,basis,waves,operator,roots,weights,
+                np,media,positions,k/n,layer,axis,basis,waves or [],operator,roots,weights,
                 directions,evanescent_limit,pupils,iteration,cells,blocks,contour_depth,
-                tail_panels,usage,max_angular_samples)
+                tail_panels,usage,max_angular_samples,beams)
         except _Exhausted:
             return exhausted()
         if isinstance(answer,dict):
@@ -340,6 +399,10 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
         r["absorbed_W"] = sum(map(sum,r["cell_absorbed_W"]))
         r["heat"]["total_W"] = sum(r["heat"]["power_W"])
     absorbed = sum(r["absorbed_W"] for r in results)
+    if beams:
+        total = extra["total"]
+        extra["total_balance_W"] = (extra["incident_W"]-absorbed-sum(total["outgoing_W"].values())
+                                    -sum(total["gap_loss_W"])-extra.get("guided_W",0.))
     scattered = sum(radiation.values())
     extracted = float(.5e-18*np.vdot(current,drive).real)
     return dict(status="computed",**extra,**usage,unknowns=count,frame=frame,n=n,wavelength_nm=wavelength_nm,
@@ -383,6 +446,15 @@ def refine(*,request,factor,quadrature,tolerance_W):
                                  extracted_W=result["extracted_W"]-previous["extracted_W"],
                                  **{side+"_W":p-previous["outgoing_W"][side]
                                     for side,p in result["outgoing_W"].items()})
+            if "total" in result:
+                for key in ("incident_W","total_balance_W"):
+                    changes[name][key] = result[key]-previous[key]
+                for kind in ("total","cross","background"):
+                    for key,values in result[kind].items():
+                        prior = previous[kind][key]
+                        change = (sum(abs(v-prior[k]) for k,v in values.items()) if isinstance(values,dict)
+                                  else sum(abs(v-u) for v,u in zip(values,prior)))
+                        changes[name][kind+"_"+key] = change
             if "guided_W" in result:
                 changes[name]["guided_W"] = result["guided_W"]-previous["guided_W"]
             if "gap_scattered_loss_W" in result:
