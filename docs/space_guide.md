@@ -1075,3 +1075,82 @@ unresolved_budget、unresolved_clock 和已算前缀，无整门结论。
 到达分配量与相干输出之差、尚在途分配量。后两项依赖分配模型，不能
 当成吸收。保留有符号余差。热与能量账按异频非相干，只有 windows
 门计拍频。未追迹的物理路径仍须另查。
+
+### Distributed dynamic interfaces / 多区动态界面
+
+With NumPy, SciPy and OS Optics (tested at b13db29), run
+
+```sh
+python -BI -m os_photonics.space_network --example | python -BI -m os_photonics.space_network
+python -BI tests/space_network.py
+```
+
+Use `space_network.solve(**space_network.example())` for the same synthetic
+two-sheet resonator. Each distinct vacuum wavelength_nm has its own
+named ports. In each carrier, partition the sources and all path receive
+names among interface inputs, and partition the read, dump and path emit
+names among outputs. Each path connects its emit modes to receive modes in
+the listed order. Supply space_comb.bench channel arguments except routing
+(identity collection) and wavelength_nm (from carrier). Optional path
+filters use space_dynamic FIR syntax. Register local frames, polarization
+signs and interface reference phases explicitly when connecting paths.
+The example unfolds each direction as a separate 60 µm native vacuum leg
+with common linear polarization. Port waves use √W, [real, imaginary],
+exp(−iωt), and the source and observation planes of each native leg.
+
+Each interface samples the start-of-frame temperature of its zero-based
+zone. At temperature_K knots supply either
+
+* matrix with one complex row per output then one per absorb entry,
+  and one column per input. The whole matrix must be contractive.
+  Independent absorption amplitudes deposit their squared norms into
+  the indicated zones. Linear interpolation acts on complex amplitudes.
+  The remaining deficit, including interpolation loss, stays unassigned.
+* sheet with complex normalized surface admittance Z₀σ, real part
+  nonnegative, linearly interpolated before solving. Both sides are
+  vacuum at normal incidence. Order inputs and outputs left then right
+  with the same tangential electric axis. The local field is
+  2(left+right)/(2+Z₀σ). Subtract each incident amplitude for the
+  corresponding outgoing wave. Set absorb to [zone] for Joule heating.
+
+Frames supply end_s and source arrays as in space_dynamic, one vector per
+carrier in sources order. The initial field is zero. At a frame boundary
+all arrivals see the new interface even if launched earlier. Gates use
+space_dynamic analyzers in read order. Only gates mix distinct carriers.
+Each zone has initial_K, bath_K, capacity_J_K and conductance_W_K to its
+bath. Add links [i,j,W/K]. The solver diagonalizes the capacity-weighted
+conductance matrix and integrates temperature and heat flow over each
+constant-power interval. Check thermal.residual_J per zone after storage,
+bath rejection and signed net link export. budget counts absorbed_J once,
+separately from unassigned_J, bench_gap_J and in_flight_J. Never convert
+uncollected native light or delay allocations to material heat.
+
+Check status and through_s. Temperature coverage is required at each
+frame start. max_products counts tap compilation products and each
+event's delayed and interface matrix-vector products. Native path
+discovery and thermal work have separate costs. A setup overrun reports
+a lower bound only. Refine frames, thermal zones, native fields and
+retained paths separately. Geometry and propagation taps remain fixed.
+Moving interfaces, intra-frame optical drift, unknown branch losses and
+untraced paths remain outside this model.
+
+每载频用独立的具名端口，把外源和各段到达模逐一接到界面输入，界面输出
+逐一接到读出、闲置端或下一段发射模。原生路径沿用 space_comb 的 channel，
+省略 routing 和 wavelength_nm，按模序直接收集，频率由载频给定。可加
+space_dynamic 格式的发射滤波。路径两端为参考面，接线需自行配准局部坐标、
+偏振符号和相位。振幅单位 √W，实虚对，exp(−iωt)。合成例把两程分别展开
+为 60 µm 真空段，采用共用线偏振轴。
+
+帧初按 zone 温度更新界面，跨帧光按到达帧处理。温度表可给联合无源矩阵，
+行先列各输出再列各正交吸收通道，列对应各输入。逐项复插值，各吸收行模方
+送入 absorb 相应热区，剩余差额单列。也可给真空正入射薄片归一化面导纳
+Z₀σ，实部非负，先插值再解双向边界。左右端共用切向电场轴，焦耳热归入
+本区。热区从零编号，给初温、浴温、热容及到热浴的热导，区间用
+[i,j,W/K] 连接。恒功率段按热本征模积分温度和热流，逐区核存热、浴热、
+净外送及余差。仅门读出含异频拍频。未归属损耗、未收集光及在途分配量
+均不计热。
+
+核对状态和已算时刻。预算计延迟项编译及每次事件的路径和界面矩阵乘积，
+不含原生追迹及热解。编译超限仅给下界。帧初越出温表保留缺失。需分别
+细化时步、热区和原生路径。几何与传播延迟固定，未求移动面、帧内光学
+漂移及未追分支吸收。
