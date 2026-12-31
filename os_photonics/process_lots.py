@@ -339,11 +339,57 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             raise ValueError("supply distinct system designs")
         candidates = [m for m in models if m["id"] in result["retained"]]
         confirmed = any(m["status"]=="feasible" for m in retained)
+        for system in systems:
+            if "same_lot" in system:
+                if (not process_regions or not system.get("export_process_boxes")
+                        or system["same_lot"] not in {l["id"] for l in lots}):
+                    raise ValueError("same_lot requires a known lot, process_regions and exported process boxes")
+                for field,default in (("scale_range",[1,1]),("layer_radius_nm",None),("error_axes",[]),
+                                      ("resolution_nm",None),("max_boxes",1023),("stacks",None)):
+                    if system.get(field,default)!=job.get(field,default):
+                        raise ValueError(f"same_lot requires identical {field}")
         result["systems"] = [_predict(candidates,system,confirmed,transfer,job) for system in systems]
         if raw_csv is not None:
             result["acceptance"] = {s["id"]:s["decision"] if transfer=="feasible" else "unresolved"
                                     for s in result["systems"]}
     return result
+
+
+def _lot_cells(system,data,regions,info):
+    """Join by physical process coordinates, never by enumeration order."""
+    lot = data["same_lot"]
+    if lot!=system.get("same_lot"):
+        raise ValueError("changed lot binding")
+    links = {}
+    def key(box):
+        return tuple(map(tuple,box))
+
+    for case in regions:
+        lookup = links.setdefault(case["model"],{})
+        for i,region in enumerate(case["regions"]):
+            ref = dict(profile=case["profile"],region=i,coarse=region["coarse"],status=region["status"])
+            for box in region["lots"][lot]["boxes"]:
+                lookup.setdefault(key(box),[]).append(ref)
+    reports = {r["model_id"]:r for r in system["models"]}
+    models,filtered,bindings = [],[],{}
+    for model in data["models"]:
+        name = model["id"]
+        lookup = links[name]
+        boxes = model["process_boxes"]
+        keep = [i for i,b in enumerate(boxes) if key(b) in lookup]
+        if not keep or len(keep)!=len(lookup):
+            raise ValueError("cannot match every retained lot cell to the exported grid")
+        bindings[name] = [lookup[key(boxes[i])] for i in keep]
+        table = dict(model)
+        for field in ("process_boxes","layer_boxes_nm","ranges","integrated_W","grades"):
+            if field in model:
+                table[field] = [model[field][i] for i in keep]
+        bands = [[min(a for a,b in col),max(b for a,b in col)]
+                 for col in zip(*table["integrated_W"])]
+        filtered.append(dict(reports[name],decision=_decision(table["grades"]),
+                             boxes=len(keep),ranges_W=bands))
+        models.append(table)
+    return filtered,dict(data,models=models,conditioning=dict(info,same_lot=lot,cell_regions=bindings))
 
 
 def posterior(result, *, stage="joint"):
@@ -395,12 +441,6 @@ def posterior(result, *, stage="joint"):
     systems = []
     for system in result.get("systems",[]):
         reports = [m for m in system["models"] if m["model_id"] in retained]
-        decision = _decision([m["decision"] for m in reports]) if confirmed else "unresolved"
-        view = dict(system,models=reports,decision=decision,channels=[])
-        for i,channel in enumerate(system["channels"]):
-            spans = [m["ranges_W"][i] for m in reports]
-            band = [min(a for a,b in spans),max(b for a,b in spans)] if spans else None
-            view["channels"].append(dict(channel,predicted_W=band))
         if "table" in system:
             table = system["table"]
             data = table["data"]
@@ -409,6 +449,15 @@ def posterior(result, *, stage="joint"):
             data = dict(data,confirmed=confirmed,transfer=status,
                         models=[m for m in data["models"] if m["id"] in retained],
                         conditioning=info)
+            if "same_lot" in system or "same_lot" in data:
+                reports,data = _lot_cells(system,data,regions,info)
+        decision = _decision([m["decision"] for m in reports]) if confirmed else "unresolved"
+        view = dict(system,models=reports,decision=decision,channels=[])
+        for i,channel in enumerate(system["channels"]):
+            spans = [m["ranges_W"][i] for m in reports]
+            band = [min(a for a,b in spans),max(b for a,b in spans)] if spans else None
+            view["channels"].append(dict(channel,predicted_W=band))
+        if "table" in system:
             view["table"] = dict(data=data,sha256=_digest(data))
         systems.append(view)
     return dict(status=status,conditioning=info,systems=systems,
@@ -432,6 +481,8 @@ def _predict(candidates,system,confirmed,transfer,job):
         extra["expanded_rows"] = system["rows"]
     spec = deepcopy(system)
     name = spec.pop("id")
+    if "same_lot" in spec:
+        extra["same_lot"] = spec.pop("same_lot")
     export = spec.pop("export_table",False)
     coordinates = spec.pop("export_process_boxes",False)
     if type(coordinates) is not bool or coordinates and not export:
@@ -488,16 +539,23 @@ def _predict(candidates,system,confirmed,transfer,job):
                 tables[-1]["layer_boxes_nm"] = [b["box"][-n_layers:] for b in r["boxes"]]
         bounds = [[float("inf"),0] for _ in channels]
         grades = []
+        integrated = []
         for box in r["boxes"]:
             inside,possible = True,True
+            row_bounds = []
             for channel,band,(a,b) in zip(channels,bounds,box["ranges"]):
                 lo = a*channel["covered_W"]
                 hi = b*channel["covered_W"]+channel["uncovered_W"]
+                row_bounds.append([lo,hi])
                 band[0],band[1] = min(band[0],lo),max(band[1],hi)
                 left,right = channel["limits_W"]
                 inside &= left<=lo and hi<=right
                 possible &= lo<=right and hi>=left
+            if "same_lot" in extra:
+                integrated.append(row_bounds)
             grades.append("pass" if inside else "unresolved" if possible else "fail")
+        if "same_lot" in extra:
+            tables[-1].update(integrated_W=integrated,grades=grades)
         reports.append(dict(model_id=model["id"],materials=sorted(used),budget=r["budget"],
                             decision=_decision(grades),boxes=len(grades),ranges_W=bounds))
     for i,c in enumerate(channels):
@@ -506,6 +564,11 @@ def _predict(candidates,system,confirmed,transfer,job):
     if export:
         from .process_table import pack
         extra["table"] = pack(system,tables,confirmed,transfer,job["source"],job["kind"])
+        if "same_lot" in extra:
+            from .process_table import _digest
+            data = extra["table"]["data"]
+            data["same_lot"] = extra["same_lot"]
+            extra["table"]["sha256"] = _digest(data)
     return dict(id=name,source=spec["source"],channels=channels,models=reports,**extra,
                 decision=_decision([m["decision"] for m in reports]) if confirmed else "unresolved")
 
