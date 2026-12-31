@@ -880,3 +880,29 @@ No heat is assigned to arbitrary masks or the discrepancy.
 各像元中心米坐标、边矢量和瓦数。未转热部分及角谱收支差单列。运行
 python -BI tests/sheet_heat.py 验证合成匹配电阻膜单侧半吸收、同相全吸收、
 反相抵消及纯电抗零吸热。
+
+### Angular sheet current / 角谱面电流
+
+Call sheet_heat.angular as in `python -BI tests/sheet_angular.py`
+(NumPy and SciPy ≥1.14). Give front and optional back vector planes
+at the same surface with identical sampling, axes and lossless medium.
+Use peak phasors exp(−iωt), including for a rear drive in the same
+u,v basis. The first sample is frame.origin_nm. Give the sheet metadata
+above with a single complex admittance in S or a row-major grid of pairs.
+A zero entry is a gap. The grid repeats periodically. Refine both pitch
+and period for an isolated patch. Exact grazing bins are unsupported.
+
+With Y the outgoing spectral admittance and J the electric sheet current,
+solve E + Y⁻¹J/2 = front + back. The TE and TM admittances are q/Z
+and 1/(qZ), with q the outgoing direction cosine, including positive
+imaginary q. The GMRES tolerance is the absolute Euclidean residual in
+V/m over all components and pixels. Only converged results export heat.
+The two outgoing arrays and current are indexed by component (u,v),
+row, column and real/imaginary part. Check signed flux drop independently
+of Joule work. Evanescent drives require a nearby source.
+
+周期窗内逐格给复面导纳和统一热化率。前后入射同坐标，出射场和面电流
+按 u、v 分量分别存行列复数对。保留倏逝谱和双向干涉，非局域场由
+角谱导纳联立求解。合成单模核对两种偏振，七格条纹用独立标量矩阵逐格核对，
+吸收 4.22167 × 10⁻¹⁷ W。未收敛不转热。单面周期解不含外部器件再次反射，
+孤立有限膜需另核扩窗、边缘与格距。
