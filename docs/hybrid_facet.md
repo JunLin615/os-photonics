@@ -49,3 +49,24 @@ rectbound coefficients in S. Check convergence of the observable itself.
 下净通量扣除全部导模得到辐射近似。无角分布。端口数量变化时不宜直接
 比较矩阵。合成均匀出口辐射随加阶改变约 0.18 W，未收敛，不能用于定量
 设计。与独立变分试探值的差异保留，不混用两套基底。
+
+## Lateral registration / 横向配准
+
+Choose polarization="both" for a full parity expansion (4–7 terms per
+parity and axis). Supply center_nm=[x,y] independently on left and right,
+relative to a common fixed Hermite origin. All four parity combinations
+are retained per component. Dense dimension is 8 terms². A shifted
+core requires this option. Exact guided degeneracies are unsupported.
+Port order follows decreasing effective index on each side, without
+assuming two modes or fixed polarization labels.
+
+Run tests/hybrid_offset.py. At five terms a right shift [70,30] nm in
+the synthetic example changes first-to-first guided transmission from
+0.9151 to 0.8749 W and couples to other ports. Reversing x preserves
+powers. The trial port counts change across refinements. Retain
+unstable_port_count and do not cascade these matrices as fixed channels.
+
+设 polarization 为 both，左右各给相对公共原点的 center_nm，保留全部奇偶
+组合，每种每轴 4 至 7 项。非零错位不可用单扇区，精确简并暂不支持。
+两侧分别按有效折射率降序，不假设固定极化或通道数。合成错位案例改变
+原受对称性禁止的耦合，加阶后导模数仍有变化，不可直接按序号跨频级联。

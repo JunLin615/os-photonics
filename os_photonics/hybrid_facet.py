@@ -6,12 +6,12 @@ import sys
 from .open_facet import _positive, _pair, _pair_complex, np
 
 
-def _basis(count, width, scale, k):
+def _basis(count, width, scale, k, center, full):
     half = width/(2*scale)
-    if half > 8:
+    if half+abs(center/scale) > 8:
         raise ValueError("increase Hermite scale")
     nodes, weights = np.polynomial.legendre.leggauss(80)
-    u = nodes*half
+    u = nodes*half + center/scale
     h = [np.exp(-.5*u*u)/math.pi**.25]
     h.append(math.sqrt(2)*u*h[0])
     for j in range(2, 2*count):
@@ -19,27 +19,47 @@ def _basis(count, width, scale, k):
     even, odd = np.array(h[::2]), np.array(h[1::2])
     m = np.arange(count)
     derivative = (np.diag(-np.sqrt(m+.5)) + np.diag(np.sqrt(m[1:]),1))/(scale*k)
+    if full:
+        h = np.vstack((even,odd))
+        zero = np.zeros_like(derivative)
+        return (h*(half*weights)) @ h.T, np.block([[zero,-derivative.T],[derivative,zero]])
     return [(a*(half*weights)) @ a.T for a in (even,odd)], derivative
 
 
 def _operator(side, scale, k, n, sector):
-    if not isinstance(side, dict) or set(side) != {"core_nm","n_core","n_clad"}:
+    if not isinstance(side, dict) or set(side) - {"center_nm"} != {"core_nm","n_core","n_clad"}:
         raise ValueError("require core_nm, n_core and n_clad")
     a, c = side["n_core"], side["n_clad"]
     if not (_pair(side["core_nm"]) and _positive(a) and _positive(c) and a >= c):
         raise ValueError("require positive widths and real core >= cladding")
-    (x,dx),(y,dy) = [_basis(n,w,s,k) for w,s in zip(side["core_nm"],scale)]
+    center = side.get("center_nm",[0,0])
+    full = sector == "both"
+    if (not isinstance(center,list) or len(center) != 2 or
+            any(type(x) not in (int,float) or not math.isfinite(x) for x in center)
+            or (not full and any(center))):
+        raise ValueError("finite [x,y] centers, choose both for offsets")
+    (x,dx),(y,dy) = [_basis(n,w,s,k,t,full) for w,s,t in zip(side["core_nm"],scale,center)]
+    if full:
+        n *= 2
     I = np.eye(n)
-    ix = int(sector == "Ex")  # Hx odd-odd in Ex sector
-    iy = 1-ix
-    Dx = [np.kron(dx,I), -np.kron(dx.T,I)]
-    Dy = [np.kron(I,dy), -np.kron(I,dy.T)]
-    D = np.hstack((-Dy[ix],Dx[iy]))
-    G = np.hstack((Dx[ix],Dy[iy]))
-    core = np.zeros((2*n*n,2*n*n))
-    core[:n*n,:n*n] = np.kron(x[ix],y[ix])
-    core[n*n:,n*n:] = np.kron(x[iy],y[iy])
-    K = np.eye(n*n)/c**2 + (1/a**2-1/c**2)*np.kron(x[ix],y[iy])
+    if full:
+        X,Y = np.kron(dx,I),np.kron(I,dy)
+        D = np.hstack((-Y,X))
+        G = np.hstack((X,Y))
+        curl_core = np.kron(x,y)
+        core = np.kron(np.eye(2),curl_core)
+    else:
+        ix = int(sector == "Ex")  # Hx odd-odd in Ex sector
+        iy = 1-ix
+        Dx = [np.kron(dx,I), -np.kron(dx.T,I)]
+        Dy = [np.kron(I,dy), -np.kron(I,dy.T)]
+        D = np.hstack((-Dy[ix],Dx[iy]))
+        G = np.hstack((Dx[ix],Dy[iy]))
+        core = np.zeros((2*n*n,2*n*n))
+        core[:n*n,:n*n] = np.kron(x[ix],y[ix])
+        core[n*n:,n*n:] = np.kron(x[iy],y[iy])
+        curl_core = np.kron(x[ix],y[iy])
+    K = np.eye(n*n)/c**2 + (1/a**2-1/c**2)*curl_core
     P = np.eye(2*n*n)-D.T @ K @ D
     Q = np.eye(2*n*n)*c**2+(a*a-c*c)*core-G.T @ G
     if a == c:
@@ -120,8 +140,9 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization):
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     if not (_positive(wavelength_nm) and _pair(scale_nm) and type(terms) is int
-            and 4 <= terms <= 12 and polarization in ("Ex","Ey")):
-        raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms, Ex or Ey")
+            and 4 <= terms <= (7 if polarization == "both" else 12)
+            and polarization in ("Ex","Ey","both")):
+        raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
     k = math.tau/wavelength_nm
     trials = [_junction((left,right),s,k,n,polarization) for s,n in
               ((scale_nm,terms-2),(scale_nm,terms),([1.25*x for x in scale_nm],terms))]
