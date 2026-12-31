@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How do paired timing observations constrain charge? / 部分相关约束 | [workflow.example paired_clocks](docs/workflow.md) | tests/film_joint_jitter.py |
 | Can parts and witnesses share drifting runs? / 多片共批与速率漂移 | [workflow.example batch_coating](docs/design.md) | tests/film_batch.py |
 | Can a plate be deposited within a flip limit? / 受限翻面路径 | [workflow.example routes](docs/design.md) | tests/film_routes.py |
 | Do several charge rules pass together? / 多门联合概率 | [workflow.example multi_jitter](docs/workflow.md) | tests/film_joint_jitter.py |

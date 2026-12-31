@@ -743,7 +743,7 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
 
 
 
-def joint_jitter(*, report, gates, weights, limits_C, max_pairs, additional=()):
+def joint_jitter(*, report, gates, weights, limits_C, max_pairs, additional=(), observations=()):
     """Bound simultaneous charge tests over couplings of fixed gate marginals."""
     from math import prod
     from scipy.sparse import csr_matrix
@@ -796,20 +796,80 @@ def joint_jitter(*, report, gates, weights, limits_C, max_pairs, additional=()):
     constraints = csr_matrix((np.ones(len(rows)),(rows,np.tile(cols,size))),
                              shape=(len(masses),count))
 
+    # Fixed marginals make Pearson correlation linear in the joint masses.
+    features, bounds = [], []
+    for obs in observations:
+        left,right = obs["gates"]
+        if (left==right or not {left,right}<=set(gates) or not obs["source"].strip()
+                or obs["kind"] not in ("synthetic","measured")):
+            raise ValueError("identify distinct gates, source and kind of paired observation")
+        pair = [gates.index(k) for k in (left,right)]
+        times = [film_instrument._array(laws[i]["offsets_s"],(shape[i],)) for i in pair]
+        fields = set(obs)-{"gates","source","kind"}
+        if fields=={"rho"}:
+            lo,hi = _interval(obs["rho"])
+            if lo < -1 or hi > 1:
+                raise ValueError("Pearson interval must lie in [-1,1]")
+            z = []
+            for i,t in zip(pair,times):
+                if t.min()==t.max():
+                    raise ValueError("constant offsets have undefined correlation")
+                x = (t-t.min())/(t.max()-t.min())
+                x -= x@probabilities[i]
+                z.append((x/np.sqrt((x*x)@probabilities[i]))[indices[i]])
+            feature = z[0]*z[1]
+        elif fields=={"lag_s","probability"}:
+            lo,hi = _interval(obs["probability"])
+            if lo<0 or hi>1:
+                raise ValueError("lag probability must lie in [0,1]")
+            a,b = _interval(obs["lag_s"])
+            lag = times[1][indices[pair[1]]]-times[0][indices[pair[0]]]
+            feature = ((lag>=a)&(lag<=b)).astype(float)
+        else:
+            raise ValueError("supply rho or lag_s with probability")
+        if not np.isfinite(feature).all():
+            raise ValueError("unresolved offset scale")
+        features.append(feature)
+        bounds.append([lo,hi])
+
+    options = dict(A_eq=constraints,b_eq=masses,method="highs")
+    if features:
+        output["observations"] = observations
+        matrix = np.stack(features)
+        low,high = np.array(bounds).T
+        A = np.concatenate((matrix,-matrix))
+        b = np.concatenate((high,-low))
+        options.update(A_ub=A,b_ub=b)
+        feasible = linprog(np.zeros(count),**options)
+        if not feasible.success:
+            return dict(output,status="inconsistent_observations" if feasible.status==2
+                        else "unresolved_numerical")
+
     def extreme(event,sign):
         objective = sign*event
-        opt = linprog(objective,A_eq=constraints,b_eq=masses,method="highs")
+        opt = linprog(objective,**options)
         if not opt.success:
             return None
         residual = max(abs(constraints@opt.x-masses))
         dual = opt.eqlin.marginals
         # A uniform shift on one marginal repairs a small dual violation.
-        violation = max(0.,float(np.max(constraints.T@dual-objective)))
-        gap = abs(float(opt.fun-masses@dual+violation))
+        reduced = constraints.T@dual-objective
+        value = masses@dual
+        extra = {}
+        if features:
+            prices = np.minimum(opt.ineqlin.marginals,0.)
+            reduced += A.T@prices
+            value += b@prices
+            error = max(0.,float(np.max(A@opt.x-b)))
+            if error>1e-10:
+                return None
+            extra.update(observed=(matrix@opt.x).tolist(),max_observation_error=error)
+        violation = max(0.,float(np.max(reduced)))
+        gap = abs(float(opt.fun-value+violation))
         if residual>1e-10 or min(opt.x)<0 or gap>1e-10:
             return None
         return dict(probability=float(event@opt.x),max_mass_error=float(residual),
-                    dual_gap=gap,coupling=[[*[int(idx[i]) for idx in indices],float(opt.x[i])]
+                    **extra,dual_gap=gap,coupling=[[*[int(idx[i]) for idx in indices],float(opt.x[i])]
                                           for i in np.flatnonzero(opt.x)])
 
     shared = all(law["offsets_s"]==laws[0]["offsets_s"] and np.array_equal(p,probabilities[0])
@@ -826,11 +886,14 @@ def joint_jitter(*, report, gates, weights, limits_C, max_pairs, additional=()):
                 raise ValueError("nonfinite contrast")
             event &= (lo<=value)&(value<=hi)
         event = event.astype(float)
-        row = dict(node=node,independent=float(independent@event),minimum=extreme(event,1),
+        row = dict(node=node,minimum=extreme(event,1),
                    maximum=extreme(event,-1))
+        if not features or np.max(A@independent-b)<=1e-10:
+            row["independent"] = float(independent@event)
         if shared:
             diagonal = np.arange(shape[0])*((count-1)//(shape[0]-1) if count>1 else 1)
-            row["shared_offset"] = float(probabilities[0]@event[diagonal])
+            if not features or np.max(A[:,diagonal]@probabilities[0]-b)<=1e-10:
+                row["shared_offset"] = float(probabilities[0]@event[diagonal])
         output["nodes"].append(row)
     ok = all(r["minimum"] and r["maximum"] for r in output["nodes"])
     return dict(output,status="computed" if ok else "unresolved_numerical")

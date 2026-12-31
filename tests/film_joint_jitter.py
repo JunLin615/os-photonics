@@ -50,3 +50,24 @@ for key in ("minimum","maximum"):
     assert row[key]["dual_gap"]<1e-12
 assert "shared_offset" not in row
 assert film_lots.joint_jitter(report=case,**dict(multi,max_pairs=7))["status"]=="unresolved_budget"
+
+# Equal Bernoulli clocks. P(11)=(1+rho)/4, P(11)=P(equal)/2.
+pair = study([.5,.5],[.5,.5])
+obs = dict(gates=["a","b"],kind="synthetic",source="paired bench")
+corr = dict(obs,rho=[.2,.6])
+match = dict(obs,lag_s=[0.,0.],probability=[.7,.9])
+def constrained(*observations):
+    return film_lots.joint_jitter(report=pair,observations=list(observations),**args)
+row = constrained(corr,match)["nodes"][0]
+assert "independent" not in row and "shared_offset" not in row
+for side,p in [("minimum",.35),("maximum",.4)]:
+    x = row[side]
+    np.testing.assert_allclose([x["probability"],*x["observed"]],[p,4*p-1,2*p])
+    assert x["max_observation_error"]<1e-12 and x["dual_gap"]<1e-12
+assert constrained(corr,dict(match,probability=[.2,.3]))["status"]=="inconsistent_observations"
+raw = subprocess.check_output(cmd+["--example","paired_clocks"])
+result = json.loads(subprocess.check_output(cmd,input=raw))["results"]
+assert result["status"]=="computed" and result["study_status"]=="midpoint_mismatch"
+for row in result["nodes"]:
+    assert "independent" not in row and "shared_offset" not in row
+    print(row["node"],row["minimum"]["probability"],row["maximum"]["probability"])
