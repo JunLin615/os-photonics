@@ -11,10 +11,10 @@ def _epsilon(n):
     return z*z
 
 
-def _channel(np, layers, depths, q, w, v, k, rear, tm):
+def _channel(np, layers, depths, q, w, v, k, rear, host, tm):
     # Propagate the outgoing front state toward -z. U is E_s or Z0 H_p,
     # J is -Z0 H_radial or E_radial. Remove the growing exponential.
-    U, J = np.ones_like(w), w
+    U, J = np.ones_like(w), w/(host**2 if tm else 1)
     states = []
     log_gain = 0
     for (et,ez,d), points in zip(layers,depths):
@@ -38,7 +38,7 @@ def _channel(np, layers, depths, q, w, v, k, rear, tm):
     for a,b,h in states:
         gain = drive*np.exp(h-log_gain)
         fields.append((gain*a,gain*b))
-    return abs(reflection)**2, w.real*abs(transmission)**2/v, fields
+    return reflection, transmission/(host if tm else 1), fields
 
 
 def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
@@ -99,12 +99,13 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
         v = rear_n*u
         q = rear_n*np.sqrt((1-u)*(1+u))
         w = np.sqrt(host_n**2-q*q+0j)
-        args = np,layers,depths,q,w,v,k,rear_n
+        args = np,layers,depths,q,w,v,k,rear_n,host_n
         rs,ts,s = _channel(*args,False)
         rp,tp,p = _channel(*args,True)
         # Uniform azimuth integrates each unit Jones projection to one half.
         mean = lambda f: float(weights@f/(2*(hi-lo)))
-        R,T = mean(rs+rp),mean(ts+tp)
+        R = mean(abs(rs)**2+abs(rp)**2)
+        T = mean(w.real*(abs(ts)**2+abs(tp)**2)/v)
         phi = 2*pi*(np.arange(count)+shift)/count
         C,S = np.cos(phi),np.sin(phi)
         se,pe = b*C-a*S,a*C+b*S

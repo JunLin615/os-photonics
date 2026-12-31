@@ -53,3 +53,17 @@ for a,b in (("empty","E"),("empty_h","Z0H")):
 opaque = focus(**dict(case,support_layers=[dict(n=[1.8,2],thickness_nm=1e6)]))
 assert opaque["transmitted_W"]==0 and opaque["absorbed_W"][0]>0
 assert focus(**dict(case,near_nm=[[1200,350,-55]],glass_pupil=dict(pupil,azimuth=6)))["status"]=="quadrature_unresolved"
+
+# Both exterior ports can be immersed. Check against a matched plane,
+# then a mismatched single boundary illuminated from the denser medium.
+for front in (1.5,1.27):
+    pupil = dict(case["glass_pupil"],na=1,inner_na=0)
+    out = focus(**dict(case,host_n=front,support_layers=[dict(n=front,thickness_nm=40)],
+                       near_nm=[],glass_pupil=pupil))
+    u,weights = np.polynomial.legendre.leggauss(32)
+    v = 1.5*(1-(1-u)*(1-np.sqrt(1-1/1.5**2))/2)
+    w = np.sqrt(front**2-1.5**2+v**2)
+    expected = weights@(((v-w)/(v+w))**2+
+                        ((v*front**2-w*1.5**2)/(v*front**2+w*1.5**2))**2)/4
+    assert abs(out["reflected_W"]/out["incident_W"]-expected)<1e-12
+    assert abs(out["transmitted_W"]/out["incident_W"]+expected-1)<1e-12
