@@ -348,6 +348,8 @@ module.exports = function patch({
     if (result.receivers.some(r=>r.status!=='computed')) result.warnings.push('receiver_unresolved')
   }
   const {moments,...summary}=solved
+  if (focused && export_models)
+    result.substrate_moments=moments.map(({center_nm,moment_nm3})=>({center_nm,moment_nm3}))
   if (support?.collections) {
     if (periodic) {
       const {annulus}=require('./patch_aperture.cjs')

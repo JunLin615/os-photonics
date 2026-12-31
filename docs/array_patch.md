@@ -835,3 +835,36 @@ from the forward model is performed.
 越界即不一致。缺测、缺预测或只满足饱和下限仍未决。无预测的观测
 保留在 unmatched。采集独立性、配准与标定由调用者保证，未拟合或传播
 正向模型的不确定度。详见 tests/focus_holdout.py。
+
+### Complex far fields on demand / 按需读取复远场
+
+Set export_models=True on the focused case before building. Use the
+isolated cubepolar.py reader with the same keyword arguments.
+
+```python
+from os_photonics.cubepolar import focus_far
+table = build(dict(case,export_models=True),wavelengths_nm=[532])
+query = dict(wavelength_nm=532,jones=[[.6,0],[0,.8]],directions=[
+    dict(side="upper",na=.9,azimuth_deg=10),
+    dict(side="substrate",na=1.25,azimuth_deg=30)])
+print(focus_far(table,**query))
+```
+
+Store two dipole vectors per occupied cell in substrate axes. The reader
+reports the maximum component discrepancy from a fifth polarization in
+normalized nm³. For one unit Jones state and optional power_W, empty,
+scattered and total are complex pairs along transported x′,y′ in √(W/sr).
+Use the same outgoing spherical phase as the coherent receiver at
+interface origin (0,0,0) in substrate coordinates. NA is exit index
+times sine from the local outgoing normal. Azimuth runs from x′ to y′.
+Exclude grazing. Include both pupil edges in point evaluations.
+The glass side includes supercritical radiation. No new optical solve
+or direction interpolation is involved. Integrating over solid angle
+requires caller-controlled quadrature. See tests/focus_far.py for
+an independent comparison with both hemisphere fluxes and cross terms.
+
+建表时显式开启 export_models，按占用格保存两组基底坐标偶极矩。
+第五组偏振给出最大分量复用偏差。复振幅按输运 x′、y′ 分量输出，
+单位为瓦每球面度的平方根，沿用界面原点的相干接收球面波相位。
+出射 NA 从本侧法线计算，方位角由 x′ 向 y′ 增加。排除掠射，
+点采样包含入射瞳两边界。基底侧允许超临界辐射。积分需自行选取角度求积。
