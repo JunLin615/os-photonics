@@ -10,7 +10,10 @@ _OPERATIONS = {
     "tetra_bias": ("step","expose"),
     "tetra_clock": ("simulate",),
     "tetra_transport": ("step",),
-    "tetra_vector": ("modes", "synthesize", "project", "step", "junction", "trace", "cascade", "radiate", "sidewall"),
+    "tetra_vector": ("modes", "synthesize", "project", "step", "junction", "trace", "cascade", "radiate", "sidewall",
+                     "wall_operator", "wall_chain"),
+    "space_envelope": ("solve",),
+    "supplier_fringe": ("solve",),
     "space_registration": ("map_heat", "thermal_step", "thermal_network"),
     "space_spectrum": ("solve", "response"),
     "tetra_mesh": ("load", "box", "validate", "refine"),
@@ -544,6 +547,25 @@ def example(operation):
         paused = dict(setup,id="pause",arguments=dict(setup["arguments"],stop_at=1))
         setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
         return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
+    if operation == "adaptive_wafer":
+        from .film_frozen import adaptive_example
+        return adaptive_example(example("swept_wafer"))
+    if operation == "window_chain":
+        from .tetra_vector import wall_example
+        args = wall_example()
+        first = args["segments"][0]
+        op = dict(id="window",call="tetra_vector.wall_operator",arguments=first.pop("sidewall"))
+        first["operator"] = {"$result":["window"]}
+        return dict(steps=[op,dict(id="case",call="tetra_vector.wall_chain",arguments=args)],
+                    outputs={"$result":["case"]})
+    if operation == "envelope_camera":
+        from .space_inputs import envelope_example
+        return dict(steps=[dict(id="case",call="space_envelope.solve",arguments=envelope_example())],
+                    outputs={"$result":["case"]})
+    if operation == "bridge_bias":
+        from .tetra_bias import bridge_example
+        return dict(steps=[dict(id="case",call="tetra_bias.expose",arguments=bridge_example())],
+                    outputs={"$result":["case"]})
     if operation == "side_window":
         axes = [[i*length/n for i in range(n+1)] for length,n in ((750,6),(325,3),(450,4))]
         mesh = dict(axes_nm=axes,regions=[[["core"]*4 for _ in range(3)] for _ in range(6)])
@@ -577,6 +599,7 @@ def example(operation):
         return tetra_device.example()
     physical = {"tetra_bias":("tetra_bias","tetra_bias.expose"),
                 "supplier_band":("supplier_band","supplier_band.solve"),
+                "supplier_fringe":("supplier_fringe","supplier_fringe.solve"),
                 "supplier_area":("supplier_area","supplier_area.solve"),
                 "tetra_clock":("tetra_clock","tetra_clock.simulate"),
                 "tetra_vector":("tetra_vector","tetra_vector.modes"),

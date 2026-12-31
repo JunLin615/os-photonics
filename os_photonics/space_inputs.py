@@ -63,3 +63,16 @@ def local_example():
     job.update(local=True, moving=True, fields=True,
                events=[dict(stop_tick=t, velocity_m_s=[.01]) for t in (5.48, 8., 320)])
     return job
+
+
+def envelope_example():
+    """Synthetic overlapping optical pulses on a tilted, weakly absorbing film."""
+    field = [[[[math.exp(-(x/3)**2),0.],[0.,0.]] for x in range(-8,9)]]
+    pulses = [dict(time_s=[t, t+1e-12, t+2e-12], xy_sqrt_W=field,
+                   envelope=[[0, 0], peak, [0, 0]])
+              for t, peak in [(0., [1., 0.]), (5e-13, [-.5, .3])]]
+    face = dict(z_nm=80000., slope_xy=[.02, 0.], center_xy_nm=[0., 0.],
+                radius_nm=15000., thickness_nm=[100.],
+                table=[dict(wavelength_nm=600., nk=[[1.5, .02]], delay_sp_s=[1e-15]*2)])
+    return dict(pulses=pulses, face=face, sensor_z_nm=150000., pitch_nm=2000.,
+                velocity_m_s=3., gates_s=[[0., 1.4e-12], [1.4e-12, 4e-12]])

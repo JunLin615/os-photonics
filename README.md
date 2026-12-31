@@ -48,6 +48,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can a finite spectral fringe cancel? / 连续谱角复检偏 | [workflow.example supplier_fringe](docs/supplier_phase.md) | tests/supplier_fringe.py |
+| What heats a differential detector? / 双端互联与体热 | [workflow.example bridge_bias](docs/tetra_clock.md) | tests/tetra_bridge.py |
+| Can a side window feed an open end? / 侧窗与开放端级联 | [workflow.example window_chain](docs/tetra_vector.md) | tests/tetra_vector_chain.py |
+| How do finite pulses overlap? / 动膜走离与有限门 | [workflow.example envelope_camera](docs/space_envelope.md) | tests/space_envelope.py |
+| Can an unfinished scan be replaced? / 自适应扫描与换单 | [workflow.example adaptive_wafer](docs/film_frozen.md) | tests/film_adaptive.py |
 | What exits a guide with a cutoff or a lateral window? / 截止段开放端与侧窗 | [workflow.example open_guide and side_window](docs/tetra_vector.md) | tests/workflow_regions.py |
 | When do moving surfaces intercept short pulses? / 局部曲面与分数步截获 | [workflow.example local_camera](docs/space_coated.md) | tests/space_local.py |
 | How does a nonuniform sweep affect a frozen order? / 波长扫描与在途改约 | [workflow.example swept_wafer](docs/film_frozen.md) | tests/film_scan.py |
