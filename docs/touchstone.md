@@ -472,3 +472,20 @@ or correction of unmeasured tails is included.
 波长。输出面须与光纤起面重合，以像元中心和面积积分。固定孔径，纤轴横移
 450 nm 后 TM01 出口约 24.92 µW。仅为给定场的截窗投影，未求端面反馈，
 不能当作器件实测耦合效率。保留场、通量及投影诊断。
+
+### Internal vector fields / 纤内复场
+
+In fiber_trace.solve add `points_nm=[[0,0],[120,80]]` (fiber-relative
+transverse positions) and `distances_nm=[0,5000,10000]` for a 10 µm
+guide. Each planes entry holds complex peak E_V_m and H_A_m and signed
+time-average flux_z_W_m2. Opposite directions travel d and L−d with
+the same modal attenuation. Reflection of the basis through a transverse
+plane reverses longitudinal E and transverse H. A standing wave can have
+zero net flux and a nonzero field. Only the chosen guided subspace is
+reconstructed. Radiation, fields at discontinuities and local material
+loss from a phenomenological path attenuation are outside this model.
+
+points_nm 是相对纤轴的横向位置，distances_nm 从起面沿正 z 计。
+所选导模双向相干叠加，反向基翻转纵向电场与横向磁场。可查看复峰值场
+和有符号时间平均通量。驻波零净通量仍可有电场。未重建辐射模和突变近场，
+不能从经验衰减系数推出局部发热。

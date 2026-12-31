@@ -29,3 +29,17 @@ result = project(**case)
 t = exp(1j*m["beta_rad_per_nm"]*10000)
 out = result["receiver"]["lines"][0]["outgoing"]
 assert max(abs(complex(*a)-b) for a,b in zip(out, [t,0,0,t])) < 2e-4, out
+
+# Mirrored copies of a single excitation form an electric antinode at midspan.
+case["parameters"]["modes"] = ["HE11_x"]
+case["right"] = dict(source="mirror", samples=[dict(f,H_A_m=[[-a,-b] for a,b in f["H_A_m"]])
+                                               for f in case["left"]["samples"]])
+case.update(points_nm=[[120,80]], distances_nm=[0,5000,10000])
+result = project(**case)
+first, middle, last = [plane["samples"][0] for plane in result["planes"]]
+assert abs(complex(*middle["E_V_m"][0])) > 1e6
+assert middle["E_V_m"][2] == [0,0] and middle["H_A_m"][:2] == [[0,0],[0,0]]
+assert middle["flux_z_W_m2"] == 0
+for key, signs in [("E_V_m", (1,1,-1)), ("H_A_m", (-1,-1,1))]:
+    for x,y,s in zip(first[key],last[key],signs):
+        assert complex(*x) == s*complex(*y)
