@@ -40,12 +40,12 @@ summary = workflow.solve(steps=jobs, outputs={"$result":["detector","channels"]}
 Use tests/patch_table.py for the inputs. Other combinations include
 film_instrument.calibrate into film_tensor.transfer, space_guide.heat
 into space_grid.partition and yee3d.sheet_drives into yee3d.solve.
-For binary checkpoints use the Python stream API. Each job retains
-intermediate results in memory. JSONL isolates failed jobs by line.
+For binary checkpoints use the Python stream API. By default a job retains
+needed intermediate results in memory. JSONL isolates failed jobs by line.
 Archive a trusted job with utility workflow and arguments set to the job.
 
 输入见 tests/patch_table.py。还可把标定传给膜系、热源传给材料分区、
-电流片传给瞬态求解。二进制断点用 Python 流接口。单个作业中间结果
+电流片传给瞬态求解。二进制断点用 Python 流接口。默认所需中间结果
 驻留内存。JSONL 逐行隔离失败，可用 utility workflow 归档可信作业。
 
 Pass the same kernel.vectorchannel result to multiple boxes in space_bend.path
@@ -57,3 +57,40 @@ missing_dependency with the package, step and completed step names.
 Check status even for a JSONL record with ok true.
 缺少可选科学计算或联算依赖时会列出包名、所在步骤与已执行步骤。
 JSONL 的 ok 表示调用正常返回，仍需检查 status。
+
+## Finite material and blank / 有限材料与空白参考
+
+With NumPy, try this installed synthetic cavity study.
+
+```sh
+python -I -m os_photonics.workflow --pulse-example > pulse.json
+python -I -m os_photonics.workflow < pulse.json
+```
+
+workflow.pulse_example builds an ellipsoid, evaluates its local material law
+at 550 and 600 nm, and compares two 20-step transient runs on the same grid.
+Each plane feeds two complex receivers. The reference is the blank forward x
+amplitude under the same drive. Ratios above unity can occur in this gated
+cavity comparison. Do not interpret them as passive device transmittance.
+Check the common band before interpreting a result. The frequency evaluation
+here checks material response only. See [Yee planes](yee3d.md).
+Other installed calls include space_link.path and space_link.propagate
+([spatial bends](space_guide.md)), film_tensor.solve with depth_fractions and
+[film_screen.screen](film_screen.md).
+
+上例用 NumPy 建合成椭球，在两波长核对材料频响，并对同网格、同驱动空腔
+及样品做瞬态计算。整面复场投影到两个模式，除以空腔前向 x 振幅。
+有限门控腔体比值可超过一，不能当无源透射率。请先检查材料共同有效域。
+频域部分仅计算材料响应。
+
+Only results needed later are retained. Set spool_bytes to a nonnegative
+integer to use temporary files for live results. The limit counts ASCII JSON
+payloads together, excluding filesystem overhead. Exceeding it raises a
+ValueError. Temporary files are removed on normal exit or exception.
+peak_spool_bytes reports the peak payload. Inputs, active operations, referenced
+steps during expansion and final outputs still need RAM. Use compact outputs.
+Test with tests/workflow_pulse.py including one byte below the observed peak.
+
+只保留后续需要的结果。可选 spool_bytes 对临时文件中同时保留的 JSON 字节数
+设上限，超限报错，正常返回或异常均清理，峰值见 peak_spool_bytes。
+文件系统开销、输入、当前求解、引用展开及最终输出的内存另计。
