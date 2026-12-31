@@ -36,7 +36,7 @@ def main(path,digest,stage,readings):
     p = archive["packet"]
     actual = hashlib.sha256(json.dumps(p,sort_keys=True,allow_nan=False).encode()).hexdigest()
     batch = "parallel" in p["schedule"]
-    if (p["schema"] not in ("wafer-campaign/4","wafer-campaign/3","wafer-campaign/2" if batch else "wafer-campaign/1")
+    if (p["schema"] not in ("wafer-campaign/5","wafer-campaign/4","wafer-campaign/3","wafer-campaign/2" if batch else "wafer-campaign/1")
             or actual!=digest or archive["prediction_sha256"]!=digest
             or not p["boxes"]):
         raise ValueError("invalid or infeasible prediction")

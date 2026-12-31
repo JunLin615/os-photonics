@@ -396,3 +396,84 @@ without an actual purchase conflict.
 开始后改用 update 结清。另存新档与摘要，开盲后不得继续回填，离线分叉和文件隔离
 仍由使用者负责。合成四格的两项回填给出约 [0.51495454,0.51504546]，独立读器
 覆盖手算 0.515。缩小光学例仅核八条训练登记与改约，无新增实测。
+
+## Swept exposure and partial amendments / 轨迹曝光与余单改约
+
+For an R or T instrument row in training, candidates or blind, try
+the following fields with film_yield.solve or the installed
+instrument_wafer workflow. These options use wafer-campaign/5.
+Previous archives retain their original semantics.
+
+```python
+row.update(time_s=6, duration_s=4, integrate_gain=True, range_nm=[530,534],
+           scan_halfwidth_nm=.001, scan=[[0,531,0],[2,532,1],[4,533,2]])
+```
+
+Each knot gives elapsed seconds from scan start, commanded vacuum nm
+and relative incident exposure rate. Interpolate both linearly, including
+reversals and dwells. Span the full duration, use nonnegative rates with
+positive integral and keep the command ± positive halfwidth inside range_nm.
+Gain follows the central command. Optical bounds per segment enclose
+the swept interval, halfwidth, registered offset and three-lobe slit.
+Split long segments with collinear knots to tighten them. In each segment
+integrate the product of rate and tensor Bernstein gain by expanding
+affine factors and using the beta integral. Split additive reference
+terms at their own clock knots. Divide by total integrated rate.
+The resulting positive effective gain multiplies each segment's optical
+bounds separately. Lower and upper responses give two necessary linear
+constraints per observation. The cover can retain infeasible controls.
+No floating point certification, wavelength dynamics or exposure rate
+uncertainty. Unscaled and target scan entries store segments in path order.
+
+For parallel named shifts, set schedule.handover_s to positive seconds.
+A task has one qualified lead per shift. To replace them at a boundary,
+both must work the final handover_s of that task in the outgoing shift.
+Register the incoming worker on both rosters with the necessary skills.
+A search over assignments enforces occupancy including manual switches.
+Use modest calendars as assignment cost can grow exponentially.
+
+For parallel orders register schedule.flexible=True before freezing.
+Use rebook before commitment for fresh selection. To keep the selected
+set while shifting future jobs use amend, including after partial update.
+
+```python
+new = film_frozen.amend(archive=partial, expected_prediction=saved_digest,
+    times_s={"Z":9}, now_s=3.5, source="synthetic", permission="public")
+print(new["packet"]["reservation"])
+```
+
+The first amend or update commits the batch and reserves the full cost.
+For flexible orders, resolved_s must cover the received or missed scans
+and prior clock, defaulting to the earliest such time. Log actual delays.
+A scan or its selector change starting strictly before now_s locks the
+whole job and its crew. Jobs starting exactly now may move before dispatch.
+The full plan is checked again, including completed jobs, exclusive
+resources and switch charges. The packet's schedule anticipates batch
+completion. reservation stores the original scheduling state, current
+clock and amended plan. No replacement orders until settlement.
+Keep each parent and digest. The detached reader checks marginal receipt
+or blind overlap only. Both readers block blind input while committed jobs
+remain pending. Operators still control file separation and archive forks.
+
+Run `python -BI tests/film_scan.py` after installation. Seven synthetic
+integrals match piecewise Simpson. The 4000-point single-film Airy
+reference gives about 0.252695. A separate eight-cell order locks X,
+keeps Y staffed during handover and moves Z from [6,8] to [7,9] seconds.
+
+仪器 R/T 训练、候选及盲测行可按上例登记 scan。结点为相对起点秒数、
+真空波长 nm 和相对曝光率，两者分段线性，可停留或折返。覆盖整段时长，
+通量非负且积分为正，设定值加减正半宽不得越出 range_nm。增益取指令中心，
+光学逐段包住扫过范围、半宽、偏移和三瓣狭缝，增加共线结点可缩窄区间。
+以贝塔积分求通量乘时谱增益，参考项另按自身时标切分，除以总曝光。
+逐段光学上下界形成两条必要约束，仍可能保留不可行解，未认证舍入、
+动态误差或通量不确定度。未标定值与目标按顺序保存 segments。
+
+具名班次设正 handover_s 后每个任务每班固定负责人，换人时新人须在上一班
+末尾连续同岗指定秒数，两班均登记并满足技能。含人工换台，搜索可能指数增长。
+并行排程预设 flexible=True，首次 amend 或 update 锁单扣费。部分回填时
+resolved_s 至少覆盖本次收据、失约结束与已登记时刻，默认取最早可行时刻，
+实际延误须另填。扫描或换台早于 now_s 即锁定整项和人员，恰在当前时刻
+尚未派发可改。仅改余单完成时间，重新检查全批占用及费用，结清前不换项。
+schedule 为预计批末状态，reservation 留原态、时钟及现计划。保留父档和摘要，
+独立读器只核边际区间，待结时禁止开盲，文件隔离及防分叉仍由操作者负责。
+上述选项写 /5，旧档沿用原语义。测试均为合成或独立数值对照，未做实测。

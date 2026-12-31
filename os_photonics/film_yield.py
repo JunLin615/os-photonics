@@ -48,6 +48,9 @@ def _reading(row,plan,maps,width):
 
 
 def _fit(gain, pred, row):
+    if isinstance(pred,dict):
+        from .film_surface import scan_fit
+        return scan_fit(gain,row,pred["segments"])
     a,b = pred
     l,h = row["limits"]
     if row["channel"]=="thickness_nm":
@@ -65,6 +68,9 @@ def _fit(gain, pred, row):
 
 
 def _scale(row,pred,gain):
+    if isinstance(pred,dict):
+        from .film_surface import project
+        return [project(gain,row,[p[i] for p in pred["segments"]])[i] for i in (0,1)]
     if row["channel"] in ("R","T"):
         return [p*g for p,g in zip(pred,film_drift.project(gain,row))]
     return pred
@@ -150,8 +156,8 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
     if schedule is None:
         del frozen["schedule"]
     else:
-        if any(k in schedule for k in ("shifts","standards","audit_training")) and "parallel" not in schedule:
-            raise ValueError("shifts and standards require parallel scheduling")
+        if any(k in schedule for k in ("shifts","standards","audit_training","flexible","handover_s")) and "parallel" not in schedule:
+            raise ValueError("shift, standard and reservation settings require parallel scheduling")
         if "parallel" in schedule and instruments is None:
             raise ValueError("parallel batches require frozen instruments")
         start,deadline = schedule["start_s"],schedule["deadline_s"]
@@ -221,7 +227,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
             quotes[key] = name,q
         for r in l["training"]+l["candidates"]+l["blind"]:
             role,ch = r["role"],r["channel"]
-            if "integrate_gain" in r and (instruments is None or ch not in ("R","T")):
+            if any(k in r for k in ("integrate_gain","scan","scan_halfwidth_nm")) and (instruments is None or ch not in ("R","T")):
                 raise ValueError("gain integration requires instrument R/T")
             if ("skills" in r or "operator" in r) and (instruments is None or role=="blind"):
                 raise ValueError("staff apply to frozen training or purchases")
@@ -266,6 +272,10 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
             fm._score([0,0],u["limits_A"])
     cache = {}
     def read(name,row,box):
+        if "scan" in row:
+            fixed = {k:v for k,v in row.items() if k not in ("scan","scan_halfwidth_nm")}
+            return dict(segments=[read(name,dict(fixed,range_nm=band),box)
+                                  for band in film_surface.scan_bands(row)])
         span = tuple(box["axes"][k] for k in tensor.axes(lots[name]))
         width = None
         if row["channel"] in ("R","T"):

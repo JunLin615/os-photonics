@@ -10,6 +10,10 @@ _CALENDAR = "wafer-campaign/3"
 
 
 def _schema(schedule,boxes,study,history):
+    if ("handover_s" in schedule or schedule.get("flexible") or
+            any("scan" in r for lot in study["lots"].values()
+                for stage in ("training","blind","candidates") for r in lot.get(stage,[]))):
+        return "wafer-campaign/5"
     if (schedule.get("audit_training") or any("staff" in s for s in schedule.get("shifts",[]))
             or any("rebook" in event for event in history)
             or any(r.get("integrate_gain") for lot in study["lots"].values()
@@ -126,6 +130,88 @@ def update(*,archive,expected_prediction,receipt_csv=None,source,permission,miss
                  dict(packet["schedule"],start_s=q["time_s"]),quotes)
 
 
+def _commit(schedule,design):
+    stations = dict(schedule.get("stations",{}))
+    for change in design.get("switches",[]):
+        name = change["station"]
+        stations[name] = dict(stations[name],active=change["active"])
+    schedule = dict(schedule,start_s=design["end_s"])
+    if stations:
+        schedule["stations"] = stations
+    return schedule
+
+
+def _reserved(schedule,design):
+    return dict(origin=schedule,plan=design,clock_s=schedule["start_s"])
+
+
+def _attach(result,reservation):
+    if reservation and result["packet"]["boxes"]:
+        result["packet"]["reservation"] = reservation
+        result["prediction_sha256"] = _digest(result["packet"])
+    return result
+
+
+def amend(*,archive,expected_prediction,times_s,now_s,source,permission):
+    """Commit the selected portfolio and move only unstarted scans and switches."""
+    from copy import deepcopy
+    from itertools import combinations
+    from .finite_aperture import _number
+    from .film_parallel import stations,_valid_standard,_resources,_plan
+    packet = verify(archive,expected_prediction)
+    design = packet["design"]
+    pending = design["selected"]
+    if (not packet["schedule"].get("flexible") or not pending or
+            not isinstance(times_s,dict) or not times_s or not times_s.keys()<=set(pending)
+            or not source.strip() or not permission.strip()):
+        raise ValueError("need flexible selected reservations and amendment provenance")
+    batch = packet.get("reservation") or _reserved(packet["schedule"],design)
+    old,schedule = batch["plan"],batch["origin"]
+    if not _number(now_s) or not batch["clock_s"]<=now_s<=schedule["deadline_s"]:
+        raise ValueError("amendment precedes past activity or exceeds deadline")
+    study = deepcopy(packet["study"])
+    quotes = _quotes(study)
+    keys = old["selected"]
+    slots = dict(old["slots_s"])
+    fixed = {k for k,(a,b) in slots.items() if a<now_s}
+    fixed.update(c["before"] for c in old.get("switches",[]) if c["slot_s"][0]<now_s)
+    for k,t in times_s.items():
+        q = quotes[k][1]
+        if (k in fixed or not _number(t) or
+                not now_s<=t-q["duration_s"]<t<=schedule["deadline_s"]):
+            raise ValueError("cannot move started work or create a past scan")
+        q["time_s"] = t
+        slots[k] = [t-q["duration_s"],t]
+        if not _valid_standard(schedule,q):
+            raise ValueError("standard outside certificate")
+    for i,j in combinations(keys,2):
+        if (max(slots[i][0],slots[j][0])<min(slots[i][1],slots[j][1])
+                and _resources(*quotes[i])&_resources(*quotes[j])):
+            raise ValueError("double-booked reservation resource")
+    locked = [dict(entry,slot_s=part["slot_s"]) for part in old.get("staffing",[])
+              for entry in part["assignments"] if entry["task"]["id"] in fixed]
+    owners = stations(schedule,packet["boxes"][0]["gain"]["meters"])
+    plan = _plan(schedule,owners,quotes,slots,keys,locked)
+
+    def immutable(p):
+        return {c["before"]:c for c in p.get("switches",[])
+                if c["slot_s"][0]<now_s or c["before"] in fixed}
+
+    if plan is None or immutable(old)!=immutable(plan):
+        raise ValueError("cannot preserve occupied stations, switches and staffing")
+    cost = sum(quotes[k][1]["cost"] for k in keys)+sum(c["cost"] for c in plan.get("switches",[]))
+    remaining = packet["remaining"]-cost+(old["cost"] if design.get("reserved") else 0)
+    if remaining<0:
+        raise ValueError("amended switches exceed budget")
+    plan.update(selected=keys,slots_s=slots,cost=cost,end_s=max(b for a,b in slots.values()))
+    history = packet["history"]+[dict(parent=expected_prediction,design=design,previous=old,
+        source=source,permission=permission,amend=dict(now_s=now_s,times_s=dict(times_s)))]
+    result = _seal(study,deepcopy(packet["boxes"]),history,remaining,_commit(schedule,plan),
+                   {k:quotes[k] for k in packet["available"] if k not in keys},
+                   pending,packet.get("training_audit"))
+    return _attach(result,dict(origin=schedule,plan=plan,clock_s=now_s))
+
+
 def _receive(packet,digest,text,source,permission,quotes,missed,resolved_s):
     from .finite_aperture import _number
     design = packet["design"]
@@ -135,15 +221,12 @@ def _receive(packet,digest,text,source,permission,quotes,missed,resolved_s):
     if not design.get("reserved"):
         # Commit the entire reservation before looking at any received value.
         budget -= design["cost"]
-        schedule = dict(schedule,start_s=design["end_s"])
+        schedule = _commit(schedule,design)
         available.difference_update(selected)
-        if design.get("switches"):
-            stations = dict(schedule["stations"])
-            for change in design["switches"]:
-                name = change["station"]
-                stations[name] = dict(stations[name],active=change["active"])
-            schedule["stations"] = stations
-    if resolved_s is not None:
+    reservation = packet.get("reservation")
+    if schedule.get("flexible") and not reservation:
+        reservation = _reserved(packet["schedule"],design)
+    if resolved_s is not None and not reservation:
         if not _number(resolved_s) or resolved_s<schedule["start_s"]:
             raise ValueError("resolution clock must be at or after batch end and prior updates")
         schedule = dict(schedule,start_s=resolved_s)
@@ -179,8 +262,18 @@ def _receive(packet,digest,text,source,permission,quotes,missed,resolved_s):
         history[-1]["refunds"] = {k:quotes[k][1].get("refund",0) for k in missed}
     if resolved_s is not None:
         history[-1]["resolved_s"] = resolved_s
-    return _seal(packet["study"],boxes,history,budget,schedule,
+    if reservation:
+        clock = max([reservation["clock_s"]]+[quotes[k][1]["time_s"] for k in selected if k not in pending])
+        if resolved_s is not None:
+            if not _number(resolved_s) or resolved_s<clock:
+                raise ValueError("resolution predates completed scans or reservation clock")
+            clock = resolved_s
+        reservation = dict(reservation,clock_s=clock)
+        history[-1]["resolved_s"] = clock
+        schedule = dict(schedule,start_s=max(clock,schedule["start_s"]))
+    result = _seal(packet["study"],boxes,history,budget,schedule,
                  {k:quotes[k] for k in available},pending,packet.get("training_audit"))
+    return _attach(result,reservation if pending else None)
 
 
 def rebook(*,archive,expected_prediction,times_s,now_s,source,permission):

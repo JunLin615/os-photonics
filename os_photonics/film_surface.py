@@ -98,7 +98,106 @@ def _reference(times,start,end):
         j += 1
 
 
-def setting(state,row):
+def scan_bands(row):
+    """Return optical enclosures in trajectory order, before slit offsets."""
+    path = row["scan"]
+    width = row["scan_halfwidth_nm"]
+    lo,hi = row["range_nm"]
+    if (not row.get("integrate_gain") or not _number(width) or width<=0
+            or len(path)<2 or path[0][0]!=0 or path[-1][0]!=row["duration_s"]
+            or any(not all(map(_number,(t,x,r))) or r<0 or not lo<=x-width<x+width<=hi
+                   for t,x,r in path)
+            or any(a[0]>=b[0] for a,b in zip(path,path[1:]))
+            or not any(r for t,x,r in path)):
+        raise ValueError("register ordered relative seconds, wavelength and nonnegative exposure rate")
+    return [[min(x,y)-width,max(x,y)+width] for (_,x,_),(_,y,_) in zip(path,path[1:])]
+
+
+def _mean(factors):
+    # Each factor = a(1-u)+bu. After multiplication integrate each
+    # u^i (1-u)^(n-i) by the integer beta integral.
+    p = [1.]
+    for a,b in factors:
+        p = [a*x+b*y for x,y in zip(p+[0.],[0.]+p)]
+    return fsum(x/comb(len(factors),i) for i,x in enumerate(p))/len(p)
+
+
+@lru_cache(1024)
+def _sweep(m,n,t,x,r):
+    def factors(size,i,pair):
+        return [pair]*i+[(1-pair[0],1-pair[1])]*(size-1-i)
+    return tuple(comb(m-1,i)*comb(n-1,j)*
+                 _mean(factors(m,i,t)+factors(n,j,x)+[r])
+                 for i in range(m) for j in range(n))
+
+
+def _trajectory(state,row,meter,start,response):
+    bands = scan_bands(row)
+    path = row["scan"]
+    if response is None:
+        response = [1.]*len(bands)
+    if len(response)!=len(bands) or any(not _number(v) or not 0<=v<=1 for v in response):
+        raise ValueError("need one passive response per scan segment")
+    a,b = meter["range_nm"]
+    duration = meter["duration_s"]
+    group = meter
+    offset = 0
+    if "reference" in meter:
+        group = state["groups"][meter["reference"]]
+        offset = meter["start"]
+    times = group.get("times_s")
+    if times and not times[0]<=start<row["time_s"]<=times[-1]:
+        raise ValueError("scan outside reference domain")
+    peak = max(r for _,_,r in path)
+    path = [(t,x,r/peak) for t,x,r in path]
+    exposure = fsum((v-u)*(r/2+s/2) for (u,_,r),(v,_,s) in zip(path,path[1:]))
+    if not _number(exposure) or exposure<=0:
+        raise ValueError("unresolved scan exposure")
+    w = [0.]*len(group["bounds"])
+    for (u,x,r),(v,y,s),power in zip(path,path[1:],response):
+        t0 = start+u
+        t1 = start+v if v!=path[-1][0] else row["time_s"]
+        if not t0<t1:
+            raise ValueError("unresolved scan clock")
+        factor = power*(v-u)/exposure
+        local = _sweep(*meter["shape"],(t0/duration,t1/duration),
+                       ((x-a)/(b-a),(y-a)/(b-a)),(r,s))
+        for i,z in enumerate(local,offset):
+            w[i] += factor*z
+        if times:
+            cuts = [t0]+[t for t in times if t0<t<t1]+[t1]
+            for l,h in zip(cuts,cuts[1:]):
+                index = bisect_right(times,l)-1
+                left,right = times[index:index+2]
+                f = tuple((t-left)/(right-left) for t in (l,h))
+                rate = tuple((r*(t1-t)+s*(t-t0))/(t1-t0) for t in (l,h))
+                scale = factor*(h-l)/(t1-t0)
+                w[index] += scale*_mean([rate,(1-f[0],1-f[1])])
+                w[index+1] += scale*_mean([rate,f])
+        elif offset:
+            w[0] += factor*(r/2+s/2)
+    return group,tuple(w)
+
+
+def scan_fit(state,row,segments):
+    """Upper response must reach reading floor, lower must stay below ceiling."""
+    for side in (0,1):
+        response = [pair[side] for pair in segments]
+        meter,w = setting(state,row,response)
+        l,h = _range(w,meter["bounds"])
+        if side:
+            l = max(l,row["limits"][0])
+        else:
+            h = min(h,row["limits"][1])
+        if l>h:
+            return None
+        state = constrain(state,row,[l,h],response)
+        if state is None:
+            return None
+    return state
+
+
+def setting(state,row,response=None):
     name = row.get("instrument")
     if name not in state["meters"]:
         raise ValueError("unknown instrument")
@@ -112,11 +211,16 @@ def setting(state,row):
     start = t
     if type(row.get("integrate_gain",False))!=bool:
         raise ValueError("integrate_gain requires a boolean")
+    if "scan" in row or "scan_halfwidth_nm" in row:
+        if not ("scan" in row and "scan_halfwidth_nm" in row and row.get("integrate_gain")):
+            raise ValueError("scan requires integration and optical halfwidth")
     if row.get("integrate_gain"):
         d = row.get("duration_s")
         if not _number(d) or not 0<d<=t or t-d==t:
             raise ValueError("gain integration requires a resolved positive exposure")
         start = t-d
+        if "scan" in row:
+            return _trajectory(state,row,meter,start,response)
         w = _average_basis(*meter["shape"],start/duration,t/duration,x)
     else:
         w = _basis(*meter["shape"],t/duration,x)
@@ -135,8 +239,8 @@ def _range(weights,bounds):
     return [fsum(w*p[i] for w,p in zip(weights,bounds)) for i in (0,1)]
 
 
-def project(state,row):
-    meter,w = setting(state,row)
+def project(state,row,response=None):
+    meter,w = setting(state,row,response)
     low,high = _range(w,meter["bounds"])
     # For each strip use gain = c*observed_gain + (w-c*v).controls.
     # Box support is piecewise linear in c with breakpoints w_i/v_i.
@@ -152,8 +256,8 @@ def project(state,row):
     return [low,high]
 
 
-def constrain(state,row,limits):
-    meter,w = setting(state,row)
+def constrain(state,row,limits,response=None):
+    meter,w = setting(state,row,response)
     strips = meter["strips"]+[[list(w),*limits]]
     bounds = [list(p) for p in meter["bounds"]]
     # Keep strips even if one pass cannot narrow individual controls.
