@@ -37,3 +37,22 @@ balanced=run()["observations"][0]
 assert abs(complex(*balanced["E_V_m"]["x"][0][0])-4*g(1500))<1e-13
 assert abs(balanced["detector"]["active_W"])<1e-30
 print(ref,balanced["detector"]["active_W"])
+
+# Whole-space coherent field. A transparent patch must not repeat the drive.
+from math import isclose
+from os_photonics._radiation import hemisphere, open_power
+case.pop("rear")
+case.update(radiation=dict(polar=12,azimuth=32))
+case["plane"]["active_nm"]=[100,80]
+budget=run()["radiation"]
+assert isclose(budget["drive_W"],budget["forward_W"],rel_tol=1e-13)
+assert budget["reverse_W"]==0
+p=case["plane"]
+assert isclose(budget["drive_W"],hemisphere(dict(p,dx_nm=100,dy_nm=80),12,32),rel_tol=1e-13)
+drive=dict(plane=p,frame=case["frame"])
+assert isclose(open_power(drive,[drive],**case["radiation"])["forward_W"],4*budget["drive_W"])
+case["screens"]=[patch(1000,.4,0)]
+echo=run()
+assert isclose(echo["radiation"]["reverse_W"],
+               .16*hemisphere(echo["incident_front"][0],12,32),rel_tol=1e-12)
+print(echo["radiation"])

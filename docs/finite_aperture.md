@@ -794,3 +794,32 @@ Run python -I tests/blocker.py with Physics for two synthetic clamped pads.
 挡体迎光面在全部屏幕后方，与有效像元分离。子三角用重心等面积方片，
 编号接在像元后。独立检查两面的反射和吸收，缺谱、负流或未收敛不返联合
 热源。逐片配对成本随片数平方增长，需核对细分。测试为合成双支座联算。
+
+### Open radiation budget / 开放光路总账
+
+Set radiation={"polar":24,"azimuth":48} on every reflector or directly
+on aperture_patches.solve with one front drive (NumPy). Use the drive
+normal to split forward and reverse hemispheres. Integrate at Gauss nodes
+in absolute direction cosine and uniform azimuth. Add the primary once
+and all outgoing difference fields coherently before squaring. Each
+rectangle uses its active size, centre phase exp(−ik d·x) and two sinc
+factors. For outward direction d and patch normal m the electric pattern
+is (d·m)Et − m(d·Et) for tangential transform Et. Use n/(2 Z0 λ_medium²)
+with areas and wavelength in SI. Vary both orders for angular fringes.
+
+Inspect returns per mode and energy for the incoherent sum. difference_W
+is drive minus both hemispheres. Subtract independently absorbed watts to
+obtain signed unassigned_W including upstream screen losses, unmodelled
+surfaces and approximation error. Never distribute it as heat. Visibility
+gates internal hops only. At infinity each equivalent patch radiates into
+its whole front half-space. Midpoint masks and missing edge currents can
+violate passivity. computed indicates complete bookkeeping only. Check
+steady's heat residual and bath power separately. Run tests/aperture_patches.py
+and tests/blocker.py after installation.
+
+给所有模式或单前驱动的开放屏传入上述角度阶数。按发射面法线分半球，
+逐方向先叠加入射及各片差场，再积分功率。每片计有效尺寸、相位、法向
+和矢量投影。模式间非相干加和。总差额扣除两类独立吸收后仍有带符号
+未归属量，含前级屏损失和模型误差，不能直接算热。遮挡仅作用于内部
+传播，远场为各等效片完整前半球。中心采样与缺失边缘电流可破坏无源性。
+computed 仅表示账目齐备。需检查角度加密、热迭代差及热沉功率。

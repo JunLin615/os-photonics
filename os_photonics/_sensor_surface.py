@@ -8,7 +8,7 @@ from ._visibility import _cross
 
 
 def reflect(path, spec, surface, areas, absorption, mesh, blockers=(), blocker_absorption=0):
-    if (set(spec) - ({"blocker_r"} if blockers else set()) != {"source","r","screens","max_sweeps","tolerance_V_m"}
+    if ((set(spec)-{"radiation"}) - ({"blocker_r"} if blockers else set()) != {"source","r","screens","max_sweeps","tolerance_V_m"}
             or not _pair(spec["r"]) or not isinstance(spec["source"],str)
             or not spec["source"].strip()):
         raise ValueError("declare reflector source, complex r, screens and sweep controls")
@@ -48,7 +48,7 @@ def reflect(path, spec, surface, areas, absorption, mesh, blockers=(), blocker_a
                           r=r,t=[0,0],subcells=steps[-1].get("subcells",1))
             facets.append(dict(screen=screen,detector=None))
     report = solve(source=spec["source"],plane=plane,frame=frame,screens=spec["screens"],
-                   probes=[],sensor=facets,sensor_mesh=mesh,max_sweeps=spec["max_sweeps"],
+                   probes=[],radiation=spec.get("radiation"),sensor=facets,sensor_mesh=mesh,max_sweeps=spec["max_sweeps"],
                    tolerance_V_m=spec["tolerance_V_m"])
     if blockers:
         report["blocker_incident"] = report["sensor_incident"][len(areas):]

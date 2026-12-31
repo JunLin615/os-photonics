@@ -11,6 +11,7 @@ def hemisphere(plane, polar, azimuth):
     n = plane.get("n",1)
     wave = plane["wavelength_nm"]/n
     dx,dy = plane["dx_nm"],plane["dy_nm"]
+    width,height = plane.get("active_nm",(dx,dy))
     raw = np.asarray([plane["ex"],plane["ey"]])
     field = (raw[...,0]+1j*raw[...,1])*plane["field_unit_v_m"]
     rows,cols = field.shape[1:]
@@ -26,7 +27,7 @@ def hemisphere(plane, polar, azimuth):
         ex,ey = np.einsum("dji,ai,aj->da",field,x,y,optimize=True)
         p = c*ex+s*ey
         t = c*ey-s*ex
-        window = dx*dy*np.sinc(u)*np.sinc(v)
+        window = width*height*np.sinc(c*radial*width)*np.sinc(s*radial*height)
         total.append(weight*tau*np.mean(window**2*(abs(p)**2+mu**2*abs(t)**2)))
     return fsum(total)*1e-18*n/(2*376.730313*wave**2)
 
@@ -57,3 +58,49 @@ def ledger(request,drive,front,back,forward,reverse):
                 reverse_gap_W=reverse_gap,reflected_W=reflected,transmitted_W=transmitted,
                 gaps_W=gaps,screens_W=screens,
                 accounting_residual_W=fsum((source,-reflected,-transmitted,-gaps,-screens)))
+
+
+def open_power(drive, differences, *, polar, azimuth):
+    """Coherent radiation into both bench hemispheres split at the drive plane."""
+    import numpy as np
+    from .aperture_path import _basis
+
+    plane = drive["plane"]
+    incident = hemisphere(plane,polar,azimuth)
+    n = plane.get("n",1)
+    wave = plane["wavelength_nm"]/n
+    phi = np.arange(azimuth)*(tau/azimuth)
+    nodes,weights = np.polynomial.legendre.leggauss(polar)
+    mu = (1+nodes[:,None])/2
+    radius = np.sqrt(1-mu**2)
+    charts = np.stack([radius*np.cos(phi),radius*np.sin(phi),np.broadcast_to(mu,(polar,azimuth))],axis=-1)
+    charts = np.concatenate((charts,charts*[1,1,-1]))
+    directions = charts.reshape(-1,3) @ _basis(drive["frame"])
+    amplitude = np.zeros_like(directions,dtype=complex)
+    origin = np.asarray(drive["frame"]["origin_nm"])
+    for item in [drive,*differences]:
+        p,frame = item["plane"],item["frame"]
+        u,v,normal = np.asarray(_basis(frame))
+        cosine = directions @ normal
+        keep = cosine>0
+        d = directions[keep]
+        a,b = d @ u/wave,d @ v/wave
+        dx,dy = p["dx_nm"],p["dy_nm"]
+        width,height = p.get("active_nm",(dx,dy))
+        raw = np.asarray([p["ex"],p["ey"]])
+        field = (raw[...,0]+1j*raw[...,1])*p["field_unit_v_m"]
+        rows,cols = field.shape[1:]
+        x = np.exp(-1j*tau*np.outer(a*dx,np.arange(cols)))
+        y = np.exp(-1j*tau*np.outer(b*dy,np.arange(rows)))
+        ex,ey = np.einsum("dji,ai,aj->da",field,x,y,optimize=True)
+        phase = np.exp(-1j*tau*(d @ (frame["origin_nm"]-origin))/wave)
+        window = width*height*np.sinc(a*width)*np.sinc(b*height)
+        # mu times the transverse Maxwell field, regular at grazing.
+        tangent = ex[:,None]*u+ey[:,None]*v
+        amplitude[keep] += (phase*window)[:,None]*(
+            cosine[keep,None]*tangent-(wave*(a*ex+b*ey))[:,None]*normal)
+    norm = (abs(amplitude)**2).sum(axis=1).reshape(2,polar,azimuth)
+    powers = norm.mean(axis=2) @ (weights/2)*(tau*1e-18*n/(2*376.730313*wave**2))
+    front,back = map(float,powers)
+    return dict(drive_W=incident,forward_W=front,reverse_W=back,
+                difference_W=fsum([incident,-front,-back]),polar=polar,azimuth=azimuth)

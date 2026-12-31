@@ -42,7 +42,7 @@ def _observe(source, emitters, probe, mask=None, peers=()):
     return data
 
 
-def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None,sensor=None,sensor_mesh=None):
+def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None,sensor=None,sensor_mesh=None,radiation=None):
     """Each probe gives a gap index, counting the number of preceding screens."""
     count = len(screens)
     if sensor is not None:
@@ -167,6 +167,11 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
         result.update(sensor_links=[[j-count for j in row] for row in links[count:]],
                       visibility={k:sum(stats[k] for _,stats in masks.values())
                                   for k in ("tested","blocked")}, clearance_m=clearance)
+    if radiation is not None:
+        from ._radiation import open_power
+        if rear is not None or not isinstance(radiation,dict) or set(radiation)!={"polar","azimuth"}:
+            raise ValueError("radiation requires one drive and polar, azimuth counts")
+        result["radiation"] = open_power(primary,plus+minus,**radiation)
     json.dumps(result,allow_nan=False)
     return result
 
