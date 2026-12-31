@@ -259,19 +259,94 @@ def detect(filename,first,shape,channels,canonical=False,seek=False):
                                        "full_shape","dx_nm","dy_nm")})
 
 
+def _pixel_tiles(z,manifest,job,pixel):
+    path = job["path"]
+    step = path["steps"][-1]
+    detector = step["detector"]
+    rows,cols = detector["shape"]
+    j,i = pixel
+    _check(0<=j<rows and 0<=i<cols,"pixel outside detector")
+    m = detector["samples_per_axis"]*(2 if job["fine"] else 1)
+    px,py = detector["pitch_nm"]
+    ax,ay = detector.get("active_nm",[px,py])
+    dx,dy = ax/m,ay/m
+    cx,cy = detector["center_nm"]
+    x = cx+(i-(cols-1)/2)*px-(m-1)*dx/2
+    y = cy+(j-(rows-1)/2)*py-(m-1)*dy/2
+    frame = step["frame"]
+    origin = [o+x*u+y*v for o,u,v in zip(frame["origin_nm"],frame["u"],frame["v"])]
+    grid = dict(frame=dict(frame,origin_nm=origin),shape=[m,m],dx_nm=dx,dy_nm=dy)
+    local = dict(path,steps=[grid])
+    height,width = job["tile_shape"]
+    for a in range(0,m,height):
+        for b in range(0,m,width):
+            name = f"pixels/{j},{i}/{a},{b}.json"
+            key = manifest["tiles"][name]
+            result = _member(z,name,key)
+            shape = [min(height,m-a),min(width,m-b)]
+            fields = _fields(result,local,[a,b],shape,[m,m])
+            for field,samples in fields.items():
+                _check(len(samples)==shape[0] and all(len(row)==shape[1] and
+                       all(_sample(v,field=="flux_z_W_m2") for v in row) for row in samples),
+                       "invalid pixel samples")
+            yield _window(local,[a,b],shape,result["normal"],manifest["job_sha256"],
+                          [dict(id=name,sha256=key)],fields,False)
+
+
+def pixels(filename,selection=None,A_W=None):
+    """Integrate archived active rectangles. An explicit subset skips other tiles."""
+    from fractions import Fraction
+    with ZipFile(filename) as z:
+        manifest = json.loads(z.read("manifest.json"))
+        _check(manifest["schema"]=="os-photonics/pixels/1","expected sparse detector")
+        job = _member(z,"job.json",manifest["job_sha256"])
+        _check(_pair(job["tile_shape"],1),"invalid tile shape")
+        available = set(map(tuple,job["pixels"]))
+        if selection is None:
+            selection = job["pixels"]
+        if A_W is None:
+            A_W = job["A_W"]
+        _check(_sample(A_W,True) and A_W>=0,"invalid responsivity")
+        _check(selection and all(_pair(p,0) and tuple(p) in available for p in selection)
+               and len(selection)==len(set(map(tuple,selection))),"missing or repeated pixel")
+        channels = []
+        count = 0
+        for pixel in selection:
+            power = Fraction()
+            for tile in _pixel_tiles(z,manifest,job,pixel):
+                count += 1
+                area = tile["dx_nm"]*tile["dy_nm"]*1e-18
+                power += sum(Fraction(v*area) for row in tile["fields"]["flux_z_W_m2"] for v in row)
+            channels.append(dict(id=f"{pixel[0]},{pixel[1]}",pixel=pixel,power_W=float(power),
+                                 current_A=float(power*Fraction(A_W)),A_W=A_W,
+                                 frame=tile["full_frame"]))
+        return dict(status="complete",windows=count,channels=channels,fine=job["fine"],
+                    job_sha256=manifest["job_sha256"],detector=job["path"]["steps"][-1]["detector"],
+                    **{k:tile[k] for k in ("source","wavelength_nm","n","normal","full_shape","dx_nm","dy_nm")})
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",nargs="+")
-    parser.add_argument("--first",type=int,nargs=2,required=True)
-    parser.add_argument("--shape",type=int,nargs=2,required=True)
+    parser.add_argument("--first",type=int,nargs=2)
+    parser.add_argument("--shape",type=int,nargs=2)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--stream",action="store_true")
     mode.add_argument("--detect",type=argparse.FileType("r",encoding="utf8"))
+    mode.add_argument("--pixels",action="store_true",help="integrate sparse active pixels")
+    parser.add_argument("--pixel",action="append",nargs=2,type=int,help="select row column, repeatable")
+    parser.add_argument("--responsivity",type=float,help="override sparse detector A/W")
     parser.add_argument("--canonical",action="store_true")
     parser.add_argument("--seek",action="store_true",help="skip disjoint field-strips/2 index pages")
     args = parser.parse_args()
     try:
-        if args.detect:
+        if args.pixels:
+            if len(args.archive)!=1 or args.first or args.shape or args.canonical or args.seek:
+                parser.error("--pixels requires a single archive without window flags")
+            print(json.dumps(pixels(args.archive[0],args.pixel,args.responsivity),allow_nan=False))
+        elif args.pixel or args.responsivity is not None or not args.first or not args.shape:
+            parser.error("supply --first and --shape or use --pixels")
+        elif args.detect:
             with args.detect as fp:
                 channels = json.load(fp)
             print(json.dumps(detect(args.archive,args.first,args.shape,channels,args.canonical,args.seek),allow_nan=False))

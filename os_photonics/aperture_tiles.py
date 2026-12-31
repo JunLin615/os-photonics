@@ -289,3 +289,29 @@ def _spool(path,columns,external_data=None,cache=None):
 
 if __name__ == "__main__":
     print(json.dumps(solve(**json.load(sys.stdin)),allow_nan=False))
+
+
+def write_pixels(filename, *, path, pixels, A_W, tile_shape, fine=True):
+    """Save a sparse vector detector in one fresh ZIP, with the original path once."""
+    import hashlib
+    from zipfile import ZipFile, ZIP_DEFLATED
+    from .study import engine
+    if not _pair(tile_shape,1) or "field_unit_v_m" not in path["plane"]:
+        raise ValueError("supply a vector path and positive tile shape")
+    _pixel_spec(path,pixels,A_W,fine)
+    job = dict(path=path,pixels=pixels,A_W=A_W,tile_shape=tile_shape,fine=fine)
+    manifest = dict(schema="os-photonics/pixels/1",engine=engine(),tiles={})
+    with ZipFile(filename,"x",compression=ZIP_DEFLATED) as z:
+        def save(name,value):
+            raw = archive._encode(value)
+            z.writestr(name,raw)
+            return hashlib.sha256(raw).hexdigest()
+        manifest["job_sha256"] = save("job.json",job)
+        for window in detector_windows(path,pixels=pixels,A_W=A_W,fine=fine):
+            channel = window["channels"][0]["id"]
+            for tile in stream(path=window["path"],tile_shape=tile_shape):
+                j,i = tile["first"]
+                name = f"pixels/{channel}/{j},{i}.json"
+                manifest["tiles"][name] = save(name,tile)
+        save("manifest.json",manifest)
+    return manifest

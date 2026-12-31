@@ -1240,3 +1240,43 @@ brackets do not certify cutoff classification or contour convergence.
 两片之间单层透明平板允许非对称包层，按往返相位逐阶二分，两偏振共用
 模数预算。相邻有效折射率之间分窗，空窗也保留。截止附近分类和积分精度
 另核。tests/sheet_modes.py 对照手动分窗及独立色散方程。
+
+### Sparse active pixels in one ZIP / 非整比像元共档
+
+For a vector path with a final detector, retain only the selected active
+rectangles. Pitch need not span an integer number of subcells. Use a fresh
+file for each quadrature level. This example assumes at least two rows
+and three columns.
+
+```python
+from os_photonics import aperture_tiles
+
+aperture_tiles.write_pixels("pixels.zip", path=path, pixels=[[1,2],[0,0],[0,1]],
+                            tile_shape=[3,2], A_W=.52, fine=True)
+```
+
+```sh
+python -IS examples/read_tiles.py pixels.zip --pixels
+python -IS examples/read_tiles.py pixels.zip --pixels --pixel 0 1 --pixel 1 2 --responsivity .31
+```
+
+The trusted pixels/1 ZIP holds the original job once in job.json, with
+a manifest and tiles named pixels/row,column/local_row,local_column.json.
+For optical replay pass the decoded job as keyword arguments to write_pixels
+on a new file. Intermediate stops are reused in memory. The standalone reader
+checks the job and each requested tile digest, reconstructs the tilted
+first sample center and integrates signed normal flux over each active
+area. It reports W and A in selection order. By default it reads all
+archived pixels. An explicit subset skips the rest, including their integrity
+checks. The index, original job and one tile at a time must fit in memory.
+The returned full_shape is local to one active grid. A common linear
+responsivity in A/W can be changed offline. Fine doubles samples per axis.
+Compare coarse and fine separately to assess quadrature sensitivity.
+
+矢量光路末端有探测器时，按零基行列选取有效区，允许双轴节距与子格不成整比。
+每个精度各写新档，fine 将每轴采样数翻倍。原始光路和选区在 job.json 只存一次，
+可解码后作为关键字参数另写新档复算。中间光阑在内存中复用。标准库读端按
+选择顺序重建倾斜坐标，核对作业和所读分块摘要，积分带符号法向通量得 W，
+按共用响应度得 A。可离线重设 A/W。默认读全部已存像元，指定子集会跳过其他
+像元及其校验。仅用于可信归档，目录、原始作业和单块须能装入内存。full_shape
+指单像元本地网格。粗细档差异反映求积敏感性。见 tests/field_sparse.py。
