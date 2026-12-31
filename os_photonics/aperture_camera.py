@@ -5,6 +5,7 @@ import sys
 
 from . import solve as kernel
 from .camera_csv import attach
+from .camera_shared import joint
 from .aperture_path import solve as propagate
 from .finite_aperture import _number
 from .screen_power import _response
@@ -99,7 +100,15 @@ def solve(*, source, modes, calibration, observations, response=None, criterion=
     if files:
         result["csv_records"] = files
     if criterion is not None:
-        result["acceptance"] = assess(check, **criterion)
+        limits = dict(criterion)
+        combined = limits.pop("max_joint_chi2", None)
+        decision = assess(check, **limits)
+        if combined is not None:
+            score = joint(check, calibration, observations, decision["frames"], combined)
+            decision["joint"] = score
+            if score["status"] == "fail":
+                decision["status"] = "fail"
+        result["acceptance"] = decision
     json.dumps(result, allow_nan=False)
     return result
 

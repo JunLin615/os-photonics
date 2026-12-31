@@ -361,3 +361,37 @@ with BOM and CRLF. A digest is not authentication.
 保留来源、采集编号、平场辐照度、仪器与曝光参数。空值和缺行均不补零。
 csv_records 保存摘要和行号，缺行的行号为空。重复格报错。原文连同 BOM
 及换行保存在归档输入中，摘要不能认证来源。
+
+### Repeated holdouts with shared calibration / 重复帧共用标定
+
+Add max_joint_chi2 to the aperture_camera criterion for repeated
+independent raw exposures of the same prediction. Keep max_chi2 for
+individual frames. The added joint check uses all required IDs together,
+provided each is a complete unsaturated holdout. A missing frame leaves
+this joint score null. Either a failed frame or a failed joint check
+fails acceptance. No threshold is inferred from the observations.
+
+Use [pixelcal](pixelcal.md) linearization. For each pixel and observation
+let r=(Y−D)/(F−D) and k=A G/(F−D). The independent noise standard
+deviation is k times the root sum of read and shot variances in DN.
+Two common loadings k(r−1)σD and −k r σF apply across frames at this
+pixel. A third loading A r σG applies across the entire sensor and all
+frames. For residuals b, diagonal independent variance V and these columns
+U, compute the minimum of
+
+    (b − U p)ᵀ V⁻¹ (b − U p) + pᵀ p.
+
+Givens rotations eliminate the two local pulls at each pixel before
+combining the shared irradiance standard. flat_standard_pull is its fitted
+standardized displacement for this diagnostic. Original calibration and
+predictions remain unchanged. This assumes independent exposure noise,
+independent dark and flat means and no interpixel coupling except through
+the common irradiance standard. It cannot detect renamed copies of one
+frame. See tests/camera_shared.py for a direct covariance comparison.
+
+对同一预测的独立重复曝光，可在逐帧阈值外指定 max_joint_chi2。必需留出帧
+缺测、饱和或不完整时联合分数为空。逐帧或联合任一超限即失败。沿用 pixelcal
+线性近似，各像元的暗场和平场均值误差跨帧共用，平场辐照度标准误差跨像元、
+跨帧共用。按上式消去各像元局部变量后求全局分数。报告标准化辐照度偏移，
+不改标定和预测。假定曝光噪声独立，暗平场均值独立，除共同辐照度标准外
+无跨像元耦合。无法识别改名复用同一帧。
