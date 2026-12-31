@@ -12,6 +12,7 @@ _OPERATIONS = {
     "film_tensor": ("solve", "transfer", "current_range"),
     "film_instrument": ("propagate", "read", "calibrate", "compare"),
     "film_screen": ("records", "screen"),
+    "supplier_phase": ("records", "register", "receive"),
     "patch_table": ("reduce", "read", "receive", "expose"),
     "space_guide": ("frames", "heat", "solve"),
     "space_bend": ("solve", "path"),

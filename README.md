@@ -758,6 +758,8 @@ With both packages installed, `python examples/reflected_probe.py` transfers abs
 
 ## Laboratory data / 光谱接入
 
+[Register independent phase and supplier powers / 配准供应商功率与独立相位](docs/supplier_phase.md)
+
 [Bound a detector lifetime](docs/step_decay.md) from three or more
 equally spaced step readings with unknown gain and dark offset.
 安装后以 step_decay 或 step_train 示例核对独立时基对寿命范围的影响。
