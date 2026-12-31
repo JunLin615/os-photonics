@@ -752,7 +752,7 @@ def assess(meters, records, limit, repeats=None, standards=(), calibration_range
     return report("possible" if pending or possible else "excluded", budget=bool(pending))
 
 
-def forecast(meters, training, repeats, held, queries, steps, standards=(), *, lp=None, mixture=None):
+def forecast(meters, training, repeats, held, queries, steps, standards=(), *, lp=None, mixture=None, product_usage=None):
     """Outer count ranges under training constraints, independent of held observations."""
     from math import inf, nextafter
     if not queries or type(steps)!=int or steps<1:
@@ -795,6 +795,17 @@ def forecast(meters, training, repeats, held, queries, steps, standards=(), *, l
         span = spans[query["lot"]][query["row"]]
         if span is None:
             predictions.append(dict(query,counts=None))
+            continue
+        if product_usage:
+            # Optimize under training constraints only. Held response bounds
+            # enter the objective, never the calibration equations.
+            boxes = {h["id"]:h for h in held}
+            result = _joint(meters,groups,False,standards,lp=lp,mixture=mixture,
+                            remeasure=([query],boxes,False,product_usage))
+            if result is None:
+                predictions.append(dict(query,counts=None,reason="excluded_training_relaxation"))
+            else:
+                predictions.append(dict(result[0],method="scaled_product_extrema"))
             continue
         x = _pair(span)
         low,high = _pair(meter["dark_counts"])

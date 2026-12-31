@@ -310,14 +310,17 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 prior = [(lot,r) for lot,(_,r) in zip(prior_lots,records)]
                 extra["shared_before_followup"] = assess(shared_instruments,prior,max_groups,
                                                         prior_repeats,transfer_standards,True,**settings)
-            if count_options is not None and status!="excluded":
+            for label,queries in (("option_counts",requested if count_options is not None else None),
+                                  ("blind_counts",forecast_counts)):
+                if queries is None or status=="excluded":
+                    continue
                 from .process_drift import forecast
-                extra["option_counts"] = forecast(shared_instruments,fit_records,repeats,
-                    held,requested,forecast_steps,transfer_standards,lp=lp,mixture=mixture)
-            if forecast_counts is not None and status!="excluded":
-                from .process_drift import forecast
-                extra["blind_counts"] = forecast(shared_instruments,fit_records,repeats,
-                    held,forecast_counts,forecast_steps,transfer_standards,lp=lp,mixture=mixture)
+                usage = None
+                if max_product_splits:
+                    usage = dict(limit=max_product_splits,splits=0,relaxed_extrema=0)
+                    extra[label+"_product_usage"] = usage
+                extra[label] = forecast(shared_instruments,fit_records,repeats,
+                    held,queries,forecast_steps,transfer_standards,lp=lp,mixture=mixture,product_usage=usage)
         if variants and not mixture:
             extra["profile_id"] = profile_id
         reports.append(dict(id=model["id"],source=model["source"],training=training,status=status,**extra,
