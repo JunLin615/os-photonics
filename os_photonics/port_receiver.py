@@ -100,6 +100,24 @@ def _quadratic(matrix, a):
                 for v,y in zip(_vector(row,len(a)),a))
 
 
+def _warp_grid(grid, layout, heat):
+    """Keep true cell volumes and vertices for independent receivers."""
+    nx,ny,nz = grid["shape"]
+    mesh = [[[x*1e-9,y*1e-9] for x,y in row] for row in layout["vertices_nm"]]
+    if len(mesh)!=ny+1 or any(len(row)!=nx+1 for row in mesh):
+        raise ValueError("invalid vertex counts")
+    volumes = []
+    for low,high in zip(mesh,mesh[1:]):
+        for i in range(nx):
+            a,b,c,d = low[i],low[i+1],high[i+1],high[i]
+            area = ((c[0]-a[0])*(d[1]-b[1])-(c[1]-a[1])*(d[0]-b[0]))/2
+            if not isfinite(area) or area<=0:
+                raise ValueError("invalid column footprint")
+            volumes.append(area*grid["spacing_m"][2])
+    grid.update(frame="warped_section",vertices_m=mesh,cell_volume_m3=volumes*nz,
+                generation_W_m3=[v/vol for v,vol in zip(heat,volumes*nz)])
+
+
 def heat(*, report, heat_fraction, **request):
     """Evaluate sampled Joule matrices without the optical solver or NumPy."""
     from math import prod
@@ -126,6 +144,8 @@ def heat(*, report, heat_fraction, **request):
             raise ValueError("incomplete section records")
         for i,v in enumerate(sample["volumes"]):
             layout = {k:v[k] for k in ("origin_nm","spacing_nm","shape","regions","angle_rad")}
+            if "vertices_nm" in v:
+                layout["vertices_nm"] = v["vertices_nm"]
             count = prod(layout["shape"])
             if len(v["absorption"])!=count or len(layout["regions"])!=count:
                 raise ValueError("incomplete thermal volume")
@@ -147,6 +167,8 @@ def heat(*, report, heat_fraction, **request):
                     shape=layout["shape"],frame="bench",generation_W_m3=[v/prod(pitch) for v in heat_W])
         if angle:
             grid.update(frame="rotated_section",angle_rad=angle)
+        if "vertices_nm" in layout:
+            _warp_grid(grid,layout,heat_W)
         section.update(grid=grid,heat_W=heat_W,regions=layout["regions"],
                        quadrature_delta_W=fsum(section["absorbed_W"])+section["outside_W"]-section["flux_loss_W"])
     return dict(status=receiver["status"],receiver=receiver,heat_fraction=heat_fraction,

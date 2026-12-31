@@ -33,6 +33,41 @@ def _rectangle(n, widths, center, scale, angle):
     return (matrix+matrix.T)/2
 
 
+def _quad(n, mesh, ix, iy, scale):
+    """Bilinear image of [0,1]^2 in the fixed lab Hermite basis."""
+    vertices = np.asarray(mesh)[iy:iy+2,ix:ix+2]/scale
+    if np.max(abs(vertices))>8:
+        raise ValueError("increase Hermite scale for warped section")
+    a,b,c,d = vertices.reshape(4,2)
+    e,f,g = b-a,c-a,d-c-b+a
+    nodes,w = np.polynomial.legendre.leggauss(80)
+    u,v = (nodes[:,None,None]+1)/2,(nodes[None,:,None]+1)/2
+    x,y = (a+u*e+v*f+u*v*g).reshape(-1,2).T
+    du,dv = e+v*g,f+u*g
+    jac = du[:,:,0]*dv[:,:,1]-du[:,:,1]*dv[:,:,0]
+    hx,hy = (np.vstack(_hermite(n,t)) for t in (x,y))
+    values = (hx[:,None,:]*hy[None,:,:]).reshape((2*n)**2,-1)
+    matrix = (values*(np.outer(w,w)*jac/4).ravel()) @ values.T
+    return (matrix+matrix.T)/2
+
+
+def _check_mesh(layer,nx,ny):
+    # Positive symmetric part at all corners implies strict monotonicity
+    # on the whole rectangular parameter domain, excluding global overlaps.
+    from .hybrid_mechanics import _array
+    mesh = _array(layer["vertices_nm"],(ny+1,nx+1,2))
+    angle = layer["guide"].get("angle_rad",0)
+    c,s = math.cos(angle),math.sin(angle)
+    local = mesh @ [[c,-s],[s,c]]
+    pitch = np.array(layer["guide"]["core_nm"])/layer["shape"][:2]
+    for dy in (0,1):
+        for dx in (0,1):
+            du = np.diff(local,axis=1)[dy:dy+ny]/pitch[0]
+            dv = np.diff(local,axis=0)[:,dx:dx+nx]/pitch[1]
+            if np.any((du[:,:,0]<=0) | (4*du[:,:,0]*dv[:,:,1]<=(du[:,:,1]+dv[:,:,0])**2)):
+                raise ValueError("require a strictly monotone transverse mesh")
+
+
 def _basis(count, width, scale, k, center, full):
     half = width/(2*scale)
     if half+abs(center/scale) > 8:
@@ -67,14 +102,16 @@ def _blocks(layer, scale, k, n):
     angle = side.get("angle_rad",0)
     c,s = math.cos(angle),math.sin(angle)
     offsets = [[(i+.5-count/2)*d for i in range(count)] for d,count in zip(pitch,counts)]
-    if not angle:
+    if not angle and "vertices_nm" not in layer:
         axes = [[_basis(n,d,a,k,t+u,True)[0] for u in axis]
                 for d,a,t,axis in zip(pitch,scale,center,offsets)]
     for iy,ry in enumerate(offsets[1]):
         for ix,rx in enumerate(offsets[0]):
             if "column_index" not in layer and not _inside(layer,ix,iy):
                 continue
-            if angle:
+            if "vertices_nm" in layer:
+                block = _quad(n,layer["vertices_nm"],ix,iy,scale)
+            elif angle:
                 location = [center[0]+c*rx-s*ry,center[1]+s*rx+c*ry]
                 block = _rectangle(n,pitch,location,scale,angle)
             else:
@@ -443,12 +480,14 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
     if layers is None:
         layers = []
-    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon"} != {"guide","length_nm"}
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm"} != {"guide","length_nm"}
             or type(t.get("k_core",0)) not in (int,float) or not 0 <= t.get("k_core",0) < math.inf
             or type(t.get("k_clad",0)) not in (int,float) or not 0 <= t.get("k_clad",0) < math.inf
             or not _positive(t["length_nm"]) for t in layers):
         raise ValueError("supply ordered guide sections with positive length_nm")
     for layer in layers:
+        if "vertices_nm" in layer and "column_index" not in layer:
+            raise ValueError("vertices_nm requires column_index")
         if "column_epsilon" in layer:
             from .hybrid_mechanics import _array
             tensors = layer["column_epsilon"]
@@ -485,6 +524,8 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
                         or not any(map(any,mask))):
                     raise ValueError("require ny by nx boolean core_mask with nonempty core")
             if "column_index" in layer:
+                if "vertices_nm" in layer:
+                    _check_mesh(layer,nx+2*px,ny+2*py)
                 values = layer["column_index"]
                 if (not isinstance(values,list) or len(values)!=(nx+2*px)*(ny+2*py) or
                         any(not isinstance(v,list) or len(v)!=2 or not _positive(v[0])

@@ -5,7 +5,32 @@ import math
 from .hybrid_mechanics import _array, np, solve
 
 
-def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0., clip=False, spin=False):
+def _vertices(layer, center, axes, points, motion, cells, ids, tolerance):
+    """Interpolate registered P1 motion on the padded lattice at section mid-z."""
+    nx,ny,_ = layer["shape"]
+    px,py = layer.get("padding",[0,0])
+    pitch = np.asarray(layer["guide"]["core_nm"])*1e-9/[nx,ny]
+    x,y = np.meshgrid((np.arange(nx+2*px+1)-px-nx/2)*pitch[0],
+                      (np.arange(ny+2*py+1)-py-ny/2)*pitch[1])
+    query = np.stack((x,y),axis=-1).reshape(-1,2) @ axes[:,:2].T + center
+    moved = np.full_like(query,np.nan)
+    for index in ids:
+        cell = cells[index]
+        a,b,c,d = points[cell]
+        weights = np.linalg.solve(np.column_stack((b-a,c-a,d-a)),(query-a).T).T
+        bary = np.column_stack((1-weights.sum(axis=1),weights))
+        selected = np.min(bary,axis=1)>=-1e-12
+        values = query[selected]+bary[selected] @ motion[cell]
+        known = moved[selected]
+        if np.any(abs(known-values)>max(tolerance,1e-12*pitch.max())):
+            raise ValueError("discontinuous solid at column vertex")
+        moved[selected] = values
+    if not np.isfinite(moved).all():
+        raise ValueError("solid must cover every padded column vertex")
+    return (moved[:,:2]*1e9).reshape(*x.shape,2).tolist()
+
+
+def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0., clip=False, spin=False, warp=False):
     """Volume mean strain and boundary triangle mean offsets on rectangular cores."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -47,6 +72,8 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         z += spans[2]
         local = (points-center) @ axes
         columns = "column_index" in layer and clip
+        if type(warp) is not bool or (warp and not columns):
+            raise ValueError("warp requires clip and column_index")
         masked = "core_mask" in layer or columns
         if masked:
             if not clip or "shape" not in layer:
@@ -194,6 +221,9 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
                 fields[-1].update(clad_strain=local,clad_volume_m3=boxes[occupied:].tolist(),
                                   clad_center_local_m=centers[occupied:].tolist())
                 records[-1]["photoelastic"]["clad"] = dict(clad,strains=local)
+        if warp:
+            vertices = _vertices(layer,center,axes,points,motion,cells,ids,tolerance_m)
+            records[-1]["vertices_nm"] = vertices
         if spin:
             records[-1]["spin_rad"] = fields[-1]["spin_rad"] = float(rotation/volume)
         if clip:
@@ -217,7 +247,7 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, **project
     from os_physics import solve as physics
     from itertools import product
     if (grid["frame"]!="bench" or "delta_K" in solid or not math.isfinite(stress_free_K)
-            or stress_free_K<=0 or set(projection)-{"groups","laws","tolerance_m","strain_kind","zero_shear_below","clip","spin"}):
+            or stress_free_K<=0 or set(projection)-{"groups","laws","tolerance_m","strain_kind","zero_shear_below","clip","spin","warp"}):
         raise ValueError("require bench grid, stress-free K and a solid without delta_K")
     shape = np.array(grid["shape"])
     values = _array(temperature_K,(math.prod(grid["shape"]),)).reshape(tuple(shape),order="F")

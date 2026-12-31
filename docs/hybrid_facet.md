@@ -881,3 +881,42 @@ and voxel heat against native facet drives. In a uniform guide the phase
 over 1460 nm stays fixed when the internal section grows from 400 to
 420 nm. 合成变维算例核对原生驱动与接收功率、复振幅及体素热量。
 均匀波导内部分段伸长 20 nm，固定读出面之间的透射相位符合解析传播。
+
+### Local transverse warping / 横截面局部翘曲
+
+With NumPy, SciPy and OS Physics (tested at d63265d), run
+`OPENBLAS_NUM_THREADS=1 python -I tests/guide_vertices.py`. In a hybrid_loop
+case set settings.transverse, settings.mechanics.clip and
+settings.mechanics.warp to true. Use both sectors. Cover every padded
+lattice vertex at each reference section midpoint with the group's linear
+tetrahedra. Shared vertices sample the same interpolated displacement.
+The section still has one axial length. Use axial_slices to sample more
+planes along z. The thermal bench and external lossless leads stay fixed.
+The test sets exterior_planes_nm to [−140,750], drives both ends coherently
+and lets the internal exit move while keeping those phase references.
+
+For saved solids use hybrid_solid.return_band with clip=True, warp=True
+and column_index. For independent optical solves give a sampled layer
+vertices_nm[y][x] = [bench x, bench y] including padding, one more vertex
+than cells along each axis, with column_index. These absolute coordinates
+replace fitted transverse bounds. The mesh must be strictly monotone
+in the fitted guide frame under the positive symmetric Jacobian check.
+Hermite matrix elements and Joule loss use 80 × 80 Gauss integration
+with the bilinear Jacobian on each quadrilateral. A warped_section grid
+uses vertices_m and x-fast cell_volume_m3. Only z in origin_m and
+spacing_m defines physical bounds. Use hybrid_heat.assemble for conservative
+clipping to Physics cells. Do not treat the warped grid as a Cartesian grid.
+
+开启 settings.transverse、settings.mechanics.clip 和 settings.mechanics.warp，
+使用双偏振。在每段参考中面用线性四面体插值所有含外圈的网格顶点。
+保存的固体结果可配 column_index 调 hybrid_solid.return_band。
+独立求解也可给出含外圈、每向比单元多一点的绝对台架坐标
+vertices_nm[y][x]，按拟合坐标系检查雅可比对称部分正定。
+电磁投影和吸收共用四边形双线性映射与 80 × 80 高斯积分。
+warped_section 用 vertices_m 与 x 快序 cell_volume_m3，原点与步长仅
+z 向有效。交给 Physics 前用 hybrid_heat.assemble 保守裁切。
+固定台架热边界与外引线，每段共用一个轴长，可用 axial_slices 加密。
+合成双端相干例固定 −140 和 750 nm 外参考面，内部出口可动。
+中面采样仍忽略段内连续弯曲及端面局部轴向起伏，未作实测验证。
+Midplane sampling neglects continuous intra-section bending and local
+axial end-face relief. All checks are synthetic.
