@@ -39,3 +39,12 @@ See [tensor layers](film_tensor.md) and [workflow](workflow.md).
 各要求均落在区间内，失败要求成品通过且每个候选都有明确超限项。其余
 保留未决或未验证。标定标准差上估的倍数只扩展比较区间，未计入输出
 电流包络。无统计覆盖承诺，未外向舍入，不能推断未列工艺。
+
+A setup can also be `dict(regions=[states1, states2])`. Each alternative is
+a complete exposure. This permits correlated process and illumination
+regions without summing alternatives as incoherent rays. Comparisons use the
+hull and largest sigma bound. One uncovered region leaves the union unknown.
+In tests/film_screen.py the same 149.999–150.001 nm product and 1 mA tolerance
+are unresolved in one box after #2549 and pass as two adjacent boxes (#1990).
+可将多组完整曝光作为候选区域并集，保留工艺和光照关联。各区电流取包络，
+标定上估取最大，缺一区即未决。原算例单区仍未通过，等域两区另列。
