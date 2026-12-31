@@ -59,3 +59,49 @@ sequence of infinite-plane interactions without a model of the apex.
 838.940、860.474、882.199 µW。测试以实验室坐标直接积分真空斜面
 与一次楔面回返 E、H，另用平行板无限回波角谱对照双面有损镀膜。
 没有实测或仪器标定。
+
+## Shared coherence and multiple receivers / 共同相干度下的多通道判定
+
+```sh
+python -m os_photonics --python-example wedge_system | python -m os_photonics.wedge_system
+python -I tests/wedge_system.py
+```
+
+Use `wedge_system.solve` with the wedge request minus coherence as plate.
+Supply one continuous coherence_range [lo,hi] within [0,1], lo < hi,
+shared by all beam lines. Each channel has a unique id, port R or T,
+one weight per input beam in weights, and min_W or max_W or both.
+Weights in [0,1] describe known throughput from the corresponding slit.
+Zero excludes a beam. null means unknown throughput and leaves the
+channel unknown. Channels can describe separate observations of the
+same beam. Do not add overlapping channels to infer total power.
+
+On the retained angular grid, sum the slit flux matrix by absolute
+return-order difference j to get coefficients_W of μ^j, j increasing
+from zero. On each of panels equal subintervals (default 128) enclose
+the polynomial by its chord widened by M h²/8 for panel width h,
+M = Σ j(j−1)|cⱼ| hi^(j−2) for j≥2. Use the same enclosure separately
+for each beam's grid and order differences. Weight and sum absolute
+change caps. Panels exceeding plate.atol_W remain unchecked. range_W
+encloses the computed polynomial even there. The arithmetic assumes
+exact operations. No physical uncertainty or truncation guarantee follows.
+
+status checks **all** μ. A checked violation witness gives fail, then
+missing data takes precedence over unresolved panels. pass requires
+all channels within limits throughout. joint_pass and joint_fail list
+closed panels where all pass or at least one checked channel violates
+its limit throughout. joint_undecided lists the remaining panels with
+shared endpoints. A feasible_witness checks a single setting. Its
+absence alone cannot prove incompatibility.
+
+将上例改为连续相干度 [0,1]。每个通道选反射或透射狭缝，依光束输入
+次序给出效率，并以瓦为单位给出上下限。效率填零表示排除该束，null
+表示未知。按回波阶差合并多项式系数，以二阶导数界包围各段，并对
+每束光的网格和阶次变化分别取绝对界。变化超限段保留未决。整体状态
+要求全区间通过，共同可用区间另列。该判定限所计算的离散模型。
+
+合成例要求 532 nm 泄漏至多 430 µW、660 nm 信号至少 430 µW。
+两个条件各自都无法覆盖全区间，但在 [0.421875,0.5546875] 同时
+满足。左右各一个宽度 1/128 的边界段未决。将泄漏上限改为 425 µW
+后，每个条件仍分别可达，已无共同可用相干度。测试另以直接回波配对
+在 377 个相干度上复核功率和判定，并保留未知效率与不足回波的状态。
