@@ -48,15 +48,15 @@ Keep private archives local.
 | Which modal lines are covered? / 哪些模式和频率可用 | [touchstone, vector_path, port_receiver](docs/touchstone.md) | `python -I examples/touchstone/tracked.py` keeps ambiguous and absent modes unresolved. |
 | Can another program reuse the result? / 如何跨程序复用 | [archive and study](#batch-archives--批量场档案) | `python -I -S examples/read_field.py new-camera.zip wide --mode 500 --step 0` exports one complex plane without the solver. |
 
-Run `python -I examples/workflow_archive.py new-workflows.zip` for eight
-Python utility examples and three kernel examples. Each line reports the
+Run `python -I examples/workflow_archive.py new-workflows.zip` for 14
+Python utility examples and four kernel examples. Each line reports the
 case, selected value and number of replayed numeric leaves. The script
 also checks the utility CLIs. Inspect `none_pass` and `partial` results
 before drawing conclusions. Exact replay only checks repeatability in
 this installation.
 
 按表中命令从对应仓库运行，归档请用新文件名。混合归档示例逐例核对复算值，
-并对照八个 Python 工具的命令行结果。复算一致仅表示本次安装可重复。
+并对照 14 个 Python 工具的命令行结果。复算一致仅表示本次安装可重复。
 部分覆盖和无合格候选均保留。光谱、配方和场数据涉及隐私时请只在本地使用。
 
 ## From coating design to a system model / 从膜系到整机
