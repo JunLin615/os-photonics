@@ -17,6 +17,9 @@ def calibrate(path, *, source, instrument, kind, dark_A, saturation_A):
     raw = path if isinstance(path, bytes) else Path(path).read_bytes()
     data = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
     fields = {"wavelength_nm", "angle_deg", "polarization", "reference_W", "raw_A"}
+    bounded = "abs_error_A" in (data.fieldnames or [])
+    if bounded:
+        fields.update(("abs_error_A", "abs_error_W"))
     if set(data.fieldnames or []) != fields or len(data.fieldnames) != len(fields):
         raise ValueError("invalid detector CSV headers")
     rows, rejected, seen = [], [], set()
@@ -36,13 +39,23 @@ def calibrate(path, *, source, instrument, kind, dark_A, saturation_A):
         seen.add(key)
         row = dict(line=line, wavelength_nm=w, angle_deg=a, polarization=pol,
                    reference_W=power, raw_A=current)
+        dp = di = 0.
+        if bounded:
+            dp, di = float(record["abs_error_W"]), float(record["abs_error_A"])
+            if (not 0 <= dp < power or not 0 <= di or
+                    not all(map(math.isfinite, (power+dp, current+di, current-di)))):
+                raise ValueError(f"invalid absolute calibration errors at line {line}")
+            row.update(abs_error_W=dp, abs_error_A=di)
         if dark_A >= saturation_A or current >= saturation_A:
             rejected.append(dict(row, reason="saturated"))
-        elif current < dark_A:
+        elif current+di >= saturation_A:
+            rejected.append(dict(row, reason="possible_saturation"))
+        elif current+di < dark_A:
             rejected.append(dict(row, reason="below_dark"))
         else:
-            q = (current-dark_A)/power
-            if not math.isfinite(q):
+            limits = [max(0., current-di-dark_A)/(power+dp), (current+di-dark_A)/(power-dp)]
+            q = limits if bounded else limits[0]
+            if not all(map(math.isfinite, limits)):
                 raise ValueError(f"detector response overflow at line {line}")
             rows.append(dict(row, responsivity_A_per_W=q))
     if not seen:

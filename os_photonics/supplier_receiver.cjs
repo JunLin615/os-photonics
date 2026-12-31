@@ -36,8 +36,8 @@ module.exports = function receiver({source,spectrum,bands}) {
             power_W:incident_W*weight});
         }
         if (q===undefined) objective("missing",1);
-        objective("low",q);
-        objective("high",q??cap);
+        objective("low",Array.isArray(q) ? q[0] : q);
+        objective("high",Array.isArray(q) ? q[1] : q??cap);
       }
     }
     const result=beam({spectrum,source,rays:objectives,summary:true});
