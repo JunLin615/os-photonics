@@ -49,6 +49,7 @@ _OPERATIONS = {
     "film_lots": ("solve","joint_jitter"),
     "film_grid": ("solve","recipes"),
     "film_acquisition": ("solve",),
+    "film_yield": ("solve",),
     "mueller_scan": ("solve",),
     "film_map": ("solve","forecast","probes","update"),
     "film_batch": ("solve","select","validate"),
@@ -663,6 +664,11 @@ def example(operation):
             spec["records"].append(dict(row,id=key+"_direct",exposure="direct"))
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
+        return job
+    if operation == "lot_yield":
+        from .film_yield import example as yield_example
+        job = example("raw_lots")
+        job["steps"][1].update(call="film_yield.solve",arguments=yield_example({"$result":["design","best"]}))
         return job
     if operation == "raw_lots":
         from .film_acquisition import example as raw_example

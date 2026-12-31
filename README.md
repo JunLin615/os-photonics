@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Which witness changes product acceptance? / 连续跨批反演及良率 | [workflow.example lot_yield](docs/design.md) | tests/film_yield.py |
 | How do buried faces move in a finite scatterer? / 有限体埋面随动 | [workflow.example finite_body](docs/rcwa.md) | tests/patch_body.py |
 | What radiates during contact cooling? / 接触冷却与隙口辐射 | [workflow.example cooling](docs/hybrid_facet.md) | tests/hybrid_wedge.py |
 | Does mask heating shift later pulses? / 帧内热位移及像元时钟 | [workflow.example exposure_train and resume_exposure_train](docs/space_guide.md) | tests/space_exposure.py |
