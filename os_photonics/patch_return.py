@@ -88,7 +88,7 @@ def _bank(line,h,parts,keys,edges,n):
                 response_V_m_sqrt_W=_pairs(field),part_loss=(factor*contrast.imag/4).tolist())
 
 
-def _apply(bank,edges,drive_sqrt_W,return_matrix):
+def _apply(bank,edges,drive_sqrt_W,return_matrix,arrival=None):
     S = _complex(bank["scattering"])
     R,d = _complex(return_matrix),_complex(drive_sqrt_W)
     if R.shape!=S.shape or d.shape!=(len(S),):
@@ -99,32 +99,40 @@ def _apply(bank,edges,drive_sqrt_W,return_matrix):
         raise ValueError("return map must be a strict contraction")
     a = np.sqrt(1-s*s)
     direct = u@(a*(u.conj().T@d))
-    loop = np.eye(len(S))-R@S
-    sigma = np.linalg.svd(loop,compute_uv=False)[-1]
-    if sigma<=1e-12:
-        raise ValueError("singular or unresolved feedback")
-    incoming = np.linalg.solve(loop,direct)
+    sigma = None
+    if arrival is None:
+        loop = np.eye(len(S))-R@S
+        sigma = float(np.linalg.svd(loop,compute_uv=False)[-1])
+        if sigma<=1e-12:
+            raise ValueError("singular or unresolved feedback")
+        incoming = np.linalg.solve(loop,direct)
+        arrival = S@incoming
+    else:
+        incoming = direct+R@arrival
     outgoing = S@incoming
-    reflected = vh.conj().T@(a*(vh@outgoing))-R.conj().T@d
+    reflected = vh.conj().T@(a*(vh@arrival))-R.conj().T@d
     field = _complex(bank["response_V_m_sqrt_W"])@incoming
     heat = bank["part_loss"]*np.sum(abs(field[edges])**2,axis=1)
     neg,pos = (incoming.conj()@_complex(bank["escape"])@incoming).real
     def power(v):
         return float(np.vdot(v,v).real)
     ports = dict(incoming_sqrt_W=_pairs(incoming),outgoing_sqrt_W=_pairs(outgoing),
-                 returned_sqrt_W=_pairs(R@outgoing),reflected_sqrt_W=_pairs(reflected),
-                 incoming_W=power(incoming),outgoing_W=power(outgoing),returned_W=power(R@outgoing),
-                 loop_sigma_min=float(sigma),reflection_rad=[
+                 returned_sqrt_W=_pairs(R@arrival),reflected_sqrt_W=_pairs(reflected),
+                 incoming_W=power(incoming),outgoing_W=power(outgoing),returned_W=power(R@arrival),
+                 loop_sigma_min=sigma,reflection_rad=[
                      float(np.angle(b*x.conjugate())) if x and b else None for b,x in zip(reflected,d)])
     total = dict(negative_z_W=float(neg),positive_z_W=float(pos),reflected_W=power(reflected))
+    if sigma is None:
+        ports.update(arrival_sqrt_W=_pairs(arrival),arrival_W=power(arrival))
+        total["flight_change_W"] = power(outgoing)-power(arrival)
     return dict(bank=bank,source_W=power(d),edge_E_V_m=_pairs(field),part_W=heat.tolist(),
                 states=dict(total=total),ports=ports,
                 balance_W=float(power(d)-sum(total.values())-heat.sum()))
 
 
-def _evaluate(banks,edges,drive_sqrt_W,return_matrix,rtol):
-    coarse,fine = [_apply(b,edges,drive_sqrt_W,return_matrix) for b in banks]
-    power = fine["source_W"] or 1.
+def _evaluate(banks,edges,drive_sqrt_W,return_matrix,rtol,arrivals=(None,None)):
+    coarse,fine = [_apply(b,edges,drive_sqrt_W,return_matrix,z) for b,z in zip(banks,arrivals)]
+    power = fine["source_W"]+fine["ports"].get("arrival_W",0.) or 1.
     changes = dict(balance=abs(fine["balance_W"])/power,
                    heat=float(np.sum(abs(np.subtract(fine["part_W"],coarse["part_W"]))))/power,
                    scattering=float(np.linalg.norm(_complex(banks[0]["scattering"])-
