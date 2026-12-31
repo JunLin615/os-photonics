@@ -192,3 +192,23 @@ material response separately. The normal Gaussian check remains unresolved.
 强度分配交付功率后按法向通量换算。像元中心已含倾斜相位，只在有效矩形
 内部续相。首段需加密子格，有限孔径辐射总功率另核。示例用真空和固定
 液晶响应，未验证真实角度色散。法向高斯对照仍保留原未决。
+
+### Per-beam native tables / 逐束原生角表
+
+Use `lc_exchange.angular_modes` as in `python -I examples/lc_array.py`
+with Optics edf7a9e and LC fa6ce19. Supply a complete native device
+plane for directions and labels, vacuum LC cell, drive and a callback
+`rerun(label, model)`. The callback must run only that source at its
+original power, pattern and pose with the supplied model and return
+the verified DEVICE_PLANE document. Each native Berreman table includes
+polarization coupling. Label, wavelength, grid and specular direction
+must match. The caller is responsible for the remaining project inputs.
+Sum independently normalized modes incoherently. Keep the returned
+tables and run identities. One angle per beam omits intra-beam angular
+spread and interpixel coupling.
+
+以原生输出中的逐束镜面方向生成全偏振角表，回调按标签单束重算，
+保持原功率、图案和位姿。两束理想镜面合成对照，固定法向 Jones 表与
+逐束 Berreman 表分别接收 58.8576、59.1003 nW，包含算法和角度两项变化。
+0.84 反射率原算例另保留，改用 Berreman 时最大奇异值达参考场的
+1.027406568，原生接口拒绝，未裁幅。仍需独立角分布和实测标定。
