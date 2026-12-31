@@ -1,0 +1,33 @@
+# PLAN coverage / 功能覆盖
+
+Search with `python -I -m os_photonics --coverage` or add a substring
+such as `fiber` or `偏振`. Python modules are under os_photonics.
+For kernel names use solve with task, guide and examples. Evidence paths
+refer to the matching checkout. Run Python checks after installation with
+`python -I tests/name.py` and Node checks with `node tests/name.cjs`.
+Implemented applies to the operation in that row. Checks are synthetic
+unless marked public. No device qualification follows from a match.
+
+按行列出可调用操作。已实现仅限所列范围。部分表示还有可明确指出的功能缺口，
+缺失行列出相邻能力，需外部数据的结论必须用对应来源单独验证。测试路径对应
+当前仓库，安装后可按子串离线筛选。复算一致不能证明数值精度。
+
+| PLAN | State / 状态 | Entry / 入口 | Check / 判据 | Limits and inputs / 限制与数据 |
+| --- | --- | --- | --- | --- |
+| Stack / 分层介质 | implemented 已实现 | film, backside, oblique, delay | tests/film.cjs, tests/oblique.cjs, tests/delay.cjs | Match side, phase, coherence and polarization / 统一入射侧、相位、相干性和偏振 |
+| Design / 制造设计 | implemented 已实现 | design, refine, exchange, tolerance | examples/robust_dichroic.py, tests/design.cjs | Sampled constraints, local search / 离散约束，局部优化可能停滞 |
+| Batch / 双面工艺 | partial 部分 | deposition.import_batch, coating_files.run, coating_record.solve | examples/plate_lot.py, tests/deposition_files.py | Site registration and common material errors, no inferred production yield / 需测点配准，不能推断量产良率 |
+| Inference / 多解 | implemented 已实现 | profile, jointfit, calibrate | examples/spectral_validation.py, tests/jointfit.cjs | Held spectra discriminate candidates only / 留出仅区分给定候选 |
+| Receiver / 接收机 | partial 部分 | detector_csv.calibrate, coating_batch, coating_record.solve | tests/detector_csv.py, tests/receiver_holdout.py | Exact wavelength, signed angle, polarization. Missing response is unknown / 逐光线匹配，饱和与缺测分列 |
+| Validation / 实测 | external 需外部数据 | docs/res2.md, docs/paired.md | examples/res2_holdout.py, examples/filter_stops.py (public 公开) | Four of five M21 transfers fail. Need independent lot and instrument data / 需独立批次和仪器标定 |
+| Beam / 整机光束 | implemented 已实现 | beam, response, cone, spectra | examples/dichroic.py, examples/witness_system.py | No phase from power alone / 功率谱不能推断相位 |
+| Fields / 衍射聚焦 | implemented 已实现 | waves, focus, farfield, coherence, screens | tests/waves.cjs, tests/screens.py | Check sampling and periodic window / 检查采样及周期窗 |
+| Relay / 跨网格复场 | partial 部分 | field_relay.solve, field_coupler.solve, field_csv.solve, screen_power.solve | tests/registered_field.py, tests/relay_modes.py | Ideal magnification, retained flux, periodic extension opt-in / 理想倍率，裁切改变通量，扩窗需明确允许重复 |
+| Grating / 周期全波 | implemented 已实现 | crossed, conical, ordertable, convergence | tests/convergence.cjs, tests/crossed.cjs | Check orders per refinement / 逐级次核对加密 |
+| Patch / 有限全波 | partial 部分 | array_patch, subvoxel, cubepolar.build, cubepolar.read_spectrum, cubepolar.read_beam | tests/support_spectrum.py, tests/array_patch.cjs | Zero gap for cubic dipoles, separate grid and feedback errors / 方块贴合限偶极近似，见 #1990 |
+| Torque / 力矩 | partial 部分 | voxel, mie | benchmarks/graded_spin.py | #1110 sign unresolved, exclude from design / 旧判据 0/24，另有 2/10，不能用于设计 |
+| Modes / 开放导模 | partial 部分 | fiberport, fiber_path.solve, slab_path.solve, vector_path.solve | tests/fiber_path.py, tests/vector_path.py | Straight fibers HE11, TE01, TM01. PEC is confined / 直纤固定轴，PEC 非开放导模 |
+| Mode conversion / 模式转换 | missing 缺失 | fiber_path.solve, rectvector | tests/fiberport.cjs (projection only 仅投影) | General open 3D facet including radiation remains missing / 一般开放三维端面辐射散射待接通 |
+| Ports / 多端口 | implemented 已实现 | path_ports.solve, touchstone.solve, touchstone.export_snp, port_receiver.solve | tests/path_ports.py, tests/touchstone_fixture.py | Exact frequencies, W or W/m / 缺频不插值，瓦和瓦每米分开 |
+| Exchange / 热学交换 | partial 部分 | volumegrid, feedback.steady, pupilheat | examples/joint.py, examples/volume_heat.py | OS Physics required for coupled runs. Bench m, integrated W / 核对坐标、功率、质心及覆盖，见 #7 |
+| Local access / 离线批量 | implemented 已实现 | solve_iter, archive.write, archive.read, archive.replay, study.replay | tests/archive.py, examples/workflow_archive.py | Trusted ZIP, manifest and one case in memory / 可信归档，清单和单例需放入内存 |
