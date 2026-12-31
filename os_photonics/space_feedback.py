@@ -71,7 +71,11 @@ def solve(*, film, bench, ports, tolerance_sqrt_W, max_passes, relaxation=1.):
                 for name,k,face,modes,c in links:
                     field = hot["patches"][name]["fields"][k]["outgoing"]
                     drive[modes] = c*_complex(field, (4,))[face]
-                optical = space_field.solve(**bench, drive=_pairs(drive))
+                if "relay" in bench:
+                    from .space_relay import receive
+                    optical = receive(bench, drive, history, elapsed)
+                else:
+                    optical = space_field.solve(**bench, drive=_pairs(drive))
                 if optical["status"] != "solved":
                     return dict(status="unresolved_bench", history=history, bench=optical,
                                 film=hot, time_s=elapsed)
