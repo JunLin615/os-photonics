@@ -29,6 +29,20 @@ def _digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _drift(text, names, count):
+    """Require explicitly paired front/rear layer offsets, including zeros."""
+    offsets = {unit: [None]*count for unit in names}
+    for line, row in _rows(text, "unit,layer,delta_nm"):
+        unit, i, delta = row["unit"], int(row["layer"]), float(row["delta_nm"])
+        if (unit not in offsets or not 0 <= i < count or not math.isfinite(delta)
+                or offsets[unit][i] is not None):
+            raise ValueError(f"invalid or repeated drift at line {line}")
+        offsets[unit][i] = delta
+    if any(None in layers for layers in offsets.values()):
+        raise ValueError("supply one thickness shift per declared unit and layer")
+    return offsets
+
+
 def _deposited(protocol, deposition, names, kind):
     spec = deposition["spec"]
     constants = deposition["constants"].encode("utf-8")
@@ -39,15 +53,29 @@ def _deposited(protocol, deposition, names, kind):
             or not isinstance(thickness, dict) or not thickness.keys() <= names.keys()):
         raise ValueError("supply deposition for declared units and a design without candidates or maps")
     maps, digests = {}, {}
+    layers = spec["layers"] + spec.get("back_layers", [])
+    shifts = _drift(deposition["drift"], names, len(layers)) if "drift" in deposition else None
     candidate = None
     for unit, text in thickness.items():
         batch = import_batch(spec, constants, text.encode("utf-8"))
         if candidate is None:
             candidate = design_candidate(batch)
-        maps[unit] = {spec["batch"]: site_map(batch)}
+        mapping = site_map(batch)
+        if shifts is not None:
+            for point in mapping["points"]:
+                shifted = [d+shift for d, shift in zip(point["delta_nm"], shifts[unit])]
+                if any(not 0 <= float(layer["thickness_nm"])+d < math.inf
+                       for layer, d in zip(layers, shifted)):
+                    raise ValueError("drift produced a nonphysical thickness")
+                point["delta_nm"] = shifted
+            mapping["provenance"] = dict(mapping["provenance"], drift_sha256=_digest(deposition["drift"]),
+                                         drift_nm=shifts[unit])
+        maps[unit] = {spec["batch"]: mapping}
         digests[unit] = batch["provenance"]["thickness_sha256"]
     raw = dict(constants_sha256=hashlib.sha256(constants).hexdigest(), thickness_sha256=digests,
                pending=[name for name in names if name not in maps])
+    if shifts is not None:
+        raw.update(drift_sha256=_digest(deposition["drift"]), drift_nm=shifts, drift_source=spec["source"])
     if candidate is not None:
         protocol = dict(protocol, design=dict(design, candidates=[candidate]))
     return protocol, maps, raw
@@ -224,11 +252,14 @@ def _materials(*, material_tables=None, **arguments):
     results = {"baseline": baseline}
     for name, table in material_tables.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(table, dict)
-                or set(table) != {"source", "constants"} or not isinstance(table["source"], str)
-                or not table["source"].strip() or not isinstance(table["constants"], str)):
-            raise ValueError("name each material source and embed its constants")
+                or set(table)-{"source","constants","drift"} or not ({"constants","drift"} & table.keys())
+                or not isinstance(table.get("source"), str)
+                or not table["source"].strip() or not isinstance(table.get("constants", ""), str)):
+            raise ValueError("name each process source and embed constants or thickness drift")
         spec = dict(deposition["spec"], source=table["source"])
-        alternative = dict(deposition, spec=spec, constants=table["constants"])
+        alternative = dict(deposition, spec=spec, constants=table.get("constants", deposition["constants"]))
+        if "drift" in table:
+            alternative["drift"] = table["drift"]
         results[name] = _shapes(**dict(arguments, deposition=alternative))
     return _combined("materials", results)
 

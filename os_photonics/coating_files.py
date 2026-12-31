@@ -5,7 +5,7 @@ import sys
 
 from . import session
 from .detector_csv import attach
-from .spectra import observations, read_spectrum, rectangular_band
+from .spectra import observations, read_spectrum, rectangular_band, sampled_band
 
 
 def prepare(files):
@@ -25,7 +25,8 @@ def prepare(files):
         seen.add(digest)
         points = observations(table, split=split, quantity=quantity)
         if band is not None:
-            points = rectangular_band(points, **band)
+            expand = sampled_band if "offsets" in band else rectangular_band
+            points = expand(points, **band)
         rows.extend(points)
         sources.append(dict({k: v for k, v in table.items() if k != "rows"},
                             split=split, quantity=quantity, count=len(points)))
