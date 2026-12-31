@@ -32,6 +32,14 @@ def audit(run,settings):
             if mean!=b:
                 raise ValueError("inconsistent returned mean")
             changes.append(abs(a-mean))
+    if "lead_materials" in settings:
+        for side,law in settings["lead_materials"].items():
+            section = mapping["leads"][side]
+            for region in (["core","clad"] if "clad" in law else ["core"]):
+                mean = math.fsum(temperature[i]*w for i,w in section[region+"_weights"])
+                if mean!=last["returned_lead_K"][side][region] or mean!=state["lead_K"][side][region]:
+                    raise ValueError("inconsistent lead temperature")
+                changes.append(abs(mean-last["input_lead_K"][side][region]))
     if settings.get("transverse"):
         columns = [[math.fsum(temperature[i]*w for i,w in weights)
                     for weights in s["column_weights"]] for s in sections]
@@ -65,6 +73,7 @@ def audit(run,settings):
         raise ValueError("steady residual mismatch")
     heat = math.fsum(mapping["covered_heat_W"])
     bath = math.fsum(run["thermal"]["environment_W"])
+    sections = sections+list(mapping.get("leads",{}).values())
     outside = math.fsum(s["outside_W"] for s in sections)
     if (heat,bath,outside)!=(last["heat_W"],last["environment_W"],last["outside_W"]):
         raise ValueError("inconsistent power history")
