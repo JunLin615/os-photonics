@@ -52,3 +52,29 @@ for options,reason in [(dict(max_systems=54),"system_budget"),
                        (dict(currents_csv=currents.replace("6e-20","3e-20")),"inconsistent_masks")]:
     bad = process.masks(report,**dict(job,**options))
     assert bad["reason"]==reason and "batch" not in bad
+
+# Two anchor maps. At time zero x=.2, time one x=.6; at .75 x=.5.
+# One mask only would allow any end weight in [0,.6] under the drift cap.
+a = "a,600,R,0,0,70,2e-19\n"
+b = "b,600,R,0,0,70,2e-19\n"
+header = powers.splitlines()[0]+"\n"
+readings = currents.splitlines()[0]+",time\na,3e-20,0,4e-20,0,0\n"
+job = dict(job,anchors=anchors[:2],powers_csv=header+a,currents_csv=readings,
+           drift=dict(max_change=[.4,.4],at=.75))
+before = process.masks(report,**job)
+assert sorted(before["weights"])==[["1/2","1/2"],["19/20","1/20"]]
+job.update(powers_csv=header+a+b,currents_csv=readings+"b,7e-20,0,8e-20,0,1\n")
+after = process.masks(report,**job)
+assert after["weights"]==[["1/2","1/2"]]
+assert after["trajectories"]==[dict(start=["4/5","1/5"],end=["2/5","3/5"])]
+request.update(required=dict(sum_A=[.5*float(r)+2.9e-20,.5*float(r)+3.1e-20]))
+for output,status in [(before,"unresolved"),(after,"pass")]:
+    request["batches"]["lot"] = output["batch"]
+    design = process.replay(report,**request)["results"]["lot"]["designs"]["glass"]
+    print(output["weights"],design["status"])
+    assert design["status"]==status
+job["drift"] = dict(max_change=[.4,.39],at=.75)
+assert process.masks(report,**job)["reason"]=="inconsistent_masks"
+# The calibration is unique but the radial quadrature probe exceeds a narrower window.
+request.update(required=dict(sum_A=[.5*float(r)+2.99e-20,.5*float(r)+3.01e-20]))
+assert process.replay(report,**request)["results"]["lot"]["designs"]["glass"]["status"]=="unresolved"
