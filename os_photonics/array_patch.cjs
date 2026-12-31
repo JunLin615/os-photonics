@@ -50,7 +50,7 @@ function thermalSites(field,cells,owners,depth,background,tables,wavelength_nm) 
 
 module.exports = function patch({
   task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[], overrides=[],
-  background_n=1, temperature_field, thermal_tables=false, angle_deg, azimuth_deg, jones,
+  background_n=1, temperature_field, thermal_tables=false, displacement_field, angle_deg, azimuth_deg, jones,
   irradiance_W_m2, harmonics=1, subdivision=1, nodes, polar_nodes, rtol, iterative, support,
   export_models=false, operation="compare", materials={}, receivers, ...unknown
 }) {
@@ -312,6 +312,24 @@ module.exports = function patch({
     delete finite.incident_azimuth_deg
     finite.polarization=support.polarization??'x'
   }
+  if (displacement_field!==undefined) {
+    const {source,sites}=displacement_field
+    check(focused && typeof source==='string' && source.trim() && Array.isArray(sites) &&
+      sites.length===cells.length,'Use one sourced displacement per occupied focused site')
+    const bySite=new Map()
+    for(const {ijk,delta_nm} of sites) {
+      check(Array.isArray(ijk) && ijk.length===3 && ijk.every(Number.isSafeInteger) &&
+        Array.isArray(delta_nm) && delta_nm.length===3 && delta_nm.every(Number.isFinite),
+        'Supply lattice coordinates and finite displacement vectors')
+      bySite.set(ijk.join(),delta_nm)
+    }
+    finite.center_shifts_nm=cells.map(({ijk})=>{
+      check(bySite.has(ijk.join()),'Missing registered site displacement')
+      const [x,y,z]=bySite.get(ijk.join())
+      return [x,-y,-z]
+    })
+    result.warnings.push('heat_on_reference_lattice')
+  }
   if (export_models || operation==='build') result.finite_model=cubes?finite:null
   if (operation==='build') {
     const voxel_model=!supported && cubes && cubes<=64?{task:'voxel',...lattice}:null
@@ -346,7 +364,9 @@ module.exports = function patch({
       ijk=cells[i].ijk
       center_nm=ijk.map((u,a)=>origin_nm[a]+u*pitch_nm)
     }
-    return {...owners[i],ijk,center_nm,absorption_W}
+    const site={...owners[i],ijk,center_nm,absorption_W}
+    if (displacement_field) site.optical_center_nm=center_nm.map((v,j)=>v+(j?-1:1)*finite.center_shifts_nm[i][j])
+    return site
   })
   const mean=edge=>{
     const list=tiles.filter(t=>t.edge===edge)

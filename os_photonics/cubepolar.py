@@ -964,14 +964,27 @@ def read_focus(packet, exposures):
 
 
 def return_focus(packet, exposures, optical, grid, temperature_K, source, reference_K, valid_K,
-                 slopes_per_K, rotate=False):
+                 slopes_per_K, rotate=False, displacement_m=None):
     """Map a prescribed bench temperature field back to occupied patch sites."""
     result = _map_focus(read_focus(packet,exposures)["device"],optical,grid,slopes_per_K,rotate)
     if result["status"]=="optical_unresolved" and "device" in result:
         return result
     if result["status"]!="mapped":
         return dict(status=result["status"],mapping=result,temperature_K=temperature_K,source=source)
-    return _sample_focus(packet,result,grid,temperature_K,source,reference_K,valid_K,slopes_per_K)
+    sampled = _sample_focus(packet,result,grid,temperature_K,source,reference_K,valid_K,slopes_per_K)
+    if displacement_m is not None and sampled["status"]=="mapped":
+        if len(displacement_m)!=len(temperature_K) or any(len(v)!=3 or not all(map(isfinite,v))
+                                                         for v in displacement_m):
+            raise ValueError("provide a bench displacement vector in metres per thermal cell")
+        sites = []
+        for ijk,row in zip(result["source_ijk"],result["transfer"]):
+            mass = fsum(w for _,w in row)
+            delta = [1e9*fsum(w*_dot(displacement_m[i],axis) for i,w in row)/mass
+                     for axis in optical["axes_bench"]]
+            sites.append(dict(ijk=ijk,delta_nm=delta))
+        sampled["request"]["displacement_field"]=dict(source=source,sites=sites)
+        sampled["displacement_m"]=displacement_m
+    return sampled
 
 
 def _map_focus(device,optical,grid,slopes_per_K,rotate):

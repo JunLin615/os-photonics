@@ -46,3 +46,15 @@ assert abs(b["thermal_sample"]["upper_weight"]-2/15)<1e-12
 reference=build(dict(table,indices=[[[1.4,.042],[1.4,.0616]]]),wavelengths_nm=[532])
 assert abs(loss(updated)-loss(reference))<1e-18
 print(loss(initial),loss(updated),loss(reference))
+
+# Disjoint cubes move outward in local x and away from glass.
+# Check against a static patch with one omitted tile and a larger gap.
+motion = [[0,-15e-9,-2e-9],[0,15e-9,-2e-9]]*2
+displaced = return_focus(**dict(data,slopes_per_K=[[0,0]],displacement_m=motion))
+moved = build(displaced["request"],wavelengths_nm=[532])
+static = build(dict(case,periods=[3,1],missing=[[1,0]],support=dict(support,gap_nm=2)),wavelengths_nm=[532])
+assert abs(loss(moved)-loss(static))<1e-18
+for site,x in zip(read_focus(moved,exposures)["device"]["sites"],[-30,30]):
+    assert abs(site["optical_center_nm"][0]-x)<1e-12
+    assert site["center_nm"][0]==x/2
+print(loss(moved),loss(static))

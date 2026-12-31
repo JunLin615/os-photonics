@@ -486,13 +486,13 @@ function indexSeries(request,particles,cells,background,kd,volume,moments,apply,
 }
 
 module.exports = input=>voxeliter(input)
-module.exports.focus = (input,drive)=>voxeliter(input,drive)
+module.exports.focus = (input,drive,offsets)=>voxeliter(input,drive,offsets)
 module.exports.quadrature = quadrature
 function voxeliter({
   wavelength_nm,pitch_nm,cells,origin_nm,sphere,counter,force_irradiance_W_m2:I,interaction='pairs',background_n=1,pair_cache_bytes=0,
   index_series,index_gradient,defect_probe,direction=[0,0,1],polarization=[1,0,0],polar_nodes=12,azimuth_nodes=24,fields=false,
   rtol=1e-10,balance_rtol=1e-7,max_iterations=80,restart=12,max_cells=256
-},drive) {
+},drive,offsets) {
   check(['pairs','fft'].includes(interaction)&&!(interaction==='fft'&&sphere!==undefined),
     'FFT requires explicit cubic cells, use pairs for shifted sphere sites')
   if(index_series!==undefined)check(sphere&&index_series&&!drive,
@@ -592,7 +592,7 @@ function voxeliter({
     check(vector(ijk) && ijk.every(Number.isSafeInteger) && !used.has(ijk.join(',')),
       'Expected distinct integer ijk positions')
     used.add(ijk.join(','))
-    const point=geometry?cells[i].point:ijk
+    const point=geometry?cells[i].point:offsets?ijk.map((x,j)=>x+offsets[i][j]/pitch_nm):ijk
     const r = point.map((v,j) => origin_nm[j]+pitch_nm*v)
     const eps = scale(epsilon(n),1/background_n**2)
     max_internal_kd = Math.max(max_internal_kd,kd*Math.sqrt(Math.hypot(...eps)))
@@ -607,6 +607,10 @@ function voxeliter({
     E.forEach((z,j) => rhs.set(z,6*i+2*j))
     return {r,ijk,alpha,loss,E,point,fill,internal:geometry?divide([3,0],denom):null,eps}
   })
+  if(offsets) particles.forEach(({r},i)=>particles.slice(0,i).forEach(b=>{
+    check(Math.max(...r.map((x,j)=>Math.abs(x-b.r[j])))>=pitch_nm*(1-1e-12),
+      'Shifted optical cubes overlap')
+  }))
   const apply=interaction==='fft'?require('./fftgreen.cjs')(particles,kd,budget):
     operator(particles,kd,geometry?.diameter_cells,geometry?.linear_correction,geometry?.radial_correction,geometry?.harmonic_correction,geometry?.cubic_correction,budget.pair_cache_bytes)
   if(!apply) return {status:'over_budget',budget,iterations:0,matvecs:0,residual:null}

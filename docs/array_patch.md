@@ -933,3 +933,22 @@ coincident cold indices and distinct hot losses.
 须等于参考温度，该层斜率设为零。热态按各格点温度重新查询光谱并
 保留插值依据，不外推。未开启时沿用原有分层斜率。合成数据仅核对
 读回过程，真实温变材料谱与有效范围需外部提供。
+
+### Displaced dipoles / 位移回读
+
+For one-way structural feedback add displacement_m to return_focus,
+one [dx,dy,dz] in bench metres per thermal cell, same order and
+registration as temperature_K. Use a common source identifying both.
+The same volume weights average each component, then project onto
+patch axes. Build the returned request to recompute both the drive
+and the interactions at the displaced centers. The glass plane,
+pupil, receiver and near probes remain fixed. Read optical_center_nm
+and center_nm separately. The latter retains the reference lattice
+for voxelheat and material registration. Displacements are absolute
+from this reference. They replace any prior displacement field.
+Omitting displacement_m preserves existing offsets.
+
+仅平移各体元，保持体积、方向与材料编号。位移与温度共用台架网格，
+按原位置交叠体积平均；不支持体元重叠、穿入基底、连续应变或基底弯曲。
+热源仍回传至参考构型。tests/focus_temperature.py 将合成位移的两颗
+偶极与改变间隙、移除中间单元的独立静态布局比较。未求结构平衡。
