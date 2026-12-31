@@ -297,8 +297,8 @@ function glassProbe(point,moments,pupil,k,m,N) {
   const rows={ordinary:array(3,zero),supercritical:array(3,zero),evanescent:array(3,zero)};
   let nearest_nm=Infinity,change=0;
   for(const {center_nm:[x,y,z],moment_nm3:p} of moments) {
-    const X=k*(point[0]-x),Y=k*(point[1]-y),r=Math.hypot(X,Y),H=k*z,D=-k*(point[2]+(pupil.stack?.depth??0));
-    if(D<0) throw Error("probe inside finite support layer");
+    const X=k*(point[0]-x),Y=k*(point[1]-y),r=Math.hypot(X,Y),H=k*z;
+    const offset=-point[2]-(pupil.stack?.depth??0),D=k*Math.max(0,offset);
     if(!(H>=.005&&H+D<=24&&r<=6&&r/H<=4))
       throw Error("glass probe outside supported height or lateral span");
     nearest_nm=Math.min(nearest_nm,Math.hypot(r,H-k*point[2])/k);
@@ -312,10 +312,12 @@ function glassProbe(point,moments,pupil,k,m,N) {
         const f=scale(phase(w[0]*H+v[0]*D+(kind==="ordinary"?pi/2:0)),
           W*k**3*Math.exp(-w[1]*H-v[1]*D));
         const stack=pupil.stack?.at(w,v,q);
-        const s=mul(f,stack?stack.ds:add([1,0],rs));
-        const t=stack?scale(mul(f,stack.dp),1/m):scale(mul(f,add([1,0],rp)),1/(m*m));
-        const vw=mul(mul(t,v),w),cross=mul(t,[0,q*c]);
-        const L=add(mul(radial,add(scale(s,a-b),scale(vw,b))),mul(p[2],mul(cross,v)));
+        const local=offset<0?stack.inside(-point[2],false):null;
+        const s=mul(f,local?local.s:stack?stack.ds:add([1,0],rs));
+        const t=local?mul(f,local.normal):stack?scale(mul(f,stack.dp),1/m):scale(mul(f,add([1,0],rp)),1/(m*m));
+        const vw=mul(local?mul(f,local.t):mul(t,v),w),cross=mul(t,[0,q*c]);
+        const vertical=local?mul(mul(f,local.t),[0,q*c]):mul(cross,v);
+        const L=add(mul(radial,add(scale(s,a-b),scale(vw,b))),mul(p[2],vertical));
         const T=mul(tangent,add(scale(s,b),scale(vw,a-b)));
         const Z=add(mul(radial,mul(cross,w)),mul(p[2],scale(t,q*q*a)));
         row[0]=add(row[0],sub(scale(L,A),scale(T,B)));
@@ -345,7 +347,7 @@ function glassProbe(point,moments,pupil,k,m,N) {
   return {point_nm:point,nearest_nm,...background,...rows,transmitted,total,green_change:change};
 }
 
-// External fields only. Keep probe quadrature diagnostics independent of
+// Keep probe quadrature diagnostics independent of
 // the source solve so that adding a readout cannot invalidate the heat map.
 function focusedNear(input,moments,active,k,m,jones,tol) {
   const points=input.near_nm;

@@ -18,9 +18,9 @@ module.exports=function stack(input,k,m) {
     throw Error("focused layers require denser incident medium, transparent n <= substrate_n and positive thickness_nm");
   const depth=layers.reduce((sum,l)=>sum+l.thickness_nm,0);
   function at(w,v,q) {
-    function channel(p) {
+    function transfer(parts,p) {
       let attenuation=1;
-      const blocks=layers.map(({n,n_z=n,thickness_nm})=>{
+      const blocks=parts.map(({n,n_z=n,thickness_nm})=>{
         const a=n/host,h=k*thickness_nm,b=p?n_z/host:a;
         const d=(b-q)*(b+q)*(a/b)**2;
         const z=Math.sqrt(Math.abs(d)),t=h*z;
@@ -41,15 +41,46 @@ module.exports=function stack(input,k,m) {
         [A,B,C,D]=[add(mul(A,c),mul(B,g)),add(mul(A,b),mul(B,c)),
                    add(mul(C,c),mul(D,g)),add(mul(C,b),mul(D,c))];
       }
+      return {A,B,C,D,attenuation};
+    }
+    function channel(p) {
+      const {A,B,C,D,attenuation}=transfer(layers,p);
       const Y=p?scale(v,1/(m*m)):v;
       const left=mul(w,add(A,mul(B,Y))),right=add(C,mul(D,Y));
       const back=mul(Y,add(D,mul(w,B))),front=add(C,mul(w,A));
       const [x,y]=add(left,right),inv=scale([x,-y],1/(x*x+y*y));
       return [mul(sub(left,right),inv),scale(mul(sub(back,front),inv),p?-1:1),
-        scale(mul(w,inv),2*attenuation/(p?m:1)),scale(mul(v,inv),2*attenuation/(p?m:1))];
+        scale(mul(w,inv),2*attenuation/(p?m:1)),scale(mul(v,inv),2*attenuation/(p?m:1)),inv];
     }
-    const [rs,bs,ds,ts]=channel(false),[rp,bp,dp,tp]=channel(true);
-    return {rs,rp,bs,bp,ds,dp,ts,tp};
+    const [rs,bs,ds,ts,is]=channel(false),[rp,bp,dp,tp,ip]=channel(true);
+    // Ancillary transfer from the opposite outgoing face. Cancel attenuation
+    // analytically before multiplying to avoid growing evanescent waves.
+    function inside(distance,up) {
+      const front=[],rear=[];
+      let z=0,nz;
+      for(const l of layers) {
+        const end=z+l.thickness_nm;
+        if(distance>=end) front.push(l);
+        else if(distance<=z) rear.push(l);
+        else {
+          front.push({...l,thickness_nm:distance-z});
+          rear.push({...l,thickness_nm:end-distance});
+        }
+        if(distance>=z&&distance<end) nz=(l.n_z??l.n)/host;
+        z=end;
+      }
+      function sample(p,inv) {
+        const {A,B,C,D}=transfer(up?front:rear,p);
+        const {attenuation}=transfer(up?rear:front,p);
+        const y=p?scale(v,1/(m*m)):v;
+        const gain=scale(mul(up?v:w,inv),2*attenuation/(up&&p?m:1));
+        return [mul(gain,up?add(D,mul(B,w)):add(A,mul(B,y))),
+                mul(gain,up?add(C,mul(A,w)):add(C,mul(D,y)))];
+      }
+      const [s]=sample(false,is),[h,t]=sample(true,ip);
+      return {s,t,normal:scale(h,(up?-1:1)/(nz*nz))};
+    }
+    return {rs,rp,bs,bp,ds,dp,ts,tp,inside};
   }
   return {at,depth};
 };
