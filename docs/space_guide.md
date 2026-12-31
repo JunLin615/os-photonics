@@ -457,3 +457,77 @@ with OS Optics b5dcfee35b8551d1bc087110bab065b6b0ce49fe.
 限窄角束，宽角或异面回返待分角求解。原生接口读取功率表、相位与适用域，
 仅有功率时依原生约定给相位，非实测。径向反射系数为负 r_p，方位向为
 r_s。换波长需重新登记。合成对照包含倾斜偏振片、分像元入射面和相位表。
+
+### Directional returns and native imaging / 逐方向回返与原生成像
+
+Use the same project with `iteration={}` and a screen such as
+`dict(anchor=["component","B"], pitch_nm=500, shape=[5,5], scattering="directional")`.
+Omit chief_local. On every visible pixel pair, transport the arriving
+polarization, evaluate the native splitter in the actual local incidence
+plane, apply the reflection and transmission **before** summing the
+contributions to each output pixel. Reverse legs use their own incidence.
+At transverse direction norm ≤ 1e−12 use local y for s and x for p.
+All visible legs must be covered, even with zero drive. The coating is
+assumed identical on both sides. Each single-angle two-sided matrix must
+be passive. The coherent pixel sum mixes angles with different coefficients,
+so local deficits are only bookkeeping. Apparent whole-screen power gain
+above 1+1e−10 gives unresolved_angular_gain unless interception already
+failed. A small residual does not certify a passive angular operator.
+
+For a native thin lens supply e.g.
+`dict(anchor=["component","L"], pitch_nm=500, shape=[48,48], scattering="thin_lens", piston_rad=.3)`.
+Use a centered circular aperture in air. The rectangular patch must cover
+the pupil. Pixel centers outside the clear annulus inside the patch are
+opaque, rays bypassing the rectangle are unaffected. A constant or
+unrestricted tabulated lens supplies f and power T at this wavelength.
+OS Optics does not specify an absolute optical path through this lens.
+The caller supplies the modeled central phase in radians between coincident
+input/output planes, the same for both directions. Our paraxial transmission
+is sqrt(T) exp(i piston − i π r²/(λ f)) at radius r. Re-register at each
+wavelength. Refine phase sampling and stop edges. No aberrations, thickness
+or coating reflection. tests/space_directional.py compares two oblique
+planes, a return path and finite 2f–2f imaging against the continuous
+Fresnel disk integral with OS Optics b5dcfee. All inputs synthetic.
+
+原生分光片指定 directional 和 iteration，省略主光线。每次回返按各可见像元对
+的实际方向求入射面与偏振系数，先分光再相干叠加。近法向按上述阈值取局部
+y 为 s，x 为 p。两侧用相同膜，所有可见方向均须在适用范围。逐角无源不保证
+合并角度后的像元功率无增益，整片超限判未决，缺额不能计热。居中圆孔径
+薄透镜按上式另给双向共用中心相位，原生模型无绝对光程。常数或无限制的表格
+模型提供焦距和功率透射率。采样矩形内孔外遮挡，矩形外可绕过。近轴二次相位，
+不含像差、实体厚度及反射。换波长须重新登记，分别检查相位和孔径采样。
+
+### Hot film returns / 热膜多窗回馈
+
+```sh
+python -BI -m os_photonics.space_feedback --example | python -BI -m os_photonics.space_feedback
+```
+
+Use space_feedback.solve with film from film_array.solve and bench from
+space_field.solve without drive. The example has two rear faces, one
+shared splitter and a third observation window. Each ports row maps a
+patch, zero-based state and side (front or rear) to two distinct global
+bench mode indices in s,p order. Give coupling as two passive complex
+pairs mapping outgoing √W at the film face to those window modes and
+the time-reversed incoming modes back to the film with the same factors.
+Include all extra phase and polarization signs. This assumes reciprocal
+diagonal connections and a common optical frequency and phase reference
+for connected states. Do not duplicate incoherent states on a coherent
+bench. Keep independent incident drives on the film. Optional bench
+illumination is additive and stays fixed across steps.
+
+For each pass recompute film heating, then the full optical return. Check
+the unrelaxed complex input residual in √W, the film temperature residual
+and bench status separately. Transient power_scale applies to external
+film illumination only. Repeat a backward Euler step from the same previous
+temperature until feedback converges. No optical time of flight, uniqueness
+or stability guarantee. Budget repeated solves and history storage.
+tests/space_feedback.py checks against direct matrix elimination at final
+temperatures and exercises a heating/cooling schedule.
+
+按上例使用 film_array 的输入和无 drive 的光路。ports 按膜区、从零编号的状态
+与前后面指定两个不复用的全局模号，依次代表 s,p。coupling 为双向共用的两个
+无源复数对，应含膜外表面到窗的附加相位和基底符号。相连通道须同频、同相位
+参考，不得把非相干状态当相干光。光路附加照明不随膜曝光改变。每次回返重算
+热膜和光路，检查未松弛的复振幅残差、热残差与光路状态。瞬态仅缩放膜外加
+照明，同一时步总从上一步温度重算。忽略光学飞行时间，未证明解唯一或稳定。

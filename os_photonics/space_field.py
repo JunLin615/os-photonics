@@ -46,7 +46,7 @@ def _transport(d, frame, cosine):
     return frame[:, :2]-correction[..., None]*(d@frame[:, :2])[..., None, :]
 
 
-def _pair(windows, i, j, wave, tile):
+def _pair(windows, i, j, wave, tile, *, directions=False):
     """Yield receiver/source pixel blocks. Reverse field map uses transpose."""
     a, b = windows[i], windows[j]
     for start in range(0, len(a["points"]), tile):
@@ -78,8 +78,9 @@ def _pair(windows, i, j, wave, tile):
             p = _transport(d, a["frame"], ci)
             q = _transport(-d, b["frame"], cj)
             kernel = (q.swapaxes(-1,-2)@p)*np.where(valid, g, 0)[..., None, None]
-            yield (slice(2*start, 2*(start+len(x))), slice(2*stop, 2*(stop+len(y))),
+            result = (slice(2*start, 2*(start+len(x))), slice(2*stop, 2*(stop+len(y))),
                    kernel.transpose(0, 2, 1, 3).reshape(2*len(y), 2*len(x)))
+            yield result+(d, valid) if directions else result
 
 
 def _splitter(component, spec, wavelength_nm):
@@ -99,42 +100,15 @@ def _splitter(component, spec, wavelength_nm):
     interaction = face.interaction
     coating = interaction.coating
     if spec["scattering"] == "splitter":
-        from os_optics.config import NumericalConfig
-        from os_optics.optics.materials.coatings import CoatingEvaluator
-        from os_optics.optics.polarization.phases import PhaseEvaluator, splitter_amplitudes
-
-        wave = float(_real(wavelength_nm, ()))
         chief = spec.pop("chief_local")
         nx, ny = spec["shape"]
         shape = () if np.ndim(chief) == 1 else (ny, nx)
         direction = _real(chief, (*shape, 3)).reshape(-1, 3)
-        u = np.linalg.norm(direction[:, :2], axis=1)
-        if (np.max(abs(np.linalg.norm(direction, axis=1)-1)) > 1e-10
-                or np.any(u == 0) or np.any(direction[:, 2] == 0)):
-            raise ValueError("need oblique unit chief ray in native local axes")
-        angle = np.degrees(np.arctan2(u, abs(direction[:, 2])))
-        cfg = NumericalConfig()
-        ev = CoatingEvaluator(coating, cfg)
-        location = component.instance_id
-        power = ev.coefficients(wave, angle, location=location)
-        if power.issue is not None or not ev.in_declared_range(wave, angle, 1.).all():
-            raise ValueError("chief outside native coating domain")
-        phase = None
-        if interaction.phases is not None:
-            phase, issue = PhaseEvaluator(interaction.phases, cfg).at(wave, location=location)
-            if issue is not None:
-                raise ValueError("outside native splitter phase table")
-        ts, tp, rs, rp = splitter_amplitudes(
-            power.rs, power.rp, power.ts, power.tp,
-            interaction.reflection_phase_rad, interaction.transmission_phase_rad, phase)
-        # Minimal transport leaves the azimuthal s axis invariant. The radial
-        # axis tracks p, with a sign change only for the reflected branch.
-        radial = direction[:, :2]/u[:, None]
-        pp = radial[:, :, None]*radial[:, None, :]
-        ss = np.eye(2)-pp
-        r = ss*rs[:, None, None]-pp*rp[:, None, None]
-        t = ss*ts[:, None, None]+pp*tp[:, None, None]
-        return _pairs(np.block([[r,t],[t,r]]).reshape(*shape, 4, 4))
+        op = _oblique(interaction, component.instance_id, wavelength_nm, direction)
+        return _pairs(op.reshape(*shape, 4, 4))
+    if spec["scattering"] == "directional":
+        return dict(splitter=interaction.model_dump(mode="json", by_alias=True),
+                    location=component.instance_id)
     if (interaction.phases is not None or coating.kind != "constant"
             or coating.declared_validity is not None or coating.max_aoi_deg != 90
             or coating.reflectance_s != coating.reflectance_p
@@ -148,6 +122,79 @@ def _splitter(component, spec, wavelength_nm):
     r = np.sqrt(coating.reflectance_s)*np.exp(1j*interaction.reflection_phase_rad)
     t = np.sqrt(coating.transmittance_s)*np.exp(1j*interaction.transmission_phase_rad)
     return _pairs(np.kron([[r,t],[t,r]], np.eye(2)))
+
+
+def _oblique(interaction, location, wavelength_nm, direction, *, axial=False):
+    from os_optics.config import NumericalConfig
+    from os_optics.optics.materials.coatings import CoatingEvaluator
+    from os_optics.optics.polarization.phases import PhaseEvaluator, splitter_amplitudes
+
+    wave = float(_real(wavelength_nm, ()))
+    u = np.linalg.norm(direction[:, :2], axis=1)
+    if (np.max(abs(np.linalg.norm(direction, axis=1)-1)) > 1e-10
+            or (not axial and np.any(u == 0)) or np.any(direction[:, 2] == 0)):
+        raise ValueError("need oblique unit chief ray in native local axes")
+    angle = np.degrees(np.arctan2(u, abs(direction[:, 2])))
+    cfg = NumericalConfig()
+    ev = CoatingEvaluator(interaction.coating, cfg)
+    power = ev.coefficients(wave, angle, location=location)
+    if power.issue is not None or not ev.in_declared_range(wave, angle, 1.).all():
+        raise ValueError("chief outside native coating domain")
+    phase = None
+    if interaction.phases is not None:
+        phase, issue = PhaseEvaluator(interaction.phases, cfg).at(wave, location=location)
+        if issue is not None:
+            raise ValueError("outside native splitter phase table")
+    ts, tp, rs, rp = splitter_amplitudes(
+        power.rs, power.rp, power.ts, power.tp,
+        interaction.reflection_phase_rad, interaction.transmission_phase_rad, phase)
+    # Minimal transport leaves the azimuthal s axis invariant. The radial
+    # axis tracks p, with a sign change only for the reflected branch.
+    radial = direction[:, :2]/np.where(u > 1e-12, u, 1.)[:, None]
+    radial[u <= 1e-12] = [1, 0]
+    pp = radial[:, :, None]*radial[:, None, :]
+    ss = np.eye(2)-pp
+    r = ss*rs[:, None, None]-pp*rp[:, None, None]
+    t = ss*ts[:, None, None]+pp*tp[:, None, None]
+    return np.block([[r,t],[t,r]])
+
+
+def _lens(component, spec, wavelength_nm):
+    """A sampled paraxial lens. The user supplies missing central phase."""
+    if len(component.surfaces) != 1 or "offset_mm" in spec or "local_axes" in spec:
+        raise ValueError("need one centered thin lens")
+    face = component.surfaces[0]
+    aperture = face.aperture
+    lens = face.interaction
+    if (face.geometry != "plane" or face.origin_mm != (0,0,0) or face.normal != (0,0,1)
+            or face.medium_positive != "air" or face.medium_negative != "air" or face.holes
+            or not aperture or aperture.shape != "circle" or aperture.center_offset_mm != (0,0)
+            or lens.kind not in ("thin_lens", "tabulated_thin_lens")):
+        raise ValueError("need an air thin lens with centered circular aperture")
+    wave = float(_real(wavelength_nm, ()))
+    if lens.kind == "tabulated_thin_lens":
+        from os_optics.optics.surfaces.tabulated_lens import ThinLensTable, response_at
+        if any(x is not None for x in (lens.max_field_angle_deg, lens.max_beam_radius_mm,
+                                        lens.validated_polarizations, lens.supported_metrics)):
+            raise ValueError("cannot validate restricted lens in pixel model")
+        table = ThinLensTable(lens.wavelength_nm, lens.focal_length_mm, lens.transmittance,
+                              lens.focal_interpolation, lens.transmittance_interpolation,
+                              lens.point_tolerance)
+        f, t, covered = response_at(table, wave)
+        if not covered:
+            raise ValueError("outside native lens band")
+    else:
+        f, t = lens.focal_length_mm, lens.transmittance
+    piston = float(_real(spec.pop("piston_rad"), ()))
+    pitch = float(_real(spec["pitch_nm"], ()))
+    nx, ny = spec["shape"]
+    if wave <= 0 or min(nx, ny)*pitch < 2e6*aperture.radius_mm:
+        raise ValueError("need positive wavelength and patch spanning full lens aperture")
+    x, y = [pitch*(np.arange(k)-(k-1)/2) for k in (nx, ny)]
+    r2 = x*x+(y*y)[:, None]
+    clear = (r2 <= (aperture.radius_mm*1e6)**2) & (r2 >= (aperture.obstruction_radius_mm*1e6)**2)
+    scalar = clear*np.sqrt(t)*np.exp(1j*(piston-np.pi*r2/(wave*f*1e6)))
+    return _pairs(scalar[..., None, None]*np.roll(np.eye(4), 2, axis=0))
 
 
 def register(*, project, windows, screens=(), wavelength_nm=None):
@@ -164,9 +211,10 @@ def register(*, project, windows, screens=(), wavelength_nm=None):
         if key not in lookup or "axes" in w or "center_nm" in w:
             raise ValueError("need one native component or observation anchor")
         if isinstance(w.get("scattering"), str):
-            if key[0] != "component" or w["scattering"] not in ("npbs", "splitter"):
-                raise ValueError("need a native splitter component")
-            w["scattering"] = _splitter(lookup[key], w, wavelength_nm)
+            if key[0] != "component" or w["scattering"] not in ("npbs", "splitter", "directional", "thin_lens"):
+                raise ValueError("need a native splitter or lens component")
+            builder = _lens if w["scattering"] == "thin_lens" else _splitter
+            w["scattering"] = builder(lookup[key], w, wavelength_nm)
         p = lookup[key].pose.to_pose()
         offset = _real(w.pop("offset_mm", [0]*3), (3,))
         axes = p.rotation@_axes(w.pop("local_axes", np.eye(3)))
@@ -180,6 +228,15 @@ def _screen(center_nm, axes, pitch_nm, shape, scattering, *, dense):
     nx, ny = shape
     if any(type(k) is not int or k < 1 for k in shape):
         raise ValueError("screen shape must be two positive pixel counts")
+    if isinstance(scattering, dict):
+        from os_optics.contracts.optics import BeamSplitterInteraction
+        if dense or set(scattering) != {"splitter", "location"}:
+            raise ValueError("directional splitter requires iteration")
+        front = _pane(center_nm, axes, pitch_nm, nx, ny, None)
+        front["angular"] = BeamSplitterInteraction.model_validate(scattering["splitter"])
+        front["location"] = scattering["location"]
+        back = dict(front, frame=front["frame"]*[1,1,-1])
+        return front, back, None
     if np.ndim(scattering) == 3:
         s = np.broadcast_to(_complex(scattering, (4, 4)), (ny, nx, 4, 4))
     else:
