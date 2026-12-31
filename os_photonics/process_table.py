@@ -123,12 +123,20 @@ def _singular(matrix):
     return abs(a*d-b*c)**2/upper if upper else 0,upper
 
 
+def _scalar(pair):
+    real,imag = pair
+    if any(type(v) not in (float,int) or not isfinite(v) or abs(v)>1 for v in pair):
+        raise ValueError("expected passive complex pairs")
+    return complex(real,imag)
+
+
 def _converters(data):
     known = {row["id"] for row in data["domain"]}
     result = {}
+    groups = {}
     for channel in data["converters"]:
         name = channel["id"]
-        if (set(channel)!={"id","kind","source","quantity","side","planes","samples"}
+        if (set(channel)-{"device"}!={"id","kind","source","quantity","side","planes","samples"}
                 or any(not isinstance(channel[k],str) or not channel[k].strip()
                        for k in ("id","source","side","planes"))
                 or channel["quantity"] not in ("R","T") or name in known or name in result
@@ -141,15 +149,28 @@ def _converters(data):
             if (set(item)!={"wavelength_nm","angle_deg","matrix"} or key in lookup
                     or not key[0] or key[1]>=90):
                 raise ValueError("give unique positive wavelengths and incidence in [0,90)")
-            def scalar(pair):
-                real,imag = pair
-                if any(type(v) not in (float,int) or not isfinite(v) or abs(v)>1 for v in pair):
-                    raise ValueError("expected passive complex pairs")
-                return complex(real,imag)
-            matrix = tuple(tuple(map(scalar,r)) for r in item["matrix"])
+            matrix = tuple(tuple(map(_scalar,r)) for r in item["matrix"])
             if len(matrix)!=2 or any(len(r)!=2 for r in matrix) or _singular(matrix)[1]>1+1e-14:
                 raise ValueError("expected a passive 2 by 2 Jones matrix")
             lookup[key] = matrix
+        if "device" in channel:
+            device = channel["device"]
+            if not isinstance(device,str) or not device.strip():
+                raise ValueError("name the paired converter device")
+            pair = groups.setdefault((device,channel["side"]),{})
+            if channel["quantity"] in pair:
+                raise ValueError("duplicate port for a paired converter")
+            pair[channel["quantity"]] = lookup
+    for pair in groups.values():
+        if set(pair)!={"R","T"} or pair["R"].keys()!=pair["T"].keys():
+            raise ValueError("pair both ports on the same sample domain")
+        for key,r in pair["R"].items():
+            # Largest eigenvalue of R*R + T*T in the common launch basis.
+            rows = r+pair["T"][key]
+            x,y = (sum(abs(z)**2 for z in col) for col in zip(*rows))
+            z = sum(a.conjugate()*b for a,b in rows)
+            if (x+y+sqrt((x-y)**2+4*abs(z)**2))/2>1+1e-14:
+                raise ValueError("joint port gain exceeds launch power")
     if not result:
         raise ValueError("supply converter channels")
     return result
@@ -208,6 +229,8 @@ def _paths(row,domain,ports,converters):
             fields.add("port")
             if not ports:
                 fields.add("responsivity_A_W")
+        if "jones" in path:
+            fields.add("jones")
         if set(path)!=fields or not path["steps"]:
             raise ValueError("give launch watts, steps and detector settings for currents")
         weight = _power(path["power_W"])
@@ -220,6 +243,13 @@ def _paths(row,domain,ports,converters):
                     weight = -weight
         route = []
         matrix = _turn(0)
+        labels = ("s","p")
+        if "jones" in path:
+            x,y = map(_scalar,path["jones"])
+            if abs(abs(x)**2+abs(y)**2-1)>1e-14:
+                raise ValueError("launch Jones vector must have unit norm")
+            labels = ("jones",)
+            matrix = ((x,0),(y,0))
         for j,step in enumerate(path["steps"]):
             if (set(step)-{"channel","ray","turn_deg"} or step["channel"] not in domain and step["channel"] not in converters):
                 raise ValueError("use a known channel and a ray without power")
@@ -227,11 +257,11 @@ def _paths(row,domain,ports,converters):
             wave = ray["wavelength_nm"]
             turn = step.get("turn_deg",0)
             if (type(wave) not in (int,float) or not isfinite(wave) or wave<=0
-                    or ray.get("polarization") not in ("s","p")
+                    or ray.get("polarization") not in labels
                     or type(ray.get("angle_deg")) not in (int,float) or not isfinite(ray["angle_deg"])
                     or type(turn) not in (float,int) or not isfinite(turn)
                     or "power_W" in ray or "weight" in ray):
-                raise ValueError("require a single s or p launch label and finite basis turn")
+                raise ValueError("require a matching s, p or jones launch label and finite basis turn")
             if j==0:
                 launch = wave,ray["polarization"]
             if (wave,ray["polarization"])!=launch:

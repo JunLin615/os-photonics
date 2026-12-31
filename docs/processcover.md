@@ -873,3 +873,22 @@ transfer_standards 列表逐件给唯一编号、来源、功率比例区间和�
 `python -BI tests/process_transfer.py`，合成标准比例 0.5，第二表增益
 2000，盲算从约 673–817 缩至 745。留出改成 760 后联合排除而盲算不变。
 无实测，也不保证未知仪器的真实漂移符合多项式。
+
+### Elliptical inputs and paired ports / 椭圆偏振与配对端口
+
+Set path.jones to two [real,imaginary] pairs giving the unit-norm s,p
+launch vector before the first turn. Set ray.polarization to "jones"
+at every step. Watts remain in power_W. Incoherent mixtures can be
+entered as separate weighted paths. To check the combined power of a
+splitter add the same device and incident side to two converter channels,
+one R and one T, using the same input basis and exact sample domain.
+The reader requires R†R + T†T ≤ I at each sample even for elliptical
+inputs. This check applies to named pairs. It does not prove reciprocity,
+passivity under simultaneous two-sided drive or correct branch counting.
+
+路径 jones 给出首个转角前的 s,p 单位向量，两分量均为实虚对，每步
+ray.polarization 设为 "jones"。非相干混合用多条路径按瓦数加权。
+同入射侧的转换器用相同 device 配对 R 与 T，须共用输入基和采样域。
+逐样本检查所有偏振的两端口总功率，不能据此证明互易或双侧同时激励无源。
+`python -BI tests/process_jones.py` 在 23° 换基下两种圆偏振分别得
+±500 µA，两个端口若错误地重复选通同一圆偏振则拒绝建表。
