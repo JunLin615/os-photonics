@@ -362,3 +362,38 @@ Run `python -I tests/wedge_both.py` and `python -I tests/wedge_map.py`.
 合成双面各两区、两次回返，完全相干时反透狭缝分别为 32.780 和
 392.028 µW。三相干度六项与解析单层膜加独立空间积分相差均小于
 1 nW。双面批次宽容差留出通过，整机要求全区间失败。无实测。
+
+### Angular window checks / 扩角谱与联合判定
+
+Use `q_padding=dict(front=64,rear=32)` in wedge.solve, the wedge_system
+plate or wedge_lot spec.conditions with the corresponding finite maps.
+Each entry adds that many midpoint directions on **each** end of its
+q_range at the original spacing. Use nonnegative even integers, default
+zero. Keep samples plus twice the padding at most 512 per face. All
+expanded directions must propagate. The beam input grid stays unchanged.
+
+Report powers and coefficients on the expanded windows. First widen
+the front, then widen the rear with the front already expanded.
+front_window_change_W and rear_window_change_W sum absolute per-beam
+changes at each step in R,T order. A zero step measures nothing.
+The grid check halves samples and padding together to preserve the
+expanded intervals. Add both window changes to grid and order changes
+when testing atol_W. Continuous studies bound each change polynomial
+per beam and panel before combining with receiver weights. See
+front_window_change_cap_W and rear_window_change_cap_W for maxima
+over panels. This comparison depends on expansion order and cannot
+bound light beyond the final windows.
+
+在求解参数、整机 plate 或批次 spec.conditions 中用 q_padding 指定前后面
+角窗两端各增加多少个方向。填非负偶数，每面总数至多 512，缺省为零。
+原角谱步长和入射网格不变。先扩前窗，再保留新前窗扩背窗，两步分别
+逐束取绝对差，未扩的一面没有检查。输出取扩窗后的读数，减半网格检查
+保持新窗宽度。连续相干区间内对两步差值分别逐束包围，与网格及截阶
+变化合计判断 atol_W，贯穿拟合、留出和整机。该检查随扩窗顺序改变，
+不能界定最终窗外尾项。
+
+Run `python -I tests/wedge_window.py` and `python -I tests/wedge_map.py`.
+合成 532 nm、128 点、前后窗均为 [0.20,0.22]，透射上限 340 µW，
+原窗口判通过。前后窗扩为 [0.19,0.23] 和 [0.195,0.225] 后，两步
+变化上界约 38.163 与 6.553 µW，超过 1 µW 容差，全区间未决。与同模型
+手动扩窗 384 点复算的六个狭缝功率差均小于 1 nW。无实测。

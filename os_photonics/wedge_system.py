@@ -109,13 +109,13 @@ def solve(*, plate, coherence_range, channels, panels=128):
         lower, upper, values = _enclose(coeff,nodes)
         # Bound absolute differences before combining beams or diagnostics.
         changes = []
-        for field in (1,2):
+        for field in range(1,data.shape[1]):
             total = np.zeros(panels)
             for weight,row in zip(weights,data):
                 a,b,_ = _enclose(row[field],nodes)
                 total += weight*np.maximum(abs(a),abs(b))
             changes.append(total)
-        resolved = changes[0]+changes[1] <= plate["atol_W"]
+        resolved = sum(changes) <= plate["atol_W"]
         good = resolved & (lower>=low) & (upper<=high)
         bad = resolved & ((upper<low)|(lower>high))
         passed &= good
@@ -134,6 +134,9 @@ def solve(*, plate, coherence_range, channels, panels=128):
                              order_change_cap_W=float(changes[1].max()),
                              pass_panels=_runs(nodes,good),fail_panels=_runs(nodes,bad),
                              unchecked=_runs(nodes,~resolved),violation=witness)
+        if len(changes)>2:
+            results[name].update(front_window_change_cap_W=float(changes[2].max()),
+                                 rear_window_change_cap_W=float(changes[3].max()))
     states = {r["status"] for r in results.values()}
     status = next(s for s in ("fail","unknown","unresolved","pass") if s in states)
     return dict(source=plate["source"],media_by_beam=media,status=status,channels=results,
