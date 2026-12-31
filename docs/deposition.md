@@ -1505,3 +1505,8 @@ Exact arithmetic applies to the supplied table, not optical propagation.
 没有独立实测或角谱收敛保证。
 
 [Coherent finite-y receiver on a uniform plate / 均匀平板有限宽接收](slit_flux.md)
+
+Use `design_candidate(batch)` to build a design candidate with the
+imported reference thicknesses and indices. Use its site_map separately
+for the [candidate-specific receiver](coating_batch.md). 以批号为设计编号，
+参考膜厚与光学常数由 design_candidate 取出，实际测点偏移另由 site_map 传入。

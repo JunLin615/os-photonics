@@ -227,11 +227,11 @@ function biasProfile(rows,correlation,coefficients) {
 // Enumerate a user-supplied finite design set. No priors or confidence
 // levels are attached to the caller's chi-square tolerance.
 module.exports = function calibrate({candidates, observations, probes=[],probe_plan,
-                                    site_map, delta_chi2, process=[], correlations={}, specimens, observation_bias}) {
+                                    site_map, delta_chi2, process=[], correlations={}, specimens, observation_bias}, registered) {
   check(Number.isFinite(delta_chi2) && delta_chi2>=0, "invalid delta_chi2");
   check(Array.isArray(observations) && observations.length &&
     Array.isArray(candidates) && candidates.length, "empty observations or designs");
-  const sites = new Map(candidates.map(c=>[c,require("./coating_sites.cjs")(c,site_map)]));
+  const sites = registered ?? candidates.map(c=>require("./coating_sites.cjs")(c,site_map));
   const ids = new Set();
   for (const row of observations) {
     check(["fit","holdout"].includes(row.split) && ["measured","synthetic"].includes(row.kind)
@@ -291,12 +291,13 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
       mappings.set(id,spec);
     }
   }
-  check(mappings.size || site_map===undefined,"site_map requires specimen mappings");
-  function predict(stack, row) {
+  check(mappings.size || !sites[0].models.size,"site_map requires specimen mappings");
+  function predict(index, row) {
+    let stack=candidates[index]
     if (mappings.size) {
       const spec = mappings.get(row.specimen);
       check(spec,"missing specimen mapping");
-      if (spec.use_product) return weightedPower(sites.get(stack).get(spec.site),row)
+      if (spec.use_product) return weightedPower(sites[index].get(spec.site),row)
       const layers = spec.layers.map(({index,scale})=>{
         const layer = stack.layers[index];
         check(layer,"unknown candidate layer");
@@ -325,7 +326,7 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
         if (!allowed.includes(material) || !(d>=min_nm && d<=max_nm)) violations.push(i);
       });
       const site_violations=[]
-      for (const [site,local] of sites.get(stack).models) {
+      for (const [site,local] of sites[index].models) {
         const indices=[]
         local.layers.concat(local.back_layers??[]).forEach(({thickness_nm:d},i)=>{
           if (d<process[i].min_nm || d>process[i].max_nm) indices.push(i)
@@ -333,12 +334,12 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
         if (indices.length) site_violations.push({site,indices})
       }
       if (violations.length || site_violations.length) {
-        rejected.push({index,violations,...(site_map ? {site_violations} : {})});
+        rejected.push({index,violations,...(sites[index].models.size ? {site_violations} : {})});
         return;
       }
     }
     const residuals = observations.map(row=>{
-      const predicted = predict(stack,row);
+      const predicted = predict(index,row);
       return {id:row.id,split:row.split,predicted,z:(predicted-row.value)/row.sigma};
     });
     function score(split) {
@@ -370,7 +371,7 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
     const min = Math.min(...values), max = Math.max(...values);
     return {min,max,span:max-min};
   }
-  const predicted = probes.map(row=>retained.map(i=>predict(candidates[i],row)));
+  const predicted = probes.map(row=>retained.map(i=>predict(i,row)));
   const predictions = predicted.map(range);
   const followup = probe_plan===undefined ? {} :
     {probe_plan:planProbes(probe_plan,retained,probes,predicted)};

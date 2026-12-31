@@ -103,6 +103,13 @@ def site_map(batch):
                 material_ids=[layer["material_id"] for layer in layers], points=scenario["points"])
 
 
+def design_candidate(batch):
+    """Recover the reference stack and its own optical constants from import_batch."""
+    optical = ("incident_n", "substrate_n", "substrate_thickness_nm", "coherence",
+               "alpha_power_m_inv", "exit_n", "layers", "back_layers")
+    return dict(id=batch["provenance"]["batch"], stack={k: batch[k] for k in optical if k in batch})
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("constants")
