@@ -79,3 +79,54 @@ def state_on_grid(shape, pitch, layers, *, x_edges_nm, y_edges_nm,
             raise ValueError("need positive temperatures")
         out["temperature_K"] = (wy.T@temp@wx/cov).tolist()
     return out
+
+
+def thermal_step(*, state, layer_cell_J, pitch_nm, duration_s, capacity_J_K,
+                 links=(), bath_K=None, bath_W_K=None, sag_nm_K=None):
+    """Implicit thermal network on the layer grid, with local axial compliance."""
+    from scipy.sparse import coo_matrix, diags
+    from scipy.sparse.linalg import spsolve
+
+    grid = {k:state[k] for k in ("x_edges_nm", "y_edges_nm")}
+    transfer = map_heat(layer_cell_J=layer_cell_J, pitch_nm=pitch_nm,
+                        duration_s=duration_s, **grid)
+    if np.min(transfer["source_coverage"]) < 1-1e-10:
+        raise ValueError("thermal feedback needs complete optical coverage")
+    heat = np.asarray(transfer["layer_cell_J"])
+    shape = heat.shape
+    temp = _real(state["temperature_K"], shape)
+    cap = _real(capacity_J_K, shape)
+    if np.any(cap <= 0) or np.any(temp <= 0):
+        raise ValueError("need positive heat capacity and temperature")
+    if (bath_K is None) != (bath_W_K is None):
+        raise ValueError("give both bath temperature and conductances")
+    bath = temp if bath_K is None else _real(bath_K, ())
+    g = np.zeros(shape) if bath_W_K is None else _real(bath_W_K, shape)
+    if np.any(bath <= 0) or np.any(g < 0):
+        raise ValueError("invalid thermal bath")
+    edges = []
+    for i, j, value in links:
+        w = float(_real(value, ()))
+        if (any(type(k) is not int or not 0 <= k < heat.size for k in (i, j))
+                or i == j or w < 0):
+            raise ValueError("invalid thermal link")
+        edges.extend(((i, j, -w), (j, i, -w), (i, i, w), (j, j, w)))
+    # Solve for the increment to retain small pulses at a large offset.
+    conductance = diags(g.ravel())
+    if edges:
+        ii, jj, data = zip(*edges)
+        conductance = conductance+coo_matrix((data, (ii, jj)), shape=conductance.shape)
+    matrix = diags(cap.ravel())+duration_s*conductance
+    rhs = heat.ravel()+duration_s*((bath*g).ravel()-conductance@temp.ravel())
+    delta = spsolve(matrix.tocsr(), rhs).reshape(shape)
+    new = temp+delta
+    if np.any(new <= 0) or not np.isfinite(new).all():
+        raise ValueError("thermal step unresolved")
+    updated = dict(state, temperature_K=new.tolist())
+    if sag_nm_K is not None:
+        sag = _real(state.get("sag_nm", np.zeros(shape[1:])), shape[1:])
+        updated["sag_nm"] = (sag+(_real(sag_nm_K, shape)*delta).sum(0)).tolist()
+    stored = np.sum(cap*delta)
+    leak = duration_s*np.sum(g*(new-bath))
+    return dict(state=updated, transfer=transfer, stored_change_J=stored,
+                to_bath_J=leak, residual_J=heat.sum()-stored-leak)
