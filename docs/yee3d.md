@@ -435,3 +435,40 @@ s 为法向叉乘 t，正反向切向电场均按 s、t 排列。双向通量取
 加未分离有符号项还原净通量。掠射及倏逝格点以掩码排除，零为占位。
 连续介质近似仍受截窗、插值、混叠及数值色散影响。tests/yee_planes.py
 三段合成 PML 记录与连续结果逐值一致，另用双向斜平面波核对两偏振与功率。
+
+### Within-pulse feedback / 脉冲内材料更新
+
+For train above add feedback=True and optionally sample_s=[1e-16,1e-15]
+(increasing seconds strictly inside each pulse). Keep all heat.end_steps
+as mandatory thermal boundaries. Extra samples subdivide the thermal
+integration only. Each heat bin drives Physics with its own mean power,
+including substrate overlap when present. Read pulse-relative times_s
+and local-time thermal responses under pulses[].updates instead of
+heating. sampled_peak_K includes extra samples and cooling. Refine
+both clocks independently. The power hold still loses sub-bin detail.
+
+At each internal boundary, refresh the next interval's conductivity
+and permittivity from end_material_K, keeping displacement, pole
+states and staggered H continuous. Probe E reports the post-switch
+value. optical.cells lists starting properties and cumulative losses.
+optical.changes lists subsequent properties and signed modulation_J
+added to field storage (including the leapfrog magnetic cross term).
+Balance uses drive plus modulation work. This ideal externally controlled
+jump exchanges work with an unspecified reservoir. Only irreversible
+dissipation times the specified fractions heats the grid. A validity
+failure returns partial progress through the offending bin. The
+stationary Green comparison is unavailable for changing materials.
+
+train 增加 feedback=True，每个热源段末由格温重建下一段电导率和介电率。
+可给每脉冲内额外严格递增时刻 sample_s（秒），保留全部热源段边界。
+updates 含脉冲相对时刻和从本段零点起的热响应，采样峰温含额外点及冷却。
+热源按段均值保持，两种时钟均需加密。跳变时电位移、极点状态与交错磁场
+连续，探针取跳后电场。cells 给起始物性和累计损耗，changes 列后续物性。
+外部调制功含磁交叉项，参与收支，不转热。仅耗散按比例加热。越界时返回
+截至该段的部分结果。不适用定常格林对照。介质瞬时响应与局部热平衡需另证。
+
+tests/yee_train.py (Physics 51155b9) checks a two-step analytic switch,
+constant-law Lorentz fields on disk and a one-cell exponential recurrence.
+Synthetic first-pulse heating changes from 2.81705 to 3.10799 fJ and the
+three-pulse sampled peak from 336.624 to 340.585 K with feedback.
+合成两步解析跳变、恒物性外存色散场和逐段解析温升已比对，非实测。

@@ -89,3 +89,64 @@ except ValueError as exc:
     assert "cover" in str(exc)
 else:
     raise AssertionError("truncated substrate accepted")
+
+# Within-pulse material updates. Resolve thermal samples between heat boundaries.
+from os_photonics.yee3d import EPS,MU
+samples = [1e-16,1e-15]
+dynamic = train(**request,feedback=True,sample_s=samples)
+assert dynamic["status"]=="computed"
+rise = peak = 0.
+for row in dynamic["pulses"]:
+    o = row["optical"]
+    assert abs(o["balance_J"]) < 1e-12*o["work_J"]
+    assert isclose(o["heat"]["heat_J"],.8*o["dissipated_J"],rel_tol=1e-12)
+    assert o["modulation_J"]<0
+    assert len(o["changes"])==3
+    for update,density in zip(row["updates"],o["heat"]["generation_history"]["optical"]["generation_W_m3"]):
+        times = update["times_s"]
+        power = density[0]*dx**3
+        for j,(a,b) in enumerate(zip(times,times[1:])):
+            z = -(b-a)*G/capacity
+            rise = rise*exp(z)-power/G*expm1(z)
+            peak = max(peak,rise)
+            assert abs(update["thermal"]["history_K"][j+1][0]-300-rise)<1e-9
+    assert all(any(t in u["times_s"] for u in row["updates"]) for t in samples)
+    rise *= exp(-1e-9*G/capacity)
+print(dynamic["sampled_peak_K"],dynamic["pulses"][0]["optical"]["heat"]["heat_J"])
+assert abs(dynamic["sampled_peak_K"]-300-peak)<1e-9
+assert dynamic["sampled_peak_K"]>result["sampled_peak_K"]+3
+
+# First E jump at a single driven interior edge, one of four neighbours hot.
+short = dict(case,steps=2,heat=dict(case["heat"],end_steps=[1,2]),
+             probes=[dict(ijk=[3]*3,axis="x")],
+             drives=[dict(case["drives"][0],J_A_m2=[1e15,-1e15])])
+args = dict(request,request=short,pulses=[dict(pulse,cooling_s=[0.])],
+            thermal=dict(k_W_mK=1.,capacity_J_m3K=1e6))
+o = train(**args,feedback=True)["pulses"][0]["optical"]
+dt = o["dt_s"]
+eps,cond = EPS*1.25,5000
+first = -1e15*dt/(eps+dt*cond/2)
+rise = .8*cond*(first/2)**2*dt/1e6
+new = eps+EPS*.01*rise/4
+cond += 500*rise/4
+jump = eps*first/new
+second = jump+dt*(1e15-4*dt*jump/(MU*dx**2)-cond*jump)/(new+dt*cond/2)
+for actual,target in zip(o["probes"][0]["E_V_m"],[jump,second]):
+    assert isclose(actual,target,rel_tol=1e-12)
+assert isclose(o["modulation_J"],dx**3*eps*first*(jump-first)/2,rel_tol=1e-11)
+
+zero = dict(epsilon_r_K_inv=0.,sigma_S_m_K=0.)
+pole = dict(omega_rad_s=2e15,gamma_s_inv=1e14,delta_epsilon=1.5)
+fixed = dict(case,cells=[dict(case["cells"][0],lorentz=[pole])],disk=True,block_x=3,save_fields=True)
+static = train(**dict(extended,request=fixed,slopes=[zero],feedback=True))
+assert static["status"]=="computed"
+direct = solve(**fixed)
+for run in static["pulses"]:
+    for key in ("E_V_m","H_A_m"):
+        assert run["optical"][key]==direct[key]
+    assert isclose(run["optical"]["dissipated_J"],direct["dissipated_J"],rel_tol=1e-12)
+assert isclose(sum(static["temperature_K"])-sum(extended["initial_K"]),
+               static["heat_J"]/(2*capacity),rel_tol=1e-10)
+partial = train(**dict(args,feedback=True,valid_K=[290.,300.01]))
+assert partial["status"]=="temperature_out_of_range"
+assert partial["pulses"][0]["partial"]["completed_steps"]==1
