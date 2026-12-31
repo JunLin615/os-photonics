@@ -19,6 +19,13 @@ def _status(parts):
 def _acquire(raw, lots, meters):
     from .coating_manifest import _rows, _digest
 
+    repeats = {}
+    if "replicates" in raw:
+        if raw["replicates"]!="joint":
+            raise ValueError("use joint for repeated acquisitions")
+        raw = {k:v for k,v in raw.items() if k!="replicates"}
+    else:
+        repeats = None
     split = "holdout" in raw
     files = [("fit",raw),("holdout",raw["holdout"])] if split else [("all",raw)]
     for role,file in files:
@@ -47,12 +54,22 @@ def _acquire(raw, lots, meters):
             data = {k:float(item[k]) for k in ("time_s","counts","error_counts")}
             if not name and not row and item["power"]:
                 by_meter[instrument]["references"].append(dict(data,power=float(item["power"])))
-            elif name in by_lot and row and not item["power"] and row not in by_lot[name]["readings"]:
-                by_lot[name]["readings"][row] = dict(data,instrument=instrument)
+            elif name in by_lot and row and not item["power"]:
+                values = by_lot[name]["readings"]
+                observation = dict(data,instrument=instrument)
+                if row not in values:
+                    values[row] = observation
+                elif repeats is not None:
+                    repeats.setdefault((name,row),[]).append(observation)
+                else:
+                    raise ValueError(f"repeated observation at line {line}")
             else:
                 raise ValueError(f"unknown, mixed or repeated observation at line {line}")
         evidence[role] = dict(source=file["source"],sha256=_digest(file["text"]),lines=ids)
-    return lots, meters, evidence if split else evidence["all"]
+    evidence = evidence if split else evidence["all"]
+    if repeats is not None:
+        evidence["extra_readings"] = [dict(lot=k,row=r,count=len(v)) for (k,r),v in repeats.items()]
+    return lots, meters, evidence, repeats or {}
 
 
 
@@ -60,8 +77,9 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
+    repeats = {}
     if raw_csv is not None:
-        lots, shared_instruments, evidence = _acquire(raw_csv,lots,shared_instruments)
+        lots, shared_instruments, evidence, repeats = _acquire(raw_csv,lots,shared_instruments)
     readings = set()
     for row in job["rows"]:
         if row["role"]=="target":
@@ -87,7 +105,9 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     shared = {m["id"] for m in shared_instruments or []}
     if shared & {m["id"] for lot in lots for m in lot.get("instruments",[])}:
         raise ValueError("use distinct shared and local instrument ids")
-    if shared != {r["instrument"] for lot in lots for r in lot["readings"].values() if "time_s" in r}:
+    used = {r["instrument"] for lot in lots for r in lot["readings"].values() if "time_s" in r}
+    used.update(r["instrument"] for group in repeats.values() for r in group)
+    if shared != used:
         raise ValueError("match every timed reading to a shared meter")
     cases = []
     for model in models:
@@ -135,10 +155,10 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         status = _status([item["fit"]["status"] for item in training])
         extra = {}
         if shared_instruments is not None:
-            fit = assess(shared_instruments, [r for r in records if r[0]["role"]=="fit"], max_groups)
+            fit = assess(shared_instruments, [r for r in records if r[0]["role"]=="fit"], max_groups, repeats)
             status = fit["status"]
             extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if status=="excluded" else
-                         assess(shared_instruments, records, max_groups))
+                         assess(shared_instruments, records, max_groups, repeats))
         reports.append(dict(id=model["id"],source=model["source"],training=training,status=status,**extra,
                             holdouts=held if status!="excluded" else []))
     retained = [m for m in reports if m["status"]!="excluded"]

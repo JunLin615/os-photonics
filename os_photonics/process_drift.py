@@ -66,7 +66,7 @@ def _point(bounds, planes):
     return point
 
 
-def _project(meter, observations, inner):
+def _project(meter, observations, inner, replicated=()):
     g, h = _pair(meter["gain_counts"])
     r, s = _pair(meter["drift_counts_s"])
     if g <= 0:
@@ -80,6 +80,12 @@ def _project(meter, observations, inner):
     strips.extend(observations)
     # Each lower bound for the offset must lie below every upper bound.
     def constraints():
+        # Replicates share an unknown fraction. Eliminate that fraction
+        # within each meter before relaxing the whole optical box.
+        for group in replicated:
+            for low, _, t, _ in group:
+                for _, high, u, _ in group:
+                    yield (Fraction(0),u-t,u*u-t*t),high-low
         for low, _, t, x in strips:
             for _, high, u, y in strips:
                 a = y[1 if inner else 0]-x[0 if inner else 1]
@@ -106,11 +112,12 @@ def _project(meter, observations, inner):
                 dark_counts=float(offset),**extra)
 
 
-def assess(meters, records, limit):
+def assess(meters, records, limit, repeats=None):
     """Search the Cartesian product by pruning entire groups of lot boxes."""
     def report(status, witness=None, budget=False):
         return dict(status=status, visited=visited, budget=budget, witness=witness)
 
+    repeats = repeats or {}
     visited = 0
     if type(limit) is not int or limit <= 0:
         raise ValueError("positive integer max_groups required")
@@ -123,24 +130,32 @@ def assess(meters, records, limit):
     groups = []
     for lot, result in records:
         held = lot["role"] == "holdout"
-        for v in lot["readings"].values():
+        for k,v in lot["readings"].items():
             if "time_s" in v:
-                _strip(v, (0,1))
+                for obs in [v]+repeats.get((lot["id"],k),[]):
+                    _strip(obs, (0,1))
         groups.append([(b, b["inside"] and (not held or b["verification"] == "inside"))
                        for b in result["boxes"] if not held or b["verification"] != "excluded"])
     if not all(groups):
         return report("excluded")
 
     def project(groups, inner):
-        data = {m["id"]: [] for m in meters}
+        data = {m["id"]: {} for m in meters}
         for group,(lot, result) in zip(groups, records):
             for k,v in lot["readings"].items():
                 if "time_s" in v:
                     i = result["row_ids"].index(k)
                     span = (min(b["ranges"][i][0] for b,_ in group),
                             max(b["ranges"][i][1] for b,_ in group))
-                    data[v["instrument"]].append(_strip(v, span))
-        return [_project(m,data[m["id"]],inner) for m in meters]
+                    key = lot["id"],k
+                    for obs in [v]+repeats.get(key,[]):
+                        data[obs["instrument"]].setdefault(key,[]).append(_strip(obs,span))
+        projections = []
+        for m in meters:
+            rows = data[m["id"]].values()
+            projections.append(_project(m,[v for row in rows for v in row],inner,
+                                        [row for row in rows if len(row)>1]))
+        return projections
 
     pending = [groups]
     possible = False
