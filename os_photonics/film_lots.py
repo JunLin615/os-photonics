@@ -742,6 +742,60 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
                 bands=bands)
 
 
+
+def joint_jitter(*, report, gates, weights, limits_C, max_pairs):
+    """Bound a two-gate acceptance probability over all couplings of the marginals."""
+    from scipy.sparse import eye, kron, vstack
+    lo,hi = _interval(limits_C)
+    w = film_instrument._array(weights,(2,))
+    records = {r["id"]:r for r in report["records"]}
+    if (len(gates)!=2 or len(set(gates))!=2 or not any(w)
+            or type(max_pairs)!=int or max_pairs<1
+            or any(records[k]["split"] not in ("system","blind") or "jitter" not in records[k]
+                   for k in gates) or len({records[k]["lot"] for k in gates})!=1):
+        raise ValueError("select two distinct jittered system or blind gates in one lot")
+    lot = records[gates[0]]["lot"]
+    mesh = report["meshes"][lot]
+    columns = [report["tables"][k]["comb_nodes"] for k in gates]
+    if any(len(col)!=len(mesh["nodes"]) for col in columns):
+        raise ValueError("incomplete gate table")
+    output = dict(gates=gates,weights=weights,limits_C=limits_C,lot=lot,labels=mesh["labels"],
+                  study_status=report["status"],nodes=[])
+    laws = [records[k]["jitter"] for k in gates]
+    m,n = [len(d["probabilities"]) for d in laws]
+    if m*n>max_pairs:
+        return dict(output,status="unresolved_budget",pairs_per_node=m*n)
+    p,q = [np.asarray(d["probabilities"],float) for d in laws]
+    if any(a.ndim!=1 or not np.all(a>0) or not abs(a.sum()-1)<=1e-12 for a in (p,q)):
+        raise ValueError("invalid marginal probabilities")
+    p,q = p/p.sum(),q/q.sum()
+    constraints = vstack([kron(eye(m),np.ones((1,n))),kron(np.ones((1,m)),eye(n))],format="csr")
+    masses = np.r_[p,q]
+    def extreme(event,sign):
+        opt = linprog(sign*event.ravel(),A_eq=constraints,b_eq=masses,method="highs")
+        if not opt.success:
+            return None
+        residual = max(abs(constraints@opt.x-masses))
+        if residual>1e-10 or min(opt.x)<0:
+            return None
+        return dict(probability=float(event.ravel()@opt.x),max_mass_error=float(residual),
+                    coupling=[[int(i//n),int(i%n),float(opt.x[i])] for i in np.flatnonzero(opt.x)])
+    for node,a,b in zip(mesh["nodes"],*columns):
+        if [a["jitter"],b["jitter"]]!=laws:
+            raise ValueError("inconsistent node histogram")
+        x,y = [film_instrument._array([s["charge_C"] for s in d["samples"]],(size,))
+               for d,size in ((a,m),(b,n))]
+        value = w[0]*x[:,None]+w[1]*y
+        event = ((lo<=value)&(value<=hi)).astype(float)
+        row = dict(node=node,independent=float(p@event@q),minimum=extreme(event,1),
+                   maximum=extreme(event,-1))
+        if laws[0]["offsets_s"]==laws[1]["offsets_s"] and np.array_equal(p,q):
+            row["shared_offset"] = float(p@event.diagonal())
+        output["nodes"].append(row)
+    ok = all(r["minimum"] and r["maximum"] for r in output["nodes"])
+    return dict(output,status="computed" if ok else "unresolved_numerical")
+
+
 def example():
     """Two synthetic runs, separate standard clocks and a partial shutter."""
     models = film_feedback.example()["models"]
