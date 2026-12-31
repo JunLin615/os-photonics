@@ -129,3 +129,37 @@ missing 中 [x,y] 表示整单元缺失，[x,y,层号] 表示单元内缺层，
 保留空位，边缘只计矩形外圈。差异含缺片影响。finite.layer_W 和
 各单元 layer_W 分别给出全片与单元逐层吸收瓦数。sites 与有限模型
 立方体同序，给出单元号、层号、局部像素、格点、中心坐标及吸收瓦数。
+
+## Build once and choose a solver / 构建后按需求解
+
+```python
+from os_photonics import solve
+base = solve({"task":"examples"})["array_patch"]
+models = solve(dict(base, operation="build"))["result"]
+if models["status"] == "built" and models["finite_model"]:
+    full, probe = solve([models["finite_model"],
+                         dict(task="nearfield", device=models["voxel_model"],
+                              points_nm=[[0,0,500]])])
+    print(full["result"]["status"], probe["result"]["samples"][0]["total"]["E"])
+```
+
+The default operation is compare. Use finite to calculate only the
+isolated patch, including when the infinite reference would hit an
+order cutoff. Use build to emit periodic_model (crossed), finite_model
+(cubewave) and voxel_model (voxel) without solving. The latter two
+share the same cell indexing given by owners and are null for empty
+patches. Geometry budgets still apply. A built result leaves solver
+limits and numerical checks to each solver. Keep the source note and
+irradiance separately with the exported models.
+
+The exterior field above uses the [nearfield](nearfield.md) point
+dipole approximation, with unit incident electric amplitude. It is
+a different discretization from cubewave. Refine before interpreting
+fields. [Unresolved sign discrepancies](https://github.com/JunLin615/os-photonics/issues/1110)
+preclude relying on small voxel torque differences.
+
+operation 默认 compare。选 finite 仅求有限片，周期级次截止时仍可用。
+选 build 只构建周期、完整立方体、点偶极三个模型，后两者按 owners
+对应同一格点，空片返回 null。保留几何预算，求解限制由下游检查。
+另存来源和辐照度。示例的外场用单位入射电场、点偶极近似，与完整
+立方体离散不同。需另验收敛，勿用体素小力矩差值作符号结论。
