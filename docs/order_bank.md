@@ -844,6 +844,30 @@ tests/order_focus.py 合成 1 µW 入射时反射模式约 71.8783 nW，另一�
 孔径与照明无交集，空背景与交叉项为零。核对两档能量收支、入射加倍
 与电流判定。未做实测或任意光束校验。
 
+### Replay a balanced reference / 回放平衡接收
+
+In photocurrent on a focused archive, add frames for new channel names
+
+~~~python
+ref = dict(wavelength_nm=600, reference_sqrt_W=[1e-4,0], phase_rad=0)
+frames = {k:dict(objective="reflection",output=k,references=[ref])
+          for k in ("plus","minus")}
+~~~
+
+Register both channels normally. Use the same standards and a contrast
+with coefficients={"plus":1,"minus":-1} to model sequential readings on
+one calibrated detector. Give a complex reference per line in the mode's
+phase gauge. Replay computes |signal ± reference exp(i phase)|²/2 at
+both pitches from the saved total field, replacing the original external
+reference. Each line has its own coherent reference. Different lines add
+in power. No optical rerun, phase noise or shared reference drift model.
+
+聚焦存档按谱线保存总场复振幅。回放时替换外参考，给出同一相位基准下
+的实虚部及附加相位。两输出可顺序使用同一探测器做差，保留共同增益
+和暗电流约束。tests/order_frames.py 合成 0.5 A/W，参考相位 0、
+π/2、π 对应 −4.17365、−26.4833、4.17365 nA。核对复场投影和原相移帧，
+未修改存档，未计相位漂移。
+
 ### Detector voxel refinement / 探测器体元细化
 
 Pass optional mesh to arrays and estimate, with max_unknowns (positive
