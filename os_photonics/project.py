@@ -1,6 +1,9 @@
 """Portable environment notes for trusted local archives."""
 from importlib import metadata
+import hashlib
 import os
+import platform
+import sysconfig
 import re
 
 from .study import engine
@@ -18,7 +21,33 @@ def _runtime(packages):
     return dict(distributions=versions, threads=threads)
 
 
-def capture(*, name, revisions, packages=None):
+def _native(names):
+    """Hash installed extension and bundled shared-library bytes without loading them."""
+    facts = dict(compiler=platform.python_compiler(), abi=sysconfig.get_config_var("SOABI"),
+                 libc=list(platform.libc_ver()))
+    for name in names:
+        try:
+            files = metadata.files(name)
+        except metadata.PackageNotFoundError:
+            files = None
+        libraries = []
+        for item in files or []:
+            if not re.search(r"\.(?:so(?:\.\d+)*|pyd|dll|dylib)$", item.name, re.I):
+                continue
+            digest = hashlib.sha256()
+            try:
+                with item.locate().open("rb") as stream:
+                    for block in iter(lambda: stream.read(1024*1024), b""):
+                        digest.update(block)
+                value = digest.hexdigest()
+            except OSError:
+                value = None
+            libraries.append(dict(file=item.name, sha256=value))
+        facts["package:"+name] = sorted(libraries, key=lambda x:x["file"]) if files is not None else None
+    return facts
+
+
+def capture(*, name, revisions, packages=None, native=False):
     """Keep only explicit revision labels and named distributions, never install paths."""
     if not isinstance(name, str) or not name.strip():
         raise ValueError("project name required")
@@ -33,8 +62,10 @@ def capture(*, name, revisions, packages=None):
         raise ValueError("list distribution names only")
     names = {"os-photonics", "numpy", "scipy", "python-flint"}
     names.update(re.sub("[-_.]", "-", p.lower()) for p in packages)
+    if type(native) is not bool:
+        raise ValueError("native must be boolean")
     return dict(schema="os-photonics/project/1", name=name, revisions=dict(revisions),
-                **_runtime(sorted(names)))
+                **_runtime(sorted(names)), **(dict(native=_native(sorted(names))) if native else {}))
 
 
 def compare(manifest):
@@ -47,6 +78,8 @@ def compare(manifest):
     saved = manifest["engine"]
     now = engine()
     current = _runtime(project["distributions"])
+    if "native" in project:
+        current["native"] = _native(project["distributions"])
     changes = []
 
     def diff(group, old, new):

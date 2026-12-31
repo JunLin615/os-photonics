@@ -31,3 +31,13 @@ with TemporaryDirectory() as folder:
         assert report["changes"] == [dict(group="threads",key="OMP_NUM_THREADS",saved="1",current="2")]
         assert subprocess.run(cmd+["environment",filename],stdout=subprocess.PIPE).returncode == 1
     assert project.compare({}) == {"status":"unrecorded"}
+
+    native = project.capture(**json.loads(info.read_text()),native=True)
+    note = dict(manifest,project=native)
+    assert native["native"]["package:absent-demo-package"] is None
+    assert project.compare(note)["status"] == "same"
+    for lib in native["native"]["package:numpy"] or []:
+        assert "/" not in lib["file"] and len(lib["sha256"]) == 64
+    native["native"]["abi"] = "synthetic change"
+    changes = project.compare(note)["changes"]
+    assert len(changes) == 1 and changes[0]["group"] == "native"
