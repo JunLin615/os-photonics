@@ -41,10 +41,14 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         center[2] = z+spans[2]/2
         z += spans[2]
         local = (points-center) @ axes
-        masked = "core_mask" in layer
+        columns = "column_index" in layer and clip
+        masked = "core_mask" in layer or columns
         if masked:
-            mask = np.asarray(layer["core_mask"])
-            if (not clip or "shape" not in layer or mask.dtype.kind!="b" or not mask.any()
+            if not clip or "shape" not in layer:
+                raise ValueError("require clip=True and shape for a sampled core")
+            mask = (np.asarray(layer["core_mask"]) if "core_mask" in layer
+                    else np.ones(layer["shape"][1::-1],dtype=bool))
+            if (mask.dtype.kind!="b" or not mask.any()
                     or mask.shape!=tuple(layer["shape"][1::-1])):
                 raise ValueError("require clip=True and a matching nonempty boolean core_mask")
             pitch = spans/[*layer["shape"][:2],1]
@@ -55,6 +59,8 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
             boxes = np.zeros(len(centers))
             side_areas = np.zeros((len(centers),3,2))
             gradient = np.zeros((3,3))
+            if columns:
+                strains = np.zeros((len(centers),3,3))
         faces = {}
         volume = 0.
         rotation = 0.
@@ -87,6 +93,12 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
                         if overlap is None:
                             continue
                         part,area,integral = overlap
+                        if columns:
+                            strain = (grad+grad.T)/2
+                            if strain_kind=="elastic":
+                                mat = solid["materials"][solid["material_ids"][index]]
+                                strain -= np.eye(3)*mat.get("alpha_per_K",0)*delta[cell].mean()
+                            strains[j] += part*strain
                         boxes[j] += part
                         side_areas[j] += area
                         areas += area
@@ -156,6 +168,10 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
                            stress_Pa=(sigma/volume).tolist(),free_thermal_strain=float(thermal/volume)))
         if masked:
             fields[-1].update(column_volume_m3=boxes.tolist(),column_center_local_m=centers.tolist())
+        if columns:
+            strains /= boxes[:,None,None]
+            strains[(abs(strains)<zero_shear_below) & ~np.eye(3,dtype=bool)] = 0
+            records[-1]["column_strain"] = fields[-1]["column_strain"] = strains.tolist()
         if spin:
             records[-1]["spin_rad"] = fields[-1]["spin_rad"] = float(rotation/volume)
         if clip:

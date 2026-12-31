@@ -49,7 +49,31 @@ def resolve(parameters, wave, evidence):
         if "photoelastic" not in item:
             continue
         guide = item["guide"]
-        tensor = _tensor(item.pop("photoelastic"),wave,guide["n_core"])
+        law = item.pop("photoelastic")
+        if "column_index" in item:
+            from .hybrid_facet import _inside
+            width = item["shape"][0]+2*item.get("padding",[0,0])[0]
+            strains = item.pop("column_strain",None)
+            j = 0
+            tensors = []
+            for k,value in enumerate(item["column_index"]):
+                if not _inside(item,k%width,k//width):
+                    tensors.append(None)
+                    continue
+                if strains is not None and j>=len(strains):
+                    raise ValueError("one strain per occupied column")
+                local = law if strains is None else dict(law,strain=strains[j])
+                tensor = _tensor(local,wave,value[0])
+                if tensor is None:
+                    return None
+                evidence.append(dict(layer=i,column=k,field="photoelastic",sample=tensor))
+                tensors.append(tensor["epsilon_lossless"])
+                j += 1
+            if strains is not None and len(strains)!=j:
+                raise ValueError("one strain per occupied column")
+            item["column_epsilon"] = tensors
+            continue
+        tensor = _tensor(law,wave,guide["n_core"])
         if tensor is None:
             return None
         evidence.append(dict(layer=i,field="photoelastic",sample=tensor))
@@ -69,7 +93,7 @@ def solve(*, band, sections):
     exit_m = 0.
     fields = []
     for i,(layer,record) in enumerate(zip(layers,sections)):
-        if set(record)-{"spin_rad"}!={"face_m","photoelastic"} or "photoelastic" in layer:
+        if set(record)-{"spin_rad","column_strain"}!={"face_m","photoelastic"} or "photoelastic" in layer:
             raise ValueError("supply face_m and photoelastic once")
         face = _array(record["face_m"],(3,2))
         if face[2,0]!=exit_m:
@@ -87,6 +111,10 @@ def solve(*, band, sections):
             raise ValueError("nonpositive deformed section")
         layer.update(guide=dict(guide,center_nm=center.tolist(),core_nm=moved[:2].tolist()),
                      length_nm=float(moved[2]),photoelastic=deepcopy(record["photoelastic"]))
+        if "column_strain" in record:
+            if "column_index" not in layer:
+                raise ValueError("column_strain requires column_index")
+            layer["column_strain"] = record["column_strain"]
         if "spin_rad" in record:
             spin = float(_array(record["spin_rad"],()))
             layer["guide"]["angle_rad"] = theta+spin
