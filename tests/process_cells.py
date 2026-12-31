@@ -168,3 +168,17 @@ for s,d in product((-.05,0,.05),repeat=2):
         assert 0<lo<=val<=hi<.001
         if s==d==0:
             assert abs(val-center)<1e-18
+
+# A copy of the reader receives no original launch or optical kernel.
+sample = args["films"][0]["samples"][0]
+sample.pop("launch")
+args["films"][0]["heat_basis"] = True
+bundle = process_film.bind(**args,enclose=True)
+assert not bundle["data"]["cells"][0]["films"][0]["loads"]
+requests = [dict(device="part",sample_index=0,launch=dict(launch,power_W=w)) for w in (.0004,.0006)]
+out = json.loads(subprocess.check_output([sys.executable,"-IS",process_table.__file__],
+                 text=True,input=json.dumps(dict(bundle=bundle,illuminations=requests))))
+offline = out["cells"][0]["loads"]["part"]
+print(offline)
+for a,b,(lo,hi) in zip(load["layer_W"],offline["layer_W"],offline["layer_ranges_W"]):
+    assert abs(a-b)<1e-18 and 0<lo<=a<=hi<.001
