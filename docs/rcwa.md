@@ -509,3 +509,69 @@ splitting an identical medium and six-neighbour thermal balance. 均匀极限
 两谱例 12→24 节点差 0.003784、0.008574 超过 0.001，停热。24→48 时
 局部热回读两步，仅映射约 0.383 nW、窗外约 16.06 nW。可设 max_omitted_W
 限制漏热。局部迭代收敛不能证明整片温度或格距精度。旧 20 nm 误差见 #1990。
+
+### Integrate to the heat grid / 按热网接收支撑热
+
+```python
+from os_photonics import patch_support
+job = patch_support.example()
+result = patch_support.solve(**job)
+print(result["status"], result.get("ledger"), result["mechanics"])
+```
+
+This uses the finite emitters above and OS Physics (tested at
+1d6bcf4b501c8363d1d39e8699383ac269babc1c). The registered bench grid must
+contain the original window, cover the moved stripes and fit the optical
+sampling limits in xy and positive z. The interface point origin_m is
+the lower corner of optical cell [0,0,0]. Supply thermal properties and
+boundary conditions, without generation. The code enlarges the optical
+window to enclose the grid, solves the fields again and integrates uniform
+voxel work over exact intersections. Temperatures are cell averages.
+The original window is a reporting region. added_lateral_W covers
+additional area down to its bottom and added_depth_W includes the entire
+footprint below it. The outermost fractional cells leave fringe_W.
+outer_layer_W is full-plane slab absorption minus the enclosing box,
+including the sampled interval in the final medium. tail_W is the flux
+still entering the deeper half-space at the enclosing box bottom.
+
+The sum of absolute omitted contributions across layers and lines bounds
+the signed unassigned power **for this discrete calculation**. Pass
+max_omitted_W to check that sum at both quadratures before heating.
+mapped_change_W compares deposited support arrays. Neither check bounds
+physical discretization error or temperature. Compare optical balance_W
+(source less radiation, stripe heat, mapped support and unassigned power)
+with thermal_balance_W (mapped heat plus prescribed boundary input less
+net bath removal). The thermal solve covers the finite footprint only.
+
+Supply support_laws in stack order after the stripe laws in the temperature
+vector. Each plane uses its volume mean over the grid. Use the sampled
+physical thickness for mechanics, including only the part of the last
+medium above the grid bottom. A flat isotropic laminate with curvature
+suppressed has a common equibiaxial strain e. Each layer has plane stress
+E_Pa × (e − alpha_per_K × ΔT)/(1 − nu). Its stress times thickness summed
+over layers plus restraint_N_m × e vanishes. Each point attachment moves
+by e times its in-plane offset from mount.center_nm. Stripes expand freely
+around those shifted anchors. For each line, add (dn_per_K + i dk_per_K) ×
+ΔT + dn_per_Pa × stress to the reference support index. The scalar stress
+coefficient is for equal biaxial loading. Conductive geometry and optical
+layer thicknesses stay fixed. No bending, stripe reaction, anisotropy or
+lateral variation of support index is resolved. The final effective index
+extends to infinity optically. valid_K limits apply to means.
+
+热网须包含原窗，坐标原点仍为首界面格角。按热网外边缘扩展光学格，
+对非对齐热格求分片常量体热的交叠积分。原深度的新增横向热和更深处
+全足迹热分列。未接入热包括边格余量、分层横向漏热和底面以下整面通量。
+max_omitted_W 对两次求积分别检查各项绝对值之和，仅为当前离散账的界，
+不保证连续解或温度精度。另列光功差、边界输入、净散热及热平衡差。
+
+每层用热网覆盖体积的均温，最后一层的力学厚度截到热网底面。平板不弯曲，
+各层平面应力与边缘弹性约束按单位宽度平衡。条带锚点随共同双轴应变移动，
+条带自身仍自由伸缩，不反作用于支撑。各层复折射率随温差和等双轴应力
+更新，末层光学上延拓至无穷远。未计面内折射率差、弯曲、各向异性和
+层厚变化，热网固定。温度向量先列条带再列支撑，适用区间针对均温。
+
+Synthetic / 合成 `python -BI tests/patch_support.py` independently checks
+voxel intersections, face fluxes, optical work, plate equilibrium and
+feedback. 两步例原窗约 0.348 nW，新增横向 1.198 nW、深层 1.388 nW，
+连同条带共散热 2.969 nW，仍有约 13.473 nW 未接入。1 nW 限额停算。
+前述 12→24 求积失败和 20 nm 格距差仍保留。
