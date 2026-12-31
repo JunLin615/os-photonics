@@ -42,6 +42,9 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can an offline receiver reweight the beam? / 离线整机重配光束 | [process_table.read](docs/processcover.md) | `python -I tests/process_table.py` checks a standalone reader and missing angles. |
+| Does sharing an instrument change qualification? / 跨批共用仪器 | [process_lots.solve](docs/processcover.md) with raw_csv | `python -I tests/process_csv.py` carries timed counts through a held lot to fresh design limits. |
+| Does the thermal clock resolve the peak? / 热时钟能否解析峰值 | [yee3d.train](docs/yee3d.md) | `python -I tests/yee_train.py` with Physics separates interval energy from sampled temperature. |
 | Will witness materials transfer to new designs? / 见证材料能否迁移到新设计 | [process_lots.solve](docs/processcover.md) with systems | `python -I tests/process_system.py` separates blind leakage budgets from independent lot rejection. |
 | Does constrained motion change both receivers? / 约束形变怎样影响双束读数 | [focus_feedback.run](docs/focus_loss.md) with grid and mechanics | `python -I tests/focus_volume_solid.py` with Physics and NumPy isolates displacement at fixed hot indices. |
 | Which designs pass together? / 哪些候选联合通过 | [coating_record](docs/coating_batch.md) or coating_files.run | `python -I examples/plate_lot.py` checks a two-sided plate against separate witness and product spectra. A passing witness alone cannot qualify a receiver. |
