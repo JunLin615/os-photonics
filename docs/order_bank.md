@@ -868,6 +868,26 @@ in power. No optical rerun, phase noise or shared reference drift model.
 π/2、π 对应 −4.17365、−26.4833、4.17365 nA。核对复场投影和原相移帧，
 未修改存档，未计相位漂移。
 
+### One continuous reference phase / 共用连续参考相位
+
+For frame channels with raw standards only, give photocurrent a
+phase_halfwidth_rad in (0, π]. Add one common phase offset in that
+symmetric range to all references, including across wavelengths and
+both meshes. For each contrast, channel and signed pitch difference,
+sum the constant, cosine and sine coefficients within each wavelength.
+Split the arc at each wavelength's zeros so the gain endpoint giving
+each extreme stays fixed between cuts. Test the combined sinusoid at
+both ends and its stationary points, repeating for all dark knots.
+These are floating-point extrema. There is no frequency-dependent
+delay or independent phase jitter. Include the residual numerical
+uncertainty when choosing acceptance windows.
+
+所有通道须为带原始标定的参考帧。每个波长合并同频项，过零切分相位区间，
+逐段按符号取增益端点，再查共用正弦的极值。两档网格差也用同一偏差。
+tests/order_phase.py 合成全圆差分 ±26.8101 nA，求和恒为 41.1392 nA
+（同档内）。限制 ±0.1 rad 后差分约 [−6.797,−1.509] nA。另核相反
+两谱线共享相位及独立增益区间。不含色散延迟与独立抖动。
+
 ### Detector voxel refinement / 探测器体元细化
 
 Pass optional mesh to arrays and estimate, with max_unknowns (positive
