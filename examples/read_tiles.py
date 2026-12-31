@@ -56,21 +56,46 @@ def _fields(result, path, first, shape, full):
                 flux_z_W_m2=result["flux_z_W_m2"])
 
 
-def _entries(z,manifest):
+def _entries(z,manifest,first,shape,seek):
     if manifest["schema"]!="os-photonics/field-strips/2":
-        yield from manifest["entries"]
+        yield from enumerate(manifest["entries"],1)
         return
+    if seek:
+        key = manifest["path_sha256"]
+        job = _member(z,f"paths/{key}.json",key)
+        height,width = job["path"]["steps"][-1]["shape"]
+        dy,dx = job["tile_shape"]
+        stride = (width+dx-1)//dx
+        total = stride*((height+dy-1)//dy)
+        y,x = first
+        top,left = y//dy,x//dx
+        bottom,right = (y+shape[0]-1)//dy,(x+shape[1]-1)//dx
+        _check(y+shape[0]<=height and x+shape[1]<=width,"invalid window registration")
+    start = 0
     for number,page in enumerate(manifest["pages"]):
+        count = page["count"]
+        _check(type(count) is int and count>0,"invalid page count")
+        stop = start+count
+        if seek:
+            # First requested tile at or beyond this row-major page offset.
+            row,col = divmod(start,stride)
+            candidate = max(top,row+int(col>right))
+            if candidate>bottom or candidate*stride+left>=stop:
+                start = stop
+                continue
         raw = z.read(f"index/{number}.json")
         if hashlib.sha256(raw).hexdigest()!=page["sha256"]:
             raise ValueError("index digest mismatch")
         entries = json.loads(raw)
         if not isinstance(entries,list) or len(entries)!=page["count"] or not entries:
             raise ValueError("invalid index page")
-        yield from entries
+        yield from enumerate(entries,start+1)
+        start = stop
+    if seek:
+        _check(start==total,"invalid index extent")
 
 
-def _read(filename, first, shape, stream, canonical):
+def _read(filename, first, shape, stream, canonical, seek):
     """Read only intersecting tile records. Reject uncovered or multiply covered samples."""
     _check(_pair(first,0) and _pair(shape,1),"expected first and shape as row,column pairs")
     y,x = first
@@ -96,7 +121,7 @@ def _read(filename, first, shape, stream, canonical):
             schema = manifest["schema"]
             strips = schema in ("os-photonics/field-strips/1","os-photonics/field-strips/2")
             _check(strips or schema in ("os-photonics/archive/1","os-photonics/archive/2"),"unknown archive")
-            for line,entry in enumerate(_entries(z,manifest),1):
+            for line,entry in _entries(z,manifest,first,shape,seek):
                 if entry.get("utility")!="aperture_tiles" or not entry["ok"]:
                     continue
                 summary = {s["path"][0]:s["value"] for s in entry["selected"] if len(s["path"])==1}
@@ -177,13 +202,13 @@ def _canonical(job):
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def read(filename,first,shape,canonical=False):
-    return next(_read(filename,first,shape,False,canonical))
+def read(filename,first,shape,canonical=False,seek=False):
+    return next(_read(filename,first,shape,False,canonical,seek))
 
 
-def stream(filename,first,shape,canonical=False):
+def stream(filename,first,shape,canonical=False,seek=False):
     """Consume to exhaustion before accepting complete coverage."""
-    yield from _read(filename,first,shape,True,canonical)
+    yield from _read(filename,first,shape,True,canonical,seek)
 
 
 def _window(path,first,shape,normal,digest,used,fields,canonical):
@@ -195,7 +220,7 @@ def _window(path,first,shape,normal,digest,used,fields,canonical):
                 **{"canonical_sha256" if canonical else "path_sha256":digest})
 
 
-def detect(filename,first,shape,channels,canonical=False):
+def detect(filename,first,shape,channels,canonical=False,seek=False):
     """Integrate signed normal flux with rectangular, piecewise constant receivers."""
     from fractions import Fraction
     _check(_pair(first,0) and _pair(shape,1) and isinstance(channels,list) and channels,
@@ -211,7 +236,7 @@ def detect(filename,first,shape,channels,canonical=False):
         totals[c["id"]] = Fraction()
     count = 0
     digest = "canonical_sha256" if canonical else "path_sha256"
-    for tile in stream(filename,first,shape,canonical):
+    for tile in stream(filename,first,shape,canonical,seek):
         _check("flux_z_W_m2" in tile["fields"],"receiver requires vector flux")
         count += 1
         y,x = tile["first"]
@@ -243,19 +268,20 @@ if __name__=="__main__":
     mode.add_argument("--stream",action="store_true")
     mode.add_argument("--detect",type=argparse.FileType("r",encoding="utf8"))
     parser.add_argument("--canonical",action="store_true")
+    parser.add_argument("--seek",action="store_true",help="skip disjoint field-strips/2 index pages")
     args = parser.parse_args()
     try:
         if args.detect:
             with args.detect as fp:
                 channels = json.load(fp)
-            print(json.dumps(detect(args.archive,args.first,args.shape,channels,args.canonical),allow_nan=False))
+            print(json.dumps(detect(args.archive,args.first,args.shape,channels,args.canonical,args.seek),allow_nan=False))
         elif args.stream:
             count = 0
-            for tile in stream(args.archive,args.first,args.shape,args.canonical):
+            for tile in stream(args.archive,args.first,args.shape,args.canonical,args.seek):
                 print(json.dumps(tile,allow_nan=False))
                 count += 1
             print(json.dumps(dict(status="complete",windows=count)))
         else:
-            print(json.dumps(read(args.archive,args.first,args.shape,args.canonical),allow_nan=False))
+            print(json.dumps(read(args.archive,args.first,args.shape,args.canonical,args.seek),allow_nan=False))
     except (ValueError,KeyError) as exc:
         sys.exit(str(exc))

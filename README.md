@@ -1193,3 +1193,13 @@ quadrature. See tests/read_stream.py.
 按整幅场的格边坐标给矩形触点，允许小数和重叠。格中心样本代表格内常量，
 积分带符号法向通量并乘指定 A/W，不裁负值。逐格乘积舍入后精确累加，
 覆盖完整才输出。未使用独立子像元求积，须另核场采样误差与响应度。
+
+For a small window add `--seek` to read_tiles.py (Python seek=True in
+read, stream or detect). The trusted field-strips/2 manifest counts and
+hashed job geometry locate intersecting row-major pages. Skipped pages
+are **unchecked**. Omit the flag to verify all page digests. Full tile
+and source replay still requires field_archive.replay. Older formats
+continue to scan their manifests.
+
+小窗可用 --seek，按可信清单页计数和已校验任务的块行列定位。跳过的页
+不校验，默认仍检查全部页摘要。完整原文与逐块复算另用 field_archive.replay。

@@ -55,3 +55,16 @@ with TemporaryDirectory() as folder:
     command[3] = bad
     failed = subprocess.run(command,capture_output=True)
     assert failed.returncode and b"index digest mismatch" in failed.stderr
+
+    # A damaged disjoint page must be skipped only on explicit request.
+    one = [sys.executable,"-IS",reader,bad,"--first","0","0","--shape","1","1"]
+    assert subprocess.run(one,capture_output=True).returncode
+    assert json.loads(subprocess.check_output(one+["--seek"]))["fields"]["ex"]==[[ref["plane"]["ex"][0][0]]]
+    assert subprocess.run(command+["--seek"],capture_output=True).returncode
+    last = [sys.executable,"-IS",reader,paged,"--first","2","2","--shape","1","2"]
+    for mode in ([],["--stream"]):
+        assert subprocess.check_output(last+mode)==subprocess.check_output(last+mode+["--seek"])
+    for y in range(3):
+        for x in range(4):
+            window = [*last[:5],str(y),str(x),"--shape",str(3-y),str(4-x)]
+            assert subprocess.check_output(window)==subprocess.check_output(window+["--seek"])
