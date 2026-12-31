@@ -1120,7 +1120,7 @@ tests/order_split.py 合成双端净电流 (12,8) × 10⁻²⁰ A，背景每端
 倍率后为 [31/50,1]。多格同时改变分流方向仍受限。
 
 For arbitrary splits in multiple uncertain cells, set split_steps=4
-in masks without fixed_choices or fixed_steps. Divide each power interval
+in masks, optionally with fixed_choices or fixed_steps. Divide each power interval
 whose response can rotate into that many bins before applying power_scale.
 This costs steps raised to the number of such rows, across all exposures.
 Within each box, project each anchor separately on the axes and all
@@ -1134,7 +1134,7 @@ A finer partition may still miss an isolated solution.
 
 多格任意分流可设 split_steps 分割各变方向格的功率区间。按锚分开投影
 构成外包，再以原功率区间核验实际混合响应。未找到见证或超预算均不回放。
-成本随变方向格总数指数增加，暂不与固定锚选项混用。
+成本随变方向格总数指数增加，可搭配离散或连续固定锚。
 tests/order_multisplit.py 合成两格净电流 (12,8) × 10⁻²⁰ A，共同分流
 权重解析 3/5，四分外包 [9/17,15/23]，八分 [21/37,12/19]。反转
 后格接法后覆盖解析 [2/3,1]，留出未通过。未使用实测。
@@ -1184,6 +1184,26 @@ fixed_steps 等分一个跨族、跨时固定的参数。每族从基准到唯�
 tests/order_fixed_path.py 合成首末两次曝光分别要求 1/2 与 0，四段即排除，
 单段未决。另一组增益为 1−p/2，末端有效权重 0.6 限定 p≤0.8，八段
 保留至 7/8，并通过独立等分留出。未使用实测。
+
+### Joint split and anchor calibration / 分流与固定锚联算
+
+With split_steps and fixed_choices, inspect choice_evidence for each
+surviving instrument's witness and box counts. With split_steps and
+fixed_steps, every power box gets its own parameter subdivision. The
+reported parameter_cover is the union over power boxes. Keep all
+surviving outer vertices, including those from boxes without a witness.
+At candidate family weights try the feasible parameter interval's ends,
+midpoint and secant estimates where a segment aligns with net current.
+Verify against the original joint current polygons across all exposures
+before supplying a batch. This search can miss feasible points. The
+max_systems budget counts linear systems across the whole product.
+
+tests/order_fixed_split.py 联用 split_steps=4、fixed_steps=8、曝光倍率
+[0.8,2]。两格合成净电流 (12,8) × 10⁻²⁰ A，公共分流比 3/5，
+128 个系统外包 [3/8,3/4]，见证恰为 3/5。加入要求 2/5 的第二次
+曝光，功率二分、参数八分仍未决，四分与十六分判矛盾。离散锚则
+逐套列 choice_evidence。连续锚将各功率盒的参数外包取并，见证按
+全部原曝光复核，不丢弃未找到见证的外包顶点。以上均非实测。
 
 ### Raw dark-field standards / 暗场原始标定
 

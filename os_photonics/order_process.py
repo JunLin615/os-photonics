@@ -1370,6 +1370,8 @@ def _frozen_masks(report,raw,alternatives):
                   anchor_index=list(range(len(options))))
     if raw["drift"] is not None:
         result["trajectories"] = []
+    if "split_steps" in raw:
+        result.update(bounds="outer",choice_evidence={})
     joint = []
     for name,indices in choices.items():
         if (not name.strip() or len(indices)!=len(options) or
@@ -1386,6 +1388,8 @@ def _frozen_masks(report,raw,alternatives):
         elif fit["status"]!="computed":
             return dict(fit,raw=raw,stopped_at=name,systems=result["systems"])
         else:
+            if "split_steps" in raw:
+                result["choice_evidence"][name] = {k:fit[k] for k in ("witness","power_boxes","retained_boxes")}
             result["choice"].extend([name]*len(fit["weights"]))
             result["weights"].extend(fit["weights"])
             if "trajectories" in result:
@@ -1396,7 +1400,7 @@ def _frozen_masks(report,raw,alternatives):
     return dict(result,status="computed",batch=dict(joint=joint))
 
 
-def _fixed_path(planes,family,ends,steps,budget):
+def _fixed_path(planes,family,ends,steps,budget,verify=None):
     """Cover a shared affine map parameter by rational outer polytopes."""
     from fractions import Fraction
     from itertools import combinations
@@ -1448,18 +1452,25 @@ def _fixed_path(planes,family,ends,steps,budget):
                         break
                 else:
                     if lo<=hi:
+                        if verify is not None:
+                            # The supporting planes may use different powers
+                            # for each map. Recheck the actual joint split.
+                            t = verify(lift(x,lo),lift(x,hi))
+                            if t is None:
+                                continue
+                            lo += t*(hi-lo)
                         witness = dict(parameter=str(lo),weights=list(map(str,lift(x,lo))))
         if found:
             cells.append([str(low),str(high)])
     result = dict(systems=systems,parameter_cover=cells,witness=witness)
     if not hull:
         return dict(result,reason="inconsistent_masks")
-    if witness is None:
+    if witness is None and verify is None:
         return dict(result,reason="no_verified_trajectory")
     return dict(result,vertices=hull,bounds="outer")
 
 
-def _split_masks(planes,simplex,maps,exposures,steps,budget):
+def _split_masks(planes,simplex,maps,exposures,steps,budget,family,fixed_steps):
     """Cover nonlinear power/response products by local convex supports."""
     from fractions import Fraction
     from itertools import combinations,product
@@ -1485,6 +1496,25 @@ def _split_masks(planes,simplex,maps,exposures,steps,budget):
                 return False
         return True
 
+    def verify(left,right):
+        # Try segment alignment with the target. Exact for a common
+        # split and fixed dark, a secant guess when dark also varies.
+        candidates = {Fraction(0),Fraction(1,2),Fraction(1)}
+        for mask,readings,t,_ in exposures:
+            for key in mask:
+                cross = []
+                for x in (left,right):
+                    w = x if t is None else [(1-t)*a+t*b for a,b in zip(x,x[n:])]
+                    u,v = [mid-dot(w,c) for (mid,_),c in zip(readings,zip(*(d for d,_ in maps)))]
+                    a,b = [dot(w,c) for c in zip(*(f[key][1:] for _,f in maps))]
+                    cross.append(u*b-v*a)
+                if cross[0]*cross[1]<0:
+                    candidates.add(cross[0]/(cross[0]-cross[1]))
+        for t in sorted(candidates):
+            if feasible([(1-t)*a+t*b for a,b in zip(left,right)]):
+                return t
+
+    cover = set()
     systems = retained = 0
     hull = set()
     witness = None
@@ -1497,6 +1527,18 @@ def _split_masks(planes,simplex,maps,exposures,steps,budget):
         outer = list(planes)
         for box,(_,readings,t,scale) in zip(boxes,exposures):
             outer.extend(_illumination_planes(box,maps,readings,t,scale,relax=True))
+        if fixed_steps is not None:
+            path = _fixed_path(outer,family,len(simplex),fixed_steps,budget-systems,
+                               verify)
+            systems += path["systems"]
+            if systems>budget:
+                return dict(reason="system_budget",minimum_systems=systems)
+            if "vertices" in path:
+                retained += 1
+                hull.update(path["vertices"])
+                cover.update(map(tuple,path["parameter_cover"]))
+                witness = witness or path["witness"]
+            continue
         systems += math.comb(len(outer),dim)
         if systems>budget:
             return dict(reason="system_budget",minimum_systems=systems)
@@ -1512,11 +1554,15 @@ def _split_masks(planes,simplex,maps,exposures,steps,budget):
                 center = tuple(sum(col)/len(vertices) for col in zip(*vertices))
                 witness = next((list(map(str,x)) for x in [center,*sorted(vertices)] if feasible(x)),None)
     result = dict(systems=systems,power_boxes=cells,retained_boxes=retained)
+    if fixed_steps is not None:
+        result["parameter_cover"] = [list(c) for c in sorted(cover,key=lambda c:Fraction(c[0]))]
+    elif witness is not None:
+        witness = dict(weights=witness)
     if not hull:
         return dict(result,reason="inconsistent_masks")
     if witness is None:
         return dict(result,reason="no_verified_trajectory")
-    return dict(result,vertices=hull,bounds="outer",witness=dict(weights=witness))
+    return dict(result,vertices=hull,bounds="outer",witness=witness)
 
 
 def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None,power_scale=None,alternatives=None,fixed_choices=None,fixed_steps=None,split_steps=None):
@@ -1534,8 +1580,8 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
     if len(alternatives)!=len(anchors):
         raise ValueError("provide one list of alternate maps per anchor")
     if split_steps is not None:
-        if (type(split_steps)!=int or split_steps<1 or fixed_steps is not None or fixed_choices is not None):
-            raise ValueError("use positive split_steps without fixed anchor options")
+        if type(split_steps)!=int or split_steps<1:
+            raise ValueError("use positive split_steps")
         raw["split_steps"] = split_steps
     if fixed_steps is not None:
         if (fixed_choices is not None or type(fixed_steps)!=int or fixed_steps<1 or
@@ -1680,10 +1726,10 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
         raise ValueError("pair each mask with one exposure reading")
     evidence = dict(anchor_index=family)
     if fixed_steps is not None or split_steps is not None:
-        if fixed_steps is not None:
+        if split_steps is None:
             path = _fixed_path(planes,family,ends,fixed_steps,max_systems)
         else:
-            path = _split_masks(planes,simplex,maps,exposures,split_steps,max_systems)
+            path = _split_masks(planes,simplex,maps,exposures,split_steps,max_systems,family,fixed_steps)
         if "reason" in path:
             return unresolved(**path)
         count = path.pop("systems")
