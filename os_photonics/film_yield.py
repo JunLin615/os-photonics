@@ -95,7 +95,7 @@ def _summary(boxes,units,missing):
         for u in units:
             key = u["id"]
             bounds[key] = {}
-            for name in u["metrics"]:
+            for name in boxes[0]["products"][key]["metrics"]:
                 intervals = [b["products"][key]["metrics"][name]["prediction"] for b in boxes]
                 bounds[key][name] = [min(a for a,b in intervals),max(b for a,b in intervals)]
         return dict(count=[lo,hi],fraction=[lo/n,hi/n],total=n,missing=missing,
@@ -106,7 +106,7 @@ def _summary(boxes,units,missing):
                             for i,u in enumerate(units)})
 
 
-def _choose(boxes,units,quotes,budget,horizon=None):
+def _choose(boxes,units,quotes,budget,horizon=None,conditional=False):
     # Score only pairs whose entire boxes give opposite decisions.
     conflicts = []
     for a,b in combinations(range(len(boxes)),2):
@@ -114,6 +114,9 @@ def _choose(boxes,units,quotes,budget,horizon=None):
                      if {x,y}=={"pass","fail"})
         if weight:
             conflicts.append((a,b,weight))
+    if conditional:
+        from .film_policy import conditional as plan_next
+        return plan_next(conflicts,boxes,quotes,budget,horizon)
     if horizon is not None:
         return film_area.portfolio(conflicts,boxes,quotes,budget,horizon)
     scores = {}
@@ -132,13 +135,17 @@ def _choose(boxes,units,quotes,budget,horizon=None):
 
 def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
           divisions,budget,cost_unit,kind,source,permission,rounds=(),blind_csv=None,
-          expected_registration=None,horizon=None):
+          expected_registration=None,horizon=None,conditional=False):
     """Enclose registered unit counts. Replan one witness at a time."""
     frozen = dict(locals())
     for k in ("rounds","blind_csv","expected_registration"):
         del frozen[k]
     if horizon is None:
         del frozen["horizon"]
+    if type(conditional)!=bool or conditional and horizon is None:
+        raise ValueError("conditional selection needs a horizon")
+    if not conditional:
+        del frozen["conditional"]
     digest = sha256(json.dumps(frozen,sort_keys=True,allow_nan=False).encode()).hexdigest()
     if expected_registration is not None and digest!=expected_registration:
         raise ValueError("registration changed")
@@ -251,7 +258,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             break
         for b in boxes:
             b["probes"] = {k:_scale(q,read(name,q,b),b["gain"]) for k,(name,q) in quotes.items()}
-        design = _choose(boxes,units,quotes,budget,horizon)
+        design = _choose(boxes,units,quotes,budget,horizon,conditional)
         history.append(dict(design=design,retained=len(boxes),bounds=_summary(boxes,units,missing)))
         if reading is None:
             break

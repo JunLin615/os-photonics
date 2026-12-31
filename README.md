@@ -51,6 +51,7 @@ Keep private archives local.
 | Can a hot deformed scatterer resume a pulse? / 各向异性热网和场档续算 | [workflow.example conjugate](docs/patch_conjugate.md) | tests/patch_conjugate.py |
 | When does the heated guide open? / 导波连续横移与开闭 | [workflow.example track](docs/hybrid_track.md) | tests/hybrid_track.py |
 | Do overlapping pulses cross a pixel threshold? / 运动光阑与旋转面逐像元曝光 | [workflow.example shutter](docs/space_shutter.md) | tests/space_shutter.py |
+| Which witness should follow this reading? / 带孔轮廓、分谱角照度与条件补采 | [workflow.example contour_yield](docs/film_contour.md) | tests/film_contour.py, Shapely |
 | Which complete parts meet all current limits? / 全片多指标及组合补采 | [workflow.example area_yield](docs/design.md) | tests/film_area.py |
 | How does a moving scatterer heat across colors? / 三轴形变与多色场档 | [workflow.example moving_body](docs/rcwa.md) | tests/patch_motion.py |
 | Does a repositioned waveguide still couple? / 导波错位再配对 | [workflow.example slide](docs/hybrid_facet.md) | tests/hybrid_slide.py |

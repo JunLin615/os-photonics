@@ -286,7 +286,7 @@ def _run(steps, outputs, spool_bytes, select_spool, receivers):
                     value = _invoke(step["call"], args)
             except ModuleNotFoundError as exc:
                 if (exc.name or "").split(".")[0] not in {
-                        "numpy", "scipy", "os_optics", "os_physics"}:
+                        "numpy", "scipy", "shapely", "os_optics", "os_physics"}:
                     raise
                 return dict(status="missing_dependency", dependency=exc.name,
                             step=name, executed=names[:i])
@@ -677,6 +677,9 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "contour_yield":
+        from .film_area import contour
+        return contour(example("area_yield"))
     if operation == "area_yield":
         from .film_area import example as area_example
         job = example("lot_yield")
