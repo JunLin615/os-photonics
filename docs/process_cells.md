@@ -211,3 +211,39 @@ with independent characteristic matrices over two process cells.
 For the synthetic 120 µm plate, a 1 mW two-sided launch gives rear
 coating loads of 65.788 and 64.105 µW at their centers.
 合成双侧照明和独立特征矩阵对照，非实测。
+
+### Follow optical paths offline / 沿整机路径离线累计层热
+
+With heat_basis on every visited device, pass the same Jones paths
+as a replay power row to process_table.trace(bundle=bundle, paths=paths)
+or use the same JSON with the standalone reader. Give exact converter
+samples and omit detector, absorb and power-only steps. Missing samples
+raise an error. For each cell read loads by device and outputs in path
+order. Each step deposits heat before following its chosen R or T
+output. Discard the other output. Paths and separate visits add
+incoherently. Do not duplicate shared prefixes by listing both branches.
+Only the initial step can have two mutually coherent inputs. There
+is no coherent return cavity between devices.
+
+For each coherence mode, take the first column of the accumulated
+Jones product after the basis turn, together with the opposite input
+if present. Apply the eight heat probes in physical front/rear order.
+The square root of each passive layer loss is a seminorm bounded by
+the incident field norm. Widen its interval by the upstream field
+error before squaring. These bounds cover the same continuous cells
+as replay. No temperatures or instrument response are assumed.
+
+每个经过的器件都打开 heat_basis，把整机功率行的 Jones paths 传给
+上方函数或标准库脚本。仅用精确采样的复通道，去掉探测器、absorb
+和纯功率节点。缺采样时报错。逐盒按器件读取 loads，按路径顺序
+读取 outputs。每站先计入吸收，再沿指定 R 或 T 出射，另一支舍弃。
+不同路径和各次经过非相干相加，勿将共用前段按两个分支重复列入。
+只在第一站支持相干双入射，不含器件之间的相干腔。以基旋转后的
+累积场按实际正背方向计算八探针二次型，用上游场误差放宽每层吸收
+的平方根区间后再平方。范围覆盖连续制程盒，不含温度与仪器响应。
+
+Run python -BI tests/process_routes.py. Synthetic 1 mW partial coherence,
+X transmission, 90° turn, Y rear reflection and X rear transmission
+give 62.850 and 71.050 µW absorbed and 28.318 µW out at the center.
+Independent Airy sums check the center and both thickness endpoints.
+合成光路以独立 Airy 公式核对中心与厚度端点，读出仅需标准库。
