@@ -278,6 +278,24 @@ fails, overlap without containment stays unresolved.
 工艺误差约束。局部宽度未达标仍保留记录，总电流与门限不相交才
 判失败。合成示例约 6.54–10.09 µA，见 tests/film_readout.py。
 
+#### Shared fabrication errors / 共用工艺误差
+
+Set readout max_process_boxes above one to subdivide the same scale and
+additive thickness intervals for every bin. Among cells outside full
+acceptance, split the widest current range along the largest physical
+thickness span. Intersect child current bounds with their parent's and
+take the hull across remaining cells. Top-level bins retain the original
+unsplit bounds. After a split inspect process_boxes for local bounds.
+Each split costs two additional full bin evaluations. Correlations inside
+each remaining cell are still relaxed.
+
+readout 传 max_process_boxes=64 可在所有分区共用同一组厚度范围，
+逐次二分，局部总电流与父区间相交。顶层 bins 仍为初始分区记录，
+细分后查看 process_boxes。合成无损膜厚 26–54 nm，反透两路各
+1 mW 入射，1 A/W，599.99–600.01 nm，独立极值无法判定，32 个
+工艺盒把总电流限在约 0.961–1.041 mA，满足 ±5%。同一波长时
+解析能量守恒给出 1 mA。见 tests/film_shared.py。
+
 #### Retarders before the analyzer / 检偏前延迟片组
 
 For a wavelength-dependent mixer supply retarders in optical order

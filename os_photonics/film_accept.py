@@ -542,11 +542,7 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
                 unresolved_boxes=unresolved)
 
 
-def readout(stack, *, source, bins, limits_A, scale_range=(1.,1.), layer_errors_nm=None):
-    """Sum incoherent incident bins with arbitrary distributions inside each bin."""
-    if (not isinstance(source,str) or not source.strip() or not bins
-            or len(limits_A)!=2 or not all(map(_number,limits_A)) or not 0<=limits_A[0]<=limits_A[1]):
-        raise ValueError("supply source, illumination and inclusive current limits")
+def _readout_box(stack, bins, scale_range, layer_errors_nm):
     rows = []
     seen = set()
     for item in bins:
@@ -564,6 +560,65 @@ def readout(stack, *, source, bins, limits_A, scale_range=(1.,1.), layer_errors_
     low,high = [sum(row["current_A"][i] for row in rows) for i in (0,1)]
     if not isfinite(high):
         raise ArithmeticError("current overflow")
+    return dict(current_A=[low,high],bins=rows,scale_range=list(scale_range),
+                layer_errors_nm=layer_errors_nm)
+
+
+def readout(stack, *, source, bins, limits_A, scale_range=(1.,1.), layer_errors_nm=None,
+            max_process_boxes=1):
+    """Sum incoherent incident bins with arbitrary distributions inside each bin."""
+    if (not isinstance(source,str) or not source.strip() or not bins
+            or len(limits_A)!=2 or not all(map(_number,limits_A)) or not 0<=limits_A[0]<=limits_A[1]):
+        raise ValueError("supply source, illumination and inclusive current limits")
+    if type(max_process_boxes)!=int or max_process_boxes<1:
+        raise ValueError("supply positive integer process budget")
+    bins = list(bins)
+    if not bins:
+        raise ValueError("supply nonempty bins")
+    root = _readout_box(stack,bins,scale_range,layer_errors_nm)
     lo,hi = limits_A
-    status = "pass" if lo<=low<=high<=hi else "fail" if high<lo or low>hi else "unresolved"
-    return dict(source=source,status=status,current_A=[low,high],limits_A=limits_A,bins=rows)
+    thicknesses = [layer["thickness_nm"] for side in ("layers","back_layers")
+                   for layer in stack.get(side,())]
+    leaves = [root]
+    splits = 0
+    while True:
+        low = min(cell["current_A"][0] for cell in leaves)
+        high = max(cell["current_A"][1] for cell in leaves)
+        status = "pass" if lo<=low<=high<=hi else "fail" if high<lo or low>hi else "unresolved"
+        if status!="unresolved" or len(leaves)>=max_process_boxes:
+            break
+        candidates = []
+        for j,cell in enumerate(leaves):
+            left,right = cell["current_A"]
+            if lo<=left<=right<=hi:
+                continue
+            spans = [cell["scale_range"],*(cell["layer_errors_nm"] or [])]
+            for i,(a,b) in enumerate(spans):
+                if a<(a+b)/2<b:
+                    # Compare physical spans in nm, counting every affected layer.
+                    size = (b-a)*(sum(thicknesses) if i==0 else 1.)
+                    if size:
+                        candidates.append((right-left,size,j,i))
+        if not candidates:
+            break
+        _,_,j,i = max(candidates)
+        parent = leaves.pop(j)
+        spans = [parent["scale_range"],*(parent["layer_errors_nm"] or [])]
+        a,b = spans[i]
+        for pair in ([a,(a+b)/2],[(a+b)/2,b]):
+            spans[i] = pair
+            child = _readout_box(stack,bins,spans[0],spans[1:] or None)
+            # Both parent and child enclose this subset, even when optical
+            # subdivision chooses different axes in the child.
+            l,h = child["current_A"]
+            left,right = parent["current_A"]
+            child["current_A"] = [max(l,left),min(h,right)]
+            if child["current_A"][0]>child["current_A"][1]:
+                raise ArithmeticError("inconsistent readout bounds")
+            leaves.append(child)
+        splits += 1
+    result = dict(source=source,status=status,current_A=[low,high],limits_A=limits_A,
+                  bins=root["bins"],process_splits=splits)
+    if splits:
+        result["process_boxes"] = leaves
+    return result
