@@ -82,7 +82,8 @@ def _materials(case,line_laws,reference_K,valid_K):
 
 
 def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tolerance_W,
-           max_steps=20,relaxation=1,mechanics=None,interval=None,local_columns=False,membrane=None):
+           max_steps=20,relaxation=1,mechanics=None,interval=None,local_columns=False,membrane=None,
+           finite_support=None):
     """Map layer midpoint density and integrated cube losses to Physics, x fastest."""
     try:
         import numpy as np
@@ -99,9 +100,20 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
         return ([x["thickness_nm"] for x in c["support_layers"]],
                 [x["center_nm"] for x in c.get("cells",[])],c.get("pitch_nm"))
 
+    if finite_support is not None:
+        from .focus_membrane import support
+        count = len(finite_support["line_indices"][0]) if finite_support["line_indices"] else 0
+        if not count or local_columns:
+            raise ValueError("supply support materials without local_columns")
     if membrane is not None:
         from .focus_membrane import expand
-        case,line_laws,sites = expand(case,line_laws,**membrane)
+        prefix = line_laws if finite_support is None else [r[:-count] for r in line_laws]
+        case,profiles,sites = expand(case,prefix,**membrane)
+        if finite_support is not None:
+            profiles = [p+r[-count:] for p,r in zip(profiles,line_laws)]
+        line_laws = profiles
+    if finite_support is not None:
+        case,line_laws,base = support(case,line_laws,**finite_support)
     if len(case)!=len(line_laws) or any(geometry(c)!=geometry(case[0]) for c in case):
         raise ValueError("supply common ordered geometry and one law list per line")
     parts,weights = _registration(np,case[0],grid)
@@ -172,8 +184,14 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
             out["membrane_sites"] = sites
             groups = [s["layer"] for s in sites]
             record["membrane_absorbed_W"] = [
-                (gain*np.bincount(groups,weights=o["cell_absorbed_W"],
+                (gain*np.bincount(groups,weights=o["cell_absorbed_W"][:len(sites)],
                                   minlength=len(membrane["counts"]))).tolist()
+                for gain,o in zip(scale,results)]
+        if finite_support is not None:
+            out["support_sites"] = base
+            record["support_temperature_K"] = (reference_K+rise[-len(base):]).tolist()
+            record["support_absorbed_W"] = [
+                (gain*np.asarray(o["cell_absorbed_W"][-len(base):])).tolist()
                 for gain,o in zip(scale,results)]
         if local_columns:
             del record["layer_minus_window_W"]
@@ -243,6 +261,9 @@ def transient(*,times_s,power_scale,initial_K=None,readouts=None,**request):
                               iterations=len(step["history"]),endpoint=last,
                               temperature_K=state.tolist(),energy=step["thermal"]["intervals"][0],
                               receiver_J=[[float(p*dt) for p in line] for line in last["receiver_W"]]))
+    for key in ("membrane_sites","support_sites"):
+        if key in step:
+            out[key] = step[key]
     if readouts is not None:
         out["readouts"] = [detect(out,**r) for r in readouts]
     return out

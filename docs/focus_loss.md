@@ -560,3 +560,34 @@ saturation, mismatch, shot noise or downstream mixer is modeled.
 tests/focus_bandwidth.py 用独立双端光功率和 SciPy 分段积分对照。合成
 85 MHz 带宽、250 MHz 拍频，关光后 2 ns 仍有 −47.09、−24.52 µA。
 未计饱和、失配、散粒噪声或后级混频，无实测标定。
+
+### Three-dimensional support / 三维有限支撑
+
+Use `finite_support` in grid feedback to resolve lateral temperature
+and multiple scattering in a finite pedestal in front of the planar
+backing. See `tests/focus_base.py`. Give pitch_nm, origin_nm (bench xyz
+center of cube 0,0,0), material_ids[z][y][x] (−1 for host or a zero-based
+material number), and line_indices[line][material] (absolute isotropic
+indices or thermal_index). Append one law per material to each line_laws
+row after the planar layers and any membrane layers or explicit cubes.
+The finite support may also be used alone over the backing. Use one pitch
+for all cubes. Provide thermal properties and boundaries on the Physics
+grid separately, including any gaps. Do not duplicate the finite region
+in support_layers, which still describes the laterally uniform stack
+behind z=0. Cubes must remain disjoint and in front of that plane.
+This joint dipole model excludes local_columns.
+
+Inspect support_sites (x fastest, empty sites skipped), and each
+history entry or transient endpoint for support_temperature_K in that
+order and support_absorbed_W by line then site, scaled before heat
+fractions. Near-contact evanescent coupling can require high pupil
+sampling. Check quadrature and refine the dipole mesh separately.
+
+用 finite_support 在平面背衬前定义三维支座，origin_nm 为首格中心，
+沿 xyz 正方向等间距排列，材料编号按 z、y、x 嵌套，−1 留空。
+每条谱线的热光参数先列背衬和膜，再按材料编号列支座。支座可独用，
+也可与同间距的膜或显式体元联算。逐格温度按参考体积投影，支座、膜与
+平面背衬联合散射，计入膜内横向回扰。各格吸收已乘光功率倍率，尚未乘
+热化率。需另给三维热学网格与空隙的性质。背衬仍逐层均温，非无限横变膜。
+合成拱膜下五点支座 315.259–315.558 K，膜吸收由无支座的 342.54 nW
+变为 327.89 nW。48×32 采样未决，96×48 通过原判据。未证连续体收敛。
