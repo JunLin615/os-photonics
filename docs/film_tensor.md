@@ -37,13 +37,50 @@ and a Neumann bound on the boundary solve. S, outgoing and layer_W are
 center values. radius encloses element changes, layer_range_W uses successive
 flux differences for the given coherent drive. These are model bounds ignoring
 roundoff. When resolved is false the S bound uses passivity only. Subdivide
-wide domains. Opaque or very thick transfer products can be ill-conditioned
-or overflow. No lateral variation.
+wide domains. Ill-conditioned scattering connections still raise an error.
+No lateral variation.
 
 切向 Maxwell 指数传播保留所有内反射。用短段指数扰动界、倍增和边界线性
 方程的 Neumann 界求 S 元素误差圆盘。中心输出含逐层吸收，连续吸收范围
 按相邻面通量差求得。界未计浮点舍入。resolved 为假时 S 仅用无源界，
-宽域需细分。厚层或强吸收可能病态或溢出。不含横向变化。
+宽域需细分。散射连接病态仍显式报错。不含横向变化。
+
+## Thick layers and six components / 厚层与六分量内场
+
+```python
+opaque = dict(n_u=[1.5,.3], n_v=[1.5,.3], n_z=[1.5,.3], thickness_nm=1e6)
+r = film_tensor.solve([coat, opaque, rear], wavelength_nm=600, angle_deg=21,
+                      incident=[[1,0],[0,0],[0,.5],[0,0]],
+                      depth_fractions=[0, .0001, .5, .9999, 1])
+print(r["profiles"][1]["slice_W"], r["balance_W"])
+```
+
+Each short transfer section becomes a scattering matrix in auxiliary
+unit-admittance coordinates before doubling. Prefix and suffix networks
+solve for both waves at each cut without dividing by transmission.
+The 1e11 conditioning guard applies to each connection. Long paths can
+accumulate phase roundoff. Wide parameter disks can remain unresolved.
+Each layer repeats the same strictly increasing fractions including 0 and 1.
+More cuts change disk dependency and roundoff. Storage scales linearly
+with the number of cuts. See tests/film_depth.py.
+
+Profiles use center values, local depth_nm from each front face and
+the same phase reference as the drive at x=0. E and Z0H give complex
+xyz pairs scaled so Re(E × conj(Z0H)) along +z equals flux_W.
+For physical peak phasors multiply both by sqrt(2 Z0 / area_m2).
+Tangential fields are shared across a contact. Normal components use
+each layer's own constitutive law. loss_W_nm uses the local dielectric
+loss quadratic. slice_W uses signed flux differences between adjacent
+cuts, independent of quadrature or sampling resolution.
+
+短段转为单位导纳辅助波散射矩阵后再倍增，前后缀联立求切面双向波，
+无需除以透射。每次连接保留 1e11 条件数检查。长程相位受舍入影响，
+宽域仍可能未解。各层共用严格递增、含 0 和 1 的深度比例，切分会改变
+误差圆盘及舍入，内存随切面数线性增加。profiles 仅给中心值，depth_nm
+从各层前表面量起，沿用 x=0 处入射相位基准。E 与 Z0H 按 xyz 排列实虚对，
+叉乘后者共轭的实部沿 +z 得 flux_W，乘 sqrt(2 Z0 / area_m2) 转峰值相量。
+界面共用切向场，法向场按各自介质重建。loss_W_nm 是局部介质损耗二次型，
+slice_W 是相邻切面的有符号通量差，无需采样积分。
 
 ## Tilted biaxial axes / 斜置双轴膜
 
