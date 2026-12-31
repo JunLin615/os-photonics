@@ -11,6 +11,9 @@ _OPERATIONS = {
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates", "echoes"),
+    "patch_body": ("solve","scatter"),
+    "hybrid_wedge": ("solve","network"),
+    "space_exposure": ("solve",),
     "patch_bend": ("solve",),
     "hybrid_local": ("solve","partition"),
     "space_sweep": ("solve",),
@@ -497,12 +500,15 @@ def campaign_example():
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
-    if operation in ("resume_transit","resume_motion","resume_sweep"):
+    if operation in ("resume_exposure_train","resume_transit","resume_motion","resume_sweep"):
         setup = example(operation[7:])["steps"][0]
         paused = dict(setup,id="pause",arguments=dict(setup["arguments"],stop_at=1))
         setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
         return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
-    physical = {"sweep":("space_sweep","space_sweep.solve"),
+    physical = {"finite_body":("patch_body","patch_body.solve"),
+                "cooling":("hybrid_wedge","hybrid_wedge.solve"),
+                "exposure_train":("space_exposure","space_exposure.solve"),
+                "sweep":("space_sweep","space_sweep.solve"),
                 "local_contact":("hybrid_local","hybrid_local.solve"),
                 "bent_support":("patch_bend","patch_bend.solve"),
                 "transit":("space_transit","space_transit.solve"),
