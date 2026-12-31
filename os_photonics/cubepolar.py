@@ -688,6 +688,16 @@ def focus_far(packet, wavelength_nm, jones, directions, power_W=None):
         empty = [0j,0j]
         if pupil.get("inner_na",0)<=na<=pupil["na"]:
             phase = empty_scale*exp(-1j*k*q*(a*ox+b*oy))
+            phase *= exp(1j*pupil.get("vortex",0)*phi)
+            if "profile_na" in pupil:
+                profile = pupil["profile_na"]
+                def mu(n):
+                    return sqrt((glass-n)*(glass+n))/glass
+                for left,right in zip(profile,profile[1:]):
+                    if left[0]<=na<=right[0]:
+                        t=(mu(left[0])-mu(na))/(mu(left[0])-mu(right[0]))
+                        phase *= ((1-t)*complex(*left[1:])+t*complex(*right[1:]))/line["probes"][0]["illumination"]["profile_rms"]
+                        break
             s,p = a*y-b*x,a*x+b*y
             if upper:
                 phase *= w/(sqrt(m)*v)

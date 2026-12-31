@@ -1,5 +1,5 @@
 "use strict";
-// Uniform Jones vector per unit solid angle in the incident glass.
+// Common Jones vector and optional complex apodization in the incident glass.
 const pi=Math.PI;
 const mul=([x,y],[u,v])=>[x*u-y*v,x*v+y*u];
 const add=([x,y],[u,v])=>[x+u,y+v];
@@ -42,7 +42,36 @@ function focus(input,jones,k,m) {
     radial:2*radial,azimuth:2*azimuth,supercritical_fraction:Math.max(0,Math.min(1,(critical-low)/(high-low))),
     radial_change:0,azimuth_change:0};
 
+  const {profile_na:profile,vortex=0}=input.glass_pupil;
+  if(!Number.isInteger(vortex)||Math.abs(vortex)*2>=azimuth)
+    throw Error("resolve integer vortex charge with more azimuth nodes");
+  if(profile!==undefined&&(!Array.isArray(profile)||profile.length<2||profile.length>32||
+      profile.some((r,i)=>!Array.isArray(r)||r.length!==3||!r.every(Number.isFinite)||
+        (i&&r[0]<=profile[i-1][0]))||profile[0][0]!==inner_na||profile.at(-1)[0]!==na))
+    throw Error("profile_na requires ascending [NA,re,im] from inner to outer rim");
+  const knots=(profile??[[inner_na,1,0],[na,1,0]]).map(([n,...a])=>({u:mu(n),a})).reverse();
+  const segments=[];
+  let total=0,supercritical=0;
+  for(let i=1;i<knots.length;i++) {
+    const {u:l,a}=knots[i-1],{u:h,a:b}=knots[i];
+    if(!(h>l)) throw Error("unresolved profile spacing");
+    const at=u=>add(scale(a,(h-u)/(h-l)),scale(b,(u-l)/(h-l)));
+    // Simpson integrates |linear complex amplitude|^2 exactly.
+    const integral=end=>(end-l)*(norm(a)**2+4*norm(at((l+end)/2))**2+norm(at(end))**2)/6;
+    total+=integral(h);
+    if(l<critical) supercritical+=integral(Math.min(critical,h));
+    segments.push({l,h,at});
+  }
+  const rms=Math.sqrt(total/(high-low));
+  if(!(rms>0&&Number.isFinite(1/rms)&&Number.isFinite(rms))) throw Error("invalid pupil norm");
+  if(profile||vortex) Object.assign(diagnostics,{profile_rms:rms,vortex,supercritical_fraction:supercritical/total});
   function* rings(n,low,high) {
+    for(const {l,h,at} of segments) {
+      if(l>=high||h<=low) continue;
+      yield* interval(n,Math.max(low,l),Math.min(high,h),at);
+    }
+  }
+  function* interval(n,low,high,at) {
     for(const sign of [-1,1]) {
       const l=Math.sqrt(Math.max(0,sign*((sign>0?low:high)-critical)));
       const h=Math.sqrt(Math.max(0,sign*((sign>0?high:low)-critical)));
@@ -52,20 +81,23 @@ function focus(input,jones,k,m) {
         const q=m*Math.sqrt(Math.max(0,(1-c)*(1+c)));
         const z=m*t*Math.sqrt(c+critical),wr=sign>0?z:0,wi=sign<0?z:0;
         const ts=ratio(2*V,V+wr,wi),tp=ratio(2*m*V,V+m*m*wr,m*m*wi);
-        yield {V,q,wr,wi,ts,tp,area:weight*(h-l)*t};
+        yield {V,q,wr,wi,ts,tp,envelope:profile?scale(at(c),1/rms):[1,0],area:weight*(h-l)*t};
       }
     }
   }
   function grid(n,count,shift) {
     const angles=Array.from({length:count},(_,j)=>{
       const phi=2*pi*(j+shift)/count,a=Math.cos(phi),b=Math.sin(phi);
-      return {a,b,p:add(scale(jones[0],a),scale(jones[1],b)),
+      return {a,b,phi,p:add(scale(jones[0],a),scale(jones[1],b)),
         s:add(scale(jones[1],a),scale(jones[0],-b))};
     });
     const rows=[];
-    for(const {V,q,wr,wi,ts,tp,area} of rings(n,low,high)) {
+    for(const {V,q,wr,wi,ts,tp,area,envelope} of rings(n,low,high)) {
         const density=area*2*pi/count/Math.sqrt(m*omega);
-        const waves=angles.map(({a,b,s,p})=>{
+        const waves=angles.map(({a,b,s,p,phi})=>{
+          const f=mul(envelope,[Math.cos(vortex*phi),Math.sin(vortex*phi)]);
+          s=mul(s,f);
+          p=mul(p,f);
           const S=mul(ts,s),P=mul(tp,p),D=mul([wr,wi],P);
           return {a,b,s,p,S,P,field:[add(scale(D,a),scale(S,-b)),add(scale(D,b),scale(S,a)),scale(P,-q)]};
         });
@@ -165,16 +197,17 @@ function focus(input,jones,k,m) {
       const waves=angles.map(({mu,weight})=>{
         const phi=azimuth_deg*pi/180+span*mu/2;
         const a=Math.cos(phi),b=Math.sin(phi);
-        return {a,b,weight:weight*span/2,p:add(scale(jones[0],a),scale(jones[1],b)),
+        return {a,b,angle:phi,weight:weight*span/2,p:add(scale(jones[0],a),scale(jones[1],b)),
           s:add(scale(jones[1],a),scale(jones[0],-b))};
       });
       let sum=[0,0];
-      for(const {ts,tp,area,q} of rings(n,mu(hi),mu(lo))) {
+      for(const {ts,tp,area,q,envelope} of rings(n,mu(hi),mu(lo))) {
         const A=top?scale(ts,Math.sqrt(m)):add(ts,[-1,0]);
         const B=top?scale(tp,Math.sqrt(m)):add([1,0],scale(tp,-1/m));
-        for(const {a,b,weight,p,s} of waves) {
+        for(const {a,b,weight,p,s,angle} of waves) {
           const phi=q*(a*x+b*y),S=mul(A,s),P=mul(B,p);
-          const v=project(add(scale(P,a),scale(S,-b)),add(scale(P,b),scale(S,a)));
+          const f=mul(envelope,[Math.cos(vortex*angle),Math.sin(vortex*angle)]);
+          const v=mul(f,project(add(scale(P,a),scale(S,-b)),add(scale(P,b),scale(S,a))));
           // -i times outgoing angular spectrum, in the receiver's far-field gauge.
           sum=add(sum,scale(mul(v,[Math.sin(phi),-Math.cos(phi)]),weight*area));
         }
