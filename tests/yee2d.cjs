@@ -27,7 +27,7 @@ for (const polarization of ['s','p']) {
   check(diff(air.fine.orders[0].t,[Math.cos(expected),Math.sin(expected)])<0.003)
   check(air.fine.R<1e-20 && air.fine.A===0)
 }
-for (const bad of [{fill:0.3},{angle_deg:5},{courant:0.75},{substrate_n:1.5},
+for (const bad of [{fill:0.3},{angle_deg:90},{angle_deg:-90},{angle_deg:"5"},{courant:0.75},{substrate_n:1.5},
   {ridge:{n:1.4,sigma_S_m:-1}},{period_nm:480}]) {
   let rejected=false
   try { yee({...request,polarization:'s',...bad}) } catch(e) { rejected=e instanceof RangeError }
@@ -55,5 +55,21 @@ for (const polarization of ['s','p']) {
     let rejected=false
     try { yee({...common,...bad}) } catch(e) { rejected=e instanceof RangeError }
     check(rejected)
+  }
+}
+
+// Mirror and translate a ridge across the seam. These identities hold
+// even in a short record, including for the complex pulse envelopes.
+for (const polarization of ['s','p']) {
+  const input={...request,period_nm:640,fill:0.5,angle_deg:21,polarization}
+  const direct=yee(input).fine
+  const mirror=yee({...input,angle_deg:-21}).fine
+  const moved=yee({...input,shift_nm:240}).fine
+  check(Math.abs(direct.A-mirror.A)<1e-12 && Math.abs(direct.A-moved.A)<1e-12)
+  for (const o of direct.orders) for (const key of ['r','t']) {
+    const [a,b]=o[key], phase=-2*Math.PI*o.m*240/640
+    const c=Math.cos(phase), s=Math.sin(phase)
+    check(diff(o[key],mirror.orders.find(p=>p.m===-o.m)[key])<1e-12)
+    check(diff([a*c-b*s,b*c+a*s],moved.orders.find(p=>p.m===o.m)[key])<1e-12)
   }
 }
