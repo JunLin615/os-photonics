@@ -906,3 +906,19 @@ of Joule work. Evanescent drives require a nearby source.
 角谱导纳联立求解。合成单模核对两种偏振，七格条纹用独立标量矩阵逐格核对，
 吸收 4.22167 × 10⁻¹⁷ W。未收敛不转热。单面周期解不含外部器件再次反射，
 孤立有限膜需另核扩窗、边缘与格距。
+
+### Coupled periodic sheets / 多面周期电流
+
+Call `sheet_heat.stack` as in `python -I tests/sheet_stack.py`. Use the
+angular inputs above with ordered sheets and one positive gaps_nm distance
+between each pair. Front and back peak phasors refer to the first and last
+planes respectively. In a common medium the field radiated by each current
+is −Y⁻¹J/2 in each direction. Two sweeps propagate these terms with
+exp(i kz d), including evanescent decay. A single GMRES residual in V/m
+covers every sheet. Use layers[0].reverse_V_m and layers[-1].forward_V_m
+as outgoing fields (dictionary keys). Check window and grid separately.
+
+按 u×v 正向排列平行膜，首面给坐标，末面给反向入射相位基准。
+各层可有不同的面导纳图和热化率，共用介质、周期和采样。
+逐面返回复场、电流、通量差与吸收。整体残差未通过时各层都不交付热源。
+合成三膜算例与逐对显式傅里叶矩阵对照，未验证开边界。
