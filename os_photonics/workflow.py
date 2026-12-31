@@ -403,6 +403,58 @@ def relay_example():
                 spool_bytes=8000000,select_spool=True)
 
 
+def campaign_example():
+    """Route two distinct production zones to a calibrated common-mode detector."""
+    import numpy as np
+    from os_optics import builders as b
+    from os_optics.contracts import ProjectSnapshot
+    from os_optics.contracts.materials import PowerSeriesMaterial
+    from . import film_campaign, space_feedback, space_paths
+    from .space_guide import _pairs
+
+    campaign = film_campaign.example()
+    study = campaign["study"]
+    waves = [600,603]
+    glass = PowerSeriesMaterial(material_id="G",valid_wavelength_nm=(400,800),
+                                coefficients=(1.44,),exponents=(-2,),absorption_coefficient_per_mm=0.)
+    plate = b.window("plate",material="G",position=(.03,0,0),thickness_mm=.012,clear_radius_mm=.1)
+    sensor = b.observation_plane("D",position=(.06,0,0),normal=(1,0,0))
+    modes = _pairs(np.eye(2).reshape(2,1,1,2))
+    channels = []
+    for wave in waves:
+        source = b.laser("A",wavelength_nm=wave,position=(0,0,0))
+        project = ProjectSnapshot(components=(source,plate),observations=(sensor,),materials=(glass,))
+        channels.append(dict(project=project.model_dump(mode="json",by_alias=True),source="A",
+                             observation="D",pitch_nm=400,wavelength_nm=wave,launch=modes,collect=modes,
+                             branches={"$result":["paths","rear"]},
+                             routing=_pairs(np.vstack([.1*np.eye(2),.8*np.eye(2)]))))
+    options = space_feedback.example()
+    film = options.pop("film")
+    del film["process"]
+    film.update(patch_groups=study["exposures"]["part"]["patch_groups"],
+                transient=dict(capacity_J_m3K=[1e6],frames=[
+                    dict(steps=5,step_s=2e-13,power_scale=dict(left=1,right=1))]))
+    film["patches"]["right"]["states"][0]["wavelength_nm"] = waves[1]
+    options["ports"][1]["modes"] = [4,5]
+    options["bench"] = {"$result":["plate"]}
+    study["exposures"]["assembled"] = dict(film=film,feedback=options)
+    study["models"]["D"] = dict(source="synthetic detector",dark_A=1e-7,observations=[],
+        comb=dict(wavelengths_nm=waves,responsivity_A_W=[2.,.5],phase_rad=[0.,.8],
+                  plane="shared",source="synthetic phase transfer"))
+    study["meters"]["D"] = dict(clock_s=[0,200],offset_A=[[0,0]]*2,inverse_gain=[[1,1]]*2)
+    study["records"].append(dict(id="assembled",split="system",lot="A",receiver="D",clock_s=180.,
+        exposure="assembled",gate_s=[4e-13,1e-12],error_A=3e-6,interval_A=[0.,.002],
+        detector=dict(plane="shared",analyzers=_pairs(np.array([[1,0],[1j,0]]))),
+        source="synthetic design interval",kind="target"))
+    return dict(steps=[
+        dict(id="paths",call="space_paths.ghosts",arguments=dict(
+            faces=[["plate","front"],["plate","back"]],max_reflections=2)),
+        dict(id="plate",call="space_comb.bench",arguments=dict(channels=channels)),
+        dict(id="study",call="film_campaign.solve",arguments=campaign)],
+        outputs=dict(paths={"$result":["paths"]},channels={"$result":["plate","comb"]},
+                     study={"$result":["study"]}),spool_bytes=5000000,select_spool=True)
+
+
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
     if operation == "hot":
@@ -501,6 +553,8 @@ def example(operation):
             dict(id="read", call="yee_current.solve", arguments=job)],
             outputs=outputs,
             select_spool=True, spool_bytes=1000000)
+    if operation == "campaign":
+        return campaign_example()
     if operation == "relay":
         return relay_example()
     if operation == "bench":
