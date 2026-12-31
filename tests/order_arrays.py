@@ -37,3 +37,10 @@ job["detector"]["lines"][0]["wavelength_nm"] = 605
 last = order_process.arrays(report,**job)["designs"]["glass"]
 assert last["current"]==last["system"]==last["status"]=="unresolved"
 assert last["scenarios"]["etched"]["readout"]["missing_knots_nm"]==[605]
+job["detector"] = data["inputs"]()
+job["errors"] = dict(source="dark box",kind="synthetic",positive_A=1e-21,negative_A=2e-21,
+                     lines=[dict(wavelength_nm=w,**{k:[dict(center_nm=data["center"],A_per_absorbed_W=0)]
+                                                   for k in "RT"}) for w in (600,610)])
+job["holdouts"] = [dict(holdout,observed_A=float(p-m))]
+bounded = order_process.arrays(report,**job)["designs"]["glass"]
+assert bounded["system"]=="pass" and bounded["current"]==bounded["status"]=="unresolved"

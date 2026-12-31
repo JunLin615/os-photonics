@@ -128,15 +128,16 @@ def _window(readout, key, interval):
         return "fail"
     if readout["status"]!="within_tolerance":
         return "unresolved"
-    fine,coarse = (readout[level][key] for level in ("readings","coarse"))
-    if low<=fine<=high and low<=coarse<=high:
+    endpoints = [x for level in ("readings","coarse")
+                 for x in (readout["bounds"][level][key] if "bounds" in readout else [readout[level][key]])]
+    if low<=min(endpoints) and max(endpoints)<=high:
         return "pass"
-    if max(fine,coarse)<low or min(fine,coarse)>high:
+    if max(endpoints)<low or min(endpoints)>high:
         return "fail"
     return "unresolved"
 
 
-def arrays(report, *, grid, quadrature, detector, required, holdouts):
+def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=None):
     """Rebuild the bilateral instrument for each frozen, fabricated crossed grating."""
     from . import order_near
     from .rcwa import np
@@ -163,7 +164,8 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts):
             for side,face in zip("RT",("front","rear")):
                 line[face]["return_bank"] = order_near.weyl_bank(
                     table,wavelength_nm=line["wavelength_nm"],side=side,nodes=quadrature[side],both=True)
-        return order_near.band(table,**dict(detector,lines=lines))
+        result = order_near.band(table,**dict(detector,lines=lines))
+        return result if errors is None else order_near.calibrate(result,**errors)
 
     designs = {}
     for name in report["shortlist"]:
@@ -192,7 +194,7 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts):
                              scenarios=scenarios,comparisons=evidence,
                              status=_decision([optical,validation,system]))
     return dict(status="computed",designs=designs,grid=grid,quadrature=quadrature,detector=detector,
-                required=required,holdouts=holdouts,accepted=[k for k,v in designs.items() if v["status"]=="pass"])
+                required=required,holdouts=holdouts,errors=errors,accepted=[k for k,v in designs.items() if v["status"]=="pass"])
 
 
 if __name__=="__main__":

@@ -514,3 +514,23 @@ matching acquisition conditions. Holdouts cover only the supplied cases.
 玻璃合成算例刻蚀 5 nm 后独立离散 TE 差分为 −1.37192 × 10⁻¹⁹ A，
 留出改为零会拒收，预测不变。节点和求积有限，未覆盖连续工艺、标定误差
 或实物。留出独立性与采集条件需调用方核查。
+
+### Shared responsivity errors / 体元共用响应误差
+
+Use `order_near.calibrate(readout, **errors)` on a saved band result, or
+pass errors to order_process.arrays. Supply source, kind, positive_A and
+negative_A dark radii, and lines in wavelength order with wavelength_nm,
+R and T lists of center_nm and A_per_absorbed_W radii. All radii are
+absolute symmetric bounds restricted to keep gains and dark nonnegative.
+The independent box model holds optics and collection fixed. Both contacts
+share the gain of a given cell on a given line, so its difference radius
+uses the absolute difference of collection fractions. Inspect bounds at
+readings and coarse separately. The overload flags describe nominal values.
+The status accounts for possible overload and all current comparisons use
+both intervals. These ranges exclude quadrature, optical and sampling errors.
+
+在原始多波长结果上可离线更换误差盒。暗流只加一次，逐格逐波长按吸收功率
+乘响应误差，双端共享该误差。合成 64 个角点复核差分范围
+[−1.997, −0.748] × 10⁻¹⁹ A（约数），见 tests/order_band.py。
+过载或验收跨界为未决。tests/order_arrays.py 检查加入暗流误差后系统窗口
+仍通过，独立电流留出改为未决。未含收集率、光学离散与积分误差。

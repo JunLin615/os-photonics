@@ -57,6 +57,7 @@ if __name__=="__main__":
     p,m = reference(600,.5,2)+reference(610,.9,1.5)+[1e-20,2e-20]
     print(out["readings"],p,m)
     np.testing.assert_allclose(list(out["readings"].values()),[p,m,p-m,p+m],atol=0,rtol=1e-10)
+    raw = out
     job["positive"]["limit_A"] = float(.8*p)
     out = near.band(table,**job)
     assert out["status"]=="overload" and all(not any(r["overload"]) for r in out["lines"])
@@ -69,3 +70,27 @@ if __name__=="__main__":
         assert "coherent" in str(exc)
     else:
         raise AssertionError("duplicate wavelength")
+
+    from os_photonics.order_process import _window
+    errors = dict(source="synthetic gain box",kind="synthetic",positive_A=1e-21,negative_A=2e-21,
+                  lines=[dict(wavelength_nm=w,R=[dict(center_nm=center,A_per_absorbed_W=.04)],
+                              T=[dict(center_nm=center,A_per_absorbed_W=.02)]) for w in (600,610)])
+    bounded = near.calibrate(raw,**errors)
+    expected = []
+    for a,b,c,d,e,f in product((-1,1),repeat=6):
+        x,y = 1e-20+a*1e-21,2e-20+b*2e-21
+        for row,gain,r,t in zip(raw["lines"],(.5,.9),(c,d),(e,f)):
+            faces = row["optical"]["faces"]
+            front = faces["R"]["cell_absorbed_W"][0]*(gain+.04*r)
+            rear = faces["T"]["cell_absorbed_W"][0]*(.4+.02*t)
+            x += .8*front
+            y += .1*front+rear
+        expected.append([x,y,x-y,x+y])
+    np.testing.assert_allclose(list(bounded["bounds"]["readings"].values()),
+                               np.array([np.min(expected,axis=0),np.max(expected,axis=0)]).T,atol=0,rtol=1e-12)
+    print(bounded["bounds"]["readings"])
+    assert _window(bounded,"difference_A",[-2e-19,0])=="pass"
+    assert _window(bounded,"difference_A",[-2e-19,float(p-m)])=="unresolved"
+    assert _window(bounded,"difference_A",[0,1])=="fail"
+    limited = dict(raw,positive=dict(raw["positive"],limit_A=float(p*1.001)))
+    assert near.calibrate(limited,**errors)["status"]=="unresolved"
