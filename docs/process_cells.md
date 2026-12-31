@@ -289,18 +289,41 @@ bin count)/2), recorded as matched[3]. Weighted bounds therefore include
 within-bin variation in both scattering and layer dissipation at every
 thermal step. Correlations within each bin are relaxed. Coarse bins can
 give unresolved decisions. Refine bins within both sample budgets.
-The model assumes additive offsets common to all spectral and angle samples.
+By default additive offsets are common to all spectral and angle samples.
 
 每个混合分量由若干独立均匀坐标驱动，各片共享坐标，带符号的系数
 控制相关性。按解析往返矩核对相干度。各格中点给近似中心值，单程
 传播因子的弦长界包围格内变化，随吸收与散射进入每轮热反馈和门限。
-同片各波长角度的附加相位相同。格内相关性放宽可能导致未决，可在
+默认同片各波长角度的附加相位相同。格内相关性放宽可能导致未决，可在
 冷态、热态预算内增加分格数。
 
 Run python -BI tests/process_phase_law.py. Dense independent repeated
 transmission integration gives 228.364 µW within 215.726–241.363 µW
 for the first process center. 合成双程独立积分，首盒基板温升
 0.17629–0.18085 K。
+
+### Dispersive phase drivers / 谱角共用相位驱动
+
+Add phase_profiles to bind with phase_law. For each affected plate
+give source and samples in film sample order. Each record has scale
+and coherence. Multiply that plate's offset and every signed axis by
+scale before computing its midpoint and chord bound. Check the analytic
+first round-trip moment against the sample coherence. The unscaled law
+must still match the stack coherence. All samples share mixture indices
+and uniform coordinates. For a common optical path fluctuation one
+can use the ratio of longitudinal wave numbers to a reference ray.
+The supplied sensitivities stay fixed during heating. This integrates
+continuous phase fluctuations on a discrete spectral and angular grid.
+
+在 bind 另给 phase_profiles，按器件列来源与逐采样比例、相干度。
+同一潜在坐标下按比例缩放单程偏置与各轴，再求弦长界并核对解析矩。
+可按纵向波数与参考光之比描述共用光程扰动。热态固定比例，波长
+和角度仍离散采样。
+
+Run python -BI tests/process_phase_profiles.py. Synthetic 600 nm at 36°
+and 550 nm at 15° yield 0.33367–0.34254 K substrate rise in the first
+cell. The second ray reproduces its standalone scaled run. 合成双光线
+共热，另核第二光线独立缩放结果。
 
 ### Follow optical paths offline / 沿整机路径离线累计层热
 
