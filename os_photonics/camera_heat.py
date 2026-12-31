@@ -5,8 +5,7 @@ from math import fsum
 from .finite_aperture import _number
 
 
-def convert(camera, *, source, kind, bands, subpixels=False):
-    """Accept a trusted aperture_camera result and uniform fractions at exact wavelengths."""
+def _bands(source, kind, bands):
     if (not isinstance(source, str) or not source.strip() or kind not in ("measured", "synthetic", "fitted")
             or not isinstance(bands, list)):
         raise ValueError("declare conversion source, kind and spectral fractions")
@@ -19,6 +18,12 @@ def convert(camera, *, source, kind, bands, subpixels=False):
                 any(not _number(band[k]) or not 0 <= band[k] <= 1 for k in ("absorptance","heat_fraction"))):
             raise ValueError("expected distinct positive wavelengths and fractions in [0,1]")
         lookup[w] = band
+    return lookup
+
+
+def convert(camera, *, source, kind, bands, subpixels=False):
+    """Accept a trusted aperture_camera result and uniform fractions at exact wavelengths."""
+    lookup = _bands(source, kind, bands)
     g = camera["geometry"]
     frame = g["frame"]
     u, v = frame["u"], frame["v"]
@@ -112,7 +117,7 @@ def return_pose(case, *, conversion, nodes_m, triangles, displacement_m, mesh_fr
 
 
 def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh_frame,
-                   source, tolerance_m, temperature_K=None, shadow_clearance_m=None):
+                   source, tolerance_m, temperature_K=None, shadow_clearance_m=None, blocker=None):
     """Sample the vector field at moved cell centers with oriented area from four corners."""
     from copy import deepcopy
     from os_physics import solve as physics
@@ -156,6 +161,14 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
                           for axis in basis])
 
     # Keep the thermal footprint in the initial material coordinates.
+    if blocker is not None:
+        from ._blocker import samples, deposit, combine
+        if (not isinstance(blocker,dict) or shadow_clearance_m is None or shadow_clearance_m <= 0
+                or set(blocker) != {"source","kind","bands","indices","subdivisions"}):
+            raise ValueError("supply positive clearance and blocker fractions, indices, subdivisions")
+        bands = _bands(blocker["source"],blocker["kind"],blocker["bands"])
+        grid_faces = list(samples(blocker,nodes_m,triangles,displacement_m,frame))
+        blocker_modes = []
     moved = deepcopy(cold)
     modes = []
     for drive,record in zip(case["modes"],moved["modes"]):
@@ -167,6 +180,9 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
             from ._visibility import visibility
             visible,extra["visibility"] = visibility(drive["path"],nodes_m,triangles,
                                                       displacement_m,shadow_clearance_m)
+        if blocker is not None:
+            blocker_modes.append(deposit(grid_faces,drive["path"],capture[0],nodes_m,triangles,
+                                         displacement_m,shadow_clearance_m,record))
         contributions = []
         for point,area in zip(locations,areas):
             values = capture[0](*point,visible=visible)
@@ -181,11 +197,14 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
         modes.append(dict(id=record["id"],signed_W=contributions,total_W=fsum(contributions),**extra))
     result.update(status="propagated", area_vectors_m2=areas, modes=modes,
                   material_conversion=convert(moved, **conversion))
+    if blocker is not None:
+        result["blocker"],result["joint_heat"] = combine(
+            blocker,grid_faces,blocker_modes,bands,result["material_conversion"]["heat"])
     json.dumps(result,allow_nan=False)
     return result
 
 
-def steady(case, *, conversion, assembly, max_iterations, tolerance_W, shadow_clearance_m=None):
+def steady(case, *, conversion, assembly, max_iterations, tolerance_W, shadow_clearance_m=None, blocker=None):
     """Iterate reference-footprint watts through static Physics assembly and sensor motion."""
     from os_physics import solve as physics
     from .aperture_camera import solve
@@ -200,22 +219,33 @@ def steady(case, *, conversion, assembly, max_iterations, tolerance_W, shadow_cl
     result = dict(status="unresolved", history=history, tolerance_W=tolerance_W,
                   reference=reference)
     load = reference["heat"]
-    if load is None:
+    if load is None and blocker is None:
         return dict(result, reason="incomplete_reference")
     structure = assembly["structure"]
+    if blocker is not None:
+        nodes = structure["nodes_m"]
+        initial = return_surface(case, conversion=conversion, nodes_m=nodes,
+                                 triangles=assembly["triangles"], mesh_frame=structure["frame"],
+                                 displacement_m=[[0.,0.,0.]]*len(nodes), source="cold geometry",
+                                 shadow_clearance_m=shadow_clearance_m, blocker=blocker,
+                                 tolerance_m=assembly["tolerance_m"])
+        result["initial"] = initial
+        load = initial.get("joint_heat")
+        if load is None:
+            return dict(result, reason=initial.get("reason","incomplete_initial"))
     for _ in range(max_iterations):
         state = physics(dict(kind="assembly", absorption=load, **assembly))
         optical = return_surface(case, conversion=conversion, nodes_m=structure["nodes_m"],
                                  triangles=assembly["triangles"], mesh_frame=structure["frame"],
                                  displacement_m=state["structure"]["displacement_m"],
                                  temperature_K=state["temperature_K"],
-                                 shadow_clearance_m=shadow_clearance_m,
+                                 shadow_clearance_m=shadow_clearance_m, blocker=blocker,
                                  source="static assembly displacement",
                                  tolerance_m=assembly["tolerance_m"])
         result.update(input_heat=load, equilibrium=state, optical=optical)
         if optical["status"] != "propagated":
             return dict(result, reason=optical["reason"])
-        updated = optical["material_conversion"]["heat"]
+        updated = optical["joint_heat"] if blocker is not None else optical["material_conversion"]["heat"]
         if updated is None:
             return dict(result, reason="incomplete_return")
         residual = fsum(abs(a-b) for a,b in zip(updated["power_W"],load["power_W"]))
