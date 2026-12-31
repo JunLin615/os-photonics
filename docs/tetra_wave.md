@@ -1,5 +1,9 @@
 # Driven tetrahedral Maxwell solve / 四面体频域电磁场
 
+See [tensor media and surface fields](tetra_radiation.md) for permeability,
+anisotropy, incident waves and reusable factorization. The scalar case below
+uses the default permeability. 复张量、磁材、入波和分解复用见链接，下述为默认标量情形。
+
 Install NumPy and SciPy alongside OS Photonics. This Python operation takes a
 prevalidated conforming mesh. The synthetic single tetrahedron below has an
 exact spatially constant electric field under magnetic walls.
