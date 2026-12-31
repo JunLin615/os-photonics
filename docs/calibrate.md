@@ -634,3 +634,16 @@ Do not make this substitution when a flat may have changed.
 
 安装示例用 Airy 公式再现首个稳定样本。最后两项为参考片差值。
 把 reference_changes 改成十个空行可复现错误漂移结论。
+
+### Use the complete product / 直接使用成品
+
+To compare a mapped witness with each candidate's actual finished part,
+give the part a separate mapping such as
+`{"id":"part","source":"complete deposited plate","use_product":true}`.
+This also applies to follow-up probes. It preserves each candidate's
+incident medium, both coatings, substrate, exit and coherence with no
+mapping overrides. Sample coherence still takes precedence.
+
+见证片按步骤映射时，可按上述格式把成品指向每个候选本身，保留各自的双面膜、
+入射和出射介质、基板及相干条件。成品映射不允许另设膜系参数，样本相干度
+仍优先。探针也适用。见[文件工作流](coating_batch.md)。

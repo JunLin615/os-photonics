@@ -271,8 +271,16 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
     for (const spec of specimens) {
       const {id,source,layers,substrate_n} = spec;
       check([id,source].every(x=>typeof x==="string" && x.trim()) &&
-        !mappings.has(id) && substrate_n!=null && Array.isArray(layers),
+        !mappings.has(id),
         "invalid or duplicate specimen mapping");
+      if (spec.use_product===true) {
+        check(Object.keys(spec).every(k=>['id','source','use_product'].includes(k)),
+          'use_product takes the complete candidate without overrides')
+        mappings.set(id,spec)
+        continue
+      }
+      check(spec.use_product===undefined && substrate_n!=null && Array.isArray(layers),
+        'supply a witness mapping or use_product')
       let last = -1;
       for (const {index,scale} of layers) {
         check(Number.isSafeInteger(index) && index>last && Number.isFinite(scale) && scale>0,
@@ -286,6 +294,7 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
     if (mappings.size) {
       const spec = mappings.get(row.specimen);
       check(spec,"missing specimen mapping");
+      if (spec.use_product) return weightedPower(stack,row)
       const layers = spec.layers.map(({index,scale})=>{
         const layer = stack.layers[index];
         check(layer,"unknown candidate layer");
