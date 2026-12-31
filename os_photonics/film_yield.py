@@ -4,7 +4,7 @@ from hashlib import sha256
 from itertools import product, combinations
 from math import prod
 
-from . import film_area, film_acquisition as raw, film_map as fm
+from . import film_area, film_drift, film_acquisition as raw, film_map as fm
 from .finite_aperture import _number
 
 
@@ -17,28 +17,19 @@ def _cells(pair, n):
 
 
 def _maps(plan, sites, ends, interval):
-    # At each fixed position thickness is affine in the process coordinate.
-    # Bound both end maps over the entire spot before taking their hull.
-    left,right = ends
-    if left.keys()!=right.keys():
-        raise ValueError("both endpoint maps must have the same materials")
-    def at(t):
-        fields = {}
-        for m,x in left.items():
-            y = right[m]
-            if len(x)!=4 or len(y)!=4 or not all(map(_number,[*x,*y])):
-                raise ValueError("need four finite map coefficients")
-            fields[m] = [(1-t)*a+t*b for a,b in zip(x,y)]
-        return fm._register(plan,sites,fields)
-    a,da = at(interval[0])
-    b,db = at(interval[1])
-    for p,spots in a.items():
-        for s,ds in spots.items():
-            for i,d in enumerate(ds):
-                offset = b[p][s][i]-d
-                lo,hi = da[p][s][i]
-                l,h = db[p][s][i]
-                da[p][s][i] = [min(lo,l+offset),max(hi,h+offset)]
+    # At a fixed chamber point each thickness is a convex combination
+    # of the restricted controls. Bound each over the full footprint.
+    controls = film_drift.controls(ends,interval)
+    a,da = fm._register(plan,sites,controls[0])
+    for field in controls[1:]:
+        b,db = fm._register(plan,sites,field)
+        for p,spots in a.items():
+            for s,ds in spots.items():
+                for i,d in enumerate(ds):
+                    offset = b[p][s][i]-d
+                    lo,hi = da[p][s][i]
+                    l,h = db[p][s][i]
+                    da[p][s][i] = [min(lo,l+offset),max(hi,h+offset)]
     return a,da
 
 
@@ -67,19 +58,21 @@ def _fit(gain, pred, row):
     l,h = row["limits"]
     if row["channel"]=="thickness_nm":
         return gain if a<=h and b>=l else None
-    x,y = gain
+    x,y = film_drift.project(gain,row)
     if b>0:
         x = max(x,l/b)
     if a>0:
         y = min(y,h/a)
     if (b==0 and l>0) or h<0 or x>y:
         return None
+    if isinstance(gain,dict):
+        return film_drift.constrain(gain,row,[x,y])
     return [x,y]
 
 
 def _scale(row,pred,gain):
     if row["channel"] in ("R","T"):
-        return [p*g for p,g in zip(pred,gain)]
+        return [p*g for p,g in zip(pred,film_drift.project(gain,row))]
     return pred
 
 
@@ -143,11 +136,20 @@ def _choose(boxes,units,quotes,budget,horizon=None,conditional=False,reading_cel
 
 def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
           divisions,budget,cost_unit,kind,source,permission,rounds=(),blind_csv=None,
-          expected_registration=None,horizon=None,conditional=False,reading_cells=None):
+          expected_registration=None,horizon=None,conditional=False,reading_cells=None,
+          drift=None,expected_prediction=None):
     """Enclose registered unit counts. Replan one witness at a time."""
     frozen = dict(locals())
     for k in ("rounds","blind_csv","expected_registration"):
         del frozen[k]
+    del frozen["expected_prediction"]
+    if drift is None:
+        del frozen["drift"]
+    else:
+        duration = drift["duration_s"]
+        if not _number(duration) or duration<=0:
+            raise ValueError("positive instrument duration required")
+        _cells(drift["end_gain"],1)
     if horizon is None:
         del frozen["horizon"]
     if type(conditional)!=bool or conditional and horizon is None:
@@ -185,11 +187,14 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             key = q["id"]
             if (not key.strip() or key in quotes or (name,key) in used
                     or type(q["cost"])!=int or q["cost"]<0
-                    or not _number(q["halfwidth"]) or q["halfwidth"]<0 or q["role"]!="witness"):
+                    or not _number(q["halfwidth"]) or q["halfwidth"]<0 or q["role"] not in ("standard","witness")):
                 raise ValueError("invalid quote or reused registration")
             quotes[key] = name,q
         for r in l["training"]+l["candidates"]+l["blind"]:
             role,ch = r["role"],r["channel"]
+            if ch in ("R","T") and drift is not None:
+                if not _number(r.get("time_s")) or not 0<=r["time_s"]<=duration:
+                    raise ValueError("register optical reading time within gain interval")
             if ("limits" in r or not r["id"].strip() or role not in ("standard","witness","blind")
                     or (role!="standard" and (r["plate"] not in plan["plates"]
                         or (role=="witness")!=(r["plate"] in plan["witnesses"])))
@@ -220,7 +225,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
         key = name,None if row["role"]=="standard" else span,width,json.dumps(ident,sort_keys=True)
         if key not in cache:
             l = lots[name]
-            fine = row["channel"]=="current_A"
+            fine = row["channel"]=="current_A" or row.get("resolve_process",False)
             maps = cache.get((name,span,fine))
             if maps is None:
                 args = l["plan"],sites[name],l["fields"],span
@@ -249,6 +254,10 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
     grid = [[(i/n,(i+1)/n) for i in range(n)] for n in divisions.values()]
     for width,*ranges in product(widths,*grid):
         b = dict(axes=dict(zip(divisions,ranges)),width_nm=width,gain=list(gain))
+        if drift is not None:
+            x,y = gain
+            u,v = drift["end_gain"]
+            b["gain"] = dict(duration_s=duration,vertices=[[x,u],[y,u],[y,v],[x,v]])
         for (name,key),r in train.items():
             b["gain"] = _fit(b["gain"],read(name,r,b),r)
             if b["gain"] is None:
@@ -286,12 +295,23 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
         for b in boxes:
             b["gain"] = _fit(b["gain"],read(name,q,b),r)
         boxes = [b for b in boxes if b["gain"] is not None]
+    # Bind the actual purchases and all predicted holdouts before parsing targets.
+    for b in boxes:
+        predictions = b["forecast"] = {}
+        for (name,key),r in held.items():
+            predictions.setdefault(name,{})[key] = _scale(r,read(name,r,b),b["gain"])
+    manifest = dict(registration=digest,rounds=rounds,boxes=boxes,model="film_yield/2")
+    prediction = sha256(json.dumps(manifest,sort_keys=True,allow_nan=False).encode()).hexdigest()
+    if expected_prediction is not None and prediction!=expected_prediction:
+        raise ValueError("frozen prediction changed")
     if blind_csv is not None:
+        if kind=="measured" and (expected_prediction is None or not boxes):
+            raise ValueError("freeze a feasible measured forecast before opening holdout")
         for (name,key),r in raw._read(blind_csv,held).items():
             for b in boxes:
                 b.setdefault("blind",{}).setdefault(name,{})[key] = fm._score(
-                    _scale(r,read(name,r,b),b["gain"]),r["limits"])
-    return dict(registration=digest,kind=kind,source=source,permission=permission,
+                    b["forecast"][name][key],r["limits"])
+    return dict(prediction_sha256=prediction,registration=digest,kind=kind,source=source,permission=permission,
                 status="outer_cover" if boxes else "inconsistent_training",
                 history=history,boxes=boxes,bounds=_summary(boxes,units,missing) if boxes else None)
 

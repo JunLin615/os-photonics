@@ -689,6 +689,9 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "drift_wafer":
+        from .film_drift import example as drift_example
+        return drift_example(example("wafer"))
     if operation == "wafer":
         from .film_area import wafer
         return wafer(example("contour_yield"))
