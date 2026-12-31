@@ -1024,3 +1024,33 @@ There is no interpolation between choices.
 核对，同一族内部允许时变可解释，固定全正或平分均不可行。另验两族
 权重漂移，半增益被排除，全增益读出权重 0.5。只检查列出的组合，
 未覆盖连续固定偏差或实测漂移。
+
+### Raw dark-field standards / 暗场原始标定
+
+In photocurrent replace dark_A and response for any channel by limit_A
+and standards_csv with this header
+
+~~~csv
+wavelength_nm,power_W,power_error_W,current_A,current_error_A
+~~~
+
+For each independent monochromatic standard give power reaching the
+detector and current, with absolute half-widths. Clip power below at zero.
+Use any listed wavelength for a zero-power dark exposure. Require at least
+one strictly positive lower power per distinct wavelength. Use a single
+nonnegative dark d per channel and a stable nonnegative gain g per
+wavelength. At [p,q] watts and [L,U] amperes require d+qg ≥ L and
+d+pg ≤ U. Intersect projected dark intervals across wavelengths.
+At fixed d all signals increase with gain, as does the sum of absolute
+per-line mesh changes. Test the lower and upper gain envelopes together
+at feasible dark endpoints and their internal slope changes. Keep fits
+and raw standards alongside the archive. Rational constraints convert
+to floats for readout. Missing, inconsistent or potentially overloaded
+standards and possible readout overload remain unresolved. Repeated
+same-wavelength lines must see the same response.
+
+按单色标准和绝对误差拟合非负暗流与各波长共用响应。先消去逐次功率，
+再对暗流求共同可行区间，逐一检验上下包络折点。tests/order_dark.py
+对超临界通道用合成标准 100 ± 20 × 10⁻²⁷ W、60 × 10⁻²⁷ A，
+暗流 [0,20] × 10⁻²⁷ A。另用两波长代数数据核内部折点 d=2/3 处
+最小电流 19/6 A。未测量真实探测器，也未覆盖漂移和非线性。
