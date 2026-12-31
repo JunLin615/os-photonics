@@ -8,6 +8,10 @@ from contextlib import nullcontext
 
 _OPERATIONS = {
     "kernel": ("vectorchannel", "film", "supplier_receiver", "beam", "design", "coating_batch"),
+    "space_paths": ("solve", "ghosts"),
+    "space_comb": ("bench", "solve", "gates"),
+    "film_campaign": ("solve",),
+    "yee_feedback": ("solve", "connect", "loaded", "terminate"),
     "film_feedback": ("solve", "screen", "conduction"),
     "space_field": ("solve", "register"),
     "film_array": ("design", "solve", "screen", "fit"),

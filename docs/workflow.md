@@ -609,3 +609,42 @@ operations above. Keep original inputs, calibration, revision and private data l
 温变光学回馈。复算选块按面、第一轴、第二轴从零编号，未选块未经核查，
 分列环境变化、缺块和逐分量差。见 tests/stack_experiment.py 的独立时间卷积、
 10 nm 公共细格、串联热阻与损坏块测试。
+
+### Reflective terminal maps / 有限引线跨谱回扰
+
+~~~sh
+python -BI -m os_photonics.stack_experiment --loaded |
+  python -BI -m os_photonics.stack_experiment terminated
+~~~
+
+Use stack_experiment.loaded_example() or replace mixtures in
+stack_store.register with networks, one per line. Give wavelength_nm,
+names in the archived excitation order and the arguments of
+[yee_feedback.terminate](yee3d.md) except bank. This creates stack-map/2.
+The reader also accepts original mixture maps (/1). Keep old installations
+for resuming old data. The read-only workflow can also call stack_store.detect,
+external and heat. Use a new map to change a terminal on the same material
+bank. Replay recomputes the feedback. Check the status of every line before
+using matched and loaded mixtures. The terminal reference is each normalized
+current pattern at its device plane. Empty-scatterer reference fields use
+the same reweighted currents, without solving a second network.
+
+To read transmitted amplitudes, supply analyzer instead of paths on a
+direction +1 contact. Each line uses v†b for the complex analyzer v
+(norm ≤1) and power-normalized output b. Register a common output mode,
+basis and clock across the lines, including any path phase in v. Gate the
+absolute square of their weighted sum. The example reports this diagnostic
+with weight zero, independently of image differencing. Heat for loaded
+includes lead.j losses in both directions. Distinguish net source work at
+the optical device from terminal_source_W including returns, transmitted_W,
+and terminal_unaccounted_W. The last quantity has no assumed heat location.
+Test with tests/stack_loaded.py. It changes the load without solving the
+material equations again, checks a repeated-return series and independently
+integrates the transmitted charge.
+
+以 networks 逐频指定端子次序、波长及反射与透射矩阵，改负载时新建映射，
+可复用原材料档。新格式 stack-map/2 同存匹配与带载混合，仍可读旧版。
+空散射体参考场沿用重配电流。透射探测由同参考面、同相位时钟的复检偏向量
+共轭投影，逐频功率归一后相干接收。示例透射独立列出，未加入图像差分。
+引线正反损耗合并为逐线热源，另列端子净源功、透射和未分配功率，
+未分配量没有假设热化。该例为合成端子与给定耦合，未测量实际模场。

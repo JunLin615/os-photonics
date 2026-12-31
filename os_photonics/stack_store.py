@@ -122,28 +122,51 @@ def write(directory, *, case, wavelengths_nm, workers=1, layers_by_line=None):
     return resume(directory, workers=workers)
 
 
-def register(directory, *, destination, mixtures, planes, tile_shape):
-    """One complex mixture dictionary per line, with the same output names."""
+def register(directory, *, destination, planes, tile_shape, mixtures=None, networks=None):
+    """Register per-line mixtures or reflective networks on one shared geometry."""
     _, job, key = _open(directory,"bank")
     _pair(tile_shape, True)
-    if (not planes or max(tile_shape)>24 or len(mixtures)!=len(job["wavelengths_nm"])
-            or not all(m and set(m)==set(mixtures[0]) for m in mixtures)):
-        raise ValueError("supply matching mixtures and planes with tiles up to 24 by 24")
+    if not planes or max(tile_shape)>24 or (mixtures is None)==(networks is None):
+        raise ValueError("choose mixtures or networks, with planes and tiles up to 24 by 24")
+    if networks is not None:
+        if (len(networks)!=len(job["wavelengths_nm"]) or any(
+                network["names"]!=list(job["case"]["excitations"]) or
+                network["wavelength_nm"]!=w for network,w in zip(networks,job["wavelengths_nm"]))):
+            raise ValueError("register terminal order and wavelength on every line")
+        inputs = dict(format="stack-map/2",networks=networks)
+    else:
+        if (len(mixtures)!=len(job["wavelengths_nm"]) or
+                not all(m and set(m)==set(mixtures[0]) for m in mixtures)):
+            raise ValueError("supply matching mixtures")
+        inputs = dict(format="stack-map/1",mixtures=mixtures)
     for p in planes:
         if set(p)!={"index","first","shape"} or type(p["index"]) is not int:
             raise ValueError("expected index, first and shape")
         _pair(p["first"])
         _pair(p["shape"], True)
-    return _start(destination, dict(format="stack-map/1", bank_key=key, mixtures=mixtures,
+    return _start(destination, dict(**inputs, bank_key=key,
                   planes=planes, tile_shape=tile_shape, pitch_nm=job["case"]["pitch_nm"],
                   wavelengths_nm=job["wavelengths_nm"]))
 
 
-def _build(bank, mix):
+def _build(bank, job, i):
     from .yee_stack import reweight
     if bank["status"] != "computed":
         return bank, None
-    return reweight(bank=bank, mixtures=mix)
+    if job["format"]=="stack-map/1":
+        return reweight(bank=bank, mixtures=job["mixtures"][i])
+    from .yee_feedback import terminate
+    network = job["networks"][i]
+    if network["names"]!=bank["payload"]["state"]["names"]:
+        raise ValueError("terminal order differs from stored solution")
+    term = terminate(bank=bank,**{k:v for k,v in network.items() if k not in ("names","wavelength_nm")})
+    term.pop("bank_sha256",None)  # runtime-specific provenance is already stored on the summary
+    if term["status"]!="computed":
+        return dict(status=term["status"],terminal=term),None
+    summary,reader = reweight(bank=bank,mixtures=term.pop("mixtures"))
+    summary.update(terminal=term,terminal_residual_J_Hz=(
+        term["feedback"]["device_deficit_J_Hz"]-summary["energy"]["loaded"]["source_J_Hz"]))
+    return summary,reader
 
 
 def _regions(job):
@@ -169,7 +192,7 @@ def _render(directory, i, *, destination, audit, blocks=None):
         bank = fresh
     elif row["runtime"]["files_sha256"] != runtime["files_sha256"]:
         raise ValueError("render with matching source files")
-    summary, reader = _build(bank, job["mixtures"][i])
+    summary, reader = _build(bank, job, i)
     path = root/f"{i}.line"
     if not audit and not path.exists():
         _put(path,dict(line=i, key=key, wavelength_nm=job["wavelengths_nm"][i],
