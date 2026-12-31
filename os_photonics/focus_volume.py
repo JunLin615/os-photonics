@@ -354,9 +354,21 @@ def _filter(pieces,gates,local,detuning_Hz,*,bandwidth_Hz,responsivity_A_W,
               initial_IQ_A,mixer,dark_difference_A)
 
 
-def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None,cross_gate_noise=False):
+def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None,cross_gate_noise=False,
+          shared_rin_Hz_inv=None):
     """Retain each physical diode state before differencing the filtered currents."""
-    from .focus_noise import covariance,combine
+    from .focus_noise import covariance,combine,add_rin
+    if shared_rin_Hz_inv is not None and (
+            type(shared_rin_Hz_inv) not in (int,float) or not 0<=shared_rin_Hz_inv<float("inf")
+            or any("noise" not in s for s in arms)):
+        raise ValueError("shared RIN needs a nonnegative one-sided PSD and both arm noise settings")
+
+    def difference(rows,plus,minus):
+        total = combine(plus,minus)
+        if shared_rin_Hz_inv is None:
+            return total
+        return add_rin(total,pieces,rows,local,detuning_Hz,arms,mixer,shared_rin_Hz_inv)
+
     if type(cross_gate_noise)!=bool or (cross_gate_noise and any("noise" not in s for s in arms)):
         raise ValueError("cross_gate_noise requires explicit noise on both arms")
     joint = []
@@ -390,9 +402,9 @@ def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None,cross_gate_noise=Fals
         if "noise" in plus or "noise" in minus:
             if "noise" not in plus or "noise" not in minus:
                 raise ValueError("supply noise for both arms")
-            gate["noise"] = combine(plus["noise"],minus["noise"])
+            gate["noise"] = difference([gate],plus["noise"],minus["noise"])
     if joint:
-        return combine(*joint)
+        return difference(gates,*joint)
 
 
 def _response(pieces,gates,local,detuning_Hz,bandwidth_Hz,common_gain,beat_gain,
