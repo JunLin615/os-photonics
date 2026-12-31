@@ -1515,3 +1515,41 @@ steady 要求热网覆盖所选窗口，仅用映射功率。按重叠体积回�
 限 valid_K。首面固定，有限层厚度就近取整格并重映射，记录取整减连续厚度。
 热参数和热网固定。层温最大残差达标且建议更新不再改变格数才收敛。未含横向
 折射率变化、约束变形、曲面、亚格位移及未分配功率的加热。
+
+### Shared temperature across wavelengths / 多谱共用温度场
+
+~~~sh
+python -BI -m os_photonics.yee_volume --band --example | python -BI -m os_photonics.yee_volume --band
+python -BI tests/yee_band.py
+~~~
+
+Use `yee_volume.band(**yee_volume.band_example())` to heat one assembly
+with distinct spectral bins. Each entry in bins supplies case, laws,
+bandwidth_Hz and either weights or a yee_feedback.terminate network.
+Recalculate the loaded current at every temperature. Network terminal
+order follows case.excitations. source_W is net device work. Lead losses,
+delivery and terminal remainders stay in bins[i].terminal.feedback in
+J/Hz and do not heat the grid. For a common frequency combine coherent
+currents first. Different frequencies contribute additive cycle-averaged
+power, with no beat terms. The caller supplies quadrature widths and
+consistent incident spectra. The two synthetic bins illustrate the
+interface and do not establish spectral convergence.
+
+Use matching pitch, support origin, layer counts, last substrate depth,
+reference temperatures and expansion. Specify wavelength-dependent
+permittivity and slopes separately. A common temperature must lie in all
+valid ranges. Inspect failed_bin (zero based) if a bin cannot be solved.
+The common grid receives the sum of all mapped densities before OS Physics
+runs. The returned bins keep local work and power accounts. In the test a
+linear thermal grid allows checking the sum of the separate temperature
+rises with optical parameters frozen at the last shared iterate.
+
+band 的 bins 每项给 case、laws、bandwidth_Hz 及 weights 或引线 network 二选一。
+每轮重新计算带载电流，端口按 case.excitations 顺序。source_W 为器件净功，
+引线耗散、输出及端子残余在各项 terminal.feedback 保留为 J/Hz，未注入热网。
+同频先合成复电流，异频只叠加平均功率，不计拍频。入射谱和频率积分权重由
+调用者给出，合成双谱例未验证谱积分收敛。格距、首面、各层格数、末深度、
+参考温度及膨胀律一致，介电常数及温度斜率可随波长变化。温度须在所有谱点
+有效域内，失败项编号 failed_bin 从零起。各谱点保留局部吸收和功率分账，
+合计热密度送入同一 OS Physics 热网。测试在末轮共用温度冻结光学参数，
+对线性热网独立核对逐谱温升之和。
