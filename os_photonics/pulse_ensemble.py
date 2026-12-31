@@ -93,3 +93,55 @@ def propagate(model,*,amplitudes,omega0_rad_fs,domega_rad_fs):
                   parseval_error_J_m=float(signal[0].sum()*period*1e-15/n-energy))
     json.dumps(result,allow_nan=False)
     return result
+
+
+def validate(model,*,source,clock,planes,amplitudes,omega0_rad_fs,domega_rad_fs,
+             observations,limits_W_m):
+    """Challenge a frozen ensemble with disjoint, directly observed output pulses."""
+    if (not isinstance(source,str) or not source.strip() or not observations
+            or clock!=model["clock"] or planes!=model["planes"]):
+        raise ValueError("identify independent observations with matching clock and planes")
+    predicted = propagate(model,amplitudes=amplitudes,omega0_rad_fs=omega0_rad_fs,
+                          domega_rad_fs=domega_rad_fs)
+    limits = np.asarray(limits_W_m)
+    if (limits.shape!=(4,) or limits.dtype.kind not in "iuf"
+            or not np.isfinite(limits).all() or np.any(limits<0)):
+        raise ValueError("set four absolute Stokes error limits in W/m")
+    n = len(amplitudes)
+    period_s = 2*np.pi/domega_rad_fs*1e-15
+    names = {row["id"] for row in model["trials"]}
+    weights = np.asarray([row["weight"] for row in observations])
+    if weights.dtype.kind not in "iuf" or not np.isfinite(weights).all() or min(weights)<=0:
+        raise ValueError("positive holdout weights required")
+    weights = weights/weights.max()
+    observed = np.zeros((n,4))
+    radius = np.zeros(n)
+    energy = 0.
+    for row,w in zip(observations,weights/weights.sum()):
+        name = row["id"]
+        if not isinstance(name,str) or not name.strip() or name in names:
+            raise ValueError("holdout ids must be unique and distinct from training")
+        names.add(name)
+        y = _complex(row["outgoing"],(n,2))
+        noise = np.asarray(row["error_sqrt_J_m"])
+        if (noise.shape!=(n,) or noise.dtype.kind not in "iuf"
+                or not np.isfinite(noise).all() or np.any(noise<0)):
+            raise ValueError("give a nonnegative Euclidean field error per bin")
+        field = np.fft.fftshift(np.fft.fft(np.fft.ifftshift(y,axes=0),axis=0),axes=0)
+        u,v = field.T/np.sqrt(period_s)
+        a,b,c = abs(u)**2,abs(v)**2,u*v.conj()
+        observed += w*np.array([a+b,a-b,2*c.real,2*c.imag]).T
+        energy += w*np.vdot(y,y).real
+        # Every Stokes quadratic form has operator norm one. Allow aligned errors.
+        delta = noise.astype(float).sum()/np.sqrt(period_s)
+        radius += w*delta*(2*np.sqrt(a+b)+delta)
+    residual = np.asarray(predicted["stokes_W_m"])-observed
+    low = np.maximum(0.,abs(residual)-radius[:,None]).max(axis=0)
+    high = (abs(residual)+radius[:,None]).max(axis=0)
+    status = "fail" if np.any(low>limits) else "pass" if np.all(high<=limits) else "unresolved"
+    result = dict(status=status,source=source,prediction=predicted,limits_W_m=limits.tolist(),
+                  ids=[r["id"] for r in observations],observed_energy_J_m=float(energy),
+                  observed_stokes_W_m=observed.tolist(),residual_W_m=residual.tolist(),
+                  noise_radius_W_m=radius.tolist(),peak_abs_error_W_m=np.stack((low,high),axis=1).tolist())
+    json.dumps(result,allow_nan=False)
+    return result

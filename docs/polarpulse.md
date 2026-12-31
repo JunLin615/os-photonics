@@ -484,3 +484,24 @@ independently.
 对同网格新脉冲先逐状态相干合成再加权平均 Stokes。要求无变频且统计稳定，
 单频 Mueller 或功率测量不足。合成双膜隔点拟合的时域 Stokes 相对差
 约 0.000233，不能代替独立批次实测或排除频间窄峰及时间混叠。
+
+### Independent states / 独立状态留出
+
+Call pulse_ensemble.validate with the fitted model, propagate keywords,
+matching clock and planes, a holdout source, observations and four absolute
+limits_W_m in Stokes order. For each new frozen state supply a distinct id,
+positive weight, outgoing spectrum for that same known input [bin,xy,pair]
+and error_sqrt_J_m [bin] bounding its complex vector error norm.
+Measure independence separately. IDs only guard against accidental reuse.
+The predicted ensemble stays fixed. Compare weighted mean Stokes traces.
+Summing field error radii over bins and dividing by the square root of
+the period in seconds gives d. Each Stokes error is bounded by
+d(2‖field‖+d). Inspect peak_abs_error_W_m per component over time samples.
+Only observation error is included. Sampling uncertainty, clock drift,
+model uncertainty and intersample peaks require separate checks.
+
+固定训练模型，对同一已知输入另给互异状态的实测或合成输出谱及逐频复矢量
+误差半径，注明来源、共同相位时钟和端面。编号防重复，不能证明统计独立。
+逐状态相干合成后比较加权平均 Stokes，任一分量峰值绝对误差下界越限失败，
+全部上界满足才通过。未计训练和统计误差。python -BI tests/pulse_holdout.py
+合成留出总能量同为 1.8 fJ/m，改变跨频相位后强度最大误差约 0.017 W/m。
