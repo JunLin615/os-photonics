@@ -2,7 +2,7 @@
 import numpy as np
 from os_photonics.yee3d import solve
 
-def pulse(layers, steps=120, **options):
+def pulse(layers, steps=120, method=None, **options):
     t = np.arange(steps)-14
     j = t*np.exp(-(t/4)**2)
     case = dict(source="synthetic", shape=[10,9,8], pitch_nm=40, courant=.52, steps=steps,
@@ -12,6 +12,8 @@ def pulse(layers, steps=120, **options):
                 probes=[dict(ijk=[6,4,4],axis="z"),dict(ijk=[3,3,5],axis="x")])
     if layers:
         case.update(absorber=dict(layers=layers,strength=12))
+        if method:
+            case["absorber"]["method"] = method
     return solve(**case, **options)
 
 def signal(r):
