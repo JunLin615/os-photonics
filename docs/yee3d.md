@@ -472,3 +472,16 @@ constant-law Lorentz fields on disk and a one-cell exponential recurrence.
 Synthetic first-pulse heating changes from 2.81705 to 3.10799 fJ and the
 three-pulse sampled peak from 336.624 to 340.585 K with feedback.
 合成两步解析跳变、恒物性外存色散场和逐段解析温升已比对，非实测。
+
+### Source resolution / 段内热源
+
+With train feedback=True, pass increasing integer source_steps inside
+the record to subdivide heat.end_steps for source integration only.
+At each new endpoint Physics sees a new mean irreversible power. Only
+original internal end_steps switch materials. sample_s still samples a
+held source. Inspect heat_J and sampled_peak_K independently.
+
+热源细分按步号与原分段取并集，不改变材料更新时刻。任一子段温度越界
+即停止。用 python -BI tests/yee_sources.py 复算合成快速散热单格对照。
+同为 2.81371 fJ，整段均值和逐步供热的采样峰温分别为 307.850 和
+316.175 K。解析热递推只验证所选离散源，未证连续峰温或材料可实现性。
