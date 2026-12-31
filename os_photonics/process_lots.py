@@ -148,14 +148,14 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             raise ValueError("supply distinct system designs")
         candidates = [m for m in models if m["id"] in result["retained"]]
         confirmed = any(m["status"]=="feasible" for m in retained)
-        result["systems"] = [_predict(candidates,system,confirmed) for system in systems]
+        result["systems"] = [_predict(candidates,system,confirmed,transfer,job) for system in systems]
         if raw_csv is not None:
             result["acceptance"] = {s["id"]:s["decision"] if transfer=="feasible" else "unresolved"
                                     for s in result["systems"]}
     return result
 
 
-def _predict(candidates,system,confirmed):
+def _predict(candidates,system,confirmed,transfer,job):
     """Independent fresh process boxes. Score all channels on each common box."""
     def power(x):
         if type(x) not in (int,float) or not isfinite(x) or x<0:
@@ -164,6 +164,10 @@ def _predict(candidates,system,confirmed):
 
     spec = deepcopy(system)
     name = spec.pop("id")
+    export = spec.pop("export_table",False)
+    if type(export) is not bool:
+        raise ValueError("expected boolean export_table")
+    tables = []
     if not _named(name) or set(spec)-{"source","stacks","rows","scale_range","layer_radius_nm",
                                       "resolution_nm","max_boxes","error_axes"}:
         raise ValueError("expected named design, process settings and beam rows")
@@ -181,6 +185,14 @@ def _predict(candidates,system,confirmed):
         power(watts+missing)
         channels.append(dict(id=row["id"],covered_W=watts,uncovered_W=missing,limits_W=[low,high]))
         row.update(role="target",limits=[0,1])
+    if export:
+        # Keep the integrated Taylor bounds and add single-ray columns.
+        singles = [dict(row,samples=[dict(ray,weight=1)]) for row in spec["rows"] for ray in row["samples"]]
+        for i,row in enumerate(singles):
+            row["id"] = "table:"+str(i)
+            while any(c["id"]==row["id"] for c in channels):
+                row["id"] = "_"+row["id"]
+        spec["rows"].extend(singles)
     reports = []
     for model in candidates:
         stacks = deepcopy(spec["stacks"])
@@ -195,6 +207,9 @@ def _predict(candidates,system,confirmed):
         if not used:
             raise ValueError("system has no material in common with training")
         r = kernel(dict(spec,task="processcover",kind="synthetic",stacks=stacks,min_pass=1))["result"]
+        if export:
+            tables.append(dict(id=model["id"],source=model["source"],budget=r["budget"],
+                               ranges=[b["ranges"][len(channels):] for b in r["boxes"]]))
         bounds = [[float("inf"),0] for _ in channels]
         grades = []
         for box in r["boxes"]:
@@ -212,7 +227,11 @@ def _predict(candidates,system,confirmed):
     for i,c in enumerate(channels):
         spans = [m["ranges_W"][i] for m in reports]
         c["predicted_W"] = [min(a for a,b in spans),max(b for a,b in spans)] if spans else None
-    return dict(id=name,source=spec["source"],channels=channels,models=reports,
+    extra = {}
+    if export:
+        from .process_table import pack
+        extra["table"] = pack(system,tables,confirmed,transfer,job["source"],job["kind"])
+    return dict(id=name,source=spec["source"],channels=channels,models=reports,**extra,
                 decision=_decision([m["decision"] for m in reports]) if confirmed else "unresolved")
 
 

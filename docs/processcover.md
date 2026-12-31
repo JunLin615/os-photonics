@@ -545,3 +545,34 @@ a physical unit.
 合成三批见证片到新双偏振设计，400 nm 泄漏 639.982–640.235 µW，
 600 nm 透过 999.753–1000 µW，79 数值零容差复算。留出多 10 计数时
 盲算不变，迁移被排除，验收未决。无实物认证。
+
+### Standalone beam reader / 独立整机读表
+
+Set `export_table: true` on a fresh system in `process_lots.solve`.
+Pass its output table and new system rows to
+`process_table.read(table=table, rows=rows)`. Alternatively send
+`{"table": ..., "rows": [...]}` on standard input to
+`python -I -m os_photonics.process_table`. A copy of process_table.py
+runs with the standard library alone. Use trusted JSON. SHA-256 checks
+accidental changes after Python JSON serialization, without authentication.
+Keep the originating request for fabrication details.
+
+In process-power-1, each model stores one list per common process box,
+containing [low,high] power fractions flattened in domain then sample order.
+Rows identify a fixed channel id, device, quantity and optional layer_span.
+Each condition includes vacuum wavelength in nm, incidence angle from the
+front normal in degrees, s/p polarization and any receiver or coherence
+settings. Change incident watts and limits, omit or repeat conditions.
+Sum mutually incoherent powers. Any unmatched condition contributes
+[0,power_W] and its zero-based index is reported. No interpolation or
+phase. Export adds one optical evaluation per ray to the solver budget.
+Single-ray bounds may be wider than jointly integrated Taylor bounds.
+Check acceptance for validation and decision for blind prediction.
+
+每个新设计可选导出逐工艺盒的功率表。保持通道编号、器件、量及层段，
+按原入射条件精确匹配，可换光线瓦数与限值。未匹配时列出从零计的序号，
+按零到该光线总功率包络。逐光线外包络可能宽于整束 Taylor 联算。
+无相位和插值，摘要只查意外改动。运行 `python -BI tests/process_table.py`
+将单文件复制到空目录，隔离运行。合成双角双偏振重配后泄漏
+573.998–574.161 µW，与直接重算差小于 1e−14 W。250 µW 改投未采角度，
+验收由通过转未决。
