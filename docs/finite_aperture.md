@@ -922,3 +922,19 @@ as outgoing fields (dictionary keys). Check window and grid separately.
 各层可有不同的面导纳图和热化率，共用介质、周期和采样。
 逐面返回复场、电流、通量差与吸收。整体残差未通过时各层都不交付热源。
 合成三膜算例与逐对显式傅里叶矩阵对照，未验证开边界。
+
+### Finite array window comparison / 有限膜阵列扩窗
+
+Use sheet_heat.windows with stack arguments plus padding=[0,2] and
+tolerance_W. Both incident planes and every sheet are zero outside the
+original rectangle, including scalar admittances. Padding counts cells on
+each edge. The enlarged periodic solve preserves bench coordinates.
+The summed absolute pixel absorption changes over all layers must pass
+and both solves must converge before fine.layers exposes heat maps.
+A passing comparison cannot establish the isolated-array limit.
+
+双向照明和面导纳一起补零。检查顶层状态，fine.status 仅指线性求解。
+合成双膜 tests/sheet_windows.py 对照手工嵌入，0 到 2 格扩窗吸收从
+4.0924 到 6.1703 ×10⁻¹⁷ W，逐格绝对变化之和 2.1267 ×10⁻¹⁷ W。
+零容限未决，禁止交付热源。该差包含周期副本及入射谱采样变化，
+不能作为开域误差上界。

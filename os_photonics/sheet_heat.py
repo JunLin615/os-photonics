@@ -189,6 +189,53 @@ def stack(*, front, frame, sheets, gaps_nm, back=None, tolerance_V_m, max_iterat
                 flux_drop_W=fsum(item["flux_drop_W"] for item in layers))
 
 
+def windows(*, front, frame, sheets, padding, tolerance_W, back=None, **settings):
+    """Compare two zero-extended finite arrays with fixed physical sample spacing."""
+    import numpy as np
+    from .aperture_path import _basis
+    low,high = padding
+    if (any(type(n)!=int for n in padding) or not 0<=low<high
+            or not _number(tolerance_W) or tolerance_W<0):
+        raise ValueError("use two increasing nonnegative padding counts and a watt tolerance")
+    u,v,_ = _basis(frame)
+    ny,nx,_ = np.shape(front["ex"])
+
+    def solve_window(n):
+        def extend(data,scalar=False):
+            a = np.asarray(data)
+            if scalar and a.shape==(2,):
+                a = np.broadcast_to(a,(ny,nx,2))
+            if a.shape!=(ny,nx,2):
+                raise ValueError("expected aligned complex samples")
+            return np.pad(a,((n,n),(n,n),(0,0))).tolist()
+
+        def pad_field(p):
+            return None if p is None else dict(p,ex=extend(p["ex"]),ey=extend(p["ey"]))
+
+        origin = [o-n*(front["dx_nm"]*a+front["dy_nm"]*b)
+                  for o,a,b in zip(frame["origin_nm"],u,v)]
+        layers = [dict(row,admittance_S=extend(row["admittance_S"],True)) for row in sheets]
+        return stack(front=pad_field(front),back=pad_field(back),sheets=layers,
+                     frame=dict(frame,origin_nm=origin),**settings)
+
+    coarse = solve_window(low)
+    if coarse["status"]=="missing_dependency":
+        return coarse
+    fine = solve_window(high)
+    def crops(result,n):
+        return np.asarray([r["pixel_absorbed_W"] for r in result["layers"]])[:,n:n+ny,n:n+nx]
+    changes = np.abs(crops(fine,high)-crops(coarse,low)).sum(axis=(1,2))
+    ok = coarse["status"]==fine["status"]=="converged" and changes.sum()<=tolerance_W
+    result = dict(status="within_tolerance" if ok else "unresolved",padding=padding,
+                  coarse_W=coarse["absorbed_W"],coarse_residual_V_m=coarse["residual_V_m"],
+                  coarse_status=coarse["status"],fine=fine,layer_l1_W=changes.tolist(),
+                  total_l1_W=float(changes.sum()),tolerance_W=tolerance_W)
+    if not ok:
+        for layer in fine["layers"]:
+            layer["heat"] = None
+    return result
+
+
 if __name__=="__main__":
     import json
     import sys
