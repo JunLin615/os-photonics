@@ -64,3 +64,29 @@ for bad in [dict(converters[0],source=""),device("active",1.1*plate),device("T",
     except ValueError:
         continue
     raise AssertionError(bad)
+
+# A vendor reports intensity only. The same shared film control, measured
+# power bounds and phase-sensitive route must pass simultaneously.
+vendor = dict(id="V",device="vendor",kind="synthetic",source="catalogue bounds",
+              side="rear",quantity="R",samples=[dict(ray,polarization=p,fraction=f)
+              for p,f in zip("sp",[[.25,.36],[.81,.9]])])
+joint = reader(table=base,converters=converters,observations=[vendor])
+monitor = dict(id="V",device="vendor",quantity="R",limits_W=[.0008,.00091],
+               samples=[dict(ray,power_W=.001)])
+route = dict(id="mixed",limits_W=[0,.001],paths=[dict(power_W=.001,
+             steps=[step("T"),step("P"),step("V"),step("A",30)])])
+out = reader(table=joint,rows=[row,monitor,route])
+assert out["acceptance"]=="pass"
+a,b = out["channels"][-1]["predicted_W"]
+print(a,b)
+for phase in np.linspace(0,2*np.pi,201):
+    for flux in film["predicted_W"]:
+        for s in (.25,.36):
+            for p in (.81,.9):
+                mirror = np.diag([np.sqrt(s),np.sqrt(p)*np.exp(1j*phase)])
+                power = flux*np.linalg.norm(analyzer@rot@mirror@plate[:,1])**2
+                assert a-1e-18<=power<=b+1e-18
+assert reader(table=joint,rows=[row,monitor,dict(route,limits_W=[a,b/2])])["acceptance"]=="unresolved"
+assert reader(table=joint,rows=[row,dict(monitor,limits_W=[0,.0007]),route])["acceptance"]=="fail"
+partial = reader(table=base,converters=converters,observations=[dict(vendor,samples=vendor["samples"][1:])])
+assert reader(table=partial,rows=[route])["channels"][0]["uncovered_W"]==.001
