@@ -772,3 +772,33 @@ Ex、Ey（V s/m）、Hx、Hy（A s/m）。同面矩形网格给出左下边界�
 会重复读盘，单频求解仍需内存。新工程核对原请求、逐频重算和逐块比较后再
 用已核场重放分析，环境变化另列。旧工程可继续用 stack_store replay 和
 workflow --receivers。数值相同不证明物理正确。
+
+## Shared drift / 共用复漂移
+
+```sh
+python -BI -m os_photonics.workflow --example drift > drift.json
+python -BI -m os_photonics.workflow < drift.json
+```
+
+The two-zone campaign now also has this variant. It discovers plate paths
+from geometry with two reflections and seven hits allowed, retaining terminal
+reports in channels. The second carrier shares the slow complex reference
+of the acquisition instruments. Its value at 180 s is frozen for the entire
+picosecond pulse. Optional models.D.comb.electronics specifies tau_s and
+initial_A for both projected standards (constant from zero) and hot signals.
+All gates refer to the same origin. Filtered currents enter the joint lot and
+drift fit. See comb_nodes[].unfiltered for the ideal pair breakdown.
+The 0.4–1 and 0.8–1 ps predicted charges are conditionally 0.58354–0.58768
+and 0.22813–0.22977 fC. The independent convolution in tests/workflow_drift.py
+checks a grid vertex before the data exclude any candidates. That vertex
+can lie outside the inferred interval. This is synthetic and assumes the
+specified interpolation errors. Midpoint agreement cannot certify them.
+
+以上命令用真实 OS Optics 接口构造合成双区工程。按几何寻路，最多七次命中、
+两次反射，终止分支记录在 channels。第二载频复标定和补测仪器共用慢时钟，
+180 秒处的值在皮秒脉冲内固定。可选 models.D.comb.electronics 给出一阶
+时间常数 tau_s 和零时刻电流 initial_A，同样作用于从零时刻开启的已投影
+标准和热膜信号。各窗从同一原点算起，联合工艺反演使用滤后电流。理想
+频对分账见 comb_nodes[].unfiltered。0.4–1、0.8–1 ps 两窗条件预测分别约
+0.58354–0.58768 和 0.22813–0.22977 fC。独立卷积核对筛选前网格顶点，
+顶点可以在筛选后区间外。仍依赖给定误差，中点检查不能证明全域。

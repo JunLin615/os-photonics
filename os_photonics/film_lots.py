@@ -95,6 +95,14 @@ def _comb_response(model, row, references, plane, waves):
     return field, dark
 
 
+def _electronics(cal):
+    settings = cal["electronics"]
+    tau, initial = film_instrument._array([settings["tau_s"], settings["initial_A"]], (2,))
+    if tau < 0:
+        raise ValueError("negative receiver time constant")
+    return tau, initial
+
+
 def _comb_anchor(model, row, references):
     """Known constant phase-locked fields after projection at the receiver plane."""
     from .space_paths import C
@@ -108,6 +116,15 @@ def _comb_anchor(model, row, references):
     z = factors*_complex(signal["projected_sqrt_W"], (len(waves),))
     freq = C*1e6/np.asarray(waves)
     delta = freq[:, None]-freq
+    if "electronics" in model["comb"]:
+        from .comb_meter import _advance
+        tau, initial = _electronics(model["comb"])
+        # Projected standards switch on at t=0 on the same local clock as the film.
+        field = np.stack((z,z))
+        if lo:
+            initial,_ = _advance(2*np.pi*delta,field,lo,lo,tau,dark,initial)
+        _,charge = _advance(2*np.pi*delta,field,hi,hi-lo,tau,dark,initial)
+        return float(charge/(hi-lo))
     pair = z[:, None]*z.conj()*np.exp(-1j*np.pi*delta*(lo+hi))*np.sinc(delta*(hi-lo))
     return float(pair.real.sum()+dark)
 
@@ -136,11 +153,25 @@ def _comb_gate(result, model, row, references):
     gate, = space_comb.gates(bench=bench, history=result["history"], windows=[window])
     a, b = gate["gate_s"]
     charge = gate["energy_J"]*scale+dark*(b-a)
-    return dict(current_A=charge/(b-a), charge_C=charge, dark_C=dark*(b-a),
+    raw = dict(current_A=charge/(b-a), charge_C=charge, dark_C=dark*(b-a),
                 response_sqrt_A_W=_pairs(factors),
                 pair_C=(np.asarray(gate["pair_J"])*scale).tolist(),
                 carrier_C=(np.asarray(gate["carrier_J"])*scale).tolist(),
                 beat_C=gate["beat_J"]*scale, intervals=gate["intervals"])
+    if "electronics" not in model["comb"]:
+        return raw
+    from .comb_meter import detect
+    tau, initial = _electronics(model["comb"])
+    response = dict(wavelengths_nm=waves, A_W=(abs(factors)**2).tolist(),
+                    phase_rad=np.angle(factors).tolist(), plane=detector["plane"],
+                    source=model["comb"]["source"])
+    contact = dict(response=response, analyzers=detector["analyzers"], tau_s=tau,
+                   initial_A=initial, dark_A=dark, weight=1.)
+    measured = detect(bench=bench, history=result["history"], gates_s=[[a,b]],
+                      contacts=dict(sensor=contact))
+    filtered = measured["charge_C"][0]
+    return dict(current_A=filtered/(b-a), charge_C=filtered, unfiltered=raw,
+                final_A=measured["contacts"]["sensor"]["final_A"])
 
 
 def _gate(result, model, row, references=None, details=None):
