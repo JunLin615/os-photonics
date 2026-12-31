@@ -570,3 +570,25 @@ drift 表。每个名册件、每一层均需一行，正反面依次从零编�
 合成例基准两件通过，早、晚各偏移一件 50 nm 后分别只有另一件通过，联合界
 为 [1,2]。独立 450 nm 留出只排斥 B 件偏移的预测，未反向筛选验收。
 仅覆盖指定工艺情形，不能推断连续保证或生产良率。
+
+### Read mixed currents at count bounds / 读回通过数极值点电流
+
+```sh
+python -I -m os_photonics.archive read new-lot.zip lot | python -I -m os_photonics.lot_report --view operating
+```
+
+Use lot_report.rows or export_csv with view="operating" for feasible
+shared_rows studies. Rebuild the weighted responses from archived CSVs
+and each recorded calibration point without Node or optical recomputation.
+Each scenario supplies one point at each count bound. These points need
+not extremize any individual current. detector_status checks the signal
+limits, raw saturation and available exposure only. Check the units view
+for pending records, other grades and missing candidates. Missing
+responses leave predicted_raw_A blank. Residual is predicted minus
+observed in A. Output currents are rounded after rational comparisons.
+
+可行的 shared_rows 归档可按上例导出各方案上下界对应的逐件逐候选电流，
+仅用已存光线功率与标定文件。每个通过数界取一个共同参数点，不保证电流
+也取极值。detector_status 只检查信号限值、饱和和已有曝光。另查 units
+中的待补记录和完整判据。缺响应时预测留空，残差为预测减观测（安培）。
+比较后才舍入显示。安装后用 tests/lot_operating.py 核对。
