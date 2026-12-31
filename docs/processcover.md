@@ -1124,3 +1124,39 @@ TE sheet, 1 mW, μ=0.3+0.4i, independent surface Joule heat 284.70 µW
 (front launch definition), 449.16 µW (reversed). 合成薄片表面焦耳热独立
 复算，交换主入射侧，另加衰减及四块各 0.02 误差，50 组扰动在
 501.18–603.32 µW 界内。无实测。
+
+### Generate converter tables from stacks / 从膜系生成双侧离线表
+
+```sh
+python -BI -m os_photonics --python-example process_film |
+  python -BI -m os_photonics.process_film
+```
+
+Use `process_film.solve(device=..., source=..., stack=..., samples=...,
+distance_nm=[front, rear])` with a film stack (incident_n defaults to 1,
+substrate_n, layers of n and thickness_nm). Give exact wavelength_nm
+and front angle_deg pairs. The filmports kernel solves s and p at both
+faces, including dispersion. The exporter negates tangential p reflection
+to express the result in local power bases. Feed the returned converters
+directly to process_table.attach. Use device.front.R, device.front.T,
+device.rear.R or device.rear.T with the local angle in the exported sample.
+Generation needs Node. Subsequent standalone lookup does not.
+
+Optionally supply launch per sample (front jones, combined power_W,
+optional counter_jones and coherence at the shifted planes). Inspect
+loads by zero-based sample_index. layer_W integrates dissipation from
+the internal fields in front-to-rear order, scaling normalized plane
+waves by total incident watts. balance_W subtracts this sum from the
+offline R,T deficit. The two calculations share the stack solver.
+One fixed simulated stack applies to all process boxes. No claim of
+fabrication uncertainty, spatial heat density or measurement.
+
+用上方安装命令或 process_film.solve，给出器件编号、来源、膜系、
+真空波长和正面入射角列表，distance_nm 按正背面排列。生成时需要
+Node，自动按折射角配对并将 p 反射的切向振幅换号，返回 converters
+直接交给 process_table.attach，离线按本侧角度查询。可选 launch
+按上节双侧功率波约定，主入射在正面。loads 按从零开始的样本编号列出
+层内耗散积分及与离线净损耗的差。所有工艺盒共用这片定值仿真膜。
+`python -BI tests/process_film.py` 核裸玻璃相位和色散基板合成三层膜。
+1 mW 部分相干输入下各层 135.53、0、203.37 µW，离线按每吸收瓦
+0.7 A 得 237.23 µA。两种计算共用膜系求解器，无实测或空间热密度。

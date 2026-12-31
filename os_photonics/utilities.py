@@ -51,6 +51,12 @@ def _records():
             channels=[dict(id="pump",port="T",weights=[1,0],max_W=.00043),
                       dict(id="signal",port="T",weights=[0,1],min_W=.00043)])),
         "wedge": ("solve", "wedge", dict(_wedge(),coherence=[0,.5,1])),
+        "process_film": ("solve","processcover",dict(
+            device="film",source="synthetic coating",distance_nm=[47,183],
+            stack=dict(substrate_n=1.5,layers=[dict(n=[2,.15],thickness_nm=44),
+                dict(n=1.7,thickness_nm=100),dict(n=[1.4,.3],thickness_nm=50)]),
+            samples=[dict(wavelength_nm=600,angle_deg=30,launch=dict(power_W=.001,
+                jones=[[.5,0],[0,.5]],counter_jones=[[0,.5],[.5,0]],coherence=[.3,.4]))])),
         "process_lots": ("solve","processcover",_process_lots()),
         "plate_residual": ("solve","backside",dict(
             plate=dict(substrate_n=1.5,substrate_thickness_nm=12000,coherence=.8,
@@ -525,6 +531,7 @@ def guide(name=None):
     catalog["wedge_lot"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge_system"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge"].update(requires_node=True, requires_python_packages=["numpy"])
+    catalog["process_film"]["requires_node"] = True
     catalog["process_lots"]["requires_node"] = True
     catalog["plate_residual"]["requires_node"] = True
     catalog["film_seed"]["requires_node"] = True
