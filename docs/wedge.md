@@ -309,3 +309,21 @@ q_range 为保留的背面切向波数除以真空波数，需另做扩窗、加
 不与子束 profile 并用。局部薄屏不保证整体无源性，不解边缘电流或倏逝场。
 合成 532 nm 双区例在完全相干时反射和透射狭缝约为 103.911 和 336.496 µW。
 独立空间求积接单层膜解析式，六项差值低于 3 nW，不能据此消除原未决。
+
+### Batch strip maps / 批次分区膜厚
+
+For wedge_lot.solve pass rear_map with edges_nm and q_range as above,
+plus thickness_csv of additional registered sites in the batch format.
+The same local aperture moves with each observation site. Project strip
+midpoints onto bench x using cos α. Interpolate each rear layer there
+on the same y from test and extra sites. No extrapolation. Keep the front
+uniform at its test-site thickness. Only test sites enter the joint
+coherence, holdout and system checks. Keep the CSV matched to
+provenance.rear_map_sha256. Use this instead of profile. See
+tests/wedge_map.py for two synthetic sites and four auxiliary points.
+
+在 wedge_lot.solve 顶层给 rear_map，附加膜厚 CSV 按批次格式提供，
+edges_nm 为随测点平移的局部背面分区，q_range 为保留角谱。
+分区中心投影到台架横坐标后按同一行插值背膜，越界拒绝，前膜取测点值。
+辅助点仅用于插值。另存原 CSV 与返回摘要核对。合成宽容差留出通过时，
+两个系统通道的联合要求仍可在整个相干区间失败。
