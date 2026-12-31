@@ -854,3 +854,20 @@ uncertainty in mixing angles is included.
 各窗极值未必同时达到。均值与协方差仍指零相位扰动。多斜率可能偏宽，
 未计舍入与非对角换基误差。tests/port_phase.py 独立核对双频双通道、
 区间内部最大和入出同斜率抵消。
+
+### Track both signs / 双符号通量配准
+
+Use port_metric.track(signed_flux=True, ...) or --track with signed_flux
+true, omitting cross_tolerance. Supply uv_m or use cell_grids as above.
+The lowest frequency establishes the signed eigenbasis. On each face
+the inverse joint transform synthesizes E and H from **both** native
+directions for each signed unit wave. The two signs then transport
+separately. Rotations update the joint transform, projected drive and S.
+Use checkpoint to continue. Independent anchors are unavailable in this
+mode. A change of native coordinates that changes the sign subspaces
+can cause a tracking mismatch even for an unchanged device.
+
+联合变换逆矩阵合成两向原始场，按正负通量分别配准，保留交叉项。
+首频固定参考，可断点续算，不接外部锚。原始坐标非酉变化可能改变
+正负子空间。错配后禁止跨缺口续接。tests/port_signed_track.py 对照
+酉混模、复相位、异序采样与独立总场净通量。

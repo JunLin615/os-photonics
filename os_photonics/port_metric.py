@@ -273,9 +273,9 @@ def checkpoint(report):
     row = report["samples"][-1]
     if row["status"]!="solved":
         raise ValueError("cannot resume across a tracking gap without a new anchor")
+    fields = ("joint_to_power",) if "joint_to_power" in row else ("incident_to_power","outgoing_to_power")
     return dict(metadata={k:report[k] for k in _TRACK_KEYS},
-                endpoint={k:row[k] for k in ("frequency_Hz","faces","incident_to_power",
-                                             "outgoing_to_power")})
+                endpoint={k:row[k] for k in ("frequency_Hz","faces",*fields)})
 
 
 _TRACK_KEYS = ("source","native_channels","reference_planes_nm","phase","power_unit",
@@ -284,7 +284,7 @@ _TRACK_KEYS = ("source","native_channels","reference_planes_nm","phase","power_u
 
 
 def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids=False,
-          anchor=None, resume=None, **request):
+          anchor=None, resume=None, signed_flux=False, **request):
     """Register samples on common face grids and transport power bases in frequency order."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -293,10 +293,20 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids
         raise ValueError("give a positive E/H scale, residual limit and minimum overlap in (0,1]")
     if cell_grids:
         samples = [_cell_sample(s) for s in samples]
-    report = from_fields(samples=samples,**request)
+    if type(signed_flux) is not bool:
+        raise ValueError("signed_flux must be boolean")
+    if signed_flux:
+        if anchor is not None or "cross_tolerance" in request:
+            raise ValueError("signed tracking uses the first signed basis or its checkpoint")
+        report = signed(samples=samples,**request)
+        report.update(cross_tolerance=None,signed_flux=True)
+        for row in report["samples"]:
+            row["faces"] = row["native"]["faces"]
+    else:
+        report = from_fields(samples=samples,**request)
     report["samples"].sort(key=lambda r:_frequency(r["frequency_Hz"]))
     n = len(report["channels"])
-    common = ["tracked:"+c for c in request["channels"]]
+    common = [("tracked_signed:" if signed_flux else "tracked:")+c for c in request["channels"]]
     report.update(channels=common,impedance_ohm=impedance_ohm,min_overlap=min_overlap,
                   max_relative_error=max_relative_error,solved=0)
     grids = None
@@ -346,16 +356,28 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids
             continue
         maps = {}
         row["registration"] = []
+        if signed_flux:
+            joint = _matrix(row["joint_to_power"],2*n)
+            inverse = np.linalg.solve(joint,np.eye(2*n))
         for direction in ("incident","outgoing"):
-            factor = _matrix(row[direction+"_to_power"],n)
+            if not signed_flux:
+                factor = _matrix(row[direction+"_to_power"],n)
             rotation = np.eye(n,dtype=complex)
             for key,(face,ids,order,_) in registered.items():
                 idx = np.ix_(key,key)
-                raw = np.asarray(face[direction])[:,order]
-                fields = (raw[...,0]+1j*raw[...,1])*[1,1,impedance_ohm,impedance_ohm]
-                fields *= np.sqrt(np.array(face["area_m2"])[order])[None,:,None]
-                native = fields[np.argsort(ids)].reshape(len(key),-1).T
-                power = np.linalg.solve(factor[idx].T,native.T).T
+                def trace(name):
+                    raw = np.asarray(face[name])[:,order]
+                    fields = (raw[...,0]+1j*raw[...,1])*[1,1,impedance_ohm,impedance_ohm]
+                    fields *= np.sqrt(np.array(face["area_m2"])[order])[None,:,None]
+                    return fields[np.argsort(ids)].reshape(len(key),-1).T
+                if signed_flux:
+                    # A unit signed wave generally contains BOTH native directions.
+                    both = key+tuple(i+n for i in key)
+                    cols = key if direction=="incident" else both[len(key):]
+                    basis = np.hstack([trace("incident"),trace("outgoing")])
+                    power = basis@inverse[np.ix_(both,cols)]
+                else:
+                    power = np.linalg.solve(factor[idx].T,trace(direction).T).T
                 old = previous.get((direction,key))
                 if old is not None:
                     reference,old_grid = old
@@ -379,7 +401,8 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids
                         stopped = True
                 previous[direction,key] = power@rotation[idx],face.get("edges_m")
             maps[direction] = rotation
-            row[direction+"_to_power"] = _pairs(rotation.conj().T@factor)
+            if not signed_flux:
+                row[direction+"_to_power"] = _pairs(rotation.conj().T@factor)
             row[direction+"_rotation"] = _pairs(rotation)
         if seed:
             continue
@@ -387,6 +410,10 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids
             row.update(status="tracking_mismatch",S=None)
         else:
             row["S"] = _pairs(maps["outgoing"].conj().T@_matrix(row["S"],n)@maps["incident"])
+            if signed_flux:
+                a,b = maps["incident"].conj().T,maps["outgoing"].conj().T
+                row["joint_to_power"] = _pairs(np.vstack((a@joint[:n],b@joint[n:])))
+                row["incident_to_power"] = _pairs(a@_matrix(row["incident_to_power"],n))
             report["solved"] += 1
     count = report["solved"]
     report["status"] = "solved" if count==len(samples) else "partial" if count else "unresolved"
