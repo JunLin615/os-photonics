@@ -54,3 +54,21 @@ replicas. Propagation after imaging always repeats the new grid.
 覆盖率是目标矩形落在单周期像内的面积比例，边缘外延半格。覆盖不全时场为空，
 除非明确允许周期延拓。裁切改变功率，后续传播周期重复新窗口，边界不匹配会
 引入衍射。请检查采样和窗口依赖。
+
+## Registered CSV restart / 带原点的 CSV 续算
+
+Set image_z_nm to the image reference plane coordinate (default 0).
+This labels the output without adding optical path. Archive the utility
+with `archive.write`, then use
+`python -I -S examples/read_field.py run.zip beam --step 0` for a saved
+plane or omit --step for the final one. Both field_relay and field_csv
+records export world coordinates. To [resume](screens.md) use field_csv
+with origin_nm equal to the exported first sample, exp(-iwt), the actual
+exit index, shape and pitches. CSV does not encode the medium. In particular
+check exit_n after a stack. Local detector coordinates remain unchanged.
+See tests/registered_field.py for a complete synthetic round trip.
+
+image_z_nm 为像面坐标，默认零，只做定位，不附加光程。两种工具均可从归档按
+上列命令导出带世界坐标的复场，省略步号取末面。用 field_csv 续算时提供导出首点
+origin_nm、负时间约定、形状、节距和实际出口折射率。CSV 不含介质，经过均匀膜
+需核对出口介质。探测器仍按局部坐标放置。完整合成往返见测试。
