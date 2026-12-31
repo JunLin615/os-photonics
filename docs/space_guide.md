@@ -612,3 +612,103 @@ delay and temperature. No pulse dispersion or coupler delay is included.
 外接被动矩阵给定回送、终端模式和相位参考，热膜批次沿用原曝光门。
 载波相位已含，复包络按轴上群时延回送，零时刻及以前无光，
 首步内取首末点值，后续在相邻步末间线性插值。未计耦合器延时与脉冲色散。
+
+## Native branches and common-clock gates / 原生多分支与共同时窗
+
+Use NumPy, SciPy and OS Optics for compilation. Pass a read-only
+ProjectSnapshot JSON object. The source selects pose, medium and vacuum
+wavelength. Its native intensity, phase and beam profile are replaced
+by the supplied complex field at the source origin. Each listed face
+overrides native path selection including trace_fresnel_reflection.
+No search for unlisted blockers, alternative branches or mount shadows
+is made. Choose a detector facing along each arriving chief (positive
+direction cosine). The observation may be attached to a device.
+
+```python
+from os_photonics import space_paths, space_comb
+
+# P is a native window. F looks backward and D forward.
+exits = space_paths.ghosts([["P", "front"], ["P", "back"]], max_reflections=4)
+route = dict(project=project, source="A", observation="D",
+             wavelength_nm=600, pitch_nm=400)
+direct = space_paths.solve(**route, branch=exits["rear"][0], field_sqrt_W=field)
+channel = dict(**route, branches=exits["rear"], launch=U, collect=V, routing=C)
+bench = space_comb.bench(channels=[channel, other_wavelength_channel])
+answer = space_comb.solve(bench=bench, film=film, ports=ports,
+    max_passes=30, tolerance_sqrt_W=1e-11,
+    windows=[dict(gate_s=[0, 1e-12], analyzers=[v1, v2])])
+```
+
+Each API shown accepts JSON on stdin and prints JSON with
+`python -m os_photonics.space_paths` (add `--ghosts` for enumeration)
+or `python -m os_photonics.space_comb` (add `--bench` for compilation).
+See tests/space_paths.py and tests/space_comb.py for complete synthetic
+jobs. Enumeration assumes a supplied ordered refracting stack, reverses
+travel at each reflection and reports excluded prefixes in truncated.
+Count grows combinatorially. For folded optics explicitly list
+[component, surface_id, "R" or "T"] per encounter including repeat hits.
+Chief rays must intersect the selected planes or spherical caps in order.
+Use uncoated transparent interfaces, front mirrors or native air splitters.
+A total internal reflection supports only R. The path report retains each
+hit, unfolded transverse frame, transported Jones matrix, clipped and
+cutoff watts and power diverted from that single branch. Diverged paths
+share upstream fields, so never sum those deficits across branches.
+
+The same centered [y,x,2,re/im] power grid and carrier sign as space_relay
+apply. Each gap uses periodic propagating angular spectra. Interfaces use
+chief Snell and Fresnel coefficients in s,p with local tangent-plane
+projection, a square-root area Jacobian and quadratic spherical sag.
+For incoming and outgoing directions d,e the sag contributes phase
+2π (n₁d−n₂e)·normal sag/λ. Bilinear interpolation with dark padding
+has signed remap_deficit_W including finite window and interpolation
+error. Output uses native observation x,y, shortest-rotation polarization
+and a carrier ramp from the chief hit to each pixel. This is a paraxial
+envelope model, including at the tilted detector. It ignores diffraction
+over the local sag and tilted depth, high-order aberrations, near fields
+and polarization variation across the cone. Refine pitch, patch and
+branch count, and resolve the ramp. Check residual power and image motion.
+
+Each carrier has its own project, geometry, grid, orthonormal launch U
+and receive V, and passive C as in space_relay.bench. Supply the same
+clock and phase reference across carriers. The complex column transfer
+includes optical phase to the observation origin. Group delay and
+material_gdd_s2 use ΣL n_group/c and ΣL k₂/c² including the final axial
+projection to that origin. They exclude angular dispersion derivatives,
+diffraction delay, interface and external coupler phase derivatives.
+Sample dispersive pulses across carriers. Each individual envelope
+only shifts by the branch delay with the same interpolation as space_relay.
+The sum of spectral norms per carrier must be ≤1, a conservative sufficient
+passivity check that can reject physical cancellations. Columns retain
+uncollected power before C. The film port index order is launch then
+receive for each carrier consecutively. Connect launch modes only.
+All wavelengths heat the same transient film by summed cycle-averaged
+powers, with no beat heating. Use space_comb.solve directly for this
+multiwavelength readout. The older film_lots detector takes one wavelength.
+
+Each gate uses one analyzer v per carrier (complex pairs, norm ≤1)
+acting as vᴴ on the terminal vector. Include the receiving mode and
+relative phases in these analyzers. space_comb.gates(bench=bench,
+history=answer["history"], windows=windows) can re-read converged
+transient results offline. It splits at every delayed emission knot,
+integrating the squared coherent sum with exp(−iωt), t measured from
+schedule start. Legendre moments of degree 0–2 integrate each linear
+envelope product. pair_J contains real ordered pairs, including both
+orders of each beat. Energy is for an ideal common square-law receiver.
+Refine thermal steps and optical carriers independently. Long clocks
+may lose beat phase precision.
+
+在只读原生工程上逐面列明透反分支，源位姿、介质和真空波长取自工程，
+复场与相位由调用方在源原点给出。按顺序列出的折射界面可枚举两侧鬼像，
+超阶前缀另列。未列遮挡、支架及其他支路均不追踪，不能跨路径累加共同段损耗。
+倾斜平面和偏心球面按主光线折反、切平面投影、面积因子与二次矢高传播。
+观测面按原生横轴输出，含命中点至像元相位坡度。近轴包络忽略局部深度的
+衍射、高阶像差与锥内菲涅耳变化。检查周期回卷、双线性零填充的带符号
+重采样差、裁切、遗漏模式、分支阶数及倾斜相位采样。
+
+各波长独立编译多条延迟路径，端口依次为每个波长的发射、接收模，
+热膜只接发射模。传播相位参考到观测原点，群延迟与材料二阶色散只取
+固定路径及末段投影，不含角散、界面及外接耦合器的相位导数。
+用多载波表示色散，单个包络只平移。各分支矩阵范数之和检查偏保守。
+热膜共用温度和时钟，各谱功率相加，不含拍频加热。接收检偏复向量用
+共轭内积，明确共同零时刻与相位，按延迟节点分段积分相干平方律读数。
+有序频对含正反两项，长时间拍频相位与步长误差需另验。全部示例为合成数据。
