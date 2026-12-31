@@ -204,3 +204,52 @@ does not derive physical launch efficiencies or inter-corner radiation.
 native 分列未发射、光路缺额及未收集功率。通道间交换可使单路甚至一类
 净功率为负。跨弯头辐射与实际耦合效率需另建模。tests/bend_network.py
 用 OS Optics edf7a9e、解析自由程相位与逐次回返核对合成光斑和导模交换。
+
+### Remote pupils / 跨弯头传播
+
+```python
+from os_photonics import space_link
+beam = [[[[[1,0],[0,0]]]]]
+result = space_link.propagate(a=beam, b=beam, pitch_nm=500, wavelength_nm=1000,
+                              distance_nm=250, padding=0, incident=[[1,0],[0,0]])
+```
+
+Run JSON via `python -I -m os_photonics.space_link` on stdin. Without boxes
+this calls propagate. Each outgoing bank a,b uses [mode,y,x,polarization,
+real/imag] on equally spaced, aligned parallel planes. Use orthonormal
+columns under the discrete complex dot product (include square root of pixel
+area when sampling a density). Incoming modes are the conjugate traces.
+Incident concatenates a then b transmissions in √W. Forward maps a to b,
+reverse its reciprocal transpose. With exp(-iωt), vacuum propagation multiplies
+both tangential components by exp(i kz distance_nm) including evanescent
+decay. offset_nm=[dx,dy] shifts the b origin in a coordinates. window_a,b
+are real amplitude masks [y,x] between zero and one, applied at both ends.
+Each direction reports stop deficits, spectral norm change, outside crop
+and unresolved orthogonal remainder in W. This scalar power-wave model
+does not give Maxwell flux at high NA or heat from evanescent decay.
+The FFT repeats the padded cell. Vary padding (pixels per edge), pitch
+and aperture independently. The one-pixel example is a periodic plane wave.
+
+For path, pass space_bend.path arguments with incident and unloaded corners.
+A spot may alternatively contain only field [y,x,2,2] before ordered QR.
+Add links such as [dict(a=[0,"right"],b=[2,"left"],distance_nm=2300,
+padding=28)]. Each end uses all spots on the named side of a zero-based
+corner. This specifies an ideal relay registering both miter frames onto
+parallel pupils with identical local xy, equal grids and zero additional
+phase. Supply optical distances explicitly, independent of bench separation.
+Optional networks use the native format above with corner-prefixed channels
+such as 0/left/omitted/1. Wire each auxiliary at most once. A dense solve
+couples all retained segments and auxiliary returns. S uses guide ends in
+left then right order. Inspect condition and residual_sqrt_W. Storage grows
+quadratically with channel count plus padded pupil area times spot count.
+
+复模按模、行、列、横向偏振、实虚排列，出射基离散正交归一，入射基取共轭。
+直接调用 propagate 时 incident 先 a 后 b，单位 √W。真空角谱双向传播，
+offset_nm 为 b 相对 a 原点的横向偏移，window_a、window_b 为实振幅透过率。
+分列出入光阑、频谱范数损失、裁窗外和窗内未耦合模。高角度不代表严格电磁
+通量，倏逝衰减不算吸热。分别加密零填充、采样及窗口检查周期回绕。
+path 用无负载弯头及端口激励，角序从零起。光斑可仅提供 field 复场再顺序
+正交化。links 指定两端同网格同局部横轴的理想中继，不根据空间坐标推断
+光程或斜面投影。原生 networks 通道加角序前缀，每路只能接一次。联合求解
+保留导模与全部回路，检查条件数和残差。tests/space_link.py 以解析平面波、
+跨三弯头合成回路及 OS Optics edf7a9e 的 50 mm 原生光路核对相位和功率。
