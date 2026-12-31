@@ -146,3 +146,39 @@ and a 130+370 nm partition at fixed basis.
 双向场，保留干涉项，取入口与出口净通量之差。按原次序返回吸收矩阵与瓦数，
 可细分轴向位置。每段需保存稠密矩阵。不推断横向分布或转热比例，保留舍入
 残差。测试含双向相干入射、倒序与分段对照。
+
+## Local deposition / 局部热源
+
+Set shape=[nx,ny,nz] on any finite layer to save a Hermitian absorption
+matrix per core cell, x fastest. Set nodes (1–64, default 6) for axial
+Gauss quadrature per cell. The cost and output scale with cell count
+and squared number of ports. The same projected fields as at the
+junction give local integrals of
+
+    k₀ (Im(ε)|U|² − Im(1/ε)|D H|²).
+
+Here D H is the projected transverse curl in the longitudinal electric
+field. Evaluate full standing waves at each axial node. Integrate
+transverse Hermite products separately on each cell. No normalization
+to the flux result is applied. Compare quadrature_delta_W to the
+caller's absolute budget and repeat with other scales, terms and nodes.
+
+Use hybrid_heat.grid(trial, waves, index=0, heat_fraction=.5) with
+one saved trial and the incident waves in its own port order. This
+assumes **bench axes and origin equal guide axes and origin**.
+The grid spans only the selected core. Its lower corner is in m,
+heat_W is integrated power and generation_W_m3 is uniform inside each
+cell. An offset changes the corner. No cladding heat conduction or
+conversion law is inferred.
+
+Run tests/hybrid_heat.py and, with OS Physics installed, examples/hybrid_heat.py.
+For 1 µW incident, the synthetic device absorbs 40.598 nW, half assigned
+to heat. The exit mean rise is 0.04608 K with one isothermal entrance
+and insulated remaining faces. An independent depth moment checks the
+thermal mapping, not Maxwell discretization.
+
+有限段指定 shape 与每格轴向积分点 nodes 后，保存各芯区体元的吸收矩阵。
+用同一投影的入射波重算驻波耗散，按 x 最快排列。与端面净通量之差单列，
+不强制归一。grid 要求台架原点和方向等同波导坐标，仅覆盖所选芯区，
+原点取下角，单位米。热化率由调用者指定，逐格瓦与 W/m³ 分列。示例只在
+入口恒温，其余面绝热，深度矩仅核对热映射，未验证实际材料或光场精度。
