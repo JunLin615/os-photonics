@@ -42,3 +42,33 @@ const grating=patch({...spec,pixel_nm:70,indices:[[1,1,1,1,n,1,1,1,1]]})
 assert.equal(grating.periodic.orders.length,6)
 assert(grating.periodic.orders.filter(o=>o.m!==0).every(o=>o.fraction>0))
 assert.equal(patch({...spec,pixel_nm:200}).status,'unsupported')
+
+// A gap contributes phase and depth but no finite material cells.
+const {indices,...bare}=spec
+const stack={...bare,periods:[2,1],layers:[
+  {indices:[[n]]},{indices:[[1]],depth_pixels:2},{indices:[[[1.9,.1]]]}]}
+const pair=patch(stack)
+const reference=require('../os_photonics/film.cjs')({wavelength_nm:532,angle_deg:0,
+  polarization:'p',layers:[{n,thickness_nm:45},{n:1,thickness_nm:90},
+    {n:[1.9,.1],thickness_nm:45}],substrate_n:1})
+close(pair.periodic.A,reference.A,1e-8)
+assert.equal(pair.back_nm,180)
+assert.equal(pair.cubes,4)
+const cut=patch({...stack,missing:[[0,0],[1,0,0]]})
+assert.equal(cut.status,'computed')
+close(cut.periodic.absorption_W,pair.periodic.absorption_W,1e-26)
+assert.equal(cut.cubes,1)
+assert.deepEqual(cut.finite.tiles[0].missing_layers,[0,1,2])
+assert.deepEqual(cut.finite.tiles[1].missing_layers,[0])
+assert.deepEqual(cut.finite.sites[0].center_nm,[22.5,0,157.5])
+assert.deepEqual(cut.finite.sites[0].ijk,cut.finite_model.cells[0].ijk)
+assert.deepEqual(cut.finite.layer_W,[0,0,cut.finite.absorption_W])
+assert.deepEqual(cut.finite.tiles[1].layer_W,cut.finite.layer_W)
+close(pair.finite.layer_W.reduce((a,b)=>a+b),pair.finite.absorption_W,1e-26)
+assert.equal(patch({...stack,missing:[[0,0],[1,0]]}).finite.absorption_W,0)
+const mapped=patch({...bare,layers:[{indices:[[1,n],[1,1]]}],subdivision:2})
+assert(mapped.finite.sites.every(s=>s.pixel.join()==='1,0' && s.center_nm[0]>0 && s.center_nm[1]<0))
+for (const missing of [[[2,0]],[[1,0,3]],[[0,0,0],[0,0]],[[1,.2]]])
+  assert.throws(()=>patch({...stack,missing}))
+assert.throws(()=>patch({...stack,indices}))
+assert.throws(()=>patch({...stack,layers:[{indices},{indices:[[1,1]]}]}))
