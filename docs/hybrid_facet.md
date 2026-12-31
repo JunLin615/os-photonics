@@ -1051,3 +1051,55 @@ Synthetic 125 µW coherent drive, fixed 1270 nm span / 合成双向相干驱动�
 固定总长，器件 400→420 nm，右引线吸收 7.445→7.039 µW，
 总吸收与单段一致。Six-node Joule quadrature misses 1e−15 W, twelve
 passes / 六点积分原阈值未达，十二点通过，见 #1990。
+
+### Nonparallel core ends / 非平行芯区端面
+
+```python
+from os_photonics import hybrid_sweep, hybrid_band
+from os_photonics.utilities import guide
+
+band = guide("hybrid_loop")["example"]["band"]
+p = band["parameters"]
+layer = dict(p["layers"][0], shape=[2,2,2])
+profile = hybrid_sweep.relief(layer=layer, entrance_nm=[[0,10]]*2,
+                              exit_nm=[[500,500],[520,520]])
+p["layers"] = profile["layers"]
+report = hybrid_band.solve(**band)
+```
+
+Use both polarizations. Enter absolute z in nm at each unpadded
+column centre [y][x] in guide-local transverse order. An optional
+core_mask removes columns. Non-core cells contain cladding.
+Optional snap_nm rounds both heights to multiples of that spacing
+before partition. Use positive column lengths and no empty axial
+interval. Each distinct interval in planes_nm produces a separate
+masked section with the requested nz heat cells. Use one material law
+per generated section for hybrid_heat.return_band. The optical solver
+starts at zero. For a standalone profile subtract planes_nm[0] from
+bench z coordinates, including receiver planes and thermal grid origin.
+
+Alternatively call hybrid_solid.relief(layer=layer, solid=solid,
+result=result, tolerance_m=1e-18, origin_nm=0, snap_nm=.001) for a
+saved linear tetrahedral bench solution covering both original faces.
+origin_nm locates the undeformed entrance. The maximum discarded
+transverse displacement at the samples is ignored_transverse_nm.
+This single geometry update holds transverse positions fixed. It does
+not update the two height maps during thermal iteration or apply strain
+optics. Refine column counts to check a smooth tilt. Reference ports
+remain normal to z. The solver keeps one cascade block per interval.
+
+使用双偏振，入口和出口以芯区局部横向顺序 [y][x] 给出各柱中心的
+台架绝对 z（nm，略去外圈）。可用 core_mask 去掉部分柱，空位为包层。
+可选 snap_nm 先将两面高度取整到指定间距的倍数。各柱厚度须为正，
+轴向不能有全空区间。planes_nm 每个区间生成一个带掩膜的分段，单独
+使用 nz 个热格、一个级联块和一套温变材料律。独立求解以首面为零，
+须把读出面、热格原点等台架 z 坐标减去 planes_nm[0]。
+
+也可按上式用已存线性四面体解，origin_nm 指形变前入口位置。
+插值两个端面的轴向位移，忽略横向位移并报告最大值 ignored_transverse_nm。
+仅单次几何更新，温变回算中不再刷新高度场，未叠加光弹效应。光滑斜面
+需增加柱数验证。端口参考面仍垂直于 z 轴。
+
+Run / 运行 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_relief.py`.
+Synthetic P1 motion, thermal return and translated rectangle comparison /
+合成位移、温变回算与等价平移矩形分解，S 分量最大差 4.67e−14。

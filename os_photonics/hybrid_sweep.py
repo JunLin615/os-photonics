@@ -93,3 +93,36 @@ def transfer(section,target,columns):
     if columns is not None:
         columns.extend([[index,value] for index,value in row.items()] for row in weights_by_cell)
     return heat.ravel(),core.ravel(),complete
+
+
+def relief(*, layer, entrance_nm, exit_nm, snap_nm=None):
+    """Partition column end heights into ordinary masked sections, in increasing z."""
+    import math
+    from copy import deepcopy
+    from .hybrid_mechanics import _array
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+
+    if (set(layer)-{"guide","shape","length_nm","k_core","k_clad","nodes","padding","core_mask"}
+            or len(layer["shape"])!=3 or any(type(n) is not int or n<1 for n in layer["shape"])):
+        raise ValueError("require a sampled rectangular section without column overrides")
+    nx,ny,_ = layer["shape"]
+    mask = np.asarray(layer.get("core_mask",np.ones((ny,nx),bool)))
+    if mask.shape!=(ny,nx) or mask.dtype.kind!="b" or not mask.any():
+        raise ValueError("supply a nonempty boolean core_mask")
+    bounds = _array([entrance_nm,exit_nm],(2,ny,nx))
+    if snap_nm is not None:
+        if type(snap_nm) not in (float,int) or not math.isfinite(snap_nm) or snap_nm<=0:
+            raise ValueError("require positive finite snap_nm")
+        bounds = np.rint(bounds/snap_nm)*snap_nm
+    lower,upper = bounds
+    if not np.isfinite(bounds).all() or np.any(lower[mask]>=upper[mask]):
+        raise ValueError("require positive column lengths after snapping")
+    edges = np.unique(bounds[:,mask])
+    layers = []
+    for a,b in zip(edges,edges[1:]):
+        active = mask & (lower<=a) & (upper>=b)
+        if not active.any():
+            raise ValueError("separate disconnected axial spans with explicit spacer sections")
+        layers.append(dict(deepcopy(layer),length_nm=float(b-a),core_mask=active.tolist()))
+    return dict(layers=layers,planes_nm=edges.tolist(),entrance_nm=lower.tolist(),exit_nm=upper.tolist())

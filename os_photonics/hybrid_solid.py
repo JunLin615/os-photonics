@@ -13,6 +13,11 @@ def _vertices(layer, center, axes, points, motion, cells, ids, tolerance):
     x,y = np.meshgrid((np.arange(nx+2*px+1)-px-nx/2)*pitch[0],
                       (np.arange(ny+2*py+1)-py-ny/2)*pitch[1])
     query = np.stack((x,y),axis=-1).reshape(-1,2) @ axes[:,:2].T + center
+    moved = _sample(query,points,motion,cells,ids,tolerance,pitch)
+    return (moved[:,:2]*1e9).reshape(*x.shape,2).tolist()
+
+
+def _sample(query,points,motion,cells,ids,tolerance,pitch):
     moved = np.full_like(query,np.nan)
     for index in ids:
         cell = cells[index]
@@ -23,11 +28,47 @@ def _vertices(layer, center, axes, points, motion, cells, ids, tolerance):
         values = query[selected]+bary[selected] @ motion[cell]
         known = moved[selected]
         if np.any(abs(known-values)>max(tolerance,1e-12*pitch.max())):
-            raise ValueError("discontinuous solid at column vertex")
+            raise ValueError("discontinuous solid at sampling point")
         moved[selected] = values
     if not np.isfinite(moved).all():
-        raise ValueError("solid must cover every padded column vertex")
-    return (moved[:,:2]*1e9).reshape(*x.shape,2).tolist()
+        raise ValueError("solid must cover every sampling point")
+    return moved
+
+
+def relief(*, layer, solid, result, tolerance_m, origin_nm=0., snap_nm=None):
+    """Sample axial displacement at both ends of each column of one straight section."""
+    from .hybrid_sweep import relief as partition
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    if (any(o.get("kind")!="solid" or o.get("frame")!="bench" for o in (solid,result))
+            or solid.get("order",1)!=1 or not math.isfinite(tolerance_m) or tolerance_m<0
+            or not math.isfinite(origin_nm) or not 0<layer["length_nm"]<math.inf):
+        raise ValueError("require a registered linear bench solid and positive reference length")
+    count = len(solid["nodes_m"])
+    points = _array(solid["nodes_m"],(count,3))
+    motion = _array(result["displacement_m"],(count,3))
+    if not np.allclose(points+motion,_array(result["deformed_m"],(count,3)),rtol=1e-13,atol=tolerance_m):
+        raise ValueError("solid result does not match nodes")
+    cells = np.asarray(solid["tetrahedra"])
+    if (cells.ndim!=2 or cells.shape[1]!=4 or cells.dtype.kind not in "iu"
+            or (cells<0).any() or (cells>=count).any()):
+        raise ValueError("invalid tetrahedra")
+    nx,ny,_ = layer["shape"]
+    g = layer["guide"]
+    angle = g.get("angle_rad",0)
+    c,s = math.cos(angle), math.sin(angle)
+    pitch = _array(g["core_nm"],(2,))*1e-9/[nx,ny]
+    x,y = np.meshgrid((np.arange(nx)+.5-nx/2)*pitch[0],(np.arange(ny)+.5-ny/2)*pitch[1])
+    xy = np.stack((c*x-s*y,s*x+c*y),axis=-1)+_array(g.get("center_nm",[0,0]),(2,))*1e-9
+    query = np.empty((2,ny,nx,3))
+    query[:,:,:,:2] = xy
+    query[:,:,:,2] = np.array([origin_nm,origin_nm+layer["length_nm"]])[:,None,None]*1e-9
+    moved = _sample(query.reshape(-1,3),points,motion,cells,range(len(cells)),
+                    tolerance_m,pitch).reshape(query.shape)
+    data = partition(layer=layer,entrance_nm=moved[0,:,:,2]*1e9,
+                     exit_nm=moved[1,:,:,2]*1e9,snap_nm=snap_nm)
+    data["ignored_transverse_nm"] = float(np.max(np.linalg.norm((moved-query)[...,:2],axis=-1))*1e9)
+    return data
 
 
 def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0., clip=False, spin=False, warp=False):
