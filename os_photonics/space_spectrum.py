@@ -9,6 +9,7 @@ import numpy as np
 from .space_coated import _Flight, _power
 from .space_guide import _complex, _pairs, _real
 from .space_paths import C, _grid
+from .space_registration import map_heat, state_on_grid
 
 
 def _stack(wave, sine, h, index):
@@ -90,8 +91,8 @@ def _operator(face, row):
 
 class _Delay:
     """Matched half delays on both sides of a passive multiport."""
-    def __init__(self, ticks):
-        self.whole = int(ticks)
+    def __init__(self, ticks, whole=None):
+        self.whole = int(ticks) if whole is None else whole
         frac = ticks-self.whole
         self.a = (1-frac)/(1+frac)
         self.b = np.sqrt(1-self.a**2)
@@ -107,22 +108,80 @@ class _Delay:
         return _power(self.state)+sum(map(_power, self.q))
 
 
+def _local_operators(face, row, state):
+    if not state or "temperature_K" not in state:
+        return _operator(face, row)
+    if set(row) - {"wavelength_nm", "thermal", "delay_sp_s"} or "thermal" not in row:
+        raise ValueError("need thermal table for every line on a temperature grid")
+    layers = len(face["thickness_nm"])
+    temp = np.asarray(state["temperature_K"])
+    table = row["thermal"]
+    axis = _real(table["temperature_K"], (len(table["temperature_K"]),))
+    if len(axis) < 2 or np.any(np.diff(axis) <= 0) or axis[0] <= 0:
+        raise ValueError("need increasing positive temperature axis")
+    if np.min(temp) < axis[0] or np.max(temp) > axis[-1]:
+        raise ValueError("temperature outside optical table")
+    arrays = {}
+    for key in ("nk", "dnk_per_nm"):
+        if key == "dnk_per_nm" and key not in table:
+            continue
+        v = _real(table[key], (len(axis), layers, 2))
+        if key == "nk" and (np.any(v[..., 0] <= 0) or np.any(v[..., 1] < 0)):
+            raise ValueError("need passive thermal table")
+        arrays[key] = v.transpose(1, 0, 2)
+    # Reuse repeated temperatures across the footprint.
+    unique, inv = np.unique(temp.reshape(layers, -1).T, axis=0, return_inverse=True)
+    solved = []
+    for temperatures in unique:
+        local = {k:v for k, v in row.items() if k != "thermal"}
+        for key in arrays:
+            local[key] = [[np.interp(t, axis, values[:, i]) for i in range(2)]
+                          for t, values in zip(temperatures, arrays[key])]
+        solved.append(_operator(face, local))
+    ids = inv.reshape(temp.shape[1:])
+    data = {k:np.asarray([d[k] for d, _, _ in solved])[ids].tolist() for k in solved[0][0]}
+    return data, np.asarray([s for _, s, _ in solved])[ids], np.asarray([q for _, _, q in solved])[ids]
+
+
+class _SpatialDelay:
+    """One independent fractional filter per cell with grouped integer queues."""
+    def __init__(self, ticks):
+        whole = np.floor(ticks)
+        self.groups = []
+        for i in np.unique(whole):
+            mask = whole == i
+            self.groups.append((mask, _Delay(ticks[mask, None], int(i))))
+
+    def __call__(self, x):
+        y = np.empty_like(x)
+        for mask, f in self.groups:
+            y[mask] = f(x[mask])
+        return y
+
+    def stored(self):
+        return sum(f.stored() for _, f in self.groups)
+
+
 class _Face:
-    def __init__(self, face, row, xy, dt):
+    def __init__(self, face, row, xy, dt, state):
         slope = _real(face["slope_xy"], (2,))
         offset = xy-_real(face["center_xy_nm"], (2,))
-        self.sag = offset@slope
+        self.sag = offset@slope + state.get("sag_nm", 0.)
         radius = float(_real(face["radius_nm"], ()))
         if radius <= 0:
             raise ValueError("need positive radius")
-        self.mask = (offset**2).sum(-1)+self.sag**2 > radius**2
+        self.mask = (offset**2).sum(-1)+(offset@slope)**2 > radius**2
         p = slope/np.linalg.norm(slope) if slope.any() else np.array([1., 0.])
         self.axes = np.array([[-p[1], p[0]], p])
         z = np.exp(2j*np.pi*self.sag/row["wavelength_nm"])
         self.phase = np.stack((z, z.conj()), -1)[..., None, :]
-        self.info, self.S, self.Q = _operator(face, row)
-        self.filters = [[_Delay(d/(2*dt)) for d in self.info["delay_sp_s"]] for _ in range(2)]
-        self.heat = np.zeros((self.Q.shape[1], *xy.shape[:2]))
+        self.info, self.S, self.Q = _local_operators(face, row, state)
+        if state:
+            self.info["state"] = state
+        ticks = np.asarray(self.info["delay_sp_s"])/(2*dt)
+        delay = _Delay if ticks.ndim == 1 else _SpatialDelay
+        self.filters = [[delay(ticks[..., i]) for i in range(2)] for _ in range(2)]
+        self.heat = np.zeros((self.Q.shape[-3], *xy.shape[:2]))
 
     def scatter(self, a, b):
         u = np.stack([a@self.axes.T, b@self.axes.T], -1)*self.phase
@@ -131,9 +190,9 @@ class _Face:
         def delay(i, x):
             return np.stack([f(x[..., k, :]) for k, f in enumerate(self.filters[i])], -2)
         x = delay(0, u)
-        self.increment = np.einsum("yxpi,plij,yxpj->lyx", x.conj(), self.Q, x).real
+        self.increment = np.einsum("...pi,...plij,...pj->l...", x.conj(), self.Q, x).real
         self.heat += self.increment
-        y = delay(1, np.einsum("pij,yxpj->yxpi", self.S, x))*self.phase
+        y = delay(1, np.einsum("...pij,...pj->...pi", self.S, x))*self.phase
         return y[..., 0]@self.axes, y[..., 1]@self.axes, clip
 
     def stored(self):
@@ -168,7 +227,7 @@ def _pixels(xy, pitch, pixel):
 
 
 def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit_J,
-          flight_limit_J, fields=False):
+          flight_limit_J, fields=False, heat_windows_s=None):
     """Propagate mutually incoherent pulses to a stationary matched detector."""
     z, pitch, dt, crop, limit = _real(
         [sensor_z_nm, pitch_nm, dt_s, crop_limit_J, flight_limit_J], (5,))
@@ -181,6 +240,27 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
     xy = _grid(ny, nx, pitch)
     freq2 = sum(f*f for f in np.meshgrid(*[np.fft.fftfreq(n, pitch*1e-6) for n in (nx, ny)]))
     read = _pixels(xy, pitch, pixel)
+    def windows(data, dims):
+        if data is None:
+            return None
+        w = _real(data, (len(data), *dims, 2))
+        # Permit one unit of rounding when the final time is given as a decimal.
+        end = steps*dt
+        w[w == np.nextafter(end, np.inf)] = end
+        if (not len(w) or np.any(w[..., 0] < 0) or np.any(w[..., 1] > steps*dt)
+                or np.any(w[..., 0] >= w[..., 1])):
+            raise ValueError("need positive windows inside the simulated clock")
+        return w
+
+    def fraction(w, k):
+        return np.maximum(0., np.minimum(w[..., 1]/dt, k+1)-np.maximum(w[..., 0]/dt, k))
+
+    gates = windows(pixel.get("windows_s"), np.shape(pixel["analyzer_xy"])[:2])
+    heat_windows = windows(heat_windows_s, ())
+    frames = 0.
+    states = [state_on_grid((ny, nx), pitch, len(f["thickness_nm"]), **f["state"])
+              if "state" in f else {} for f in faces]
+    uncovered = {i:s for i, s in enumerate(states) if set(s) == {"coverage"}}
     tables = []
     for face in faces:
         table = {row["wavelength_nm"]:row for row in face["table"]}
@@ -206,8 +286,16 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
         if missing:
             result.update(missing_faces=missing)
             flags.add("missing_frequency")
+        if uncovered:
+            flags.add("unresolved_state_window")
+            result.update(uncovered_faces=[dict(face=i, **s) for i, s in uncovered.items()])
+        if missing or uncovered:
             continue
-        screens = [_Face(f, table[wave], xy, dt) for f, table in zip(faces, tables)]
+        screens = [_Face(f, table[wave], xy, dt, state)
+                   for f, table, state in zip(faces, tables, states)]
+        if heat_windows is not None:
+            for screen in screens:
+                screen.gated = np.zeros((len(heat_windows), *screen.heat.shape))
         forward, reverse = [], []
         last, sag = 0., 0.
         for face, screen in zip([*faces, dict(z_nm=z)], [*screens, None]):
@@ -234,6 +322,8 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
                                                    reverse[i+1].receive(k, zero))
                 if fields:
                     result["layer_tick_J"][-1].append(screen.increment.sum((1, 2)).tolist())
+                if heat_windows is not None:
+                    screen.gated += fraction(heat_windows, k)[:, None, None, None]*screen.increment
                 clipped += loss
                 rejected += forward[i+1].advance(k, right)
                 if i:
@@ -241,7 +331,10 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
                 else:
                     escape += _power(left)
             u = forward[-1].receive(k, zero)
-            rho += u[..., :, None]*u[..., None, :].conj()
+            instant = u[..., :, None]*u[..., None, :].conj()
+            rho += instant
+            if gates is not None and read is not None:
+                frames += gain*fraction(gates, k)*read(instant)
             if fields:
                 result["arrival_sqrt_J"].append(_pairs(u))
             history.append(_power(u))
@@ -252,6 +345,21 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
                       faces=[dict(s.info, layer_cell_J=s.heat.tolist()) for s in screens],
                       flight_J=flight, escape_J=escape, clipped_J=clipped, rejected_J=rejected,
                       film_J=heat, sensor_J=sum(history), sensor_tick_J=history, residual_J=residual)
+        for face, screen, info in zip(faces, screens, result["faces"]):
+            grid = face.get("heat_grid")
+            if grid is not None:
+                info["heat"] = map_heat(layer_cell_J=screen.heat, pitch_nm=pitch,
+                                        duration_s=steps*dt, **grid)
+                if np.min(info["heat"]["source_coverage"]) < 1-1e-10:
+                    flags.add("unresolved_heat_window")
+            if heat_windows is not None:
+                info["heat_windows"] = []
+                for (a, b), energy in zip(heat_windows, screen.gated):
+                    frame = dict(window_s=[a, b], layer_cell_J=energy.tolist())
+                    if grid is not None:
+                        frame["heat"] = map_heat(layer_cell_J=energy, pitch_nm=pitch,
+                                                 duration_s=b-a, **grid)
+                    info["heat_windows"].append(frame)
         if abs(residual) > 1e-10*source:
             flags.add("unresolved_gain" if residual < 0 else "unresolved_loss")
         if read is not None:
@@ -264,6 +372,8 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
                lines=output, source_J=total)
     if not flags:
         out.update(readout=dict(photo_C=charge.tolist()))
+        if gates is not None:
+            out["readout"].update(windows_s=gates.tolist(), frame_photo_C=frames.tolist())
     return out
 
 
@@ -283,6 +393,28 @@ def example():
                 pitch_nm=900., dt_s=2e-15, steps=320, crop_limit_J=0., flight_limit_J=1e-22)
 
 
+def registered_example():
+    """Two rolling exposures and two heat windows on offset rectangular grids."""
+    job = example()
+    job["pixel"]["windows_s"] = [[[[0., 40e-15], [20e-15, 60e-15]]],
+                                 [[[40e-15, 640e-15], [60e-15, 640e-15]]]]
+    job["heat_windows_s"] = [[0., 50e-15], [50e-15, 640e-15]]
+    face = job["faces"][0]
+    face["state"] = dict(x_edges_nm=[-2250., 200., 2250.], y_edges_nm=[-1350., 1350.],
+                         sag_nm=[[0., 5.]], temperature_K=[[[300., 320.]], [[305., 315.]]])
+    face["heat_grid"] = dict(x_edges_nm=[-2250., -300., 900., 2250.],
+                             y_edges_nm=[-1350., 0., 1350.])
+    for row in face["table"]:
+        base = row.pop("nk")
+        row["thermal"] = dict(temperature_K=[290., 330.],
+                              nk=[base, [[n+.002, k+.001] for n, k in base]])
+    return job
+
+
 if __name__ == "__main__":
-    print(json.dumps(example() if sys.argv[1:] == ["--example"] else solve(**json.load(sys.stdin)),
-                     allow_nan=False))
+    factory = {"--example":example, "--registered-example":registered_example}
+    if len(sys.argv) == 2 and sys.argv[1] in factory:
+        result = factory[sys.argv[1]]()
+    else:
+        result = solve(**json.load(sys.stdin))
+    print(json.dumps(result, allow_nan=False))
