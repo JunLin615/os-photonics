@@ -272,7 +272,7 @@ def _register(sides, references):
     return local
 
 
-def _converters(data):
+def _converters(data,process=None):
     known = {row["id"] for row in data["domain"]}
     result = {}
     groups = {}
@@ -324,6 +324,15 @@ def _converters(data):
     domains = {device:_register(sides,references[device]) for device,sides in groups.items()}
     if not result:
         raise ValueError("supply converter channels")
+    if process is not None:
+        # Actual passive stacks are a correlated subset of the product of
+        # disks. Check their centers as usual before bounding deviations.
+        for name,lookup in result.items():
+            if len(process[name])!=len(lookup):
+                raise ValueError("missing film radius")
+            for key,radius in zip(lookup,process[name]):
+                matrix,error = lookup[key]
+                lookup[key] = matrix,error+_power(radius)
     partners = {}
     transmission = {}
     for a in data["converters"]:
@@ -569,11 +578,11 @@ def _bounds(route,ranges):
     return total
 
 
-def _score(table, rows, grades):
+def _score(table, rows, grades, process=None):
     data = table["data"]
     if data["format"] not in ("process-power-1","process-jones-1") or _digest(data)!=table["sha256"]:
         raise ValueError("unrecognized or changed process table")
-    channels_in = _converters(data) if data["format"]=="process-jones-1" else ({},{},{},{})
+    channels_in = _converters(data,process) if data["format"]=="process-jones-1" else ({},{},{},{})
     domain = {}
     start = 0
     for channel in data["domain"]:
@@ -732,7 +741,8 @@ def plan(*, table, rows, options):
 def replay(*, bundle, rows, calibration_budget=False):
     """Read each film at its own process midpoint against only that cell's powers."""
     data = bundle["data"]
-    if data["format"]!="process-films-1" or bundle["sha256"]!=_digest(data):
+    enclosed = data["format"]=="process-films-2"
+    if not (enclosed or data["format"]=="process-films-1") or bundle["sha256"]!=_digest(data):
         raise ValueError("expected intact process film bundle")
     base = data["base"]
     entries = []
@@ -750,14 +760,30 @@ def replay(*, bundle, rows, calibration_budget=False):
             converters = [c for film in cell["films"] for c in film["converters"]]
             part = dict(base,models=[dict(ranges=[model["ranges"][i]])])
             table = attach(table=dict(data=part,sha256=_digest(part)),converters=converters)
-            result = read(table=table,rows=rows,calibration_budget=calibration_budget)
+            if enclosed:
+                if calibration_budget:
+                    raise ValueError("use midpoint bundles for calibration diagnostics")
+                process = {}
+                for film in cell["films"]:
+                    errors = film["process_radii"]
+                    if any(len(e)!=4 for e in errors) or len(film["converters"])!=4:
+                        raise ValueError("give both R,T error pairs")
+                    for j,c in enumerate(film["converters"]):
+                        process[c["id"]] = [e[j] for e in errors]
+                result = _score(table,rows,[],process)
+            else:
+                result = read(table=table,rows=rows,calibration_budget=calibration_budget)
             entries.append(dict(model=cell["model"],index=i,point=cell["point"],
-                                channels=result["channels"],sample_decision=result["decision"]))
+                                channels=result["channels"],decision=result["decision"]))
     if not entries or next(cells,None) is not None:
         raise ValueError("wrong number of film cells")
-    grades = {e["sample_decision"] for e in entries}
-    decision = entries[0]["sample_decision"] if exact and len(grades)==1 else "unresolved"
-    return dict(id=base["id"],scope="points" if exact else "centers",cells=entries,
+    grades = {e["decision"] for e in entries}
+    decision = entries[0]["decision"] if (exact or enclosed) and len(grades)==1 else "unresolved"
+    if not enclosed:
+        for e in entries:
+            e["sample_decision"] = e.pop("decision")
+    scope = "continuous" if enclosed else "points" if exact else "centers"
+    return dict(id=base["id"],scope=scope,cells=entries,
                 transfer=base["transfer"],decision=decision,
                 acceptance=decision if base["transfer"]=="feasible" else "unresolved")
 
