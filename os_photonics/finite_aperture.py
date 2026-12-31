@@ -37,7 +37,7 @@ def _flux(ex, ey, ez, hx, hy, hz):
     return .5*(ex*hy.conjugate()-ey*hx.conjugate()).real
 
 
-def _detector(spec, sample, check=None):
+def _detector(spec, sample, check=None, flux_density=_flux):
     required = {"shape", "center_nm", "pitch_nm", "samples_per_axis"}
     if not isinstance(spec, dict) or not required <= set(spec) <= required | {"active_nm"}:
         raise ValueError("expected detector shape, center, pitch, samples and optional active area")
@@ -57,7 +57,7 @@ def _detector(spec, sample, check=None):
     def integrate(i, j, m):
         x = center[0]+(i-(cols-1)/2)*pitch[0]
         y = center[1]+(j-(rows-1)/2)*pitch[1]
-        flux = fsum(_flux(*sample(x+((a+.5)/m-.5)*active[0], y+((b+.5)/m-.5)*active[1]))
+        flux = fsum(flux_density(*sample(x+((a+.5)/m-.5)*active[0], y+((b+.5)/m-.5)*active[1]))
                     for a in range(m) for b in range(m))
         return flux*active[0]*active[1]*1e-18/m**2
 
@@ -73,7 +73,7 @@ def _detector(spec, sample, check=None):
 
 
 def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
-               subcells, input_z_nm, detector, frame=None):
+               subcells, input_z_nm, detector, frame=None, capture=None):
     """Integrate constant source pixels into point samples in the forward half space."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the aperture and illumination")
@@ -169,6 +169,8 @@ def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_n
         result.pop("origin_nm")
         result["diagnostics"].update(min_normal_gap_nm=minimum,
                                      subcell_diagonal_over_gap=hypot(dx, dy)/(subcells*minimum))
+    if capture is not None:
+        capture(sample)
     json.dumps(result, allow_nan=False)
     return result
 

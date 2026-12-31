@@ -66,7 +66,7 @@ def _screen(plane, step):
     return output
 
 
-def solve(*, source, plane, frame, steps):
+def _path(*, source, plane, frame, steps, capture=None):
     """Each intermediate grid becomes a new, truncated tangential boundary."""
     if not isinstance(steps, list) or not steps:
         raise ValueError("supply one or more observations")
@@ -83,7 +83,8 @@ def solve(*, source, plane, frame, steps):
         result = _integrate(source=source, plane=emitter, origin_nm=[0, 0], target_origin_nm=[0, 0],
                             shape=step["shape"], dx_nm=step["dx_nm"], dy_nm=step["dy_nm"],
                             gap_nm=anchor[2], subcells=step.get("subcells", 1), input_z_nm=0,
-                            detector=step.get("detector"), frame=(anchor, axes))
+                            detector=step.get("detector"), frame=(anchor, axes),
+                            capture=capture if index == len(steps)-1 else None)
         if emitter is not plane:
             result["screened_input"] = emitter
         frame, plane = step["frame"], result["plane"]
@@ -95,6 +96,11 @@ def solve(*, source, plane, frame, steps):
         result.update(frame=frame, normal=target[2])
         results.append(result)
     return dict(status="propagated", source=source, steps=results)
+
+
+def solve(*, source, plane, frame, steps):
+    """Each intermediate grid becomes a new, truncated tangential boundary."""
+    return _path(source=source, plane=plane, frame=frame, steps=steps)
 
 
 if __name__ == "__main__":
