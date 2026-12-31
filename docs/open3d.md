@@ -9,7 +9,7 @@ Install with NumPy. Call open3d.solve with source provenance, vacuum
 wavelength_nm, pitch_nm and cells. Each cube has center pitch_nm × ijk
 (integer xyz) and isotropic absolute n or [n,k] for n+ik with n positive
 and k nonnegative. Nonmagnetic, vacuum outside. No repeated cell, periodic
-image, substrate or truncation layer. Use 1–128 complete cubes in a box
+image, substrate or truncation layer. The default dense solver uses 1–128 complete cubes in a box
 of up to ten pitches per axis, at most 640 distinct electric edges.
 Require 0.15 ≤ t = 2π pitch_nm / wavelength_nm ≤ 1. Dense solve cost grows
 cubically in edge count. Green quadrature work grows at least cubically
@@ -48,7 +48,7 @@ scattering when nonzero). rtol defaults to 0.001. Individual rays and
 local losses are outside this check. Grid refinement is always unverified.
 
 安装 NumPy 后用上述命令复算。真空背景，沿 xyz 输入完整立方格中心整数坐标
-和被动复折射率。每轴至多十格，最多 128 格和 640 条电场边。采用负时间相位，
+和被动复折射率。默认稠密求解每轴至多十格，最多 128 格和 640 条电场边。采用负时间相位，
 坐标原点相位为零。默认沿 +z、+x 电偏振，复偏振向量归一后与格点动量正交。
 以无限网格出射格林张量求解所有电场边，复积分路径下移避开传播极点。
 输出各边位置、分量号与归一复电场，逐格损耗按相邻四分之一电场对偶体分配。
@@ -169,7 +169,62 @@ Spatial accuracy and the physical sign of weak feedback remain unverified.
 未计电荷输运或仪器响应。加倍求积的功率变化以辐照度乘采样面积归一。
 上述合成算例与独立体积分法仍有空间偏差，弱反馈符号未获物理验证。
 
-### Nonuniform lossy support and thermal feedback / 有限有损环境热反馈
+## Matrix-free arrays / 矩阵自由求解与列读出
+
+~~~python
+from os_photonics import open3d
+from os_photonics.utilities import guide
+receiver = dict(normal=[0,0,1], irradiance_W_m2=1e6, columns=True, cells=[
+    dict(ijk=[i,j,z], n=[1.5,.15]) for i in range(-4,4) for j in range(-4,5) for z in (2,3,4)])
+out = open3d.detect(**guide("open3d")["example"], receiver=receiver, backend="fft")
+print(out["status"], out["fine"]["linear_solves"])
+print(list(zip(out["column_ijk"], out["fine"]["detection"]["column_received_W"])))
+~~~
+
+With NumPy and SciPy ≥1.12 select backend="fft" in solve or detect for up to
+12 pitches per axis, 1728 combined cells and 6084 electric edges. This
+retains the same outgoing Green tensor. Store three staggered components
+by integer address plus component offset. For address span L along each
+axis, padding to 2L+1 separates every signed offset. Each GMRES step
+uses a 3×3 Fourier multiplier on this padded volume without constructing
+an edge-by-edge matrix. Probe evaluation and far-field sums remain direct.
+
+Restart after 32 inner iterations. max_iterations (1–4096, default 256)
+counts inner iterations per right-hand side. linear_rtol (default 1e−10)
+controls relative Euclidean residual. Check linear_solves on both grids.
+An exhausted solve missing its target forces unresolved regardless of
+the quadrature score. Its fields and powers are diagnostic iterates.
+Strong contrasts may need more iterations. Neither residuals nor
+quadrature differences certify spatial accuracy.
+
+On either backend, receiver.columns=True sums absorbed powers along
+the normal, including gaps and recessed columns. column_ijk gives the
+first occupied cell along the signed normal per column in transverse
+site encounter order. column_received_W and column_one_way_W enter the
+power drift test. The blank plane still samples only one front slice.
+
+Run OPENBLAS_NUM_THREADS=1 python -I tests/open3d_fft.py. The synthetic
+case above has 934 edges, 72 columns and 44.828 nW coupled absorption.
+A separate touching, oblique complex-polarization case matches dense
+edge real and imaginary parts to 2.88e−11 absolute. This compares two
+implementations of the same lattice. Weak feedback sign remains open.
+
+安装 NumPy 与 SciPy ≥1.12，指定 backend="fft" 可算每轴至多 12 格、
+合计 1728 格和 6084 条电场边。按分量保留交错偏移，整数地址跨度
+L 的轴补零至 2L+1，以三乘三傅里叶乘子实现无限网格张量的线性卷积。
+不组装完整边矩阵。外部探针与远场求和仍用直接法。GMRES 每 32 步重启，
+每个右端项总内迭代上限 max_iterations 默认 256，取 1 至 4096。
+相对二范数残差 linear_rtol 默认 1e−10。两档求积均须检查 linear_solves，
+未达到线性目标时只保留诊断迭代值，状态未决。
+
+两种后端均可在接收体中启用 columns。按横向位置首次出现顺序，
+沿指定法向汇总各列已占格的耦合及单向吸收，含缺格与后退列。
+column_ijk 标注各列迎光方向的首格，列功率变化计入求积检查。
+移除接收体后的穿面通量仍只取全局最前层。合成算例 934 边、72 列、
+耦合吸收 44.828 nW。另一个共边斜入射复偏振算例与稠密解的电场
+实虚分量差至多 2.88e−11。仅验证同网格实现，空间精度及弱反馈符号未决。
+
+## Nonuniform lossy support and thermal feedback / 有限有损环境热反馈
 
 ~~~sh
 python -I -m os_photonics --python-example open_heat | python -I -m os_photonics.open_heat
