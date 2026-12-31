@@ -163,20 +163,20 @@ def _tilt(field, offset, d, frame, axes, pitch, k, *, orders_only=False):
 
 
 def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, field_sqrt_W,
-          vector=False, pixel_delays=False, angular_delays=False, max_delay_fields=None):
+          vector=False, pixel_delays=False, angular_delays=False, mask_slices=None, max_delay_fields=None):
     if observation is None:
         raise ValueError("need observation")
     return _trace(project=project, source=source, observation=observation, branch=branch,
                   wavelength_nm=wavelength_nm, pitch_nm=pitch_nm, field_sqrt_W=field_sqrt_W,
                   vector=vector, pixel_delays=pixel_delays, angular_delays=angular_delays,
-                  max_delay_fields=max_delay_fields)
+                  mask_slices=mask_slices, max_delay_fields=max_delay_fields)
 
 
 def _grid(ny, nx, pitch):
     return np.stack(np.meshgrid(*[(np.arange(k)-(k-1)/2)*pitch for k in (nx, ny)]), axis=-1)
 
 
-def _mask(face, point, d, frame, xy, cfg):
+def _mask(face, point, d, frame, xy, cfg, mask_slices):
     """Project each envelope node onto a native thin mask, including bypass."""
     from os_optics.optics.surfaces.geometry import support_of, aperture_inside, intersect
 
@@ -184,16 +184,13 @@ def _mask(face, point, d, frame, xy, cfg):
     if face.geometry in ("sphere", "sag") and kind == "absorber":
         if face.interaction.scatter:
             raise ValueError("need nonscattering mask")
-        # Collapse the sampled shadow to its exit plane so that no blocked
-        # sample advances through the same mask twice on the next leg.
         origins = point+xy.reshape(-1, 2)@frame.T
         hit = intersect(face, origins, np.broadcast_to(d, origins.shape), cfg)
         dark = np.isfinite(hit.t)
         if not dark.any():
             return None
         lengths = hit.t[dark]
-        length = float(lengths.max())
-        return length, point+length*d, dark.reshape(xy.shape[:2]), float(lengths.min())
+        return dark.reshape(xy.shape[:2]), lengths
     if (face.geometry != "plane" or kind not in ("absorber", "aperture_stop")
             or face.interaction.scatter or face.profile_edge or face.walls):
         raise ValueError("need a planar nonscattering stop or absorber")
@@ -201,7 +198,7 @@ def _mask(face, point, d, frame, xy, cfg):
     if abs(cosine) <= cfg.parallel_dot_tol:
         return None
     length = (face.origin-point)@face.normal/cosine
-    if length <= cfg.ray_min_advance_mm:
+    if not mask_slices and length <= cfg.ray_min_advance_mm:
         return None
     center = point+length*d
     offset = xy.reshape(-1, 2)@frame.T
@@ -213,11 +210,33 @@ def _mask(face, point, d, frame, xy, cfg):
         dark &= ~aperture_inside(face.aperture, *uv)
     if not dark.any():
         return None
-    return length, center, dark.reshape(xy.shape[:2]), length
+    lengths = np.full(int(dark.sum()), length)
+    if mask_slices:
+        lengths -= (offset[dark]@face.normal)/cosine
+        if lengths.max() <= cfg.ray_min_advance_mm:
+            return None
+        if lengths.min() <= cfg.ray_min_advance_mm:
+            raise ValueError("mask spans start of propagation")
+    return dark.reshape(xy.shape[:2]), lengths
+
+
+def _planes(dark, lengths, mask_slices):
+    """Group parallel hits in axial bins. Advance to the last hit in each."""
+    if not mask_slices or mask_slices == 1 or np.ptp(lengths) == 0:
+        yield dark, float(lengths.min()), float(lengths.max())
+        return
+    bins = np.minimum(mask_slices-1, np.floor(
+        mask_slices*((lengths-lengths.min())/np.ptp(lengths))))
+    pixels = np.flatnonzero(dark)
+    indices = np.argsort(bins)
+    for group in np.split(indices, np.flatnonzero(np.diff(bins[indices]))+1):
+        part = np.zeros_like(dark)
+        part.flat[pixels[group]] = True
+        yield part, float(lengths[group].min()), float(lengths[group].max())
 
 
 def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, field_sqrt_W,
-           vector=False, pixel_delays=False, angular_delays=False, max_delay_fields=None, previous=None):
+           vector=False, pixel_delays=False, angular_delays=False, mask_slices=None, max_delay_fields=None, previous=None):
     """Transport one paraxial envelope, with carrier referred to detector origin."""
     from os_optics.contracts import ProjectSnapshot
     from os_optics.config import NumericalConfig
@@ -226,6 +245,9 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
     from os_optics.optics.materials.group import group_dispersion
     from os_optics.contracts.materials import GRADIENT_MEDIA, UniaxialMaterial
 
+    if mask_slices is not None and (
+            not vector or type(mask_slices) is not int or mask_slices < 1):
+        raise ValueError("mask_slices requires vector synthesis and a positive integer")
     if max_delay_fields is not None and (
             not angular_delays or type(max_delay_fields) is not int or max_delay_fields < 1):
         raise ValueError("max_delay_fields requires angular_delays and a positive integer")
@@ -311,17 +333,22 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
                 from os_optics.scene.lower import lower_scene
                 native, _ = lower_scene(scene, cfg, MaterialLibrary(scene.materials, cfg))
             mask = native.surfaces[native.surface_index[key+"/"+face]]
-            shade = _mask(mask, point, d, frame, xy, cfg)
+            shade = _mask(mask, point, d, frame, xy, cfg, mask_slices)
             if shade is None or mask.medium_pos != medium or mask.medium_neg != medium:
                 raise ValueError("mask misses grid or changes medium")
-            length, center, dark, near = shade
-            row = march(center, [key, face, choice])
-            clipped = _power(field[dark])
-            field[dark] = 0
-            for u in packets.values():
-                u[dark] = 0
-            row.update(clipped_W=clipped, output_W=_power(field),
-                       mask_depth_mm=[near, length], masked_pixels=int(dark.sum()), remap_deficit_W=0., diverted_W=0.)
+            shadow, lengths = shade
+            origin = point
+            for j, (dark, near, far) in enumerate(_planes(shadow, lengths, mask_slices)):
+                row = march(origin+far*d, [key, face, choice])
+                clipped = _power(field[dark])
+                field[dark] = 0
+                for u in packets.values():
+                    u[dark] = 0
+                row.update(clipped_W=clipped, output_W=_power(field),
+                           mask_depth_mm=[near, far], masked_pixels=int(dark.sum()),
+                           remap_deficit_W=0., diverted_W=0.)
+                if mask_slices:
+                    row.update(mask_plane=j)
             continue
         f, hit, normal, center, axis, radius, curvature = _surface(
             entries[key], face, point, d, cfg.ray_min_advance_mm if previous else 0.)
@@ -416,7 +443,7 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
 
 def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqrt_W,
              max_hits, max_reflections, vector=False, pixel_delays=False, pixel_masks=False,
-             angular_delays=False, max_delay_fields=None):
+             angular_delays=False, mask_slices=None, max_delay_fields=None):
     """Find specular routes to one terminal plane by nearest native chief hit."""
     from os_optics.contracts import ProjectSnapshot
     from os_optics.config import NumericalConfig
@@ -426,6 +453,8 @@ def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqr
 
     if any(type(x) is not int or x < 0 for x in (max_hits, max_reflections)):
         raise ValueError("need nonnegative integer limits")
+    if mask_slices is not None and not pixel_masks:
+        raise ValueError("mask_slices requires pixel_masks")
     model = ProjectSnapshot.model_validate(project)
     if observation not in {o.observation_id for o in model.observations}:
         raise ValueError("unknown terminal plane")
@@ -433,7 +462,7 @@ def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqr
     scene, _ = lower_scene(model, cfg, MaterialLibrary(model.materials, cfg))
     job = dict(project=model, source=source, wavelength_nm=wavelength_nm, pitch_nm=pitch_nm,
                field_sqrt_W=field_sqrt_W, vector=vector, pixel_delays=pixel_delays,
-               angular_delays=angular_delays, max_delay_fields=max_delay_fields)
+               angular_delays=angular_delays, mask_slices=mask_slices, max_delay_fields=max_delay_fields)
     initial = _trace(**job, observation=None, branch=[])
     incident = _power(initial[3])
     if pixel_masks:
@@ -475,10 +504,11 @@ def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqr
             if a.kind == "observe" and not target and not a.absorbing:
                 continue
             if pixel_masks and a.kind in ("absorber", "aperture_stop"):
-                shade = _mask(face, point, d, frame, xy, cfg)
+                shade = _mask(face, point, d, frame, xy, cfg, mask_slices)
                 if shade is not None:
-                    length, center, _, near = shade
-                    candidates.append((length, face, center, False, "M", near))
+                    _, lengths = shade
+                    length = float(lengths.max())
+                    candidates.append((length, face, point+length*d, False, "M", float(lengths.min())))
                 continue
             hit = intersect(face, point[None], d[None], cfg)
             if not np.isfinite(hit.t[0]):
@@ -529,6 +559,11 @@ def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqr
                 terminals.append(dict(prefix, branch=extended, reason="nonpropagating",
                                       prefix_W=0.))
                 continue
+            # Each internal depth plane has its own diffraction and losses.
+            # Only the last one enters the ordinary child accounting.
+            for row in state[-1][len(path):-1]:
+                account(prefix["prefix_W"], [row])
+                prefix["prefix_W"] = row["output_W"]
             children.append(state[-1][-1])
             pending.append((extended, reflections+int(choice == "R"), state))
         account(prefix["prefix_W"], children)
@@ -540,10 +575,13 @@ def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqr
     budget = dict(losses, terminal_W=reasons, arrival_W=arrival,
                   limited_W=sum(reasons.get(k, 0.) for k in ("reflection_limit", "hit_limit")),
                   residual_W=incident-sum(losses.values())-sum(reasons.values())-arrival)
+    limits = dict(max_hits=max_hits, max_reflections=max_reflections, pixel_masks=pixel_masks)
+    if mask_slices:
+        limits["mask_slices"] = mask_slices
     return dict(input_W=incident, branches=branches, arrivals=arrivals, terminals=terminals,
                 field_sqrt_W=_pairs(total), coherent_W=_power(total),
                 sum_arrival_W=arrival, branch_budget=budget,
-                limits=dict(max_hits=max_hits, max_reflections=max_reflections, pixel_masks=pixel_masks))
+                limits=limits)
 
 
 if __name__ == "__main__":
