@@ -49,6 +49,9 @@ Keep private archives local.
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
 | Can a calibration change which witness to buy? / 全片工艺与共享漂移 | [workflow.example drift_wafer](docs/film_drift.md) | tests/film_drift.py |
+| How does a receiver scatter back? / 色散回路与近场散射 | [workflow.example link](docs/patch_link.md) | tests/patch_link.py |
+| Which modes survive moving contact? / 导波惯性与接触热功 | [workflow.example inertia](docs/hybrid_inertia.md) | tests/hybrid_inertia.py |
+| How does a curved sensor collect returns? / 科研相机热弯曲与反射回程 | [workflow.example sensor_plate](docs/space_plate.md) | tests/space_plate.py |
 | How much light remains in flight? / 延迟回返、近场与热史复驱 | [workflow.example flight](docs/patch_delay.md) | tests/patch_delay.py |
 | Does contact change guided modes? / 法向惯性、滑移和分材输运 | [workflow.example impact](docs/hybrid_impact.md) | tests/hybrid_impact.py |
 | Does thermal motion affect finite pixels? / 面积积分与含噪标定 | [workflow.example pixel](docs/space_pixel.md) | tests/space_pixel.py |
