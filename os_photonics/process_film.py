@@ -140,7 +140,7 @@ def _solve(run,device,source,stack,samples,distance_nm,widths=None,heat_basis=Fa
         if plate:
             radii_pair = []
             for pol,out in enumerate((s,p)):
-                ports = _plate_result(media[-1],sample["wavelength_nm"],stack,widths,plate,pol)
+                ports = _plate_result(media[-1],sample["wavelength_nm"],stack,widths,_sample_phases(plate,len(media)-1),pol)
                 radii_pair.append([min(2,e) for _,e in ports])
                 for k,(z,_) in enumerate(ports):
                     out["S"][(k//2)^(k%2)][k//2] = [z.real,z.imag]
@@ -186,7 +186,7 @@ def _solve(run,device,source,stack,samples,distance_nm,widths=None,heat_basis=Fa
         results = iter(run(calls)) if not plate else None
         for (i,jobs,weights,total),channel in zip(batches,bounds):
             if plate:
-                probes = [_plate_result(media[i],j["wavelength_nm"],stack,widths,plate,
+                probes = [_plate_result(media[i],j["wavelength_nm"],stack,widths,_sample_phases(plate,i),
                                         j["polarization"]=="p",j["incident"]) for j in jobs]
                 powers = [b["center"] for b in probes]
             else:
@@ -247,7 +247,7 @@ def _basis(run,stack,samples,converters,media,widths,plate):
                             steps=[dict(ray=sample)])
                 jobs.append(_illumination(stack,path,refs)[0][p])
         if plate:
-            result.append([_plate_result(media[i],j["wavelength_nm"],stack,widths,plate,
+            result.append([_plate_result(media[i],j["wavelength_nm"],stack,widths,_sample_phases(plate,i),
                                         j["polarization"]=="p",j["incident"]) for j in jobs])
             continue
         probes = []
@@ -350,8 +350,41 @@ def _quadrature(law,partial,budget):
     return states
 
 
+def _sample_phases(plate,i):
+    if len(plate)==5:
+        return [*plate[:2],*plate[4][i]]
+    return plate
+
+
+def _phase_grid(law,partial,profiles,selected,budget):
+    """Share the same uniform drivers but allow sample-dependent sensitivities."""
+    from math import isfinite
+    if not profiles or not profiles.keys()<=partial.keys():
+        raise ValueError("give phase profiles on partial devices")
+    states = _quadrature(law,partial,budget)
+    for name,profile in profiles.items():
+        if (set(profile)!={"source","samples"} or not isinstance(profile["source"],str)
+                or not profile["source"].strip() or len(profile["samples"])!=len(selected[name]["samples"])):
+            raise ValueError("source a phase scale for each sampled ray")
+        for state in states:
+            state.setdefault("sample_phases",{})[name] = []
+        for row in profile["samples"]:
+            if (set(row)!={"scale","coherence"} or type(row["scale"]) not in (float,int)
+                    or not isfinite(row["scale"]) or pt._power(row["coherence"])>1):
+                raise ValueError("give finite signed phase scales and first moments")
+            scale = row["scale"]
+            def scaled(field):
+                return {name:field[name]*scale}
+            transformed = [dict(c,one_way_rad=scaled(c["one_way_rad"]),
+                                axes_rad=[scaled(a) for a in c["axes_rad"]]) for c in law]
+            samples = _quadrature(transformed,{name:row["coherence"]},budget)
+            for state,ray in zip(states,samples,strict=True):
+                state["sample_phases"][name].append([ray["one_way_rad"][name],ray["chord_radius"][name]])
+    return states
+
+
 def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=None,phase_states=None,
-         phase_law=None):
+         phase_law=None,phase_profiles=None):
     """Bind calibration evidence and simulated two-port films to fresh process cells."""
     from . import process_lots, session
     from copy import deepcopy
@@ -366,6 +399,8 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
                    for f in films)
             or type(max_samples) is not int or max_samples<1):
         raise ValueError("export process boxes and give distinct system films, samples and a positive budget")
+    if phase_profiles is not None and phase_law is None:
+        raise ValueError("phase profiles require a continuous phase law")
     if phase_states is not None or phase_law is not None:
         from math import isfinite
         partial = {d["id"]:d["stack"]["coherence"] for d in system["stacks"]
@@ -376,7 +411,12 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
             if phase_states is not None:
                 raise ValueError("choose either discrete states or a continuous law")
             phase_law = deepcopy(phase_law)
-            phase_states = _quadrature(phase_law,partial,max_samples)
+            budget = max_samples//sum(len(f["samples"])*(9 if f.get("heat_basis") else 1) for f in films)
+            if phase_profiles is None:
+                phase_states = _quadrature(phase_law,partial,budget)
+            else:
+                phase_profiles = deepcopy(phase_profiles)
+                phase_states = _phase_grid(phase_law,partial,phase_profiles,selected,budget)
     if phase_states is not None and phase_law is None:
         if not phase_states:
             raise ValueError("give nonempty partial phase states")
@@ -408,6 +448,8 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
     if phase_states:
         if phase_law:
             data["phase_law"] = phase_law
+            if phase_profiles:
+                data["phase_profiles"] = phase_profiles
         # The power table uses wrapped Cauchy moments, not this joint law.
         base = dict(base,domain=[],models=[dict(m,ranges=[[] for _ in m["process_boxes"]])
                                           for m in base["models"]])
@@ -423,6 +465,8 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
                     for name,stack,widths,info in _stacks(system,models[m["id"]]["indices"],point,selected,box,phases):
                         if phase_law and name in partial:
                             info["matched"].append(state["chord_radius"][name])
+                            if name in state.get("sample_phases",{}):
+                                info["matched"].append(state["sample_phases"][name])
                         f = selected[name]
                         film = _solve(run,name,system["source"],stack,f["samples"],
                                       f.get("distance_nm",(0,0)),widths if enclose else None,
