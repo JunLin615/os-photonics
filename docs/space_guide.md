@@ -1303,3 +1303,79 @@ stop_at 为正节点索引，断点保存已到结果、待发样本和上次截
 相同任务与求解器文件，摘要用于检查误改。末时刻仍在途则保留 in_flight。
 不外推，不自动查移动遮挡，不计运动做功、多普勒及热反馈。需分别细化时刻、
 空间格与分支。离散复场样本功率不能直接相加充当门能量或全功率账。
+
+## Moving shutter and hot receiver / 动态遮挡和热态接收
+
+Use the space_motion installation with OS Optics, NumPy and SciPy. Run
+outside the source tree after a noneditable install.
+
+```sh
+python -BI -m os_photonics.space_sweep --example | python -BI -m os_photonics.space_sweep
+```
+
+`space_sweep.solve(**space_sweep.example())` uses a synthetic shutter,
+a glass plate and two hot sheets in feedback. The shutter misses at launch
+but blocks at 0.013 mm divided by c. Later launches see the direct and
+twice-reflected beams. The 0.085 mm reverse leg gives 69.982 fJ read and
+1.070 fJ still in flight. With 0.060 or 0.087 mm the original event clock
+can become unresolved (#1990). No measurements are used.
+
+Use the space_motion schema and checkpoints. On each channel replace any
+branch list by discovery with max_hits and max_reflections. Optional
+trajectory has times_s and bodies as in space_transit. Knots use absolute
+time. Apply these rigid transformations **after** the launch frame's
+mechanical and thermal offsets. Hold the last prescribed pose indefinitely.
+The source uses its launch pose. At every encounter compare all planar
+surfaces at their own group-speed crossing times, including returns.
+Test native support in the inverse rigid frame. Project a thin stop or
+absorber across all pixels at the chief crossing, including pixels outside
+the chief footprint. Other surfaces use chief visibility. A single forward
+standalone observation collects the field in its own axes. The clock uses
+the chief hit. Optical phase uses the sampled detector origin, exp(−iωt)
+and the space_paths polarization frames. Launch and collection modes are
+orthonormal in discrete power. Each complex coefficient is a √W pair.
+
+Inspect geometry → paths[carrier][path] → sweep for arrival matrices,
+per-launch-mode columns, clock errors in seconds, clipped watts, truncations
+and escape. These are unit-mode diagnostics. Use flights and budget for
+actual drive energies. A fully dark path debits bench_gap_J at the last
+known terminal via a zero matrix. Immediate escape with no transit time
+gives unresolved_escape. With arrivals the existing norm allocation
+distributes launch energy over receiver delays. Thus in_flight_J measures
+storage in this discrete delay model. Neither clipping nor the bench gap
+is credited as sheet heat. Only declared interface sinks drive the zones.
+The overlap test still rejects uncertified combinations and suppresses gates.
+
+One retarded operator is sampled at **frame start** and used for all launch
+slices of that frame. A packet retains this operator even if a later frame
+changes the thermal displacement. Reception uses the then-current interface
+law. Refine launch frames, trajectory knots, grid and reflection limits
+independently. Use slow motion relative to light, transparent uniform
+media and narrow angular and spectral envelopes. No Doppler, motion work,
+intraframe pulse stretching, per-pixel times, arbitrary FIR, curved
+surfaces or edge scattering. Crossing margins and clock failures follow
+space_transit and space_motion. A solved finite tree can omit later ghosts.
+
+按 space_motion 安装，使用相同帧、热区、复端口和断点。合成例中快门发射时
+让开，在 0.013 mm 除以光速时全遮挡；后帧收到直通与双反射。回程 0.085 mm
+时读出 69.982 fJ，在途 1.070 fJ。改为 0.060 或 0.087 mm 可触发原时钟未决
+（#1990）。没有使用实测。
+
+每个 channel 给 discovery 的 max_hits、max_reflections，另可按 space_transit
+在 trajectory 内给绝对时刻 times_s 和刚体 bodies。先施加本帧机械、热位移，
+再施加刚体变换，末节点后保持末姿态。源用发射姿态，每段以当前介质群速求
+各平面截获时刻，在刚体逆变换坐标检查有效支撑，按时序取最近面，回返重新求交。
+薄光阑和吸收片按主光线越面时刻对全格遮挡，其余面以主光线选路。限单个独立
+正向观测面，计时用主光线，载波相位以采样探测面原点为参考，沿用 space_paths
+偏振基和 exp(−iωt)。离散功率正交归一，复振幅实虚对单位 √W。
+
+在 geometry 的 paths[载波][光路] 下读 sweep 中的到达矩阵、各单位发射模的
+路径、时差、裁剪和截断。实际驱动能量看 flights、budget。全暗路径通过零矩阵
+在最后已知终点结算缺口，无飞程直接逃逸则 unresolved_escape。有到达时按接收
+抽头范数分配发射能量。在途量是离散延迟线储能。仅声明的界面吸收驱动热区，
+遮挡和光路缺口不计为膜热。追及无法证明被动时不输出门读数。
+
+每帧起点采样一次含传播延迟的算子，帧内各次发射共用。后续热位移不追改在途算子，
+接收按到达帧界面。分别细化发射帧、轨迹节点、网格和反射上限。限慢速运动、
+透明均匀介质和窄带近轴包络，不含多普勒、运动做功、帧内脉冲展宽、逐像元时钟、
+任意 FIR 滤波、曲面和边缘散射。沿用原单调余量和时钟判据。有限树成功仍可能漏掉高阶鬼像。
