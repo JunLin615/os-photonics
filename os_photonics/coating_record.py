@@ -5,16 +5,20 @@ import sys
 from .coating_files import run
 
 
-def solve(*, design, receiver, files, site_maps=None):
+def solve(*, design, receiver, files, site_maps=None, detector_files=None):
     """Keep source text with the request. Never dereference filenames on replay."""
-    spectra = []
-    for item in files:
+    def embedded(item):
         spec = dict(item)
         text = spec.pop("text", None)
         if "path" in spec or not isinstance(text, str):
             raise ValueError("expected embedded spectrum text without a path")
-        spectra.append(dict(spec, path=text.encode("utf-8")))
-    return run(design=design, receiver=receiver, files=spectra, site_maps=site_maps)
+        return dict(spec, path=text.encode("utf-8"))
+
+    spectra = [embedded(item) for item in files]
+    if detector_files is not None:
+        detector_files = {key: embedded(value) for key, value in detector_files.items()}
+    return run(design=design, receiver=receiver, files=spectra, site_maps=site_maps,
+               detector_files=detector_files)
 
 
 if __name__ == "__main__":

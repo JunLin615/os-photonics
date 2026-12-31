@@ -379,3 +379,47 @@ and in the receiver embedded by coating_record.
 电流限值比较净信号，非负暗电流默认零，只加一次。raw_A 为裁剪前预测。
 指定正饱和阈值时必须严格低于该值，可能饱和使原通过项未决，确定饱和即
 失败。无噪声、非线性、插值或相位推断。文件工作流及归档同样适用。
+
+## Known-power detector CSV / 已知功率标定
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.coating_record import solve
+
+job = guide("coating_record")["example"]
+meter = dict(source="synthetic", instrument="example", kind="synthetic",
+    dark_A=.0001, saturation_A=.003,
+    text="wavelength_nm,angle_deg,polarization,reference_W,raw_A\n"
+         "400,0,s,.002,.0011\n1200,0,s,.01,.003\n")
+job["detector_files"] = {"pump":meter, "signal":meter}
+for band in job["receiver"]["bands"]:
+    band["detector"] = dict(min_A=.0003)
+batch = solve(**job)["batch"]
+print(batch["input"]["bands"][0]["detector"]["response_table"])
+for band in batch["result"]["products"][0]["bands"]:
+    print(band["id"],band["detector"])
+```
+
+Use one reading per key, with known positive reference power at the
+selected coating output before collection. A/W equals (raw_A − dark_A)
+divided by reference_W in a linear model. Exact dark means zero in
+this model. Do not supply censored readings as dark. Below-dark and
+saturated readings appear in rejected with source lines and never
+supply a coefficient. At 400 nm this gives 0.5 A/W and 0.42 mA raw
+for the first product. The saturated 1200 nm calibration leaves the
+signal current unresolved. Use measured only for actual measurements.
+
+Use detector_files keyed by band id with path instead of text for
+coating_files.run. For a standalone detector use
+`os_photonics.detector_csv.calibrate(path, **metadata)` with the same
+fields except text. Keep calibration separate from limits. The table
+records instrument and file digest. Archive the embedded job using
+the coating_record example above to replay from original bytes.
+
+每个入射条件只给一行。参考功率是所选出射通道在收集前的已知正瓦数。
+线性模型取原电流减暗底再除参考功率。恰等暗底按零计，勿将低于检测限的
+读数填成暗底。低于暗底和达到饱和的行保留在 rejected，不给系数。例中
+400 nm 为 0.5 A/W，首件含暗底 0.42 mA。1200 nm 标定饱和，信号电流
+未决。仅真实测量标 measured。按波段编号关联标定，限值仍放 detector。
+本地文件用 path 代替 text，独立标定同上。响应表保留仪器与文件摘要。
+用内嵌文本归档可从原字节复算。
