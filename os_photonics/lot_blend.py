@@ -32,56 +32,68 @@ def _samples(edges, low, high):
             yield x, y
 
 
+def _le(left, right, strict=False):
+    """Compare two affine triples (intercept, blend slope, dark slope)."""
+    return left[1]-right[1], left[2]-right[2], right[0]-left[0], strict
+
+
 def _candidate(check, product, other, settings):
-    # Keep optical failures independent. Only exact, covered line currents
-    # support a single affine response. Missing bands cannot certify a pass.
     grades = [v for k, v in check["grades"].items() if k != "receiver"]
-    edges = []
+    robust, possible = set(), set()
     for left, right in zip(product["bands"], other["bands"]):
         grades.append(left.get("power_status", left["status"]))
         if "detector" not in left:
             continue
         meter, alt = left["detector"], right["detector"]
-        if any(d["current_A"][0] != d["current_A"][1] or d["missing_W"]
-               for d in (meter, alt)):
+        if any(d["current_A"][1] is None or d["missing_W"] for d in (meter, alt)):
             grades.append("unresolved")
             continue
-        a = Q(meter["current_A"][0])
-        slope = Q(alt["current_A"][0]) - a
+        low, high = [(Q(a), Q(b)-Q(a), 0) for a, b in zip(meter["current_A"], alt["current_A"])]
         config = settings[left["id"]]
+        floors, ceilings = [], []
         if "min_A" in config:
-            edges.append((-slope, 0, a-Q(config["min_A"]), False))
+            floors.append((Q(config["min_A"]), 0, 0))
         if "max_A" in config:
-            edges.append((slope, 0, Q(config["max_A"])-a, False))
-        raw = a + Q(meter.get("dark_A", 0))
+            ceilings.append(((Q(config["max_A"]), 0, 0), False))
+        dark = Q(meter.get("dark_A", 0))
         if "saturation_A" in meter:
-            edges.append((slope, 1, Q(meter["saturation_A"])-raw, True))
+            ceilings.append(((Q(meter["saturation_A"])-dark, 0, -1), True))
         if "holdout" in meter:
             held = meter["holdout"]
             if held.get("saturated"):
                 grades.append("fail")
             else:
-                delta = Q(held["raw_A"]) - raw
+                signal = Q(held["raw_A"]) - dark
                 tol = Q(held["tolerance_A"])
-                edges.extend([(slope, 1, delta+tol, False), (-slope, -1, tol-delta, False)])
+                floors.append((signal-tol, 0, -1))
+                ceilings.append(((signal+tol, 0, -1), False))
+        # A guarantee needs containment. Possibility needs one signal
+        # simultaneously meeting every floor and ceiling in this band.
+        robust.update(_le(floor, low) for floor in floors)
+        robust.update(_le(high, ceiling, strict) for ceiling, strict in ceilings)
+        possible.update(_le(floor, high) for floor in floors)
+        possible.update(_le(low, ceiling, strict) for ceiling, strict in ceilings)
+        if low != high:
+            possible.update(_le(floor, ceiling, strict)
+                            for floor in floors for ceiling, strict in ceilings)
     if "fail" in grades:
-        return -1, []
-    return (0 if set(grades) - {"pass", "ungraded"} else 1), edges
+        return -1, set(), set()
+    return (0 if set(grades) - {"pass", "ungraded"} else 1), robust, possible
 
 
 def _units(base, alt, settings):
     for unit, end in zip(base["units"], alt["units"]):
         report = unit.get("report")
         if not report or not report["checks"] or unit["reason"] == "repeated_unit_spectrum":
-            yield [(0, [])]
+            yield [(0, set(), set())]
             continue
         candidates = []
         for check, left, right in zip(report["checks"], report["batch"]["result"]["products"],
                                       end["report"]["batch"]["result"]["products"]):
             if left["id"] != right["id"]:
                 raise ValueError("mismatched optical candidates")
-            grade, edges = _candidate(check, left, right, settings)
-            candidates.append((min(grade, 0) if unit.get("missing_holdouts") else grade, edges))
+            grade, robust, possible = _candidate(check, left, right, settings)
+            candidates.append((min(grade, 0) if unit.get("missing_holdouts") else grade, robust, possible))
         yield candidates
 
 
@@ -111,17 +123,18 @@ def _references(files, endpoint, references):
         tables = [{key(r): r["responsivity_A_per_W"] for r in t["rows"]} for t in pairs[band]]
         for r in held["rows"]:
             a, b = [t.get(key(r)) for t in tables]
-            if any(q is None or isinstance(q, list) for q in (a,b)):
-                gaps.append(dict(band=band, reason="need_fixed_endpoints", **r))
+            if a is None or b is None:
+                gaps.append(dict(band=band, reason="missing_endpoint", **r))
                 continue
             matches.append(dict(band=band, line=r["line"], endpoints_A_per_W=[a,b]))
             p, dp = Q(r["reference_W"]), Q(r.get("abs_error_W", 0))
             signal = Q(r["raw_A"]) - Q(spec["dark_A"])
             tol = Q(r.get("abs_error_A", 0))
-            slope = Q(b)-Q(a)
+            al, ah = map(Q, a if isinstance(a, list) else [a,a])
+            bl, bh = map(Q, b if isinstance(b, list) else [b,b])
             # For this exposure some reference power must agree with raw amperes.
-            edges.extend([(slope*(p-dp), 1, signal+tol-Q(a)*(p-dp), False),
-                          (-slope*(p+dp), -1, Q(a)*(p+dp)-signal+tol, False)])
+            edges.extend([((bl-al)*(p-dp), 1, signal+tol-al*(p-dp), False),
+                          ((ah-bh)*(p+dp), -1, ah*(p+dp)-signal+tol, False)])
     return edges, dict(inputs=inputs, gaps=gaps, matches=matches)
 
 
@@ -138,7 +151,7 @@ def assess(report, protocol, endpoint, *, source, drift_A, references=None):
         raise ValueError("all detectors need calibration files and nonnegative shifted dark currents")
     base, alt = report["shapes"].values()
     groups = list(_units(base, alt, settings))
-    constraints = {edge for group in groups for _, edges in group for edge in edges}
+    constraints = {edge for group in groups for _, inner, outer in group for edge in inner | outer}
     refs, evidence = ([], {}) if references is None else _references(files, endpoint, references)
     constraints.update(refs)
     worst, best = len(groups)+1, -1
@@ -152,7 +165,8 @@ def assess(report, protocol, endpoint, *, source, drift_A, references=None):
             continue
         definite = possible = 0
         for states, group in zip(outcomes, groups):
-            grades = [grade if accepted.issuperset(edges) else -1 for grade, edges in group]
+            grades = [grade if inner <= accepted else 0 if outer <= accepted else -1
+                      for grade, inner, outer in group]
             definite += min(grades) == 1
             possible += max(grades) >= 0
             states.add("pass" if min(grades) == 1 else "fail" if max(grades) == -1 else "unresolved")
@@ -167,8 +181,11 @@ def assess(report, protocol, endpoint, *, source, drift_A, references=None):
         report.update(pass_count=[0, len(groups)], status="unresolved",
                       continuous=dict(source=source, drift_A=drift_A, samples=cells, references=evidence))
         return report
+    bounded = (any(inner != outer for group in groups for _, inner, outer in group)
+               or any(isinstance(q, list) for row in evidence.get("matches", [])
+                      for q in row["endpoints_A_per_W"]))
     if evidence:
-        evidence["status"] = "compatible"
+        evidence["status"] = "outer_only" if bounded else "compatible"
     for unit, states in zip(report["units"], outcomes):
         unit["status"] = next(iter(states)) if len(states) == 1 else "unresolved"
     need = report["min_pass"]
@@ -176,6 +193,8 @@ def assess(report, protocol, endpoint, *, source, drift_A, references=None):
                   status="pass" if worst >= need else "fail" if best < need else "unresolved",
                   continuous=dict(source=source, drift_A=drift_A, samples=cells,
                                   minimum_at=minimum_at, maximum_at=maximum_at))
+    if bounded:
+        report["continuous"]["current_bounds"] = "independent_envelopes"
     if evidence:
         report["continuous"]["references"] = evidence
     return report
