@@ -213,3 +213,36 @@ weights and unchecked intervals before deciding whether to measure again.
 [0.40625,0.6015625]，两侧各宽 1/128 的边界段未决。B 点留出和
 两点系统指标在所有可能区间均通过。人为改错留出值会单独触发
 留出失败。该例无实测，未建模同一光斑内部膜厚变化或真实批次概率。
+
+### Graded footprints / 光斑内非均匀沉积
+
+For wedge.solve or wedge_system's plate pass profile with source, increasing
+bench x_nm, thickness_nm rows (absolute positive depths in front then rear
+order), odd beamlets and width_ratio between zero and one. Each beam is
+represented by a coherent sum of narrower Gaussians of waist ratio r.
+Their centres span ±5 w sqrt(1−r²) with Gaussian weights, sharing the
+incident carrier. Normalize the sum to the incident watts. Track each
+centre by geometrical refraction and specular reflection to sample both
+films by linear interpolation at every encounter. No extrapolation.
+Recombine complex spectra within each path before the coherence model.
+The angular span grows by 1/r, so increase samples as r decreases.
+
+For wedge_lot.solve pass profile with beamlets, width_ratio and thickness_csv
+for additional support points in the original format. The original test sites
+also serve as profile knots. Each site uses the line of identical y_mm, shifted
+to its own x origin. Extra points do not enter acceptance. Save the extra
+CSV with its digest. Run python -I tests/wedge_profile.py.
+
+Use smooth profiles varying little over each propagated beamlet. This is
+a local film approximation. It omits intra-beamlet gradients, edge diffraction
+and steering of later centres by coating phase. Check the uniform limit and
+vary count and width separately. Existing grid and tail flags do not test
+the partition, material interpolation, or local approximation.
+
+profile 按台架横坐标给出前后膜依次排列的绝对厚度。用较窄高斯束相干
+叠加近似原束，按折射和镜反射追踪每束中心，每次到达重新按位置插值，
+禁止外推。先合成同一路径复谱再处理往返相干度。缩小宽度需增加角采样。
+批次可另给同格式厚度 CSV 作为辅助节点，连同原测点按相同 y_mm 分行，
+以当前测点为局部原点。辅助点不参与验收。仅适用子束内变化缓慢的膜，
+忽略子束内部梯度、膜相位对后续中心轨迹的偏转及边缘衍射。需另核均匀
+极限、子束数和宽度，原网格与尾项判据不覆盖这些误差。
