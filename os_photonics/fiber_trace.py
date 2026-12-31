@@ -1,8 +1,35 @@
 """Drive a matched fiber from weighted tangential traces at both ends."""
 import json
+from math import isfinite
 import sys
 
-from . import path_ports, port_receiver, solve as kernel
+from . import finite_aperture, path_ports, port_receiver, solve as kernel
+
+
+def _aperture(trace, wavelength, start_nm):
+    if set(trace) != {"aperture", "axis_nm"}:
+        raise ValueError("supply aperture and fiber axis_nm")
+    axis = trace["axis_nm"]
+    if (not isinstance(axis, list) or len(axis) != 2 or
+            any(type(x) not in (float, int) or not isfinite(x) for x in axis)):
+        raise ValueError("axis_nm must give finite x,y coordinates")
+    job = trace["aperture"]
+    plane = job["plane"]
+    if "ex" not in plane or "wavelength_nm" in plane:
+        raise ValueError("supply a vector aperture plane without wavelength, set by frequency_Hz")
+    if job["shape"][0]*job["shape"][1] > 16384:
+        raise ValueError("fiberport accepts up to 16384 samples")
+    result = finite_aperture.solve(**dict(job, plane=dict(plane, wavelength_nm=wavelength)))
+    if result["output_z_nm"] != start_nm:
+        raise ValueError("aperture output must coincide with start_nm")
+    field, h = result["plane"], result["H_A_m"]
+    dx, dy = field["dx_nm"], field["dy_nm"]
+    x, y = result["origin_nm"]
+    samples = [dict(point_nm=[x-axis[0]+i*dx, y-axis[1]+j*dy], weight_nm2=dx*dy,
+                    E_V_m=[ex, field["ey"][j][i]], H_A_m=[h["x"][j][i], h["y"][j][i]])
+               for j, row in enumerate(field["ex"]) for i, ex in enumerate(row)]
+    return dict(source=result["source"], samples=samples), result
+
 
 
 def solve(*, source, parameters, frequency_Hz, left, right, reference_ohm, start_nm=0):
@@ -20,6 +47,9 @@ def solve(*, source, parameters, frequency_Hz, left, right, reference_ohm, start
     guide = {key: parameters[key] for key in ("radius_nm", "n_core", "n_clad")}
     projections = {}
     incident = []
+    aperture = None
+    if isinstance(left, dict) and "aperture" in left:
+        left, aperture = _aperture(left, row["wavelength_nm"], start_nm)
     for side, trace, direction in (("left", left, "forward"), ("right", right, "backward")):
         if trace == "dark":
             projections[side] = "dark"
@@ -34,6 +64,8 @@ def solve(*, source, parameters, frequency_Hz, left, right, reference_ohm, start
         incident.extend(result[direction][result["mode_names"].index(name)] for name in names)
     line = dict(frequency_Hz=frequency_Hz, incident=incident)
     output = dict(report=report, projections=projections, line=line, receiver=None)
+    if aperture is not None:
+        output["aperture"] = aperture
     if not any(complex(*z) for z in incident):
         return dict(output, status="zero_projection")
     output["receiver"] = port_receiver.solve(
