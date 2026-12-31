@@ -680,3 +680,35 @@ subdivisions。选不与像元重叠的挡体迎光面，按法向指入材料�
 带符号通量，按原坐标传热。缺波段或回流不提供联合负载 joint_heat。
 steady 由带遮挡的冷态启动联合迭代。仍保留无遮挡 reference。
 需分别检查采样、网格、间隙和细分数。未追踪剩余功率、边缘衍射及散射返回。
+
+### Thermal instrument archive / 整机热平衡档
+
+With NumPy, Node, SciPy and OS Physics (tested at 2a7966e), run
+
+```sh
+python -I examples/return_camera.py hot.zip
+python -I -S examples/read_thermal_camera.py hot.zip hot
+python -I -S examples/read_thermal_camera.py hot.zip hot --extract | python -I -m os_photonics.camera_readout
+```
+
+In camera_readout.solve replace geometry, samples_per_axis, modes and
+state by instrument. Each independent drive in instrument.drives provides
+id, scattering ([aperture_return](aperture_return.md) arguments without
+receivers), side (reflected or transmitted) and steps ending in saved
+subpixels on the common detector. Supply instrument.thermal with
+camera_heat.steady arguments except case. Optional instrument.drift uses
+the displaced calibration above. The detector does not scatter back
+onto the fixed screens. Scattering or equilibrium failure withholds
+acceptance. Archive raw requests including CSV text. The standalone
+reader recomputes returned heat from signed flux and fractions in
+trusted completed records. Compare absolute_difference_W to your
+tolerance. The last command repeats scoring without Physics. The
+synthetic holdout tests file exchange only.
+
+在 camera_readout.solve 中用 instrument 代替已有像元状态。drives 中
+各独立模式指定 id、无 receivers 的多面反射请求 scattering、选取的
+反射或透射侧 side 和通向同一探测器并保存子像元的 steps。thermal
+给出 steady 除 case 外的参数，可另给 drift。固定屏面不接受探测器
+回馈。光学或热迭代未决不作验收。保存含 CSV 原文的请求。标准库
+读档可用带符号功率和转换率重新核算返回热源，按需判断绝对差。
+最后一条命令脱离 Physics 重算评分。合成留出仅检验接口。
