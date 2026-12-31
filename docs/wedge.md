@@ -269,3 +269,43 @@ See tests/wedge_exit.py for direct E,H integration on the shifted plane.
 背膜出射后对通量归一角谱施加给定薄屏，正梯度沿背面正切向增加波数，
 再沿外法向传播至平行狭缝。各谐波在同一程内相干，振幅模之和不超过一。
 所有谱线与偏振共用，仅允许传播级次。不从厚度反演相位，不含屏幕回返与楔尖散射。
+
+### Finite deposited rear strips / 有限背膜分区与多次衍射
+
+Use rear_screen in wedge.solve or wedge_system's plate. For example
+
+    from os_photonics import wedge
+    from os_photonics.utilities import guide
+    job = guide("wedge")["example"]
+    job.update(beams=job["beams"][:1], samples=128, returns=2,
+               back_layers=[dict(n=2,thickness_nm=100)])
+    job["rear_screen"] = dict(source="synthetic", edges_nm=[-17000,9000,42000],
+                             thickness_nm=[[65],[135]], q_range=[.19,.24])
+    print(wedge.solve(**job)["cases"])
+
+Each strip runs between increasing rear tangent coordinates from (0,d).
+Use one positive absolute thickness per back layer, or [] for bare glass.
+Outside the strips both fields are stopped. The uniform front remains infinite.
+At each encounter compute local complex r,t per incoming direction in the
+unit-flux basis. Shift t to the nominal sum of back layer depths with the
+exit medium axial phase. Transform each strip by integrating exp(i k (q−p)s)
+over its support in nm. Retain samples midpoint directions p in q_range
+(tangential wave number divided by vacuum k), on both outgoing sides.
+Rotate the reflected spectrum back to the front, including the square root
+Jacobian on each leg. All strips interfere within one order. Optional exit_mask
+still applies after transmission. Do not combine with beamlet profile.
+
+Increase samples and vary q_range, strip discretization and returns separately.
+grid_change_W halves both angular counts at fixed range. No bound on missed
+orders, nonlocal coupling or evanescent fields. This thin-screen approximation
+models aperture diffraction without solving edge currents or the wedge apex.
+The local angle-dependent screen does not enforce global passivity.
+Use python -I tests/wedge_strips.py for a direct spatial quadrature comparison.
+
+沿背面斜坐标给出分区边界，每区按背膜层序填绝对厚度，裸玻璃填空行。
+区外双向截光。每程按入射角计算局部复振幅，透射相位折算到标称总厚度，
+对各有限区间作解析傅里叶积分。反射角谱经前膜回到背面后再次衍射。
+q_range 为保留的背面切向波数除以真空波数，需另做扩窗、加密与阶次检查。
+不与子束 profile 并用。局部薄屏不保证整体无源性，不解边缘电流或倏逝场。
+合成 532 nm 双区例在完全相干时反射和透射狭缝约为 103.911 和 336.496 µW。
+独立空间求积接单层膜解析式，六项差值低于 3 nW，不能据此消除原未决。
