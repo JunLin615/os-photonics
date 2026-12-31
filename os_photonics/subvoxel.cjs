@@ -736,3 +736,7 @@ module.exports=function subvoxel(input) {
   if(heat!==undefined) result.heat=ok?localHeat(input,result):{status:"source_unresolved"};
   return result;
 };
+
+// Use identical annulus and analyzer conventions for discrete orders.
+module.exports.aperture=aperture;
+module.exports.projector=projector;
