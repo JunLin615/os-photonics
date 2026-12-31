@@ -345,3 +345,29 @@ separately to test spatial resolution and avoid near-contact use.
 运行 `python -BI tests/near_grid.py`，合成例透射侧单体元约吸收
 1.383×10⁻¹⁸ W，另以包围双体元的闭球面积分核对辐射。谐波变化
 不约束体元离散、表面强耦合和插值误差。
+
+### Front return pupil / 前侧光栅再散射
+
+For side R, set `include_incident=True` in order_near.scatter to add
+the incoming plane waves to the prescribed reflected drive. Otherwise
+the drive remains outgoing only. Independently pass `return_pupil` as
+a list of angle_deg (0 to below 90), azimuth_deg, weight_sr (positive
+solid angle weights, including the polar Jacobian). See
+`python -I tests/order_return.py` for a glass interface and
+`python -I tests/near_grid.py` for a patterned cell. Both use NumPy.
+
+For dimensionless source coordinates k0 r, the propagating Weyl dyadic
+has measure i n dΩ/(8π²) times the transverse projector. Project each
+dipole onto incoming p,s, apply the table to both unit drives and solve
+the dense system including the resulting reflected Green matrix at
+each harmonic level. Propagate this field to the probes as part of
+scattered E,H. Missing return directions are unresolved. Field change
+checks include the two 1 V/m unit responses and the final fields.
+extracted_W equals dipole absorption plus homogeneous radiated_host_W
+plus signed return_work_W from the reflected field, up to roundoff.
+The latter is an interference correction, not grating absorption.
+
+通过 return_pupil 给定前侧传播角积分点及立体角权重，联立求解偶极与光栅
+多次往返。include_incident 另行决定是否叠加入射场。表中可含出射倏逝级，
+未包含入射倏逝谱、后侧回扰及积分域外的返回。需独立检查角域和采样加密。
+能量恒等式只核对本离散系统，返回功带符号，不能作为光栅发热。

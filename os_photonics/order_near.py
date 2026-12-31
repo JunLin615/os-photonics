@@ -190,8 +190,41 @@ def receive(table, *, wavelength_nm, beams, side, pixels, samples_per_axis,
                 side=side,wavelength_nm=wavelength_nm,source=table["source"])
 
 
+def _feedback(np,table,wave,host,xyz,points,nodes,tol_e,tol_h):
+    """Weyl propagating return through a prescribed front angular pupil."""
+    # d^2 K/q = n dOmega. The source depth is measured toward -z.
+    k = 2*math.pi/wave
+    kernel = np.zeros((2,len(points),6,len(xyz)*3),complex)
+    evidence = []
+    if not nodes or sum(_real(n["weight_sr"]) for n in nodes)>2*math.pi+1e-12:
+        raise ValueError("supply a positive solid angle quadrature over the front hemisphere")
+    for node in nodes:
+        theta,phi = [math.radians(_real(node[key])) for key in ("angle_deg","azimuth_deg")]
+        if not 0<=theta<math.pi/2 or node["weight_sr"]<=0:
+            raise ValueError("require positive weights and front polar angles below 90 degrees")
+        direction = np.array([math.sin(theta)*math.cos(phi),math.sin(theta)*math.sin(phi),
+                              math.cos(theta)])
+        s = np.array([-math.sin(phi),math.cos(phi),0.])
+        phase = np.exp(-1j*k*host*((xyz*[1,1,-1])@direction))
+        source = 1j*host*node["weight_sr"]/(8*math.pi**2)*phase
+        for pol,axis in enumerate((np.cross(s,direction),s)):
+            response = read_grid(table,wavelength_nm=wave,angle_deg=node["angle_deg"],
+                                 azimuth_deg=node["azimuth_deg"],side="R",
+                                 ps_V_m=[[int(i==pol),0] for i in range(2)],points_nm=points,
+                                 tolerance_V_m=tol_e,tolerance_A_m=tol_h)
+            evidence.append(dict(node=node,polarization="ps"[pol],status=response["status"],
+                                 method=response.get("method")))
+            if not response["samples"]:
+                return None,evidence
+            rows = np.array([[[complex(*z) for key in ("E_V_m","H_A_m")
+                               for z in row[prefix+key]] for row in response["samples"]]
+                             for prefix in ("coarse_","")])
+            kernel += rows[...,None]*np.outer(source,axis).ravel()
+    return kernel,evidence
+
+
 def scatter(table, *, wavelength_nm, beams, side, cells, pitch_nm, points_nm,
-            tolerance_V_m, tolerance_A_m, tolerance_W):
+            tolerance_V_m, tolerance_A_m, tolerance_W, return_pupil=None, include_incident=False):
     """Drive a finite passive cluster from outgoing orders in a prescribed exterior."""
     try:
         import numpy as np
@@ -225,15 +258,45 @@ def scatter(table, *, wavelength_nm, beams, side, cells, pitch_nm, points_nm,
     impedance = 376.730313
     factor = .5/impedance/(k*1e9)**2
     fields = np.stack([drive("coarse_"),drive("")])
+    if type(include_incident)!=bool or (include_incident and side!="R"):
+        raise ValueError("incident field is only available on the front side")
+    if include_incident:
+        positions = np.asarray(points)*orientation
+        for beam in beams:
+            theta = math.radians(beam["angle_deg"])
+            phi = math.radians(beam.get("azimuth_deg",0))
+            s = np.array([-math.sin(phi),math.cos(phi),0.])
+            d = np.array([math.cos(phi)*math.sin(theta),math.sin(phi)*math.sin(theta),math.cos(theta)])
+            a,b = (complex(*z) for z in beam["ps_V_m"])
+            e = a*np.cross(s,d)+b*s
+            wave = np.r_[e,host*np.cross(d,e)/impedance]
+            fields += np.exp(1j*k*host*(positions@d))[:,None]*wave
     rhs = fields[:,:len(xyz),:3].reshape(2,-1)
-    moments = np.linalg.solve(matrix,rhs.T).T
+    returned = np.zeros_like(fields)
+    extra = {"include_incident":True} if include_incident else {}
+    if return_pupil is None:
+        moments = np.linalg.solve(matrix,rhs.T).T
+    else:
+        if side!="R":
+            raise ValueError("return pupil requires front-side data")
+        kernel,evidence = _feedback(np,table,wavelength_nm,host,xyz,points,return_pupil,tolerance_V_m,tolerance_A_m)
+        if kernel is None or any(r["status"]!="within_tolerance" for r in evidence):
+            return dict(status="unresolved",checks=checks,return_checks=evidence,
+                        samples=[],cell_absorbed_W=None)
+        interaction = kernel[:,:len(xyz),:3].reshape(2,len(inv)*3,-1)
+        moments = np.stack([np.linalg.solve(matrix-g,b) for g,b in zip(interaction,rhs)])
+        returned = np.einsum("lijk,lk->lij",kernel,moments)
+        extra.update(return_checks=evidence,return_solid_angle_sr=sum(n["weight_sr"] for n in return_pupil))
     p = moments.reshape(2,-1,3)
     absorbed = -factor*inv.imag*np.sum(abs(p)**2,axis=2)
     extracted = factor*np.sum((rhs.conj()*moments).imag,axis=1)
     radiative = -matrix.imag.copy()
     np.fill_diagonal(radiative,host/(6*math.pi))
     emitted = factor*np.sum((moments.conj()*(moments@radiative)).real,axis=1)
-    change = float(np.max(abs(np.diff(np.column_stack((absorbed,extracted,emitted)),axis=0))))
+    correction = factor*np.sum((p.conj()*returned[:,:len(xyz),:3]).imag,axis=(1,2))
+    if return_pupil is not None:
+        extra["return_work_W"] = float(correction[1])
+    change = float(np.max(abs(np.diff(np.column_stack((absorbed,extracted,emitted,correction)),axis=0))))
     ok = change<=tolerance_W and all(r["status"]=="within_tolerance" for r in runs)
     samples = []
     pairs = lambda v: [[float(z.real),float(z.imag)] for z in v]
@@ -250,6 +313,9 @@ def scatter(table, *, wavelength_nm, beams, side, cells, pitch_nm, points_nm,
                    -(g*(1+3*h))[:,None]*u*np.sum(u*p,axis=2,keepdims=True),axis=1)
         b = np.sum((g*(host/impedance)*(1+1j/t))[:,None]*np.cross(u,p),axis=1)
         base = fields[:,j+len(xyz)]
+        echo = returned[:,j+len(xyz)]
+        e += echo[:,:3]
+        b += echo[:,3:]
         total = base+np.column_stack((e,b))
         de,dh = [float(np.linalg.norm(v[1]-v[0])) for v in (total[:,:3],total[:,3:])]
         ok = ok and de<=tolerance_V_m and dh<=tolerance_A_m
@@ -258,9 +324,9 @@ def scatter(table, *, wavelength_nm, beams, side, cells, pitch_nm, points_nm,
                             change_V_m=de,change_A_m=dh))
     return dict(status="within_tolerance" if ok else "unresolved",checks=checks,samples=samples,
                 side=side,wavelength_nm=wavelength_nm,host_n=host,source=table["source"],
-                grating_rescattering=False,cell_absorbed_W=absorbed[1].tolist(),
+                grating_rescattering=return_pupil is not None,**extra,cell_absorbed_W=absorbed[1].tolist(),
                 extracted_W=float(extracted[1]),radiated_host_W=float(emitted[1]),
-                balance_error_W=float(extracted[1]-emitted[1]-sum(absorbed[1])),
+                balance_error_W=float(extracted[1]-emitted[1]-correction[1]-sum(absorbed[1])),
                 harmonic_change_W=change)
 
 
