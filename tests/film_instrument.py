@@ -79,3 +79,29 @@ for pol, admittance in enumerate((q, [n*n/x for n, x in zip((1, 2, 1.5), q)])):
     x, y = (a-b)/(a+b), (b-c)/(b+c)
     coeff = (x+y*phase)/(1+x*y*phase)
     assert abs(complex(*r["sp_sqrt_W"][pol]) - coeff*(1j**pol)*.01) < 1e-15
+
+# Common calibration uncertainty cancels between identical designs.
+from os_photonics.film_instrument import compare
+stacks = dict(air=dict(substrate_n=1), glass=glass, copy=glass, coating=stack)
+records = [dict(id="blind", rays=beam,
+                product=dict(source="analytic control", kind="synthetic",
+                             current_A=expected, sigma_A=2e-9)),
+           dict(id="mixed", rays=trial),
+           dict(id="gap", rays=[background, ray(711, 20, 1, 1)])]
+result = compare(model, stacks, records, reference="glass")
+json.dumps(result, allow_nan=False)
+known, mixed, gap = result["exposures"]
+pred = known["predictions"]
+assert abs(pred["glass"]["product_z"]) < 1e-9
+assert pred["copy"]["delta_sigma_A"] == pred["copy"]["delta_A"] == 0
+assert isclose(pred["air"]["delta_A"], .04*(current(beam)-3e-8), rel_tol=1e-12)
+assert 0 < pred["air"]["delta_sigma_A"] < .05*pred["air"]["calibration_sigma_A"]
+assert "product_z" not in mixed["predictions"]["coating"]
+assert gap["status"] == "uncovered" and not gap["predictions"]
+try:
+    compare(model, stacks, [dict(records[0], id="0")], reference="glass")
+except ValueError:
+    pass
+else:
+    raise AssertionError("reused calibration record")
+print(mixed["predictions"]["coating"])
