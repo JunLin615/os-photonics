@@ -14,19 +14,19 @@ from . import film_instrument, film_tensor
 
 def _network(cells, parts, patches, conduction, lateral_W_mK, edges, storage=None):
     """Condense the through-plane Green blocks with a lateral graph Laplacian."""
-    n = len(parts)
+    n = len(cells)
     k = film_instrument._array(lateral_W_mK, (cells[-1][0]+1,))
     if np.any(k < 0):
         raise ValueError("expected nonnegative in-plane conductivities")
-    sheet = np.array([k[i]*part["thickness_nm"]*1e-9
-                      for (i, j), part in zip(cells, parts)])
+    thickness = {}
     blocks, fractions = [], []
     starts = {}
     for name, patch in patches.items():
         if not name.strip() or set(patch) != {"area_m2", "states"}:
             raise ValueError("supply a named area and states per patch")
         starts[name] = len(blocks)*n
-        response = ff._response(cells, parts, area_m2=patch["area_m2"], **conduction)
+        thickness[name] = np.array([p["thickness_nm"]*1e-9 for p in parts[name]])
+        response = ff._response(cells, parts[name], area_m2=patch["area_m2"], **conduction)
         blocks.append(np.asarray(response["resistance_K_W"]))
         fractions.append(np.asarray(response["face_fractions"]))
     pairs, conductance, seen = [], [], set()
@@ -37,7 +37,9 @@ def _network(cells, parts, patches, conduction, lateral_W_mK, edges, storage=Non
             raise ValueError("use distinct adjacent patches, positive width and distance")
         seen.add(pair)
         pairs.extend((starts[a]+j, starts[b]+j) for j in range(n))
-        conductance.extend(sheet*(width_m/distance_m))
+        # Two half distances in series along corresponding material slices.
+        d = 2/(1/thickness[a]+1/thickness[b])
+        conductance.extend(k[[i for i, j in cells]]*d*(width_m/distance_m))
     size = n*len(blocks)
     m = len(pairs)
     incidence = sparse.csr_matrix((np.tile([1., -1.], m), np.asarray(pairs, int).ravel(),
@@ -66,7 +68,8 @@ def _network(cells, parts, patches, conduction, lateral_W_mK, edges, storage=Non
 
 
 def solve(*, layers, patches, conduction, lateral_W_mK, edges, reference_K,
-          valid_K, tolerance_K, max_steps, process=None, bath_shift_K=0., relaxation=1., transient=None):
+          valid_K, tolerance_K, max_steps, process=None, bath_shift_K=0., relaxation=1., transient=None,
+          patch_groups=None):
     """Iterate tensor film absorption in registered patches at a shared bath."""
     low, high = valid_K
     bath = reference_K + bath_shift_K
@@ -75,14 +78,25 @@ def solve(*, layers, patches, conduction, lateral_W_mK, edges, reference_K,
             or not low <= bath <= high or not 0 < tolerance_K < np.inf
             or not 0 < relaxation <= 1):
         raise ValueError("check reference, bath, domain and iteration controls")
-    cells, parts = zip(*ff._segments(layers, {} if process is None else process))
+    groups = {} if patch_groups is None else patch_groups
+    known = {layer["group"] for layer in layers if "group" in layer}
+    if not groups.keys() <= patches.keys() or any(not g.keys() <= known for g in groups.values()):
+        raise ValueError("use registered patches and layer groups")
+    parts = {}
+    for name in patches:
+        local = dict(process or {})
+        for group, alias in groups.get(name, {}).items():
+            if alias not in local:
+                raise ValueError("missing local process group")
+            local[group] = process[alias]
+        cells, parts[name] = zip(*ff._segments(layers, local))
     network = cells, parts, patches, conduction, lateral_W_mK, edges
     for patch in patches.values():
         for state in patch["states"]:
             if (set(state) != {"angle_deg", "wavelength_nm", "incident"}
                     or np.ndim(state["angle_deg"]) or np.ndim(state["wavelength_nm"])):
                 raise ValueError("use discrete illumination states")
-    t = np.full((len(patches), len(parts)), bath, float)
+    t = np.full((len(patches), len(cells)), bath, float)
     def advance(target, illumination, previous):
         return _advance(target, illumination, previous, parts, cells, edges, reference_K, bath,
                         low, high, max_steps, tolerance_K, relaxation, transient is not None)
@@ -100,8 +114,9 @@ def solve(*, layers, patches, conduction, lateral_W_mK, edges, reference_K,
         t = film_instrument._array([initial[name] for name in patches], t.shape)
         if np.any((t < low) | (t > high)):
             raise ValueError("initial temperature outside domain")
-    heat_capacity = np.outer([p["area_m2"] for p in patches.values()],
-                             [c[i]*p["thickness_nm"]*1e-9 for (i, j), p in zip(cells, parts)])
+    heat_capacity = np.array([[patch["area_m2"]*c[i]*p["thickness_nm"]*1e-9
+                               for (i, j), p in zip(cells, parts[name])]
+                              for name, patch in patches.items()])
     history = []
     time = 0.
     for frame in frames:
@@ -137,7 +152,7 @@ def _advance(target, patches, previous, parts, cells, edges, reference_K, bath,
             fields[name] = []
             for state in patch["states"]:
                 hot = [ff._hot(part, temp-reference_K, state["wavelength_nm"])
-                       for part, temp in zip(parts, t[i])]
+                       for part, temp in zip(parts[name], t[i])]
                 optical = film_tensor.solve(hot, **state)
                 power[i] += optical["layer_W"]
                 fields[name].append(dict(state, outgoing=optical["outgoing"],
@@ -386,7 +401,7 @@ def _affine(center, axes, values):
             *path, change = term
             if (tuple(path) in seen or not isfinite(change) or
                     not (path == ["bath_shift_K"] or
-                         len(path) == 3 and path[0] in ("process", "drifts"))):
+                         len(path) == 3 and path[0] in ("process", "drifts", "references"))):
                 raise ValueError("use distinct scenario paths with finite slopes")
             seen.add(tuple(path))
             obj = result

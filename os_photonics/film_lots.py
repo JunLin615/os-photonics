@@ -40,7 +40,29 @@ def _trajectory(exposure, scenario):
                 linked={i for port in options["ports"] for i in port["modes"]})
 
 
-def _gate(result, model, row):
+def _read(model, rays, row, references):
+    if "reference" in row:
+        reference = row["reference"]
+        w, a, z = film_instrument._ray(reference)
+        if (len(rays) != 1 or w != rays[0]["wavelength_nm"] or a != rays[0]["angle_deg"]
+                or not reference["plane"].strip() or not reference["source"].strip()):
+            raise ValueError("need one matched coherent mode, plane and reference source")
+        if "transfer" in reference:
+            curve = references[reference["transfer"]]
+            a, b = curve["clock_s"]
+            if not a <= row["clock_s"] <= b:
+                raise ValueError("cannot extrapolate complex reference")
+            u = (row["clock_s"]-a)/(b-a)
+            z *= (1-u)*complex(curve["re0"], curve["im0"]) + u*complex(curve["re1"], curve["im1"])
+        field = film_instrument._ray(rays[0])[2]+z
+        rays = [dict(rays[0], sp_sqrt_W=[[v.real, v.imag] for v in field])]
+    readout = film_instrument.read(model, rays)
+    if readout["status"] != "covered":
+        raise ValueError("receiver outside domain")
+    return readout["current_A"]
+
+
+def _gate(result, model, row, references=None):
     """Integrate right-endpoint currents, clipping both partial bins."""
     if result["status"] != "converged":
         raise ValueError("unresolved thermal trajectory")
@@ -78,22 +100,11 @@ def _gate(result, model, row):
             rays = [dict(wavelength_nm=f["wavelength_nm"], angle_deg=f["angle_deg"],
                          sp_sqrt_W=f["outgoing"][port:port+2])
                     for p in footprint for f in step["patches"][p]["fields"]]
-        if "reference" in row:
-            reference = row["reference"]
-            w, a, z = film_instrument._ray(reference)
-            if (len(rays) != 1 or w != rays[0]["wavelength_nm"] or a != rays[0]["angle_deg"]
-                    or not reference["plane"].strip() or not reference["source"].strip()):
-                raise ValueError("need one matched coherent mode, plane and reference source")
-            field = film_instrument._ray(rays[0])[2]+z
-            rays = [dict(rays[0], sp_sqrt_W=[[v.real, v.imag] for v in field])]
-        readout = film_instrument.read(model, rays)
-        if readout["status"] != "covered":
-            raise ValueError("receiver outside domain")
-        charge += readout["current_A"]*overlap
+        charge += _read(model, rays, row, references)*overlap
     return float(charge/(stop-start))
 
 
-def _grid(name, lot):
+def _grid(name, lot, calibration=None):
     if "axes" in lot:
         shifts = lot["axes"]
         if (not shifts or "axis" in lot or shifts.keys() != lot["knots"].keys()
@@ -107,12 +118,33 @@ def _grid(name, lot):
     if any(term[0] not in ("bath_shift_K", "process")
            for terms in shifts.values() for term in terms):
         raise ValueError("only process and bath vary by batch")
+    center = lot["center"]
+    if calibration:
+        axes = calibration["axes"]
+        curves = calibration["references"]
+        if (not curves or axes.keys() != calibration["knots"].keys()
+                or any(not key.strip() or key in shifts for key in axes)):
+            raise ValueError("use distinct reference axis names and matching knots")
+        for curve in curves.values():
+            start, stop = _interval(curve["clock_s"])
+            if start == stop or not curve["source"].strip():
+                raise ValueError("give a complex reference source and clock span")
+            film_instrument._array([curve[k] for k in ("re0", "im0", "re1", "im1")], (4,))
+        for terms in axes.values():
+            for field, curve, component, slope in terms:
+                if (field != "references" or curve not in curves
+                        or component not in ("re0", "im0", "re1", "im1")):
+                    raise ValueError("vary complex transfer endpoints only")
+        center = dict(center, references=curves)
+        shifts = {**shifts, **axes}
+        labels.extend(["reference", k] for k in axes)
+        points.extend(calibration["knots"][k] for k in axes)
     for knots in points:
         values = film_instrument._array(knots, (len(knots),))
         if (len(values) < 2 or not np.all(np.diff(values) > 0)
                 or values[0] != -1 or values[-1] != 1):
             raise ValueError("use increasing process knots spanning [-1,1]")
-    return dict(shifts=shifts, labels=labels, points=points,
+    return dict(center=center, shifts=shifts, labels=labels, points=points,
                 count=factorial(len(points))*prod(len(k)-1 for k in points))
 
 
@@ -133,21 +165,25 @@ def _mesh(grid):
     grid.update(nodes=nodes, simplices=simplices)
 
 
-def _table(lot, grid, rows, models, exposures):
+def _table(grid, rows, models, exposures):
     samples = {r["id"]: [] for r in rows}
     residuals = {}
     nodes = np.asarray(grid["nodes"])
     vertices = [s["vertices"] for s in grid["simplices"]]
     for x in np.vstack([nodes, nodes[vertices].mean(axis=1)]):
-        scenario = film_array._affine(lot["center"], grid["shifts"], x)
+        scenario = film_array._affine(grid["center"], grid["shifts"], x)
+        references = scenario.pop("references", {})
         cache = {}
         for row in rows:
+            if row["split"] == "anchor":
+                samples[row["id"]].append(_read(models[row["receiver"]], [row["signal"]], row, references))
+                continue
             e = row["exposure"]
             if e not in cache:
                 cache[e] = _trajectory(exposures[e], scenario)
                 if "linked" in cache[e]:
                     residuals.setdefault(e, []).append(max(h["residual"] for h in cache[e]["history"]))
-            samples[row["id"]].append(_gate(cache[e], models[row["receiver"]], row))
+            samples[row["id"]].append(_gate(cache[e], models[row["receiver"]], row, references))
     tables = {}
     for row in rows:
         values = np.array(samples[row["id"]])
@@ -155,7 +191,7 @@ def _table(lot, grid, rows, models, exposures):
         mismatch = values[len(nodes):]-endpoints[vertices].mean(axis=1)
         tables[row["id"]] = dict(current_A=endpoints.tolist(), midpoint_delta_A=mismatch.tolist(),
                                  within_allowance=bool(np.all(abs(mismatch) <= row["error_A"])))
-        if row["exposure"] in residuals:
+        if row.get("exposure") in residuals:
             tables[row["id"]]["max_feedback_residual_sqrt_W"] = max(residuals[row["exposure"]])
     return tables
 
@@ -228,7 +264,7 @@ def _rank(trials, probes, tables, records):
     total = sum(weights)
     if pairs and (not 0 < total < np.inf or min(weights) <= 0):
         raise ValueError("rescale hypothesis weights")
-    training_ok = all(tables[r["id"]]["within_allowance"] for r in records if r["split"] == "hot")
+    training_ok = all(tables[r["id"]]["within_allowance"] for r in records if r["split"] in ("hot", "anchor"))
     scores = []
     for p in probes:
         key = p["id"]
@@ -247,12 +283,22 @@ def _rank(trials, probes, tables, records):
                 recommended=[s["id"] for s in eligible if s["score"] == best])
 
 
-def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=None):
+def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=None, calibration=None):
     """Joint standards and witnesses, followed by frozen blind and system bands."""
+    return _solve(models=models, lots=lots, meters=meters, exposures=exposures, records=records,
+                  max_cells=max_cells, hypotheses=hypotheses, calibration=calibration, cache={})
+
+
+def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypotheses=None, calibration=None):
+    """Cache node responses only within a fixed study and predeclared clocks."""
     if (not lots or not meters or models.keys() != meters.keys()
             or type(max_cells) is not int or max_cells < 1):
         raise ValueError("need batches, matching receivers and a positive cell budget")
-    grids = {name: _grid(name, lot) for name, lot in lots.items()}
+    calibrated = {r["lot"] for r in records if "transfer" in r.get("reference", {})}
+    if calibrated and not calibration:
+        raise ValueError("supply a calibration for complex transfer rows")
+    grids = {name: _grid(name, lot, calibration)
+             for name, lot in lots.items()}
     size = prod(g["count"] for g in grids.values())
     if size > max_cells:
         raise ValueError("joint process grid exceeds max_cells")
@@ -267,7 +313,7 @@ def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=Non
     for row in records:
         name, split = row["id"], row["split"]
         if (not name.strip() or name != name.strip() or name in used
-                or split not in ("standard", "hot", "blind", "system", "probe")
+                or split not in ("standard", "anchor", "hot", "blind", "system", "probe")
                 or not row["source"].strip() or row["kind"] not in ("synthetic", "measured", "target")
                 or (split in ("system", "probe")) != (row["kind"] == "target")
                 or not 0 <= row["error_A"] < np.inf):
@@ -289,6 +335,9 @@ def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=Non
             if "reference" in row or not np.isfinite(row["reference_A"]):
                 raise ValueError("need a reference current")
         else:
+            if split == "anchor" and ("exposure" in row or "reference" not in row
+                                      or row["signal"]["plane"] != row["reference"]["plane"]):
+                raise ValueError("use a matched optical standard at the reference plane")
             groups[row["lot"]].append(row)
             if split in ("hot", "blind") and roles.setdefault(row["exposure"], split) != split:
                 raise ValueError("separate hot and blind exposure keys")
@@ -298,7 +347,8 @@ def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=Non
 
     # Each receiver has independent affine drift, specified at its clock endpoints.
     # All forms start with a constant coefficient, then one normalized variable per axis.
-    labels = [label for grid in grids.values() for label in grid["labels"]]
+    # One coordinate per shared complex drift, even across distinct lot meshes.
+    labels = [list(k) for k in dict.fromkeys(tuple(label) for g in grids.values() for label in g["labels"])]
     bounds = [[-1., 1.] for _ in labels]
     for name, meter in meters.items():
         start, end = _interval(meter["clock_s"])
@@ -326,9 +376,12 @@ def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=Non
         drifts[row["id"]] = [(1-u)*forms["meter", m, k, 0]+u*forms["meter", m, k, 1]
                               for k in ("inverse_gain", "offset_A")]
     tables = {}
-    for name, lot in lots.items():
-        _mesh(grids[name])
-        tables.update(_table(lot, grids[name], groups[name], models, exposures))
+    for name, grid in grids.items():
+        _mesh(grid)
+        missing = [r for r in groups[name] if r["id"] not in cache]
+        if missing:
+            cache.update(_table(grid, missing, models, exposures))
+        tables.update({r["id"]: cache[r["id"]] for r in groups[name]})
 
     trials = _trials(hypotheses, probes, forms, one)
     cells = []
@@ -374,6 +427,8 @@ def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=Non
     report = dict(labels=labels, prior=bounds, cells=cells, attempted_cells=size, tables=tables,
                   midpoint_failures=[k for k, v in tables.items() if not v["within_allowance"]],
                   records=records, receiver_sources={k: m["source"] for k, m in models.items()})
+    if calibration:
+        report["calibration"] = calibration
     report["meshes"] = {name: dict(labels=g["labels"], nodes=[list(x) for x in g["nodes"]],
                                    simplices=[s["vertices"] for s in g["simplices"]])
                         for name, g in grids.items()}
