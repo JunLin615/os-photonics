@@ -471,7 +471,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
 
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
            expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False,
-           follow_solid_m=None, **receiver):
+           follow_solid_m=None, surface_patches=None, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -491,6 +491,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         reference = mechanics["solid"]["nodes_m"]
         mechanics = dict(mechanics,sample_nodes_m=reference)
         initial_target = target
+    if surface_patches is not None and follow_solid_m is None:
+        raise ValueError("surface_patches require follow_solid_m")
     temperatures = [m["reference_K"] for m in materials]
     clad = [m["clad"]["reference_K"] if "clad" in m else None for m in materials]
     use_clad = any(t is not None for t in clad)
@@ -502,7 +504,13 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
                            keep_weights=True,clad_weights=use_clad,column_weights=transverse,**receiver)
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
-        result = solve(dict(kind="thermal",grid=dict(mapping["grid"],**thermal)))
+        problem = dict(kind="thermal",grid=dict(mapping["grid"],**thermal))
+        if surface_patches is not None:
+            from .hybrid_solid import surface_baths
+            baths = surface_baths(target=target,solid=mechanics["solid"],
+                                  moved=mechanics["sample_nodes_m"],patches=surface_patches)
+            problem["convection"] = baths["convection"]
+        result = solve(problem)
         # Update the sampling weights with the geometry but always start from cold dimensions.
         update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics,transverse)
         means = update["mean_K"]
@@ -542,6 +550,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             motion_settled = delta<=follow_solid_m
             target = thermal_box(initial_target,reference,moved)
             history[-1].update(node_delta_m=delta,next_target=target)
+            if surface_patches is not None:
+                history[-1]["surface_baths"] = baths
             mechanics = dict(mechanics,sample_nodes_m=moved)
         planes = update["report"]["tables"][0].get("reference_planes_nm")
         if planes is not None and planes != receiver["reference_planes_nm"]:

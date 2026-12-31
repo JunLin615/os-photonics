@@ -310,3 +310,57 @@ def slices(*, band, mechanics, counts, materials=None):
     if materials is not None:
         result["materials"] = repeat(materials)
     return result
+
+
+def surface_baths(*, target, solid, moved, patches):
+    """Clip moving P1 boundary triangles into cell-centred convection links."""
+    from collections import Counter
+    from .hybrid_heat import _clip
+    boundary = Counter(face for tet in solid["tetrahedra"] for face in combinations(sorted(tet),3))
+    nodes = _array(moved,(len(solid["nodes_m"]),3))
+    pitch = np.asarray(target["spacing_m"])
+    shape = np.asarray(target["shape"])
+    if (solid["frame"]!="bench" or target["frame"]!="bench" or solid.get("order",1)!=1
+            or not isinstance(patches,list) or not patches):
+        raise ValueError("require linear bench solid, bench target and surface patches")
+    points = (nodes-target["origin_m"])/pitch
+    links,records = [],[]
+    for patch in patches:
+        if set(patch)!={"triangles","h_W_m2K","ambient_K"} or not patch["triangles"]:
+            raise ValueError("supply surface triangles, film coefficient and ambient")
+        h,t = patch["h_W_m2K"],patch["ambient_K"]
+        if any(type(x) not in (int,float) or not math.isfinite(x) or x<=0 for x in (h,t)):
+            raise ValueError("require positive film coefficient and ambient")
+        areas = {}
+        for tri in patch["triangles"]:
+            if any(type(i) is not int for i in tri) or boundary.pop(tuple(sorted(tri)),0)!=1:
+                raise ValueError("unique exterior triangles required")
+            xyz = points[tri]
+            if np.any(xyz<-1e-12) or np.any(xyz>shape+1e-12):
+                raise ValueError("surface outside thermal target")
+            poly = np.clip(xyz,0,shape).tolist()
+            pieces = [(0,poly)]
+            stride = 1
+            for axis,count in enumerate(shape):
+                split = []
+                for index,polygon in pieces:
+                    values = [v[axis] for v in polygon]
+                    # A coplanar polygon belongs to exactly one cell.
+                    lo = min(math.floor(min(values)),int(count)-1)
+                    hi = min(math.floor(max(values)),int(count)-1)
+                    for j in range(lo,hi+1):
+                        cut = _clip(_clip(polygon,axis,j,1),axis,j+1,-1)
+                        if len(cut)>=3:
+                            split.append((index+j*stride,cut))
+                pieces = split
+                stride *= int(count)
+            for index,polygon in pieces:
+                edges = (np.asarray(polygon[1:])-polygon[0])*pitch
+                area = float(np.linalg.norm(np.cross(edges[:-1],edges[1:]).sum(axis=0))/2)
+                if area:
+                    areas[index] = areas.get(index,0.)+area
+        if not areas:
+            raise ValueError("collapsed surface patch")
+        links.extend([i,h*a,t] for i,a in areas.items())
+        records.append(dict(area_m2=math.fsum(areas.values()),cells_m2=[[i,a] for i,a in areas.items()]))
+    return dict(convection=links,patches=records)

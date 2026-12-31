@@ -993,3 +993,27 @@ swept_section 以 faces_m、轴向原点和步距、x 快序 cell_volume_m3
 Run / 运行 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_sweep.py`
 with OS Physics 56cec0a. Synthetic frustum and thermal loop only /
 仅合成棱台和随动热盒闭环，未作实测验证。
+
+### Local moving cooling patches / 局部随动冷却面
+
+With follow_solid_m, supply settings.surface_patches in hybrid_loop or
+surface_patches in hybrid_heat.steady. Each entry specifies triangles
+(unique external triples of solid node indices), positive h_W_m2K and
+ambient_K. hybrid_solid.surface_baths intersects each moving triangle
+with bench cells and returns Physics convection triples [index,hA,K].
+The iteration saves them and actual areas under history[].surface_baths.
+These are additional cell-centred heat sinks. Omit any overlapping face
+cooling. There is no face-to-centre resistance correction or reconstruction
+of the bulk conductivity domain. A patch exactly on an interior grid
+plane goes to the higher index. Check grid sensitivity near such crossings.
+
+配合 follow_solid_m，在 hybrid_loop 的 settings 或 hybrid_heat.steady
+提供 surface_patches。每项含外表面三角片 triangles（固体节点序号三元组，
+不得重复）、正换热系数 h_W_m2K 和环境 ambient_K。hybrid_solid.surface_baths
+按当前面片裁入台架单元的实际面积返回 Physics 对流项 [序号,hA,K]。
+history[].surface_baths 保存各轮面积和对流项。直接作用于单元中心，
+须另行去掉重合的盒面冷却。未修正到中心的热阻，未重构体导热域。
+恰落在内部格面时归入高序号侧，跨面时请检查网格敏感性。
+
+Synthetic tilt and native heat balance / 合成斜面及原生热平衡
+`OPENBLAS_NUM_THREADS=1 python -BI tests/guide_baths.py` (Physics 56cec0a).
