@@ -60,14 +60,14 @@ def conditional(conflicts, boxes, quotes, budget, horizon):
     return search(frozenset(range(len(boxes))),tuple(sorted(quotes)),budget,horizon)
 
 
-def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit):
+def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit,schedule=None):
     """Minimax conflict cover with a shared gain updated at each outcome."""
     from .film_yield import _scale
     from .film_drift import project
     if type(partitions)!=int or partitions<1:
         raise ValueError("positive reading subdivision count required")
 
-    def search(state,keys,money,depth):
+    def search(state,keys,money,depth,now):
         active = set(state)
         current = fsum(w for i,j,w in conflicts if i in active and j in active)
         best = (current,current,0,"")
@@ -77,6 +77,8 @@ def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit):
                 _,q = quotes[k]
                 cost,d = q["cost"],q["halfwidth"]
                 if cost>money:
+                    continue
+                if schedule and (q["time_s"]-q["duration_s"]<now or q["time_s"]>schedule["deadline_s"]):
                     continue
                 predictions = {i:boxes[i]["unscaled"][k] for i in state}
                 windows = {i:_scale(q,p,state[i]) for i,p in predictions.items()}
@@ -93,8 +95,14 @@ def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit):
                     gains = {i:g for i,g in gains.items() if g is not None}
                     if not gains:
                         continue
-                    child = search(gains,rest,money-cost,depth-1)
-                    projected = [project(g,dict(time_s=q.get("time_s",0))) for g in gains.values()]
+                    child = search(gains,rest,money-cost,depth-1,q["time_s"] if schedule else None)
+                    def diagnostic(g):
+                        if q["channel"] in ("R","T"):
+                            return project(g,q)
+                        if isinstance(g,dict) and "surface" in g:
+                            return [1,1]
+                        return project(g,dict(time_s=q.get("time_s",0)))
+                    projected = [diagnostic(g) for g in gains.values()]
                     children.append(dict(center_range=[l,h],retained=len(gains),
                         gain=[min(g[0] for g in projected),max(g[1] for g in projected)],
                         selected=child["selected"],residual=child["worst"],
@@ -106,4 +114,11 @@ def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit):
         return dict(selected=best[3] or None,worst=best[0],branches=branches,
                     conflict_weight=current,remaining=money)
 
-    return search({i:b["gain"] for i,b in enumerate(boxes)},tuple(sorted(quotes)),budget,horizon)
+    result = search({i:b["gain"] for i,b in enumerate(boxes)},tuple(sorted(quotes)),budget,horizon,
+                    schedule["start_s"] if schedule else None)
+    if schedule:
+        result["schedule"] = schedule
+        if result["selected"]:
+            q = quotes[result["selected"]][1]
+            result["slot_s"] = [q["time_s"]-q["duration_s"],q["time_s"]]
+    return result

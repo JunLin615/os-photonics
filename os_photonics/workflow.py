@@ -11,6 +11,9 @@ _OPERATIONS = {
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates", "echoes"),
+    "patch_circuit": ("solve","response","thermal"),
+    "space_cavity": ("solve","advance"),
+    "hybrid_elastic": ("solve","advect"),
     "patch_link": ("solve","response"),
     "hybrid_inertia": ("solve","advance","follow"),
     "space_plate": ("solve","bend","calibrate"),
@@ -521,7 +524,10 @@ def example(operation):
         paused = dict(setup,id="pause",arguments=dict(setup["arguments"],stop_at=1))
         setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
         return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
-    physical = {"link":("patch_link","patch_link.solve"),
+    physical = {"modal_circuit":("patch_circuit","patch_circuit.solve"),
+                "camera_ghosts":("space_cavity","space_cavity.solve"),
+                "elastic":("hybrid_elastic","hybrid_elastic.solve"),
+                "link":("patch_link","patch_link.solve"),
                 "inertia":("hybrid_inertia","hybrid_inertia.solve"),
                 "sensor_plate":("space_plate","space_plate.solve"),
                 "flight":("patch_delay","patch_delay.solve"),
@@ -695,6 +701,9 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "scheduled_wafer":
+        from .film_tensor_map import example as scheduled
+        return scheduled(example("drift_wafer"))
     if operation == "drift_wafer":
         from .film_drift import example as drift_example
         return drift_example(example("wafer"))

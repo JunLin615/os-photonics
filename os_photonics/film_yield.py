@@ -5,6 +5,7 @@ from itertools import product, combinations
 from math import prod
 
 from . import film_area, film_drift, film_acquisition as raw, film_map as fm
+from . import film_tensor_map as tensor
 from .finite_aperture import _number
 
 
@@ -16,10 +17,9 @@ def _cells(pair, n):
     return list(zip(edges,edges[1:]))
 
 
-def _maps(plan, sites, ends, interval):
+def _envelope(plan, sites, controls):
     # At a fixed chamber point each thickness is a convex combination
     # of the restricted controls. Bound each over the full footprint.
-    controls = film_drift.controls(ends,interval)
     a,da = fm._register(plan,sites,controls[0])
     for field in controls[1:]:
         b,db = fm._register(plan,sites,field)
@@ -31,12 +31,6 @@ def _maps(plan, sites, ends, interval):
                     l,h = db[p][s][i]
                     da[p][s][i] = [min(lo,l+offset),max(hi,h+offset)]
     return a,da
-
-
-def _resolve(plan,sites,fields,span):
-    a,b = span
-    edges = [a+(b-a)*i/16 for i in range(17)]
-    return [_maps(plan,sites,fields,s) for s in zip(edges,edges[1:])]
 
 
 def _reading(row,plan,maps,width):
@@ -104,7 +98,7 @@ def _summary(boxes,units,missing):
                             for i,u in enumerate(units)})
 
 
-def _choose(boxes,units,quotes,budget,horizon=None,conditional=False,reading_cells=None):
+def _choose(boxes,units,quotes,budget,horizon=None,conditional=False,reading_cells=None,schedule=None):
     # Score only pairs whose entire boxes give opposite decisions.
     conflicts = []
     for a,b in combinations(range(len(boxes)),2):
@@ -114,7 +108,7 @@ def _choose(boxes,units,quotes,budget,horizon=None,conditional=False,reading_cel
             conflicts.append((a,b,weight))
     if reading_cells is not None:
         from .film_policy import calibrated
-        return calibrated(conflicts,boxes,quotes,budget,horizon,reading_cells,_fit)
+        return calibrated(conflicts,boxes,quotes,budget,horizon,reading_cells,_fit,schedule)
     if conditional:
         from .film_policy import conditional as plan_next
         return plan_next(conflicts,boxes,quotes,budget,horizon)
@@ -137,15 +131,24 @@ def _choose(boxes,units,quotes,budget,horizon=None,conditional=False,reading_cel
 def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
           divisions,budget,cost_unit,kind,source,permission,rounds=(),blind_csv=None,
           expected_registration=None,horizon=None,conditional=False,reading_cells=None,
-          drift=None,expected_prediction=None):
+          drift=None,expected_prediction=None,schedule=None):
     """Enclose registered unit counts. Replan one witness at a time."""
     frozen = dict(locals())
     for k in ("rounds","blind_csv","expected_registration"):
         del frozen[k]
     del frozen["expected_prediction"]
+    if schedule is None:
+        del frozen["schedule"]
+    else:
+        start,deadline = schedule["start_s"],schedule["deadline_s"]
+        if (reading_cells is None or not all(map(_number,(start,deadline)))
+                or not 0<=start<=deadline):
+            raise ValueError("schedule needs calibrated planning and a valid time window")
     if drift is None:
         del frozen["drift"]
     else:
+        if "surface" in drift:
+            tensor.validate(drift["surface"])
         duration = drift["duration_s"]
         if not _number(duration) or duration<=0:
             raise ValueError("positive instrument duration required")
@@ -165,7 +168,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
         raise ValueError("registration changed")
     if (kind not in ("synthetic","measured") or not all(x.strip() for x in (source,permission,cost_unit))
             or type(missing)!=int or missing<0 or type(budget)!=int or budget<0 or not units
-            or not lots or set(divisions)!={l["axis"] for l in lots.values()}
+            or not lots or set(divisions)!={k for l in lots.values() for k in tensor.axes(l)}
             or any(not k.strip() or type(n)!=int or n<1 for k,n in divisions.items())
             or type(width_cells)!=int or width_cells<1 or width_cells*prod(divisions.values())>512):
         raise ValueError("supply provenance, budget and 1 to 512 cells")
@@ -189,12 +192,20 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
                     or type(q["cost"])!=int or q["cost"]<0
                     or not _number(q["halfwidth"]) or q["halfwidth"]<0 or q["role"] not in ("standard","witness")):
                 raise ValueError("invalid quote or reused registration")
+            if schedule is not None:
+                t,d = q.get("time_s"),q.get("duration_s")
+                if not _number(t) or not _number(d) or not 0<d<=t:
+                    raise ValueError("register completion and positive duration for every slot")
             quotes[key] = name,q
         for r in l["training"]+l["candidates"]+l["blind"]:
             role,ch = r["role"],r["channel"]
             if ch in ("R","T") and drift is not None:
                 if not _number(r.get("time_s")) or not 0<=r["time_s"]<=duration:
                     raise ValueError("register optical reading time within gain interval")
+                if "surface" in drift:
+                    tensor.blend(drift,r)
+                if schedule and r in l["training"] and r["time_s"]>start:
+                    raise ValueError("training must precede scheduled purchases")
             if ("limits" in r or not r["id"].strip() or role not in ("standard","witness","blind")
                     or (role!="standard" and (r["plate"] not in plan["plates"]
                         or (role=="witness")!=(r["plate"] in plan["witnesses"])))
@@ -219,7 +230,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             fm._score([0,0],u["limits_A"])
     cache = {}
     def read(name,row,box):
-        span = box["axes"][lots[name]["axis"]]
+        span = tuple(box["axes"][k] for k in tensor.axes(lots[name]))
         width = box["width_nm"] if row["channel"] in ("R","T") else None
         ident = row if row["channel"]!="current_A" else {k:row[k] for k in ("plate","spot","receiver")}
         key = name,None if row["role"]=="standard" else span,width,json.dumps(ident,sort_keys=True)
@@ -228,8 +239,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             fine = row["channel"]=="current_A" or row.get("resolve_process",False)
             maps = cache.get((name,span,fine))
             if maps is None:
-                args = l["plan"],sites[name],l["fields"],span
-                maps = cache[name,span,fine] = _resolve(*args) if fine else [_maps(*args)]
+                maps = cache[name,span,fine] = tensor.maps(l,sites[name],span,fine,_envelope)
             bands = _cells(width,16) if row["role"]=="standard" else [width or (0,0)]
             values = [_reading(row,l["plan"],m,w) for m in maps for w in bands]
             cache[key] = [min(v[0] for v in values),max(v[1] for v in values)]
@@ -238,14 +248,14 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
     def measure(u,box):
         name,key = u["lot"],u["id"]
         lot = lots[name]
-        span = box["axes"][lot["axis"]]
+        span = tuple(box["axes"][k] for k in tensor.axes(lot))
         index = ("area",key,span,"product",0)
         if index not in cache:
             registration = registrations[key]
             points = dict(sites[name])
             points[u["plate"]] = {k:v for k,v in registration[0].items() if u["covered"][int(k)]}
             # A fully unregistered plate contributes only the passive interval.
-            maps = (_resolve(lot["plan"],points,lot["fields"],span)
+            maps = (tensor.maps(lot,points,span,True,_envelope)
                     if points[u["plate"]] else [({}, {})])
             cache[index] = film_area.evaluate(u,lot["plan"],registration,maps)
         return cache[index]
@@ -258,6 +268,8 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             x,y = gain
             u,v = drift["end_gain"]
             b["gain"] = dict(duration_s=duration,vertices=[[x,u],[y,u],[y,v],[x,v]])
+            if "surface" in drift:
+                b["gain"]["surface"] = drift["surface"]
         for (name,key),r in train.items():
             b["gain"] = _fit(b["gain"],read(name,r,b),r)
             if b["gain"] is None:
@@ -281,7 +293,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             if reading_cells is not None:
                 b["unscaled"] = {k:read(name,q,b) for k,(name,q) in quotes.items()}
             b["probes"] = {k:_scale(q,read(name,q,b),b["gain"]) for k,(name,q) in quotes.items()}
-        design = _choose(boxes,units,quotes,budget,horizon,conditional,reading_cells)
+        design = _choose(boxes,units,quotes,budget,horizon,conditional,reading_cells,schedule)
         history.append(dict(design=design,retained=len(boxes),bounds=_summary(boxes,units,missing)))
         if reading is None:
             break
@@ -291,6 +303,8 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
         name,q = quotes.pop(key)
         r = raw._read(reading,{(name,key):q})[name,key]
         history[-1].update(raw=reading,overrun=(r["limits"][1]-r["limits"][0])/2>q["halfwidth"])
+        if schedule is not None:
+            schedule = dict(schedule,start_s=q["time_s"])
         budget -= q["cost"]
         for b in boxes:
             b["gain"] = _fit(b["gain"],read(name,q,b),r)
@@ -305,12 +319,24 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
     if expected_prediction is not None and prediction!=expected_prediction:
         raise ValueError("frozen prediction changed")
     if blind_csv is not None:
-        if kind=="measured" and (expected_prediction is None or not boxes):
-            raise ValueError("freeze a feasible measured forecast before opening holdout")
-        for (name,key),r in raw._read(blind_csv,held).items():
-            for b in boxes:
+        if (kind=="measured" or schedule is not None) and (expected_prediction is None or not boxes):
+            raise ValueError("freeze a feasible forecast before opening holdout")
+        audit = raw._read(blind_csv,held)
+        for b in boxes:
+            trial = b["gain"]
+            for (name,key),r in audit.items():
                 b.setdefault("blind",{}).setdefault(name,{})[key] = fm._score(
                     b["forecast"][name][key],r["limits"])
+                # Independent diagnostic only. Never condition future purchases
+                # or acceptance on the check set.
+                if trial is not None and schedule is not None:
+                    if r["channel"]=="current_A":
+                        if b["blind"][name][key]["status"]=="fail":
+                            trial = None
+                    else:
+                        trial = _fit(trial,read(name,held[name,key],b),r)
+            if schedule is not None and audit:
+                b["joint_holdout"] = "excluded" if trial is None else "not_excluded"
     return dict(prediction_sha256=prediction,registration=digest,kind=kind,source=source,permission=permission,
                 status="outer_cover" if boxes else "inconsistent_training",
                 history=history,boxes=boxes,bounds=_summary(boxes,units,missing) if boxes else None)

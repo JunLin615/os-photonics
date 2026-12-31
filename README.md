@@ -48,6 +48,10 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Which spectral slots fit the budget? / 多轴工艺与时谱联合补采 | [workflow.example scheduled_wafer](docs/film_schedule.md) | tests/film_schedule.py |
+| How much charge follows a lossy modal return? / 无源混模沿程热与接收电荷 | [workflow.example modal_circuit](docs/patch_circuit.md) | tests/patch_circuit.py |
+| Which camera ghosts return to a vibrating plate? / 上游相干鬼像与振动板 | [workflow.example camera_ghosts](docs/space_cavity.md) | tests/space_cavity.py |
+| How do elastic waves change coherent feedback? / 导波弹性波与复场回注 | [workflow.example elastic](docs/hybrid_elastic.md) | tests/hybrid_elastic.py |
 | Can a calibration change which witness to buy? / 全片工艺与共享漂移 | [workflow.example drift_wafer](docs/film_drift.md) | tests/film_drift.py |
 | How does a receiver scatter back? / 色散回路与近场散射 | [workflow.example link](docs/patch_link.md) | tests/patch_link.py |
 | Which modes survive moving contact? / 导波惯性与接触热功 | [workflow.example inertia](docs/hybrid_inertia.md) | tests/hybrid_inertia.py |
