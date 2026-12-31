@@ -299,3 +299,35 @@ fractions only.
 改为 1200 nm 后 H150 功率比例为 64%，也未达标。缺响应的出射功率与
 未覆盖入射功率相加，若非零且无响应上界则电流上界为 null。显式零才表示
 无响应。暗偏、噪声、饱和和标定误差需另计。总范围仍只针对光功率比例。
+
+## Replay with embedded spectra / 内嵌光谱复算
+
+```sh
+python -I -m os_photonics --python-example coating_record | python -I -m os_photonics.coating_record
+```
+
+```python
+from os_photonics import archive
+from os_photonics.utilities import guide
+from os_photonics.study import replay
+job = guide("coating_record")["example"]
+request = dict(utility="coating_record", arguments=job)
+row = dict(id="lot", request=request, paths=[["checks"]])
+archive.write("new-lot.zip", [row], source="synthetic Airy")
+print(replay(archive.read("new-lot.zip", "lot"), atol=0, rtol=0)["matches"])
+```
+
+Use os_photonics.coating_record.solve with the arguments of coating_files.run
+but replace each path by text. To preserve the exact digest use
+`Path(filename).read_bytes().decode("utf-8")` without newline conversion.
+The study includes all spectra, calibration assumptions and design inputs.
+Keep private files local. Replay never needs the source files. Status
+evaluated means the checks ran. Inspect each check separately. In the
+synthetic example the 150 nm product passes the holdout and misses the
+design target. The 300 nm product does the reverse. Neither passes both
+receiver bands. The 450 nm option exceeds the process limit.
+
+用 text 代替 path，按 UTF-8 解码原字节并保留换行。归档包含原始光谱、
+配方及标定设置，敏感资料仅留本地。复算无需原文件。evaluated 仅说明
+已执行判定。150 nm 通过留出但未过设计目标，300 nm 相反，均未同时通过
+两个接收波段。450 nm 超出工艺上限。
