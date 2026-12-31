@@ -16,3 +16,16 @@ for override in (dict(max_angular_samples=1919),dict(iteration=dict(cycles=3,res
     out = solve(**dict(case,**override))
     assert out["reason"]=="max_angular_samples" and "sheets" not in out
     print(out)
+
+from os_photonics.sheet_edges import extend
+job = dict(request=dict(case,max_angular_samples=None),max_total_samples=1920+3200+5760,
+           max_extensions=3,tolerance_W=1e-14)
+series = extend(**job)
+assert series["status"]=="within_tolerance" and series["angular_samples"]==10880
+assert isclose(series["history"][1]["absorbed_W"],b["absorbed_W"],rel_tol=1e-12,abs_tol=0)
+print(series["history"])
+for override,key in ((dict(max_total_samples=10879),"max_total_samples"),
+                     (dict(tolerance_W=0,max_total_samples=30000),"max_extensions")):
+    result = extend(**dict(job,**override))
+    assert result["status"]=="unresolved" and result["reason"]==key and "fine" not in result
+    assert result["angular_samples"]<=result["max_total_samples"]

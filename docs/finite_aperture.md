@@ -1186,3 +1186,19 @@ checks L1 change in band powers, excluding angular redistribution.
 权重。从 +u 朝 +v 均分一圈。窗内单模须独立确认，多模时为合计。加密比较
 逐窗功率，不判别窗内角分布。tests/sheet_guided.py 在 1.18 切开两基模，
 深度 .125，96 点 TE 相对差 3.90e−6 未达 1e−8，192 点通过，空窗保留符号。
+
+### Shared tail budget / 多档共用谱尾预算
+
+Call sheet_edges.extend(request=job,max_total_samples=10880,max_extensions=3,
+tolerance_W=1e-18,consecutive=2) with a solve request. This uses the layered
+form even for uniform media. Each step doubles the radial tail width and
+panel count while holding azimuth and nodes per panel fixed. Check the
+sum of absolute changes across cell absorption, scattered exits, pupils,
+gaps, guided total and requested angular channels, plus finite-beam
+background, cross and total channels when present. This diagnostic counts
+overlapping observables. It cannot certify the infinite tail. Request
+caps still apply within each solve. No fine heat map on exhaustion.
+
+按固定段宽倍增尾段，按连续达标次数停止。总额度跨求解，原单例限额仍有效。
+绝对变化累计包含重叠观测，不能当成功率守恒残差或无限尾界。超限保留历史，
+不给末档热图。tests/sheet_budget.py 三档 10880 点，减一点保持未决。

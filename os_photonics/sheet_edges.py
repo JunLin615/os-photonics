@@ -430,6 +430,68 @@ def solve(*,frame,wavelength_nm,n,sheets,waves=None,beams=None,radial_nodes,azim
                 residual_V_m=float(np.linalg.norm(residual/(dx*dy))))
 
 
+def extend(*,request,max_total_samples,max_extensions,tolerance_W,consecutive=2):
+    """Double the evanescent tail at fixed panel width under one angular budget."""
+    from math import hypot,sqrt,fsum
+    if (any(type(x)!=int or x<1 for x in (max_total_samples,max_extensions,consecutive))
+            or not _number(tolerance_W) or tolerance_W<0):
+        raise ValueError("give positive sample, extension and streak limits and nonnegative watts")
+    case = dict(request)
+    if case.get("media_n") is None:
+        case["media_n"] = [case["n"]]*(len(case["sheets"])+1)
+    history = []
+    report = dict(history=history,angular_samples=0,max_total_samples=max_total_samples,
+                  max_extensions=max_extensions,tolerance_W=tolerance_W,consecutive=consecutive)
+    previous = None
+    streak = 0
+    for step in range(max_extensions+1):
+        remaining = max_total_samples-report["angular_samples"]
+        if not remaining:
+            return dict(report,status="unresolved",reason="max_total_samples")
+        cap = request.get("max_angular_samples")
+        case["max_angular_samples"] = remaining if cap is None else min(cap,remaining)
+        result = solve(**case)
+        used = result.get("angular_samples",0)
+        report["angular_samples"] += used
+        row = dict(evanescent_limit=case["evanescent_limit"],tail_panels=case.get("tail_panels",1),
+                   angular_samples=used,status=result["status"])
+        history.append(row)
+        if result["status"]!="computed":
+            reason = result.get("reason")
+            if reason=="max_angular_samples" and (cap is None or remaining<=cap):
+                reason = "max_total_samples"
+            return dict(report,status=result["status"],reason=reason,attempt=result)
+        def powers(data):
+            for sheet in data["sheets"]:
+                for line in sheet["cell_absorbed_W"]:
+                    yield from line
+            for key in ("outgoing_W","collected_W"):
+                yield from data[key].values()
+            yield from data.get("gap_scattered_loss_W",[])
+            yield data.get("guided_W",0.)
+            for channel in data.get("guided_channels",[]):
+                yield from channel["azimuth_W"]
+            if "total" in data:
+                for key in ("total","cross","background"):
+                    yield from data[key]["gap_loss_W"]
+                    yield from data[key]["outgoing_W"].values()
+                    yield from data[key]["collected_W"].values()
+        now = list(powers(result))
+        row.update(absorbed_W=result["absorbed_W"],balance_W=result["balance_W"])
+        if previous is not None:
+            change = fsum(abs(x-y) for x,y in zip(previous,now))
+            streak = streak+1 if change<=tolerance_W else 0
+            row.update(change_l1_W=change,streak=streak)
+            if streak>=consecutive:
+                return dict(report,status="within_tolerance",fine=result)
+        previous = now
+        # Stable form of sqrt((1+2*(hypot(1,L)-1))**2-1).
+        limit = case["evanescent_limit"]
+        h = hypot(1,limit)
+        case.update(tail_panels=2*row["tail_panels"],evanescent_limit=2*limit*sqrt(h/(h+1)))
+    return dict(report,status="unresolved",reason="max_extensions")
+
+
 def refine(*,request,factor,quadrature,tolerance_W):
     """Compare mesh, cutoff and angular integration on each original footprint."""
     try:
