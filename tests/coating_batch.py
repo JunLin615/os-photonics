@@ -96,3 +96,35 @@ only = deepcopy(job)
 only["calibration"]["observations"][0]["samples"][0]["wavelength_nm"] = 400
 out = solve(only)["result"]
 assert [(x["id"],x["reason"]) for x in out["exclusions"]] == [("H150","fit"), ("H450","process")]
+
+# Equal incident watts at two wavelengths, different collection response.
+case = deepcopy(job)
+detector = dict(source="synthetic calibrated chain", min_A=.45)
+def channel(w, q):
+    return dict(wavelength_nm=w, polarization="s", angle_deg=0, power_W=.5,
+                responsivity_A_per_W=q)
+band = dict(id="signal", quantity="T", min=.8, detector=detector,
+            rays=[channel(400,1),channel(600,0)])
+case["bands"] = [band]
+def readings():
+    return {p["id"]:p["bands"][0] for p in solve(case)["result"]["products"]}
+measured = readings()
+assert all(x["power_status"] == "pass" for x in measured.values())
+assert measured["H150"]["status"] == "fail" and measured["H300"]["status"] == "pass"
+assert math.isclose(measured["H150"]["detector"]["current_A"][0],.32)
+assert math.isclose(measured["H300"]["detector"]["current_A"][0],.5)
+del band["rays"][1]["responsivity_A_per_W"], band["min"]
+partial = readings()
+assert partial["H150"]["detector"]["current_A"][1] is None
+assert partial["H150"]["status"] == "unresolved" and partial["H300"]["status"] == "pass"
+detector["missing_max_A_per_W"] = .1
+band["uncovered_W"] = .1
+bounded = readings()["H150"]
+assert math.isclose(bounded["detector"]["missing_W"],.6)
+assert math.isclose(bounded["detector"]["current_A"][1],.38)
+assert bounded["status"] == "fail"
+# At 1200 nm H150 is again quarter-wave. Keep the .8 floor unchanged.
+del band["uncovered_W"]
+band.update(min=.8, rays=[channel(400,1),channel(1200,0)])
+dual = readings()["H150"]
+assert math.isclose(dual["fraction"][0], .64) and dual["power_status"] == "fail"

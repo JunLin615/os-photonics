@@ -39,7 +39,7 @@ a passing value. These illustrative thresholds have no hardware significance.
   control membership. A fully rejected process set returns process_rejected.
   Specimen mappings affect observations only. Use independent holdout data.
 - Give each band a distinct `id`, `quantity` R or T and inclusive fraction
-  `min`, `max` or both. Each mutually incoherent ray specifies incident
+  `min`, `max` or both, unless grading only detector current. Each mutually incoherent ray specifies incident
   `power_W`, vacuum `wavelength_nm`, `angle_deg` from the front normal
   and local `polarization` s, p or unpolarized (equal powers).
   Transmission enters the substrate for film. With `substrate_thickness_nm`
@@ -262,3 +262,40 @@ These discrete alternatives do not span continuous material uncertainty.
 site_map，勿再给共用图。测点编号及毫米坐标必须相同，须自行配准。只在
 同一待测件的备选解释间共用观测，不同实测件应分开运行。离散候选不能
 代表连续材料误差范围。
+
+## Detector current / 探测电流
+
+Replace bands in the installed example with this synthetic band.
+
+```python
+job = solve({"task":"examples"})["coating_batch"]
+job["bands"] = [dict(id="signal",quantity="T",min=.8,
+    detector=dict(source="synthetic response",min_A=.45),
+    rays=[dict(wavelength_nm=w,angle_deg=0,polarization="s",
+               power_W=.5,responsivity_A_per_W=q) for w,q in [(400,1),(600,0)]])]
+for p in solve(job)["result"]["products"]:
+    print(p["id"],p["bands"][0]["detector"])
+```
+
+Sum selected outgoing watts times calibrated nonnegative A/W per ray.
+Include collection and gain in that coefficient. Separate s and p rays
+when efficiencies differ. Supply fraction limits, detector min_A or
+max_A, or both. Each requested grade must pass. Here both films pass
+the 80% power floor, but only H300 passes 0.45 A (0.50 versus 0.32 A).
+Replacing 600 with 1200 nm also fails H150's power floor at 64%.
+
+A missing coefficient leaves the corresponding outgoing watts unknown
+to the detector. Add uncovered_W in full to obtain detector.missing_W.
+For an upper current endpoint provide a common missing_max_A_per_W
+bound, otherwise a positive missing amount gives null. Zero response
+explicitly means insensitive. Dark offsets, noise, saturation and
+calibration uncertainty are external. Inspect each product's band for
+current_A and power_status. Aggregate ranges still describe optical
+fractions only.
+
+按每条光线所选出射瓦数乘标定 A/W 再求和，系数含收集效率与增益，偏振
+响应不同时拆分光线。可指定功率比例或电流上下限，也可同时指定。例中
+均达到 80%，H150 仅 0.32 A，H300 为 0.50 A，只有后者满足 0.45 A。
+改为 1200 nm 后 H150 功率比例为 64%，也未达标。缺响应的出射功率与
+未覆盖入射功率相加，若非零且无响应上界则电流上界为 null。显式零才表示
+无响应。暗偏、噪声、饱和和标定误差需另计。总范围仍只针对光功率比例。
