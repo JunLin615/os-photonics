@@ -926,3 +926,39 @@ fields=true 保留空场和样品场。源时间窗一致，接收时域有截�
 计入完整衰减。请改变吸收层、记录长度与积分节点检查复差，复差并非误差界。
 新合成输入不改变旧例 600 nm 未决状态。稠密材料上限 640 条边，频域
 源和材料合计最多 2048 条边，各轴跨度 20 格，含接收窗 21 格。
+
+### Crystal orientation in solids / 实体晶轴
+
+For `yee_geometry.tensors`, use the build arguments with scalar or symmetric
+matrix epsilon_r and sigma_S_m in material coordinates. An optional proper
+rotation material_rotation on each region takes material axes into the
+solid. Its usual rotation takes solid axes into bench xyz. Both default to
+identity. With R their ordered product (solid rotation on the left), use
+R A Rᵀ for each tensor. Last-hit samples separate different orientations
+of the same material before volume averaging with vacuum. A diagonal
+roundoff correction restores the passive boundary if a rotated positive
+sum falls below it numerically. Scalar Lorentz strengths scale with
+occupied fraction. This is a voxel average, with no interface-field
+correction. Use the resulting matrices with yee_current, keeping build
+and spectrum for scalar studies.
+
+```python
+from os_photonics import yee_geometry, yee_current
+case = yee_current.example()
+crystal = dict(source="synthetic", valid_nm=[500,700], sigma_S_m=0,
+               epsilon_r=[[3,0,0],[0,2,0],[0,0,1.5]])
+c = 2**-.5
+region = dict(kind="box", center_nm=[75,75,175], size_nm=[50]*3,
+              material="a", material_rotation=[[c,-c,0],[c,c,0],[0,0,1]])
+grid = yee_geometry.tensors(shape=case["shape"], pitch_nm=case["pitch_nm"],
+                            materials={"a":crystal}, regions=[region], samples=4)
+case.update(cells=grid["cells"], valid_nm=grid["valid_nm"])
+result = yee_current.solve(**case)
+```
+
+tensors 沿用 build 参数，材料坐标下的介电及电导率可用标量或实对称矩阵。
+每个区域的 material_rotation 将晶轴映到实体坐标，再经 rotation 转入
+台架坐标。后写覆盖后，区分同种材料的不同取向，连同真空按体积分数
+平均，标量洛伦兹强度按占比分配。若旋转求和的舍入误差使本征值越过
+被动边界，对角线作浮点修正。尚无界面场修正。矩阵输出交给 yee_current，
+原 build 和 spectrum 继续用于标量。
