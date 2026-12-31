@@ -537,3 +537,36 @@ reference independence separately.
 复杂度可随约束数指数增长。合成两件的独立外包 [0,2] 收紧为 [0,1]，加入参考
 后为 [1,1]。另例三谱形内部混合在参考约束后两件均通过。极值点以有理数字符串
 记录，缺测仍可能计入上界。真实误差关联与参考独立性需另验。
+
+### Paired process scenarios / 联合工艺漂移
+
+Run `python -I examples/lot_process.py new-lot.zip`. This synthetic
+folder supplies optical constants, unit maps, witness and finished
+spectra, detector response and reference, current holdouts, independent
+verification and two process alternatives. The driver checks exact
+replay after the input folder is gone. The witness selects candidates.
+The product slit uses relative integrated powers 3 and 1 at offsets
+0 and +50 nm. Both fit and holdout spectra in coating_files.run can
+use the same band.offsets syntax as probes. Fresh verification stays
+separate from acceptance.
+
+In coating_manifest.solve, deposition.drift optionally names embedded
+CSV text with columns `unit,layer,delta_nm`. Use one row per roster
+unit and zero-based layer (front then rear), including zeros and
+pending parts. Add the signed offset to every local product thickness
+for that layer. The nominal design and witness thickness stay fixed.
+material_tables entries supply source and either constants, drift or
+both. Omitted fields inherit the baseline. Each entry is one whole-lot
+scenario. Only these sampled combinations are evaluated. Inspect the
+original and drift hashes in acquisitions.deposition, local site_models
+and lot_report rows. Neither production probabilities nor continuous
+process guarantees follow from these counts.
+
+用新文件名运行上例。可在 deposition 或 material_tables 的各方案内提供
+drift 表。每个名册件、每一层均需一行，正反面依次从零编号，显式填写零值
+和待测件。按件、按层给出的有符号纳米偏移加到该件所有测点，标称设计及
+见证片厚度保持原值。备选材料表与漂移表可配对，省略项沿用基准，不能逐件
+混搭。原图与漂移摘要分别保留。拟合和留出可用与补测相同的非均匀谱角分布。
+合成例基准两件通过，早、晚各偏移一件 50 nm 后分别只有另一件通过，联合界
+为 [1,2]。独立 450 nm 留出只排斥 B 件偏移的预测，未反向筛选验收。
+仅覆盖指定工艺情形，不能推断连续保证或生产良率。

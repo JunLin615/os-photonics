@@ -40,10 +40,16 @@ def rows(saved, *, view="units"):
                 lot_status=result["status"], min_pass=result["min_pass"],
                 pass_low=result["pass_count"][0], pass_high=result["pass_count"][1],
                 transfer=transfer, gain_low=gain[0], gain_high=gain[1])
+    drift = raw.get("deposition", {})
+    has_drift = ("drift" in (args.get("deposition") or {}) or
+                 any("drift" in t for t in (args.get("material_tables") or {}).values()))
     for unit, ref in zip(result["units"], nominal["units"]):
         name = unit["id"]
         entry = dict(base, unit=name, status=unit["status"], nominal_status=ref["status"],
                      nominal_reason=ref["reason"])
+        if has_drift:
+            entry.update(drift_sha256=drift.get("drift_sha256"), drift_source=drift.get("drift_source"),
+                         drift_nm=drift.get("drift_nm", {}).get(name))
         report = ref.get("report", {})
         if view == "units":
             missing = [b for b in args.get("required_holdouts") or [] if (name, b) not in observed]
