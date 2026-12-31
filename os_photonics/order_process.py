@@ -245,19 +245,23 @@ def _patch_layers(geometry,pixel_nm,materials):
     return layers
 
 
-def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=None,max_solves=100):
+def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=None,max_solves=100,support=None):
     """Compare the frozen crossed shortlist with finite copies at two voxel pitches."""
     from . import session
     if (report["status"]!="computed" or report["model"]["solver"]!="crossed" or not lines
             or len(periods)!=2 or any(type(x)!=int or x<=0 for x in periods)
             or _real(tolerance_W,False)<0 or type(max_solves)!=int or max_solves<1):
         raise ValueError("require crossed process report, lines, periods, tolerance and solve cap")
+    controls = {"panels","azimuth_nodes","feedback_steps","feedback_rtol",
+                "quadrature_rtol","rtol","max_iterations","restart"}
+    if support is not None and (iterative is not None or set(support)-controls):
+        raise ValueError("use subvoxel numerical controls alone with the saved substrate")
     _real(pixel_nm)
     solves = 2*len(lines)*len(report["shortlist"])*len(report["scenarios"])
     if solves>max_solves:
         return dict(status="unresolved",reason="solve_budget",solves=solves)
     job = dict(periods=periods,pixel_nm=pixel_nm,lines=lines,tolerance_W=tolerance_W,
-               missing=missing,iterative=iterative,max_solves=max_solves)
+               missing=missing,iterative=iterative,max_solves=max_solves,support=support)
 
     def evaluate(bank,line):
         geometry = bank["geometry"]
@@ -271,8 +275,12 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
             return row["wavelength_nm"],row["angle_deg"],row.get("azimuth_deg",0)
         node = next(r["input"] for r in bank["nodes"] if key(r["input"])==key(line))
         host = node.get("incident_n",1)
-        if host!=node.get("substrate_n",1):
-            return dict(status="unresolved",reason="different_half_spaces",periodic_W=periodic)
+        substrate = node.get("substrate_n",1)
+        if not host<=substrate<=4*host:
+            return dict(status="unresolved",reason="unsupported_index_ratio",periodic_W=periodic)
+        contact = substrate!=host or support is not None
+        if contact and iterative is not None:
+            return dict(status="unresolved",reason="iterative_without_interface",periodic_W=periodic)
         p = geometry["period_nm"]
         area = p*geometry.get("period_y_nm",p)*math.prod(periods)*1e-18*math.cos(math.radians(line["angle_deg"]))
         model = dict(task="array_patch",operation="finite",source=bank["source"],background_n=host,
@@ -282,7 +290,17 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
                      **{k:v for k,v in line.items() if k!="power_W"})
         if iterative is not None:
             model["iterative"] = iterative
-        pair = [run(dict(model,subdivision=n))["result"] for n in (1,2)]
+        if contact:
+            model["support"] = dict(support or {},n=substrate,gap_nm=0)
+        pair = []
+        for n in (1,2):
+            try:
+                pair.append(run(dict(model,subdivision=n))["result"])
+            except ValueError as exc:
+                if not contact or "pair outside supported height or lateral span" not in str(exc):
+                    raise
+                return dict(status="unresolved",reason="interface_span",periodic_W=periodic,
+                            levels=pair,subdivision=n)
         result = dict(status="unresolved",periodic_W=periodic,levels=pair)
         if any(r["status"]!="computed" for r in pair):
             return result
