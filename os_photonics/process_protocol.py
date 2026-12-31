@@ -102,7 +102,7 @@ def choose(options,budget,retained):
                        for x,y in ((a,b),(b,a))):
                     mask |= 1<<j
         coverage.append(mask)
-        entries.append(dict(opt,predictions=predictions,separated=mask.bit_count()))
+        entries.append(dict(opt,predictions=predictions,separated=bin(mask).count("1")))
     best = (0,0,0)
     selected,covered = [],0
     for subset in range(1,1<<len(options)):
@@ -113,7 +113,7 @@ def choose(options,budget,retained):
         mask = 0
         for i in picks:
             mask |= coverage[i]
-        score = mask.bit_count(),-cost,-len(picks)
+        score = bin(mask).count("1"),-cost,-len(picks)
         if score>best:
             best = score
             selected,covered = [options[i]["id"] for i in picks],mask

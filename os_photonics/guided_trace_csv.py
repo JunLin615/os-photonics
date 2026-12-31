@@ -75,7 +75,9 @@ def margins(rows, fit):
         return area+power[-1]*(t-times[-1])
 
     shifts = fit.get("jitter_s") or [0]*len(rows)
-    for (x, w, _, y, e), shift in zip(rows, shifts, strict=True):
+    if len(rows)!=len(shifts):
+        raise ValueError("expected one shift per gate")
+    for (x, w, _, y, e), shift in zip(rows, shifts):
         x += Fraction(shift)
         mean = (integral(x+w/2)-integral(x-w/2))/w
         yield e-abs(gain*mean+offset-y)
@@ -117,7 +119,9 @@ def evaluate(*, gates_csv, settings, source, split, **options):
     for fit in candidates():
         if fit["status"] == "witness":
             shifts = fit["jitter_s"] or [0]*len(rows)
-            if any(abs(Fraction(d)) > row[2] for d, row in zip(shifts, rows, strict=True)):
+            if len(rows)!=len(shifts):
+                raise ValueError("expected one shift per gate")
+            if any(abs(Fraction(d)) > row[2] for d, row in zip(shifts, rows)):
                 continue
             slack = list(margins(rows, fit))
             if min(slack) >= 0:

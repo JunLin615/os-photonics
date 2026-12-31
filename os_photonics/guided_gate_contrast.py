@@ -7,7 +7,7 @@ from .guided_gate_floor import _readings
 def _cost(rows, weights):
     """Integrate the absolute signed CDF, splitting each strict sign crossing."""
     events = {}
-    for (x, w, *_), a in zip(rows, weights, strict=True):
+    for (x, w, *_), a in zip(rows, weights):
         for edge, delta in ((x-w/2, a/w), (x+w/2, -a/w)):
             events[edge] = events.get(edge, Fraction(0))+delta
     previous = min(events)

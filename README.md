@@ -31,6 +31,12 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 [Check published filter readings](docs/paired.md) across two aperture configurations.
 用公开历史读数核对测量条件变化时的迁移误差。
 
+The core install supports Python 3.9+. Optional solvers can require newer
+runtimes, for example SciPy 1.14+ for sheet_heat. For offline discovery and
+staged CSV studies on Python 3.9 run tests/coverage.py, tests/process_protocol.py
+and tests/process_files.py after installation. Python 3.9 可用离线指南和工艺分批
+采集。全入口解析另需开发依赖，个别可选求解器对版本有更高要求。
+
 Search the [PLAN coverage table / 功能覆盖表](docs/coverage.md) offline
 with `python -I -m os_photonics --coverage fiber`. 省略关键词可列出全部入口、验收和限制。
 

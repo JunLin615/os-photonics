@@ -247,7 +247,7 @@ def _decision(result, *, options, condition=False, max_states=10000):
                 best[union] = candidate
                 if len(best) > max_states:
                     return dict(summary, plan="over_budget", selected=None)
-    mask = min(best, key=lambda m: (-m.bit_count(), best[m]))
+    mask = min(best, key=lambda m: (-bin(m).count("1"), best[m]))
     cost, selected = best[mask]
     left = [i for i in range(len(pairs)) if not mask & (1 << i)]
     plan = ("inconsistent" if not active else "decided" if status != "unresolved"

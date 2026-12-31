@@ -62,11 +62,11 @@ def _sums(edges):
     backward = [arb(0)]*size
     forward[0] = backward[-1] = arb(1)
     for mask in range(1, size):
-        i = mask.bit_count()-1
+        i = bin(mask).count("1")-1
         forward[mask] = sum(forward[mask ^ (1 << j)]*edges[i][j] for j in range(n) if mask & (1 << j))
     marginal = [[arb(0)]*n for _ in range(n)]
     for mask in reversed(range(size-1)):
-        i = mask.bit_count()
+        i = bin(mask).count("1")
         for j in range(n):
             if not mask & (1 << j):
                 rest = edges[i][j]*backward[mask | (1 << j)]
