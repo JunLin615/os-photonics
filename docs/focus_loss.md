@@ -533,11 +533,30 @@ exp(−2πi Δf t) analytically across partial and full steps. plus_J and
 minus_J are ideal 50/50 sum and difference port energies. quadrature_J
 is the balanced difference with an alternative −π/2 local phase.
 Separate readings are alternatives, with no summation over lines or
-feedback from the detector. No bandwidth, noise or measured calibration.
+feedback from the detector. Ideal gates omit bandwidth, noise and calibration.
 Refine thermal time steps independently of shutter timing.
 
 每段保存已乘功率倍率平方根的接收复振幅。锁相本振与所选单模同基准，
 频差取本振减信号。曝光窗可跨热步或重叠，分段取末端信号并解析积分拍频。
 正交量相当于本振另移 −π/2，非同时分光。旧档无相位时需由原请求复算。
 tests/focus_readout.py 的合成 250 MHz 本振在 1–7 ns 得双端 1.639 和
-2.668 pJ，与逐段两万点独立积分对照。未含电路带宽、噪声与实测标定。
+2.668 pJ，与逐段两万点独立积分对照。理想门未含电路带宽、噪声与实测标定。
+
+### Electronic bandwidth / 电子带宽
+
+For matched balanced photodiodes add, for example,
+`"electronics":{"bandwidth_Hz":85000000,"responsivity_A_W":0.7,"initial_IQ_A":[0,0]}`
+to a readout. I and Q use the alternative optical phases above. Each
+current follows dI/dt = 2π bandwidth_Hz (responsivity_A_W ΔP − I)
+with a common −3 dB corner and optional initial currents (default zero).
+Analytic propagation starts at t=0 and continues across closed shutters.
+Each gate adds end_IQ_A and integrated_IQ_C, the latter divided by gate
+duration gives mean currents. Optical energies are unchanged. No
+saturation, mismatch, shot noise or downstream mixer is modeled.
+
+在 readout 加入上述 electronics，可输入两种本振相位对应的初始电流，
+默认均为零。双端响应度相同，差分电流经过一阶低通，带宽为 −3 dB 频率。
+电子状态从零时刻连续演进，任意重叠或乱序门控只读取末端电流和积分电荷。
+tests/focus_bandwidth.py 用独立双端光功率和 SciPy 分段积分对照。合成
+85 MHz 带宽、250 MHz 拍频，关光后 2 ns 仍有 −47.09、−24.52 µA。
+未计饱和、失配、散粒噪声或后级混频，无实测标定。
