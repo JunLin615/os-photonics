@@ -492,3 +492,30 @@ weights and is omitted if nothing is covered.
 For volume and surface transfer of finite absorption see
 [patch to bench](voxelheat.md#patch-to-bench--有限阵列到仪器台架).
 有限片吸收的体热源与表面投影见上述接口。
+
+### Offline energy balance / 离线功率闭合
+
+Read ledger on each computed spectral query and inside
+covered_contribution for a scan. work_W is the work by the incident
+and reflected background. Subtract scattering_W into both half spaces
+and absorption_W summed from layer_W to obtain balance_error_W.
+The receiver collects part of the scattering. Never subtract that
+power again. In the preceding scan, the covered exposures contribute
+3.1227468e−14 W of absorption with a signed residual of −2.0841e−23 W.
+
+Check ledger.status separately. Packet rows store holdout_error_W
+in work, scattering, then nominal layer order. The bound on absolute
+holdout differences is 1e−9 times the larger basis work. The minimum
+eigenvalue of each form must exceed or equal −1e−10 times this scale.
+The probe balances are independent diagnostics. No layer-relative
+accuracy is implied. Older packets retain the receiver and report
+an unavailable ledger. No ledger is aggregated if any covered
+positive-weight exposure lacks a computed balance.
+
+各有效光谱查询和扫描 covered_contribution 内均可读取 ledger。
+背景场做功减上下半空间总散射与逐层吸收之和为闭合残差。接收功率
+已含在总散射中。单独检查 ledger.status。留出误差按做功、散射、
+标称层序排列，以两基态较大做功为尺度，绝对差限为其十亿分之一，
+各矩阵最小特征值不得低于该尺度的 −1e−10。另保留探针闭合差，
+不保证各弱吸收层的相对精度。旧档案仍可读取接收机，功率账缺失时
+标为 unavailable。已覆盖的正权曝光中若有功率账未通过，则不汇总。

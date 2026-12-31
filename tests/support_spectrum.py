@@ -68,3 +68,28 @@ for i,frame in enumerate(summary["covered_contribution"]["frames"]):
         assert abs(frame[k]-.3*rows[0]["frames"][i][k]-.5*direct["frames"][i][k]) < 1e-24
 missing = read_beam(beam, [dict(rays[2], weight=1)])
 assert missing["status"] == "unavailable" and "covered_contribution" not in missing
+
+ledger = summary["covered_contribution"]["ledger"]
+assert ledger["status"] == "computed", ledger
+full = [solve(dict(case, jones=jones, wavelength_nm=w, angle_deg=a, azimuth_deg=b,
+                   operation="finite"))["result"]["finite"] for w,a,b in [(532,17,26),(600,-18,45)]]
+for k in ("work_W","scattering_W","absorption_W","balance_error_W"):
+    assert abs(ledger[k]-.3*full[0][k]-.5*full[1][k]) < 1e-22
+assert ledger["layer_W"] == [ledger["absorption_W"]]
+print(ledger)
+
+stack = dict(case)
+del stack["indices"]
+stack["layers"] = [dict(indices=[["film"]]),dict(indices=[[[1.55,.08]]])]
+stack["missing"] = [[0,0,1]]
+stack["support"] = dict(stack["support"],feedback_rtol=1e-11)
+model = build(stack, wavelengths_nm=[532])
+answer = read_spectrum(model, 532, 17, 26, query["ensemble"])
+layers = solve(dict(stack, wavelength_nm=532, jones=jones,
+                    operation="finite"))["result"]["finite"]["layer_W"]
+assert answer["ledger"]["status"] == "computed"
+assert len(answer["ledger"]["layer_W"]) == 2
+for i,v in enumerate(layers):
+    assert abs(v-answer["ledger"]["layer_W"][i]) < 1e-22
+del model["rows"][0]["ledger"]
+assert read_spectrum(model, 532, 17, 26, query["ensemble"])["ledger"]["status"] == "unavailable"
