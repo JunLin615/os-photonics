@@ -405,3 +405,27 @@ A fully unavailable report remains readable but cannot produce a file.
 参考面从 start_nm 到该值加段长。参考电阻仅用于文件交换。两端同模匹配，
 无反射，平板按 W/m，圆纤和 PEC 盒按 W。示例只导出 193 THz，
 135 THz 截止原因仍在完整报告中。全部缺失时不能导出。
+
+### Multiple fiber modes / 多模光纤
+
+```python
+case = guide("path_ports")["example"]
+del case["parameters"]["branch"]
+modes = ["HE11_x", "HE11_y", "TE01", "TM01"]
+case["parameters"]["modes"] = modes
+case["channels"] = [side+m for side in ("L", "R") for m in modes]
+report = path_ports.solve(**case)
+component = touchstone.export_snp(report)
+```
+
+Choose any nonempty subset in place of branch and polarization_rad.
+Use that order first at the start and then at the end. Ideal matched
+propagation preserves the Cartesian polarization pair and has no
+intermodal mixing. If any mode is unavailable, the entire matrix at
+that frequency is absent. Inspect missing_modes by zero-based index
+and paths for individual branches. Rerun with a smaller basis only
+when physically justified.
+
+按起面、末面依次填写同序通道。只求指定子集，固定横向基，模间不耦合。
+任一缺模则该频率整张矩阵缺失，按从零开始的序号检查缺模原因。
+如仅使用基模，须显式改用较小基组重算。

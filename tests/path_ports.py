@@ -29,3 +29,21 @@ for model in ("slab", "vector", "fiber"):
         assert abs(output-power*exp(-.0025)) < 1e-13
     if model == "fiber":
         assert result["uncovered_incident_power"] == 5 and result["output_power"] is None
+
+params = base["parameters"].copy()
+del params["branch"]
+names = ["HE11_x", "HE11_y", "TE01", "TM01"]
+channels = [side+m for side in ("L", "R") for m in names]
+multi = dict(base, parameters=dict(params, modes=names), channels=channels)
+r = path_ports.solve(**multi)
+assert r["solved"] == 1 and r["status"] == "partial"
+assert r["samples"][1]["missing_modes"] == [dict(index=i, reason="below_cutoff") for i in (2,3)]
+matrix = r["samples"][0]["S"]
+assert touchstone.read_snp(**touchstone.export_snp(r))["samples"][0]["S"] == matrix
+assert matrix[0][4] == matrix[1][5] and matrix[2][6] != matrix[3][7]
+assert all(matrix[i][j] == [0,0] for i in range(8) for j in range(8) if abs(i-j) != 4)
+drive = [[1,0],[0,1],[0,2],[3,0],[0,0],[0,0],[4,0],[0,0]]
+result = port_receiver.solve(report=r, source="synthetic", channels=channels,
+                             reference_planes_nm=[0]*4+[10000]*4, phase="exp(-iwt)", power_unit="W",
+                             lines=[dict(frequency_Hz="193e12", incident=drive)])
+assert all(abs(x-y)<1e-12 for x,y in zip(result["output_power"], [0,0,16,0,1,1,4,9]))
