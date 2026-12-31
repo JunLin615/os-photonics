@@ -48,6 +48,10 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| What can a calibrated spectrum predict? / 跨谱角共同增益与整机读数 | [workflow.example supplier_band](docs/supplier_phase.md) | tests/supplier_band.py |
+| Does a hot window change a later pulse? / 曝光内热网回馈与在途储能 | [workflow.example event_camera](docs/space_coated.md) | tests/space_events.py |
+| What tunnels across a cutoff segment? / 双向级联与逐缝场 | [tetra_vector.cascade](docs/tetra_vector.md) | tests/tetra_vector_cascade.py |
+| How does drift split the load? / 外场与逐接触负载 | [tetra_clock.simulate](docs/tetra_clock.md) | tests/tetra_drift.py |
 | How does a loaded detector cool after switch-off? / 非等步长载流子、热容与断点 | [workflow.example tetra_clock](docs/tetra_clock.md) | tests/tetra_clock.py, tests/tetra_transport.py |
 | Which vector modes return? / 贴体端面双向投影 | [workflow.example tetra_vector](docs/tetra_vector.md) | tests/tetra_vector.py |
 | What reaches a polarized pixel through several films? / 偏心多面逐谱逐层热与偏振成像 | [workflow.example spectral_camera](docs/space_coated.md) | tests/space_spectrum.py |

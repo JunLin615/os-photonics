@@ -9,8 +9,8 @@ from contextlib import nullcontext
 _OPERATIONS = {
     "tetra_clock": ("simulate",),
     "tetra_transport": ("step",),
-    "tetra_vector": ("modes", "synthesize", "project", "step", "junction", "trace"),
-    "space_registration": ("map_heat",),
+    "tetra_vector": ("modes", "synthesize", "project", "step", "junction", "trace", "cascade"),
+    "space_registration": ("map_heat", "thermal_step"),
     "space_spectrum": ("solve", "response"),
     "tetra_mesh": ("load", "box", "validate", "refine"),
     "tetra_wave": ("solve",),
@@ -542,6 +542,10 @@ def example(operation):
         paused = dict(setup,id="pause",arguments=dict(setup["arguments"],stop_at=1))
         setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
         return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
+    if operation == "event_camera":
+        from .space_spectrum import event_example
+        return dict(steps=[dict(id="case",call="space_spectrum.solve",arguments=event_example())],
+                    outputs={"$result":["case"]})
     if operation == "tetra":
         from . import tetra_device
         return tetra_device.example()
