@@ -50,7 +50,10 @@ def _mesh(sheets):
 def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanescent_limit,
           max_unknowns=None):
     """Compute edge currents, radiation into each half space and registered heat."""
-    import numpy as np
+    try:
+        import numpy as np
+    except ImportError:
+        return dict(status="missing_dependency",package="numpy")
     axes = np.array(_basis(frame))
     if (not sheets or not waves or not all(_number(x) and x>0 for x in (wavelength_nm,n,evanescent_limit))
             or type(radial_nodes)!=int or radial_nodes<1 or type(azimuth_nodes)!=int
@@ -153,7 +156,10 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
 
 def refine(*,request,factor,quadrature,tolerance_W):
     """Compare mesh, cutoff and angular integration on each original footprint."""
-    import numpy as np
+    try:
+        import numpy as np
+    except ImportError:
+        return dict(status="missing_dependency",package="numpy")
     keys = {"radial_nodes","azimuth_nodes","evanescent_limit"}
     if (type(factor)!=int or factor<2 or not _number(tolerance_W) or tolerance_W<0
             or set(quadrature)!=keys or any(quadrature[k]<=request[k] for k in keys)):
