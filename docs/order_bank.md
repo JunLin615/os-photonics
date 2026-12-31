@@ -759,3 +759,34 @@ arrays calculations still apply only to sampled scenarios.
 玻璃、Airy 导数界及假定 10⁻¹² W 求解误差，九点采样 852.071–878.867 µW，
 连续外包 811.165–919.773 µW，另核 601 个解析厚度。窄线设计在一个角点
 违规，缺上界或误设零变化率未决。下游整机电流未作连续外推，无实测工艺保证。
+
+### From fabricated cells to finite copies / 工艺结果到有限体元阵列
+
+Use `order_process.patch(report, **job)` or
+`python -BI -m os_photonics.order_process patch shortlist.json < job.json`
+after crossed screening. Give periods [Nx, Ny], pixel_nm, meter lines,
+tolerance_W per line and optionally missing and iterative as in
+[array_patch](array_patch.md). max_solves (default 100) caps two finite
+calls per line, design and scenario before workers start. Require a common
+transparent host on both sides. All widths, depths and shifts must align
+to pixel_nm. Each period spans up to 128 pixels per axis. Preserve signed
+layer shifts at the edges without wrapping. The patch is centered before
+shifts with its first face at z=0.
+
+Each line specifies positive incident watts crossing the full projected
+footprint before omissions. Use mutually incoherent lines. Compare the
+signed periodic deficit at both saved harmonics with finite absorption
+at pixel_nm and half pitch. Keep tile, layer and site powers and model
+inputs. Only sum lines if each passes optical checks, harmonic deficit
+change and the sum of absolute tile-by-layer changes at tolerance_W.
+Inspect individual lines even then. The finite minus periodic difference
+includes missing copies, edge effects and both discretizations. This
+test cannot bound the remaining error or validate a detector.
+
+从冻结的双周期名单读取非等宽矩形和各层实际偏移，按整数像素展开，
+不对边缘回卷。删除副本前的完整投影面积决定辐照度。保留两档格距的逐体元
+吸收，逐副本分层变化取绝对值后相加。tests/order_patch.py 以斜入射弱吸收
+一阶体积分乘各轴 sinc² 核对格均值。两副本缺一，10 pW 标称有限吸收
+1.44024 × 10⁻¹⁷ W，扩宽后约加倍。格距 40→20 nm 变化分别为 1.5733 和
+3.1466 × 10⁻¹⁹ W，均超过 10⁻¹⁹ W，保留未决。1 pW 在相同绝对容差下通过，
+相对误差并未改善。合成数据，非实测或空间收敛证明。
