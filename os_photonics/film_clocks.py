@@ -89,3 +89,40 @@ def replay(*, report, clocks, rules):
                           planned_fraction=[n/total,(n+total-len(complete))/total]))
     return dict(status="evaluated",study_status=report["status"],lot=lot,labels=mesh["labels"],
                 rules=rules,clocks=clocks,nodes=nodes)
+
+
+def confidence(*, replay, confidence_level, sampling):
+    """Simultaneous binomial intervals for predeclared fixed shot classifiers."""
+    from scipy.special import betaincinv
+
+    if (sampling != "iid_planned_shots_fixed_rules" or not _number(confidence_level)
+            or not 0 < confidence_level < 1 or not replay["nodes"]):
+        raise ValueError("require iid planned shots, fixed rules and confidence in (0,1)")
+    clocks = replay["clocks"]
+    total = len(clocks["samples"])
+    missing = len(clocks["missing"])
+    complete = set(clocks["complete"])
+    if (not complete or total != missing + len(complete)
+            or complete != set(clocks["samples"]) - clocks["missing"].keys()):
+        raise ValueError("inconsistent planned shots")
+    tail = (1-confidence_level)/(2*len(replay["nodes"]))
+
+    def lower(count):
+        return float(betaincinv(count,total-count+1,tail)) if count else 0.
+
+    intervals = []
+    for row in replay["nodes"]:
+        passed = set(row["passed"])
+        if len(passed)!=len(row["passed"]) or not passed <= complete:
+            raise ValueError("passes must be distinct complete shots")
+        # Invert one tail for definite successes and one for definite failures.
+        # The latent count always lies between the two extreme completions.
+        k = len(passed)
+        bounds = [lower(k),1-lower(total-k-missing)]
+        intervals.append(dict(node=row["node"],definite_pass=k,unknown=missing,
+                              planned_fraction=row["planned_fraction"],population_interval=bounds))
+    return dict(status="conditional",method="Clopper-Pearson / Bonferroni",
+                study_status=replay["study_status"],sampling=sampling,
+                confidence_level=confidence_level,tail_probability=tail,planned=total,
+                csv_sha256=clocks["csv_sha256"],lot=replay["lot"],labels=replay["labels"],
+                rules=replay["rules"],nodes=intervals)
