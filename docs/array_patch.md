@@ -658,8 +658,8 @@ print(result["flux"], result["channels"][0])
 ```
 
 The isolated cubepolar.py reader accepts {"exposures":[...]} on stdin.
-Use unit Jones draws in the transported x′,y′ basis. One pupil power
-and one setup per objective apply at all wavelengths. Draws and dwells
+Use unit Jones draws in the transported x′,y′ basis. Each objective retains
+one setup across wavelengths. Draws and dwells
 mix incoherently. Only within each draw do the empty interface,
 scattered mode and phase-stepped reference interfere. signal_W includes
 the interface, scattered_collected_W excludes it. Check flux and each
@@ -669,8 +669,7 @@ Each line stores four probes' reduced forms, fifth-draw discrepancies
 and solver diagnostics. These check polarization reuse within the
 same discretization. Repeat with finer cells before inferring accuracy.
 
-独立脚本从标准输入读 exposures。每个波长沿用相同的聚焦功率及各自的
-接收设置，偏振取输运后的 x′、y′ 单位 Jones 向量。空界面、散射模与
+独立脚本从标准输入读 exposures。每个波长沿用各路的接收设置，偏振取输运后的 x′、y′ 单位 Jones 向量。空界面、散射模与
 参考仅在同一偏振样本内相干，样本间、曝光间按功率混合。signal_W
 含空界面，scattered_collected_W 仅算散射。逐项检查总通量及各路覆盖，
 缺测不重新归一。可不设接收机，若设置则每路需给 receive。四组偏振
@@ -682,3 +681,25 @@ site errors in W. See device.status before using the covered subtotal.
 
 逐体元吸收和台架映射见 result["device"] 与 [voxelheat](voxelheat.md)。
 局部留出报告各位置绝对误差之和，单位瓦。检查状态后再使用已覆盖小计。
+
+### Variable source power / 曝光功率
+
+```python
+variable = [dict(exposures[0],weight=.25,power_W=.004),
+            dict(exposures[1],weight=.5,power_W=0),
+            dict(exposures[2],weight=.25,power_W=.002)]
+print(read_focus(packet,variable)["flux"])
+```
+
+Each exposure may override glass_pupil.power_W with nonnegative incident
+watts. Under linear response, empty and scattered fields scale with the
+square root of power. Reference fields stay fixed, even for a dark dwell.
+For both flux and individual channels compare dwell fractions with
+covered_input_W and missing_input_W. This example covers 75% of the
+time and 1 mW of the 1.5 mW time-averaged incident power. No interpolation
+or nonlinear material response is implied.
+
+每次曝光可给非负入射功率，默认使用建表值。空界面场和散射场按功率平方根
+缩放，参考臂在暗曝光时仍保留。总通量与各接收机分列曝光覆盖和入射功率
+覆盖。上例覆盖 75% 时间，平均入射 1.5 mW 中覆盖 1 mW。
+限线性响应，不进行波长插值。
