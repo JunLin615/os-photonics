@@ -145,3 +145,23 @@ nodes to twice nodes. Limit to 640 distinct edges spanning ten pitches,
 单位 V s/m。相对差分母为零返回空。检查尾场、残余电荷、未衰减模式及
 谱零点。tests/yee_spectrum.py 合成 200 步九层的两波长相对差约 0.00649
 和 0.01296，含截窗和吸收边界影响，不能验证连续介质空间离散精度。
+
+## Pulse heat history / 脉冲热源时序
+
+Add heat with origin_m (bench coordinates of the low optical corner,
+aligned axes), fractions in cells order (local instantaneous fraction
+of Ohmic plus oscillator dissipation) and increasing positive end_steps
+ending at steps. The first interval starts at zero. The returned heat.grid
+bounds all declared material cells. Supply thermal properties throughout
+this box including gaps, and pass heat.generation_history as a top-level
+OS Physics argument. Each row holds interval mean W/m³ with x fastest.
+Budget one dense thermal grid per interval. The solver excludes boundary
+loss and reversible storage. Check decay after the pulse and refine the
+time bins. Local equilibrium at optical time scales needs separate evidence.
+
+按 cells 顺序指定就地转热比例 fractions，origin_m 为原光域低角点的台架
+坐标，坐标轴平行同向。end_steps 从零后逐段给出结束步，末项等于总步数。
+对全部材料格的最小包围盒按段输出体积平均热源，x 最快，每段需一份稠密
+网格。空隙也需自行指定热物性。排除吸收边界耗散与可逆储能，另查尾场、
+时间加密与热化模型。安装 Physics 92f75eb 后运行 tests/yee_heat.py 核对
+合成绝热盒逐格转热和总储能，不能据此认定飞秒尺度局部热平衡成立。

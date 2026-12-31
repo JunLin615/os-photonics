@@ -10,7 +10,7 @@ EPS = 1/(MU*C*C)
 
 
 def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None,
-          absorber=None, wavelengths_nm=None, nodes=24):
+          absorber=None, wavelengths_nm=None, nodes=24, heat=None):
     """Integrate edge E and face H with prescribed half-step free currents."""
     try:
         import numpy as np
@@ -152,6 +152,26 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
     damping = np.zeros(len(cells))
     stored = np.zeros(len(cells))
 
+    if heat is not None:
+        if (not cells or not isinstance(heat,dict) or set(heat)!={"origin_m","end_steps","fractions"}
+                or len(heat["origin_m"])!=3 or not all(map(real,heat["origin_m"]))
+                or len(heat["fractions"])!=len(cells)
+                or any(not real(f) or not 0<=f<=1 for f in heat["fractions"])):
+            raise ValueError("require bench origin and one thermal fraction per material voxel")
+        ends = heat["end_steps"]
+        if (not ends or ends[-1]!=steps or any(type(k)!=int or k<=j for j,k in zip([0]+ends,ends))):
+            raise ValueError("use strictly increasing positive heat endpoints through steps")
+        xyz = np.array([c["ijk"] for c in cells])
+        start = xyz.min(axis=0)
+        extent = xyz.max(axis=0)-start+1
+        thermal = dict(frame="bench",origin_m=(heat["origin_m"]+start*dx).tolist(),
+                       shape=extent.tolist(),spacing_m=[dx]*3)
+        ids_heat = np.ravel_multi_index((xyz-start).T,extent,order="F")
+        sites = tuple((xyz+pad).T)
+        times = [0.]+[k*dt for k in ends]
+        generation = []
+        previous = np.zeros(len(cells))
+
     def curl(field,i):
         j,k = (i+1)%3,(i+2)%3
         return (np.diff(field[k],axis=j)-np.diff(field[j],axis=k))/dx
@@ -193,6 +213,13 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
             mid.append(field)
             loss += average(field**2,i)
             old += delta
+        if heat is not None and step+1==ends[len(generation)]:
+            cumulative = loss[sites]*sigma[sites]*dt*dx**3+damping
+            duration = times[len(generation)+1]-times[len(generation)]
+            density = np.zeros(int(extent.prod()))
+            density[ids_heat] = (cumulative-previous)*heat["fractions"]/(duration*dx**3)
+            generation.append(density.tolist())
+            previous = cumulative
         work -= sum(row["J_A_m2"][step]*mid[i][key] for (i,key),row in zip(active,drives))*dt*dx**3
         for trace,(i,key) in zip(history,monitors):
             trace.append(float(e[i][key]))
@@ -240,6 +267,10 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
         e,h = [[crop(a) for a in field] for field in (e,h)]
     if save_fields:
         result.update(E_V_m=[x.tolist() for x in e],H_A_m=[x.tolist() for x in h])
+    if heat is not None:
+        log = dict(source=source,frame="bench",times_s=times,law="hold",generation_W_m3=generation)
+        result["heat"] = dict(grid=thermal,generation_history=dict(optical=log),
+                              heat_J=float(previous@heat["fractions"]),fractions=heat["fractions"])
     if wavelengths_nm is not None:
         if not pad:
             raise ValueError("infinite lattice comparison requires an open boundary")
