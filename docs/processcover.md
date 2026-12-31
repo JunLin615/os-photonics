@@ -1381,7 +1381,34 @@ for later holdout and followup work when planning.
 max_table_bytes 在建表前按最小一位估算，再按表内峰值位长动态更新。
 上式按每格独立整数估计稠密表，未计列表余量、稀疏输入、索引、临时运算、
 目标及光学工作量，进程内存硬限需另设。冻结协议时给后续联合计算留余量。`python -BI tests/process_lp.py`
-核对独立多边形分支与同额重放，并检查六种限额各减一和追加留出超限。
+核对独立多边形分支与同额重放，并检查八种限额各减一和追加留出超限。
+
+For a broader memory model, max_sparse_entries counts stored coefficients
+(including explicit zeros), RHS and objective entries in one solve.
+max_workspace_bytes adds two sparse systems, index lists, solution
+references and eight temporary rationals to the dense estimate. Let
+S(b)=104+8 ceil(b/30), i be input bit width including the objective,
+w be current peak tableau width, t be one plus objective entry count
+and E be sparse_entries for this solve. The extra charge in bytes is
+
+```
+2 [256(m+1) + E (96 + S(i))] + 192 + 40(m+n) + 8n
++ 8 S(max(3w+1, t(w+i)+bit_length(t)))
+```
+
+Here n excludes the RHS. This allows for a scaled copy, pivot products
+and a rational objective sum. Checks start after assembling sparse inputs,
+before the dense allocation, and update as w grows. The estimate excludes
+allocator slack, runtime internals and surrounding job storage. The
+synthetic blind control peaks at 87 entries and 70128 modeled bytes
+including 19672 dense bytes. Peak fields can occur on different solves.
+
+max_sparse_entries 按单次求解计入实际存储的系数（含显式零）、右端和目标项。
+max_workspace_bytes 在稠密表之外按上式另计两份稀疏系统、索引、解向量引用和
+八个临时有理数。i 是含目标的输入位宽，w 是本表峰值位宽，t 是目标项数加一，
+E 是本次稀疏项数，n 不含右端。稀疏系统已组装、稠密表尚未分配时开始检查，
+随 w 增长更新。未计分配器余量、运行时内部开销和外围任务。合成盲算峰值
+87 项、70128 字节（稠密表 19672 字节），各峰值未必同时发生。
 
 ### Continuous scan mixtures / 连续线型混合
 

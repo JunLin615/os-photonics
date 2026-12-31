@@ -229,11 +229,12 @@ class LPBudget:
     def __init__(self, limits):
         if (not isinstance(limits,dict) or not limits or
                 set(limits)-{"max_cells","max_total_cells","max_pivots","max_solves",
-                             "max_bits","max_table_bytes"} or
+                             "max_bits","max_table_bytes","max_sparse_entries","max_workspace_bytes"} or
                 any(type(v) is not int or v<1 for v in limits.values())):
             raise ValueError("supply positive integer LP limits")
         self.limits = limits
-        self.used = dict(cells=0,total_cells=0,pivots=0,solves=0,bits=0,table_bytes=0)
+        self.used = dict(cells=0,total_cells=0,pivots=0,solves=0,bits=0,table_bytes=0,
+                         sparse_entries=0,workspace_bytes=0)
 
     def _charge(self,key,value):
         name = "max_"+key
@@ -241,7 +242,24 @@ class LPBudget:
             raise ValueError(f"LP {key} {value} exceeds {name} {self.limits[name]}")
         self.used[key] = value
 
-    def solve(self,m,n):
+    def solve(self,constraints,n,objective):
+        m = len(constraints)
+        objective = objective or {}
+        entries = m+sum(len(a) for a,b in constraints)+len(objective)
+        self._charge("sparse_entries",max(entries,self.used["sparse_entries"]))
+        self._objective = len(objective)
+        self._input_width = 1
+        def measure(value):
+            self._input_width = max(self._input_width,value.numerator.bit_length(),value.denominator.bit_length())
+        for a,b in constraints:
+            measure(b)
+            for value in a.values():
+                measure(value)
+        for value in objective.values():
+            measure(value)
+        # Two sparse systems cover gain-scaled projections and their source.
+        self._sparse = 2*(256*(m+1)+entries*(96+self._size(self._input_width)))
+        self._indices = 192+40*(m+n)+8*n
         cells = m*(n+1)
         self._width = 0
         self._cells = cells
@@ -251,6 +269,10 @@ class LPBudget:
         self._charge("cells",max(cells,self.used["cells"]))
         self._charge("total_cells",self.used["total_cells"]+cells)
 
+    @staticmethod
+    def _size(bits):
+        return 104+8*((bits+29)//30)
+
     def observe(self,value):
         """Uniform storage model per tableau, rounded up to 30-bit limbs."""
         width = max(value.numerator.bit_length(),value.denominator.bit_length())
@@ -258,9 +280,14 @@ class LPBudget:
             self._width = width
             self._charge("bits",max(width,self.used["bits"]))
             # One reference, Fraction, and two unshared integer objects.
-            size = 8+48+2*(24+4*((width+29)//30))
-            estimate = self._lists+self._cells*size
+            estimate = self._lists+self._cells*self._size(width)
             self._charge("table_bytes",max(estimate,self.used["table_bytes"]))
+            # Elimination subtracts a product. A reduced cost may sum
+            # objective products with pairwise coprime denominators.
+            terms = self._objective+1
+            bits = max(3*width+1,terms*(width+self._input_width)+terms.bit_length())
+            workspace = estimate+self._sparse+self._indices+8*self._size(bits)
+            self._charge("workspace_bytes",max(workspace,self.used["workspace_bytes"]))
         return value
 
     def pivot(self):
@@ -270,7 +297,7 @@ class LPBudget:
 def _feasible(n, constraints, objective=None, *, lp=None):
     """Rational dual feasibility then optional primal maximization. x>=0 and A x <= b."""
     if lp:
-        lp.solve(len(constraints),n)
+        lp.solve(constraints,n,objective)
     def cell(x):
         return lp.observe(x) if lp else x
     rows = [[cell(Fraction(b))]+[cell(Fraction(a.get(i,0))) for i in range(n)] for a,b in constraints]

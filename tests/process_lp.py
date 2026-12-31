@@ -66,3 +66,16 @@ for limits in (dict(max_bits=5),dict(max_table_bytes=879)):
         assert next(iter(limits)) in str(exc)
     else:
         raise AssertionError(limits)
+
+# Same dense tableau, different sparse and objective work. A zero stored
+# explicitly still needs a mapping slot. Objective width is separate.
+def charge(rows,objective=None):
+    limit = LPBudget(dict(max_solves=1))
+    _feasible(2,rows,objective,lp=limit)
+    return limit.used
+light = charge([({0:1},1)])
+full = charge([({0:1,1:0},1)],{0:1})
+wide = charge([({0:1,1:0},1)],{0:2**120})
+assert [x["sparse_entries"] for x in (light,full,wide)]==[2,4,4]
+assert light["table_bytes"]==full["table_bytes"]==wide["table_bytes"]
+assert light["workspace_bytes"]<full["workspace_bytes"]<wide["workspace_bytes"]
