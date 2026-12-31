@@ -117,8 +117,9 @@ class _Circuit(link._Link):
             receiver["absorbed_by_line_W"], self.scale))
 
 
-def _run(job, directory=None, pairs=None):
-    circuit = _Circuit()
+def _run(job, directory=None, pairs=None, circuit=None):
+    if circuit is None:
+        circuit = _Circuit()
     report = patch_delay._run(job, directory, pairs, link=circuit)
     e = report["energy"]
     dt = circuit.dt
@@ -157,11 +158,8 @@ def _run(job, directory=None, pairs=None):
     return report
 
 
-def thermal(report, *, initial_K, capacity_J_K, edges_W_K, sink_W_K, bath_K,
-            launch_nodes, collect_nodes, segment_nodes):
-    """Evolve a registered external thermal network from the accepted optical prefix."""
-    from .patch_conjugate import _advance
-
+def _network(guides, initial_K, capacity_J_K, edges_W_K, sink_W_K, bath_K,
+             launch_nodes, collect_nodes, segment_nodes):
     temperature = np.array([_real(t) for t in initial_K], float)
     mass = np.array([_real(m) for m in capacity_J_K], float)
     sink = np.array([_real(g, False) for g in sink_W_K], float)
@@ -181,7 +179,6 @@ def thermal(report, *, initial_K, capacity_J_K, edges_W_K, sink_W_K, bath_K,
         if i == j:
             raise ValueError("need two distinct nodes for conduction")
         matrix[np.ix_([i, j], [i, j])] += _real(g)*np.array([[1., -1.], [-1., 1.]])
-    guides = report["sampling"]["guides"]
     if any(len(a) != len(guides) for a in (launch_nodes, collect_nodes, segment_nodes)):
         raise ValueError("one spatial registration per line")
     for i, row in enumerate(guides):
@@ -194,9 +191,20 @@ def thermal(report, *, initial_K, capacity_J_K, edges_W_K, sink_W_K, bath_K,
             for node in nodes:
                 check(node)
 
+    return temperature, (mass, matrix, sink)
+
+
+def thermal(report, *, initial_K, capacity_J_K, edges_W_K, sink_W_K, bath_K,
+            launch_nodes, collect_nodes, segment_nodes):
+    """Evolve a registered external thermal network from the accepted optical prefix."""
+    from .patch_conjugate import _advance
+
+    temperature, (mass, matrix, sink) = _network(
+        report["sampling"]["guides"], initial_K, capacity_J_K, edges_W_K, sink_W_K, bath_K,
+        launch_nodes, collect_nodes, segment_nodes)
     history = []
     for step in report["history"]:
-        power = np.zeros(n)
+        power = np.zeros(len(mass))
         for i, row in enumerate(step["ledger"]["circuit"]):
             power[launch_nodes[i]] += row["launch_W"]
             power[collect_nodes[i]] += row["collect_W"]
