@@ -86,3 +86,6 @@ module.exports=function enclose(media,d,angle,pol) {
     }
   }
 }
+
+// Passive complex-disk operations shared with finite-plate process bounds.
+module.exports.disk={real,one,plus,scale,times,ratio,longitudinal,unresolved}

@@ -68,7 +68,7 @@ fit 决定原始域，holdout 只检查是否重叠，verify 另算同一参数�
 ## Loss and layer heating budgets / 有损膜与分层吸收
 
 Use `method="taylor"` alongside id, unit, axes and stack for a front
-coating with passive films. Omit rear data. The two exterior media must
+coating with passive films. For rear data see the finite plate section below. The two exterior media must
 be real and propagating at each sample. At each process box the method
 forms independent layer thickness intervals before bounding complex
 fields. This can overstate variation inside a box. The default reflection
@@ -167,8 +167,8 @@ upper ends, subject to numerical error. A positive discrepancy flags
 disagreement with an optical box. Missing samples leave the inner
 estimate unknown. Excluded domains have no outer estimate either.
 The optical enclosure comes from processcover. Only the sampled
-calculation is independent. Use front films with constant or tabulated
-indices, constant real half spaces, and R, T or total A. Thick absorbers
+calculation is independent. Use constant or tabulated films, constant real half spaces,
+and R, T, total A or selected_A. For plates see below. Thick absorbers
 can overflow the independent matrix.
 
 Run `python -I tests/process_receiver.py` for a synthetic design from
@@ -185,7 +185,7 @@ The test also covers a lossy dispersive bilayer with oblique p and normal s.
 多边形。极值样本各附共同工艺、标定顶点及各行功率比例。max_outside_fraction
 非零提示独立样本与光学包络冲突。考虑数值误差，最小值位于 outer_W
 与 sampled_W 两下界之间，最大值位于两上界之间。缺样本时内界未知。
-限正面常数或表格膜料、实常数外介质和 R、T、总 A。合成例 532 nm
+限常数或表格膜料、实常数外介质和 R、T、总 A、选层吸收。双面膜见下文。合成例 532 nm
 设计厚度 66.5 nm，独立 Airy 公式核对端点与内部极值。补测后透射样本
 上限下降，但 800 nm 留出不符，不能据此验收。
 
@@ -214,8 +214,7 @@ layer in the same order as axes. Use null for known films. The model adds
 z × delta_n to the nominal real index at every sampled wavelength.
 All media must stay propagating. Reflection disks bound both phase and
 interface admittance changes, including the interior p admittance minimum.
-Fixed exterior and substrate indices, rear coherence rules and the
-receiver's front-only limitation still apply.
+Fixed exterior and substrate indices and rear coherence rules still apply.
 
 For fit, verify, holdout or probe, use nominal detected weights including
 instrument response. Each ray weight is multiplied by 1 + z × relative_response
@@ -232,7 +231,7 @@ extrema. A separately measured calibration is still needed for real use.
 为要求的最大无量纲盒宽，受盒数预算限制。仅在有物理依据时跨行、跨层共用
 同一变量。每层按顺序指定 index_errors，已知层用 null。名义实折射率逐波长
 加上 z × delta_n。限透明传播区，外介质与基底已知。反射圆盘同时覆盖相位和
-导纳变化，含 p 导纳内部极小值。独立接收器仍只支持正面膜。
+导纳变化，含 p 导纳内部极小值。独立接收器的双面模型见下文。
 
 观测或探针的名义权重已含仪器响应，再乘 1 + z × relative_response 后归一化，
 每条光线斜率严格介于 −1 与 1。假设参考读数共用照明和响应，暗计数与增益
@@ -284,3 +283,51 @@ Airy comparisons at corners and midpoints and an independent matrix
 receiver. 补测保留盒数 192 → 99，532 nm、1 mW 膜层吸收外包络由
 55.962–121.148 收至 88.006–114.175 µW，留出冲突仍在。限各层一个
 联动方向，未给出真实标定、实测验证或独立多维色散误差模型。
+
+## Finite plates with lossy coatings / 双面有损膜的有限基底
+
+Run `python -BI tests/process_plate.py` for a synthetic calibrated study
+from linked front and rear n + ik errors through verification and system
+watts. A minimal plate device for the job above looks like this.
+
+```python
+device = dict(id="plate", unit="A", method="taylor", axes=[None, None],
+              index_errors=[None, dict(axis="film", delta_n=.01, delta_k=.05)],
+              stack=dict(substrate_n=1.52, substrate_thickness_nm=120000,
+                         coherence=.4, alpha_power_m_inv=270, exit_n=1.15,
+                         layers=[dict(n=1.4, thickness_nm=84, bounds_nm=[79,89])],
+                         back_layers=[dict(n=[1.9,.08], thickness_nm=120,
+                                           bounds_nm=[115,125])]))
+```
+
+Supply a film error axis as above. Order both coatings along the incident
+beam, from entrance to exit. Apply the common scale and additive offsets
+only to coatings. The fixed real substrate and both external media must
+propagate. Use matched intensity attenuation per path metre in the substrate.
+Use coherence in [0,1] on the stack or override per sample as in backside.
+A includes substrate_A. For selected_A, layer_span counts front then rear
+films and **skips** substrate absorption even when the span crosses it.
+
+With finite thickness the Taylor option uses complex disks on both faces.
+It propagates a mean return load and adds the reverse illumination due to
+the variance of the wrapped-Cauchy return. Disk radii relax within-box
+correlations. Unresolved divisions or excessive round-trip phases can
+give [0,1]. The receiver independently propagates tangential fields back
+from unit exit E. Before input normalization, front fields are affine
+in the random round-trip phasor. Normalize before averaging flux.
+This assumes parallel faces with overlapping returns. It excludes lateral
+walkoff, varying spacer thickness, coherent superposition across rays and
+uncertain coherence. A thick absorbing coating can overflow the receiver.
+
+按入射方向先排正面再排背面，误差轴同序。膜厚共用比例与附加偏差不作用于
+固定基底。外介质与基底须透明可传播，基底另给每米光程路径上的功率衰减系数。
+相干参数可按光线覆盖。总 A 含 substrate_A，selected_A 的左闭右开层号跨越
+基底时仍只计膜层。双面 Taylor 入口采用复圆盘传播均值负载与反向照明方差，
+盒内相关性放宽，未决可退至 [0,1]。独立接收器从出口单位切向电场反推，
+先归一至单位入射再平均通量。限平行、回返重叠、固定基底厚度与已知相干参数，
+不含横向走离或光线之间的相干叠加。厚吸收膜的独立矩阵可能溢出。
+
+合成例按三种相干度与 backside 分层对照，并用独立 64 点相位积分核对无基底
+衰减的部分相干反透。补测后保留 130 → 36 盒，1 mW 背膜吸收外包络从
+150.582–237.478 收至 179.416–212.702 µW，独立样本范围 190.777–201.854 µW。
+留出冲突仍在，无实测验收。
