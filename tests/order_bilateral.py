@@ -51,3 +51,26 @@ except ValueError as exc:
     assert "both=True" in str(exc)
 else:
     raise AssertionError("missing transmission data")
+
+# Replace the removed bank record and calibrate a split detector.
+job["rear"] = face("T")
+channel = dict(dark_A=1e-20,limit_A=1e-18)
+sensor = dict(source="synthetic split",kind="synthetic",wavelength_nm=600,
+              positive=channel,negative=channel,
+              R=[dict(center_nm=[0,0,70],A_per_absorbed_W=.5,collection=[.8,.1])],
+              T=[dict(center_nm=[0,0,70],A_per_absorbed_W=.4,collection=[0,1])])
+reading = near.detect(table,**job,calibration=sensor,tolerance_A=1e-25)
+assert reading["status"]=="within_tolerance"
+difference = .35*expected[0]-.4*expected[1]
+np.testing.assert_allclose(reading["readings"]["difference_A"],difference,rtol=1e-10,atol=0)
+print(reading["readings"])
+# Add a second cell to the rear array. A blocked contact changes only collection.
+job["rear"]["cells"] = args["cells"]+[dict(n=[1.8,.1],center_nm=[92,0,70])]
+sensor["T"].append(dict(center_nm=[92,0,70],A_per_absorbed_W=.4,collection=[0,0]))
+dark = near.detect(table,**job,calibration=sensor,tolerance_A=1e-25)
+sensor["T"][1]["collection"] = [1,0]
+sensor["positive"] = dict(channel,limit_A=1e-20)
+active = near.detect(table,**job,calibration=sensor,tolerance_A=1e-25)
+assert active["status"]=="overload" and active["overload"]==[True,False]
+np.testing.assert_allclose(active["readings"]["positive_A"]-dark["readings"]["positive_A"],
+                           .4*dark["optical"]["faces"]["T"]["cell_absorbed_W"][1],atol=0)
