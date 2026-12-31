@@ -48,6 +48,13 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Will a splitter pass after heating? / 分支光路与热态逐盒判定 | [process_table.trace and process_feedback.solve](docs/process_cells.md) | tests/process_branches.py and tests/process_feedback.py |
+| What can a later measurement resolve? / 连续线型与同批复测 | [process_files.remeasure](docs/processcover.md) | tests/process_mix.py, tests/process_regions.py and tests/process_files.py |
+| How do fabrication and calibration constrain current? / 工艺与标定电流 | [order_process.currents and photocurrent](docs/order_bank.md) | tests/order_currents.py and tests/order_objectives.py |
+| Does the spacer absorb or guide? / 间隔损耗与导模发射 | [sheet_edges.solve](docs/finite_aperture.md) | tests/sheet_loss.py, tests/sheet_guided.py and tests/sheet_budget.py |
+| Are exposure errors correlated? / 端口锚误差和跨频曝光 | [port_receiver.gates](docs/touchstone.md) | tests/port_ensemble.py |
+| How does a contact follow expansion? / 接触随动 | [hybrid_heat.register_contacts](docs/hybrid_facet.md) | tests/guide_moving_contact.py with Physics |
+| How do normal heat paths and spectral errors enter? / 法向热阻和带内求积 | [focus_membrane and focus_noise](docs/focus_loss.md) | tests/focus_normal.py with Physics and tests/focus_inband.py |
 | How does a new exposure heat each calibrated film? / 分盒相位与离线层热 | [process_film.bind and process_table.reheat](docs/process_cells.md) | tests/process_cells.py |
 | What survived follow-up acquisition? / 补采后漂移和整机验收 | [process_lots.posterior](docs/processcover.md) | tests/process_posterior.py and tests/process_joint_scan.py |
 | Which manufacturing ranges reach the finite array? / 连续工艺、缺片与标定漂移 | [order_process.continuous, patch and masks](docs/order_bank.md) | tests/order_continuous.py, tests/order_patch.py, tests/order_masks.py |
