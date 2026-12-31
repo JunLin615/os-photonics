@@ -337,7 +337,7 @@ def _admittance(side, scale, k, n, sector, length=None, loss=0, clad_loss=0, pro
                         decaying=len(b)-len(propagating),continuum=len(propagating)-len(ports))
 
 
-def _cascade(modes, layers, scale, k, n, sector, incident, lateral=None):
+def _cascade(modes, layers, scale, k, n, sector, incident, lateral=None, far=None):
     # Blocks map signed H amplitudes to signed H amplitudes.
     # Join a new interface on the right after propagating over the last layer.
     z = modes[0][0]
@@ -373,7 +373,7 @@ def _cascade(modes, layers, scale, k, n, sector, incident, lateral=None):
         else:
             # Inward signed E: z*f-zb*r and yb*b-y*t. Solve for
             # reflected r and transmitted t from f and reverse b.
-            U,V = spacer
+            U,V = spacer[:2]
             rr,tt = np.vsplit(np.linalg.solve(np.block([[zb+U,V],[V,y+U]]),
                                np.block([[z-U,-V],[-V,yb-U]])),2)
             R,L = np.hsplit(rr,2)
@@ -404,6 +404,8 @@ def _cascade(modes, layers, scale, k, n, sector, incident, lateral=None):
             # The real impedance is exclusively the outgoing grazing pole.
             jump = forward+reverse-(F @ forward+G @ incoming+incoming)
             lateral["gap"+str(j-1)] = jump.conj().T @ spacer[0].real @ jump
+            if len(spacer)==3:
+                far["gap"+str(j-1)] = [list(map(_pair_complex,v)) for v in spacer[2] @ jump]
             layer = layers[j-1]
             if "shape" in layer:
                 # Thermal sampling footprint only. Radiation leaves laterally.
@@ -568,10 +570,11 @@ def _junction(sides, scale, k, n, sector, layers, traces=None, windows=(), radia
                 for i in range(2)]
     losses = []
     lateral = {}
+    far = {}
     if layers:
         from .hybrid_sweep import cascade
         propagate = cascade if any("faces_nm" in layer for layer in layers) else _cascade
-        left,right,losses,result["volumes"] = propagate(modes,layers,scale,k,n,sector,launches,**(dict(lateral=lateral) if propagate is _cascade else {}))
+        left,right,losses,result["volumes"] = propagate(modes,layers,scale,k,n,sector,launches,**(dict(lateral=lateral,far=far) if propagate is _cascade else {}))
         outgoing_fields = (-left,right)
     else:
         # Use H for the common trace. Reflected waves preserve transverse E.
@@ -603,6 +606,8 @@ def _junction(sides, scale, k, n, sector, layers, traces=None, windows=(), radia
         radiation[labels[i]] = [list(map(_pair_complex,row)) for row in gram]
         for a,drive in enumerate(drives):
             drive[labels[i]] = dict(guided_W=float(bound[a]), radiation_W=float(power[a]-bound[a]))
+    if far:
+        result["gap_ports"] = far
     for name,g in lateral.items():
         radiation[name] = [list(map(_pair_complex,row)) for row in g]
         for a,drive in enumerate(drives):
@@ -680,7 +685,7 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         raise ValueError("continuous left windows require angular sampling")
     if layers is None:
         layers = []
-    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"continuous_orders","k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm","faces_nm"} != {"guide","length_nm"}
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"opening","continuous_orders","k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm","faces_nm"} != {"guide","length_nm"}
             or type(t.get("k_core",0)) not in (int,float) or not 0 <= t.get("k_core",0) < math.inf
             or type(t.get("k_clad",0)) not in (int,float) or not 0 <= t.get("k_clad",0) < math.inf
             or not _positive(t["length_nm"]) for t in layers):
@@ -688,6 +693,8 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
     if any("continuous_orders" in t for t in layers) and any("faces_nm" in t for t in layers):
         raise ValueError("continuous spacers require planar guide sections")
     for layer in layers:
+        if "opening" in layer and "continuous_orders" not in layer:
+            raise ValueError("opening requires a continuous spacer")
         if "faces_nm" in layer and ("column_index" not in layer or "vertices_nm" in layer):
             raise ValueError("faces_nm requires column_index and replaces vertices_nm")
         if "vertices_nm" in layer and "column_index" not in layer:

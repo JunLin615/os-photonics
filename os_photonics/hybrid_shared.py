@@ -55,11 +55,15 @@ def constrained(request,cold,grid,temperatures,shared):
     if (set(leads)!={"left","right"} or params["polarization"]!="both"
             or not request["save_traces"] or not request["retain"] or not request["subspaces"]):
         raise ValueError("require two mapped leads, both sectors, save_traces, retain and subspaces")
-    if (not isinstance(shared,dict) or set(shared)-{"zero_shear_below","stops"}!=
+    if (not isinstance(shared,dict) or set(shared)-{"zero_shear_below","stops","wedge"}!=
             {"solid","stress_free_K","groups","laws","tolerance_m","strain_kind","follow_port"}
             or type(shared["follow_port"]) is not bool):
         raise ValueError("supply one shared solid, section groups, laws and boolean follow_port")
     options = dict(shared)
+    wedge = options.pop("wedge",False)
+    if type(wedge) is not bool or (wedge and not all(
+            s.get("nodal") for s in shared.get("stops") or [{}])):
+        raise ValueError("wedge requires paired nodal stops")
     follow = options.pop("follow_port")
     solid = options.pop("solid")
     tol = options["tolerance_m"]
@@ -145,6 +149,12 @@ def constrained(request,cold,grid,temperatures,shared):
         params["layers"] = [v for i,v in enumerate(layers) if i not in closed]
         if not params["layers"]:
             raise ValueError("keep at least one finite guided layer between leads")
+    if wedge:
+        from .hybrid_wedge import openings
+        for stop in evidence["stops"]:
+            relief = openings(stop, result["deformed_m"])
+            if not stop["closed"]:
+                layers[stop["layer"]]["opening"] = relief
     report = solve(**request,_cold=cold)
     if stops is not None:
         if stops[0].get("nodal"):

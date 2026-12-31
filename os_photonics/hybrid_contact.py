@@ -161,7 +161,7 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
         for stop,(k,match,triangles) in zip(stops,blocks):
             states = evidence[k:k+len(match)]
             dual(match,triangles,result["deformed_m"],states)
-            facets.append(dict(layer=stop["layer"],nodes=states,
+            facets.append(dict(layer=stop["layer"],nodes=states,triangles=triangles,
                                compression_N=math.fsum(v["compression_N"] for v in states),
                                closed=all(v["closed"] for v in states)))
         evidence = facets

@@ -2188,3 +2188,73 @@ pair. Changing an inner lead's photoelastic coverage exposes a missing line.
 合成 194 THz 入射 9 µW，热浴 330、324、300 K 各有 8、2、0 对受压，
 热量约 179.20、172.98、147.26 nW。均温 324 K 不含光热梯度时仅一对
 受压。测试另核对内引线光弹缺频、解析杆压、逐面热流与复端口功率。
+
+### Local openings and transient cooling / 局部开口与瞬态冷却
+
+With NumPy, SciPy, Shapely and OS Physics at
+`e236c129423040cae739fb71af23bc9a31306a8c`, run after installation.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -BI -c 'import json,os_photonics.hybrid_wedge as h; print(json.dumps(h.example()))' |
+  python -BI -m os_photonics.hybrid_wedge > cooling.json
+python -BI tests/hybrid_wedge.py
+```
+
+Use `hybrid_wedge.solve(**case)` with the paired geometry above. Replace baths
+with initial_K and capacity_J_K per bench cell (x fastest), and intervals of
+duration_s with faces prescribing temperatures. Give scalar or cell k_W_mK.
+The linear thermal network evolves by matrix exponential with frozen
+interval-start optical heat, load and contact geometry. Rebuild the constrained
+solid and optical band at each endpoint, sampling temperature with the
+previous optical volume weights. Inspect steps[].mapping, receiver and
+thermal.intervals separately. A missing frequency, material, retained port
+or incomplete heat map stops continuation with incomplete. The final sample
+has no outgoing time interval. Refine time, mesh and modal order separately.
+
+Each matched vertex reports slip_m in bench xy. Intersect both displaced
+dual partitions including new neighbours. Closed paths need two active nodes.
+At each overlap z_m moves the resistance split between fixed cell centres.
+Bulk terms (dz/2 ± displacement)/k add in series to contact resistance,
+then pieces add in parallel. Unpaired area keeps open resistance at the
+nominal face. Only the thermal paths slide. Linear frictionless normal
+compliance retains cold node pairing, with no tangential work, large-slip
+remeshing, moving masses or impact dynamics.
+
+For an open gap, project local depth divided by mean depth onto both
+Hermite blocks as D. Outside the footprint use one. The even and odd
+two-trace impedances scale as depth and inverse depth in the thin limit.
+Apply congruences by D^(1/2) and D^(−1/2) to those blocks of the uniform
+open solution. This reciprocal small-slope approximation includes transverse
+mixing and reduces to the original solution for constant depth. It requires
+an electrically thin gap and is not an exact wedge Maxwell solution.
+Use `hybrid_facet.solve` with both sectors and continuous layer opening
+tiles (counterclockwise convex vertices_nm, gap_nm) for direct calls.
+Full mechanical closure removes that layer. Reported gap_ports.gapN maps
+incoming guided square-root watts at the stated reference planes to complex
+grazing radiation amplitudes, exp(−iωt). N is the zero-based compact layer
+including finite leads. Rows have azimuth 2πj/count from +x to +y, radial
+H Fourier phase exp(−iq·x) at bench xy origin on the trace jump, with
+quadrature weights included. Their squared norms already enter radiation.
+No absolute free-space flight phase is included.
+
+安装依赖后按上例复算。沿用配对模型，改给按 x 最快排列的逐格初温和
+热容、每段秒数及恒温面。每段起点冻结吸热和几何，用 Physics 指数积分，
+到端点按上次光学体积权重更新温度、应力、位移、光弹和端口。缺频、缺材、
+保留组变化或热映射不全即停止。光功率、接触互补和热能分别核对。滑移取两侧
+节点面内位移差，重新相交各自控制区，允许新邻居。双方均闭才按接触热阻处理，
+随动中面改变两侧体热阻，未配准处保留原面开路热阻。热容位置及法向力配对固定，
+无摩擦耗散、大滑移或碰撞。需单独加密时间、网格和模阶。
+
+薄隙近似按局部与平均开度比的投影矩阵，对偶、奇阻抗作平方根和逆平方根
+合同变换，足迹外仍用平均开度。保留横向混模，限小斜率、电薄层，未求精确楔缝
+边缘场。gapN 按含有限引线的紧凑层序从零编号。随动参考面入射复功率波映到
+径向磁场跳量的角谱，方位从 +x 向 +y 均分，含求积权，功率已计入侧漏；
+相位以台架横向原点和 exp(−iωt) 为准，不含外部传播。
+
+At 194 THz and 9 µW the synthetic example has 8, 1, 0, 0 closed pairs
+and about 178.24, 168.93, 162.46, 148.64 nW mapped at 0, 0.2, 0.7,
+4.7 µs. The bath is at 300 K and
+the final peak temperature is 303.74 K. Subnanometre gaps test coupling
+only. 合成冷却末时峰温 303.74 K，热浴 300 K。亚纳米空隙只用于联算测试，
+未验证接近接触时的材料模型。
