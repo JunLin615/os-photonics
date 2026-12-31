@@ -4,14 +4,15 @@ import json
 from math import isfinite, pi
 import sys
 
+from .open_path import solve as open_path
 from .touchstone import _hz, fiber_path, slab_path, vector_path
 
 
 def solve(*, source, channels, frequencies_Hz, model, parameters, reference_ohm, start_nm=0):
     """Build a sampled report for port_receiver and Touchstone export."""
-    solvers = {"fiber": fiber_path, "slab": slab_path, "vector": vector_path}
+    solvers = {"open": open_path, "fiber": fiber_path, "slab": slab_path, "vector": vector_path}
     if model not in solvers or not isinstance(parameters, dict) or "wavelengths_nm" in parameters:
-        raise ValueError("choose fiber, slab or vector with path parameters excluding wavelengths")
+        raise ValueError("choose open, fiber, slab or vector with path parameters excluding wavelengths")
     branches = [parameters]
     if model == "fiber" and "modes" in parameters:
         shared = parameters.copy()
