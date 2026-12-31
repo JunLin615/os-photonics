@@ -642,3 +642,29 @@ See tests/focus_dual.py for a synthetic time-domain comparison.
 arms 逐端结果，原电学字段给出正端减负端。共用 mixer 参考。
 合成 0.5、1.4 MHz 双端对 0.3–3.1 µs 门给出 X/Y 为 −4.555、
 5.751 µA。逐端对照微分方程积分。仍假设线性、无饱和。
+
+### Gate noise / 门读数噪声
+
+Set noise on **both** arms, for example
+`{"shot":true,"white_A_sqrt_Hz":1e-12}`. The latter is additional
+one-sided white input current amplitude density. Shot noise assumes
+independent Poisson arrivals including dark current and coherent light.
+Its two-sided intensity is q times the instantaneous **unfiltered**
+diode current. Starting with deterministic initial currents, integrate
+the products of two RC impulse responses weighted by this intensity
+or half the squared white amplitude, from time zero through gate end.
+The gates include pre-gate noise memory. Each arm's noise.shot and
+noise.white matrices and the difference noise.covariance use the
+listed order and units (multiply the two labels' units per entry).
+Only the physical I setting is used. Mixer X/Y appear when requested.
+Check noise.status separately. Cancellation can limit very short gates
+or nearly dark ports. No shared laser noise or cross-gate covariance.
+
+双端均指定 noise，shot 控制光电流和暗电流的泊松噪声，
+white_A_sqrt_Hz 为输入端附加单边白噪声幅值谱密度。假定相干光、
+初态确定、双端独立，按未经低通的瞬时电流计算噪声，从零时刻积至
+门末。各端分列散粒、白噪声协方差，差分端汇总。按 labels 顺序
+读实通道末电流、门电荷和可选解调 X、Y，单位按行列相乘。
+另查 noise.status。近暗端或极短门可能有相消误差，不含共用光源
+涨落及跨门协方差。tests/focus_noise.py 独立积分协方差演化方程，
+合成首门标准差约 6.65 nA、6.31 fC、2.46 nA、2.63 nA。
