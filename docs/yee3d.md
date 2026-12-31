@@ -776,3 +776,48 @@ transients. Keep inputs with results to reproduce template and phase choices.
 入射参考按相同波长归一，参考缺失或功率不超过 floor 不给比值。核对源、
 参考面、窗与相位后比较无量纲复比值，保留原始输入。tests/yee_modes.py
 以合成正反波、整周期实载波和 Yee 原始流复核。多源下比值可超过一。
+
+### Ordered local materials / 三维局部材料
+
+~~~python
+from os_photonics.yee_geometry import build, spectrum
+grid = dict(shape=[5,6,7],pitch_nm=50)
+glass = dict(source="synthetic",valid_nm=[400,800],epsilon_r=2.25,sigma_S_m=0.)
+body = dict(kind="cylinder",center_nm=[125,150,175],size_nm=[150,180,200],material="g")
+hole = dict(body,kind="ellipsoid",size_nm=[100,80,75],material=None)
+geometry = build(**grid,materials={"g":glass},regions=[body,hole],samples=4)
+lines = spectrum(geometry=geometry,wavelengths_nm=[550,850])
+# Pass **grid, cells=geometry["cells"] and a source label to solve.
+~~~
+
+Use nm from the lower grid corner and full local xyz sizes. Optional rotation
+is a proper orthogonal matrix with local axes as columns. A box uses
+half-open intervals, an ellipsoid includes its surface, a cylinder has an
+elliptical cross section with included rim and half-open local z. Last hit
+wins at each midpoint, null cuts vacuum. Outside the box is discarded.
+Budget samples cubed per intersected voxel. Thin structures can disappear.
+Refine both samples and grid before interpreting the volume or fields.
+
+Report occupied volume by material. Fractions align with cells and exclude
+vacuum. Approximate each voxel by an arithmetic volume average of local
+isotropic susceptibility, conductivity and individual Lorentz strengths.
+Use solve's pole format. This assumes a common electric field in the voxel
+and loses interface orientation. It cannot recover tensor boundary
+conditions or per-constituent heating from aggregate cell energy.
+
+Keep the build result with the study. The occupied materials' common
+valid_nm is caller-declared. Empty or disjoint sets give null. Spectrum
+reports continuous exp(−iωt) relative permittivity including conductivity
+in cell order, with unsupported lines and undamped singularities flagged.
+A broadband solve does not enforce this band or remove time-step dispersion.
+
+以网格下角为原点，长度为 nm，给局部全宽，旋转矩阵各列为局部轴。
+长方体各轴和椭圆柱轴向左闭右开，椭球面、柱侧面包含边界。按顺序覆盖
+每个体元内 samples 三次方个中点，空值挖去，格外裁去。分别细化采样和
+网格，薄层可能漏采。逐材料体积和逐格非真空份额按实际覆盖报告。局部
+各向同性、同电场近似下按体积平均极化率、电导和各极点强度，不能保留
+界面张量或从总热耗推断各成分发热。随算例保存几何清单及来源。共同有效
+波段由实际占用材料声明，无材料或不相交时为空。连续频域复介电常数
+含电导，按格序给出，越界及无阻尼奇点单列。宽带时域仍需核对带外激励和
+步长色散。tests/yee_geometry.py 核对合成旋转双材料、解析共振、手工赋值
+全场和挖孔体积。
