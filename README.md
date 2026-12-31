@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How much of a continuous beam is covered? / 连续谱角积分与缺角 | [workflow.example supplier_area](docs/supplier_phase.md) | tests/supplier_area.py |
 | Can a gate constrain another exposure? / 分块标定与门电荷反推 | [supplier_blocks.resume](docs/supplier_phase.md) | tests/supplier_blocks.py |
 | What work does a biased contact supply? / 注入与自洽电势 | [workflow.example tetra_bias](docs/tetra_clock.md) | tests/tetra_bias.py |
 | What escapes an open end? / 非嵌套波导与开放口径 | [tetra_vector.radiate](docs/tetra_vector.md) | tests/tetra_vector_open.py |

@@ -156,3 +156,36 @@ refine=True 以倍率相对宽、功率区间宽和已登记相位弧圈数择�
 interpolated 及缺口。仅限给定误差成立时的点值，未认证积分。
 上例按未收缩先验二分两层，每块独立预算，需先验可分、同序请求与同版
 源码、可信硬链接目录。续算核已有块，汇总逐块读取，缺块拒报全局界。
+
+### Continuous illumination / 连续谱角积分
+
+    python -BI -m os_photonics.workflow --example supplier_area | python -BI -m os_photonics.workflow
+
+Use supplier_area.solve with NumPy and SciPy. Supply the registered resolved
+table and power patches above. Only power data enter. Each incoherent beam
+gives an increasing wavelength_nm × angle_deg rectangle, polarization s or p,
+density_W_nm_deg at the four corners in the same order as turns (include any
+pupil Jacobian), duration_s and constant response_A_W by output R_s, R_p,
+T_s or T_p. Unlisted responses are zero. Patches of one channel may touch
+but cannot overlap inside illumination. Point samples alone cover zero area.
+
+Named gates give gate_s per beam, optionally reading_C with an optional
+shared gain. gains and observations use the supplier_band convention.
+contrasts map names to signed gate weights. All extrema use the same
+constraints, but may require different solutions. Each cell shares one
+output fraction per channel across every gate. Two-point Gauss on each
+axis integrates bilinear density times bilinear power exactly before
+roundoff. The LP constrains cell means to passive sums with independent
+surface residuals. It relaxes pointwise feasibility and correlations of
+residuals between beams. Inspect uncovered_receiver_W (union), surface_error_A
+and midpoint_difference_A (sum of worst absolute midpoint changes on covered
+channels over corner priors). The last is a comparison, never added as model
+error. No bound on how well the supplied illumination fits a real beam.
+Scaled floating LP results including infeasibility are numerical, not certified.
+
+按上述顺序给每束四角每纳米每度功率密度、单入射偏振、各输出响应度和时长。
+按谱角矩形切分，缺角不外推，点记录不覆盖面积。门时长逐束给，读数可共用
+标定，差分按有符号权重直接优化。各门共用每格输出，跨束仅共用角点与标定。
+双线性乘积的双轴二点高斯求积在实数下精确。分列缺测并集入射瓦数、给定
+曲面余量与中点离散差，后者不计入模型误差。只约束格均无源性，浮点线性规划
+不给严格可行性、舍入或实测光束误差保证。合成缺角与线性谱见 tests/supplier_area.py。
