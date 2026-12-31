@@ -6,7 +6,7 @@ from .hybrid_facet import np
 from .hybrid_slide import Unresolved
 
 
-def advect(*,grid,materials,temperature_K,stroke_m,inlet_K):
+def advect(*,grid,materials,temperature_K,stroke_m,inlet_K,_momentum=None):
     """Conservative moving slab remap. Fractions are reference volumes per bench volume."""
     nx,ny,n = grid["shape"]
     dx,dy,dz = grid["spacing_m"]
@@ -54,6 +54,8 @@ def advect(*,grid,materials,temperature_K,stroke_m,inlet_K):
                            change_J=float(e.sum()-cv*(f*T).sum())))
     if C.min()<=0:
         raise ValueError("empty cell")
+    if _momentum is not None:
+        _momentum.transfer(materials,move,gap,leaving)
     flow = sum(r["inlet_J"]-r["outlet_J"] for r in ledger)
     return dict(materials=result,temperature_K=(E/C).ravel().tolist(),ledger=ledger,
                 capacity_J_K=C.ravel().tolist(),k_W_mK=k.ravel().tolist(),
@@ -115,7 +117,7 @@ def example():
 
 def solve(*,reflection,min_cosine,contact_tolerance_J,inlet_K,materials,initial_K,
           mass_kg,spring_N_m,clamp_N_m,fixture_m,x_m,velocity_m_s,neutral_K,
-          force_N_K,offsets_nm,intervals,**case):
+          force_N_K,offsets_nm,intervals,_flow=None,**case):
     """One snapshot per loaded interval plus the final endpoint."""
     try:
         from os_physics import solve as evolve
@@ -162,7 +164,11 @@ def solve(*,reflection,min_cosine,contact_tolerance_J,inlet_K,materials,initial_
         def offsets(position):
             return np.asarray(offsets_nm)+1e9*(P@position[:,:2])
         shared.update(block_z_m=(P@x[:,2]).tolist(),lead_delta_n=item["lead_delta_n"])
-        snap = hybrid_track.slide.solve(**case,initial_K=T,capacity_J_K=data["capacity_J_K"],
+        active = case
+        if _flow:
+            mass_kg,active = _flow.material_state(case,data,case["settings"]["target"])
+            history,rho = _flow.arrival(j,item)
+        snap = hybrid_track.slide.solve(**active,initial_K=T,capacity_J_K=data["capacity_J_K"],
             intervals=[],_snapshot=True,offsets_nm=offsets(x).tolist())
         if snap["status"]!="computed":
             return dict(out,status=snap["status"],attempt=snap,attempt_s=t)
@@ -173,6 +179,8 @@ def solve(*,reflection,min_cosine,contact_tolerance_J,inlet_K,materials,initial_
             history = _feedback(step,history,rho,min_cosine,cfg)
         except Unresolved as exc:
             return dict(out,status="unresolved_return",reason=str(exc))
+        if _flow:
+            _flow.launch(step,history,j==len(intervals))
         out["steps"].append(step)
         if j==len(intervals):
             return out
@@ -190,10 +198,17 @@ def solve(*,reflection,min_cosine,contact_tolerance_J,inlet_K,materials,initial_
                 damping_Ns_m=K*0,x_m=x.ravel(),velocity_m_s=v.ravel(),duration_s=h,
                 force_N=(thermal+C*(f+g)/2).ravel(),gap_slopes=slopes,
                 free_gap_m=[node["free_gap_m"] for node in nodes],
-                compliance_m_N=solid["compliance_m_N"],loss_s_m=0.,tolerance_m=shared["tolerance_m"])
+                compliance_m_N=solid["compliance_m_N"],loss_s_m=0.,tolerance_m=shared["tolerance_m"],
+                **(_flow.contact(P,states) if _flow else {}))
             y = np.asarray(motion["x_m"]).reshape(n,3)
             dx = y-x
             q = -temp*np.sum(b*dx,axis=1)[:,None]/(nx*ny)
+            export = kinetic_flow = mixing = friction = 0.
+            if _flow:
+                cells,export = imp._heat(grid,stops,states,motion,motion)
+                friction = motion["friction_J"]
+                q += cells.reshape(q.shape)
+                _flow.velocity = np.array(motion["velocity_m_s"]).reshape(n,3)
             heat = np.asarray(step["mapping"]["covered_heat_W"])
             net = hybrid_track.network(grid=grid,k_W_mK=data["k_W_mK"],stops=stops,
                                          local_stops=report["local_stops"],faces=item["faces"])
@@ -201,7 +216,9 @@ def solve(*,reflection,min_cosine,contact_tolerance_J,inlet_K,materials,initial_
                 times_s=[0,h],power_W=(heat+q.ravel()/h).tolist(),capacity_J_K=data["capacity_J_K"],
                 links=net["links"],convection=net["convection"]))
             moved = advect(grid=grid,materials=data["materials"],temperature_K=result["temperature_K"],
-                           stroke_m=dx,inlet_K=inlet_K)
+                           stroke_m=dx,inlet_K=inlet_K,_momentum=_flow)
+            if _flow:
+                kinetic_flow,mixing = _flow.equilibrate(moved)
             predicted = motion["start_J"]+motion["contact_change_J"]
             reload = chain._reload(refined,offsets(y),(P@y[:,2]).tolist(),T,moved,predicted,contact_tolerance_J)
         except Unresolved as exc:
@@ -212,6 +229,9 @@ def solve(*,reflection,min_cosine,contact_tolerance_J,inlet_K,materials,initial_
         # Direct endpoint energies, with fixture springs measured from the moving base.
         w = np.asarray(motion["velocity_m_s"]).reshape(n,3)
         kinetic = np.sum(np.asarray(mass_kg)[:,None]*(w*w-v*v))/2
+        if _flow:
+            w = _flow.velocity
+            kinetic = (np.sum(_flow.end_mass[:,None]*w**2)-np.sum(mass_kg[:,None]*v**2))/2
         spring = np.sum(k*(np.diff(y,axis=0)**2-np.diff(x,axis=0)**2))/2
         mount = np.sum(C*((y-g)**2-(x-f)**2))/2
         work = np.sum(C*(g-f)*(g+f-y-x))/2
@@ -221,14 +241,18 @@ def solve(*,reflection,min_cosine,contact_tolerance_J,inlet_K,materials,initial_
         storage = np.dot(moved["capacity_J_K"],reload["temperature_K"])-np.dot(data["capacity_J_K"],T)
         flux = result["intervals"][0]
         bath = flux["environment_J"]+flux["sink_J"]
-        supplied = work+reload["geometry_work_J"]
+        supplied = work+reload["geometry_work_J"]+kinetic_flow-export
         residual = supplied+h*heat.sum()+moved["flow_J"]-mechanical-storage-bath-reference
         step.update(duration_s=h,motion=motion,thermal=result,transport=moved,reload=reload,
             ledger=dict(fixture_J=work,external_J=supplied,mechanical_J=mechanical,
-                mechanical_balance_J=supplied+np.sum(thermal*dx)-mechanical+reload["thermal_contact_change_J"],
-                thermal_balance_J=h*heat.sum()+q.sum()+reload["exchange_J"]+moved["flow_J"]-storage-bath,
+                mechanical_balance_J=supplied+np.sum(thermal*dx)-mechanical+reload["thermal_contact_change_J"]-mixing-friction+export,
+                thermal_balance_J=h*heat.sum()+q.sum()+mixing+reload["exchange_J"]+moved["flow_J"]-storage-bath,
                 thermal_J=storage,bath_J=bath,reference_J=reference,optical_J=h*heat.sum(),
                 reciprocal_J=q.sum(),balance_J=residual))
+        if _flow:
+            step["ledger"].update(kinetic_flow_J=kinetic_flow,mixing_J=mixing,
+                friction_J=friction,unmapped_friction_J=export,reciprocal_J=q.sum()-friction+export,
+                combined_balance_J=residual+step["flight"]["balance_J"])
         x,v,f,t,data = y,w,g,t+h,dict(moved,temperature_K=reload["temperature_K"])
 
 

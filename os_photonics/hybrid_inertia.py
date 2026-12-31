@@ -8,7 +8,7 @@ from .hybrid_slide import reaction, Unresolved
 
 
 def advance(*,mass_kg,stiffness_N_m,damping_Ns_m,x_m,velocity_m_s,force_N,
-            duration_s,free_gap_m,compliance_m_N,gap_slopes,loss_s_m,tolerance_m):
+            duration_s,free_gap_m,compliance_m_N,gap_slopes,loss_s_m,tolerance_m,_shear=None):
     """Midpoint chain with an energy discrete gradient on the P1 contact dual."""
     from scipy.optimize import root
     m,K,D,x,v,F,g,C,A = (np.asarray(a,float) for a in (mass_kg,stiffness_N_m,
@@ -38,7 +38,10 @@ def advance(*,mass_kg,stiffness_N_m,damping_Ns_m,x_m,velocity_m_s,force_N,
         if dz.size and max(abs(dz))>1e-12*max(abs(g)):
             correction = dz*((change+mean@dz)/(dz@dz))
         drag = loss_s_m*mean*np.maximum(0.,-dz/h)
-        return A.T@(mean-correction+drag),mean,end,-drag*dz,change
+        force = A.T@(mean-correction+drag)
+        if _shear:
+            force += _shear(mean,u,h)[0]
+        return force,mean,end,-drag*dz,change
     B = np.diag(2*m/h)+D+h*K/2
     rhs = F-K@x+2*m*v/h
     def residual(u):
@@ -54,12 +57,18 @@ def advance(*,mass_kg,stiffness_N_m,damping_Ns_m,x_m,velocity_m_s,force_N,
     spring = float(dx@K@(x+dx/2))
     damping = float(dx@D@u)
     drive = float(dx@F)
-    return dict(x_m=(x+dx).tolist(),velocity_m_s=w.tolist(),dx_m=dx.tolist(),
+    sliding = {}
+    friction = 0.
+    if _shear:
+        traction,losses = _shear(mean,u,h)
+        friction = sum(losses)
+        sliding = dict(friction_J=friction,stop_loss_J=losses,shear_N=traction.tolist())
+    return dict(**sliding,x_m=(x+dx).tolist(),velocity_m_s=w.tolist(),dx_m=dx.tolist(),
                 force_N=F.tolist(),contact_N=load.tolist(),kinetic_change_J=kinetic,
                 spring_change_J=spring,drive_work_J=drive,damper_J=damping,
                 contact_change_J=change,start_J=float(start@C@start)/2,
                 mean_N=mean.tolist(),compression_N=end.tolist(),node_loss_J=loss.tolist(),
-                impact_J=float(sum(loss)),balance_J=float(drive-kinetic-spring-damping-change-sum(loss)))
+                impact_J=float(sum(loss)),balance_J=float(drive-kinetic-spring-damping-change-sum(loss)-friction))
 
 
 def _pairs(a):
