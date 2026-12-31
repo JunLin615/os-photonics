@@ -282,3 +282,26 @@ conductance. Invalid overlaps or gains are rejected by the optical solve.
 运行 `python -BI tests/focus_feedback.py` 核对串联热阻、温度残差、
 功率收支与未决状态。合成例五轮后温升约 2.188、2.196 和 2.361 K，
 未做实测。
+
+## Shared heating by several lines / 多谱线共热
+
+Pass a nonempty list to steady(case=...) or as case in the focus_loss
+CLI. Each full optical case has its own power, indices, wavelength,
+pupil, polarization, sampling and receivers. Give the same ordered
+reference thicknesses, cell centers and pitch. A line_laws matrix in
+case then node order optionally overrides dn_dK, dn_z_dK (films) and
+heat_fraction. Use {} for unchanged values. All lines see the same
+temperatures and motion. Only deposited heat adds. The fields are
+mutually incoherent even for equal wavelengths.
+
+Read case and optical in input order and inspect line_heat_W,
+line_receiver_sqrt_W and line_status in history. A failed quadrature
+on any line leaves the entire equilibrium unresolved. tests/focus_lines.py
+checks a synthetic two-node thermal solution and a heated receiver.
+Adding a second pump changes first-line reception from 669.827 to
+669.438 µW. The model assumes steady illumination and fixed thermal links.
+
+可按列表输入完整光学工况，各自配置色散、功率、复瞳与接收机。须共用
+层厚、体元中心、节距与次序。line_laws 按光源、节点两轴覆盖折射率温度
+系数及转热比例，空对象沿用公共节点。逐轮按同一温度形变，束间非相干，
+只叠加热量。任一光源求积未决则整体未决。仅限稳态及固定热导。
