@@ -67,9 +67,83 @@ A backward component on mismatched meshes need not be physical reflection.
 接头匹配条件，异格反向投影不能直接当作反射。
 
 Dense eigenanalysis and quadratic face pairing suit small sections. No
-open radiation, lossy modes, evanescent matching or automatic phase tracking.
+open radiation, lossy modes or automatic phase tracking. See below for junction matching.
 Run python -BI tests/tetra_vector.py with OPENBLAS_NUM_THREADS=1.
 The synthetic finite PEC slab TE value on 32×2 cells is 1.53370023
 against 1.53372262 from matching a cosine to sinh in the cladding.
-稠密求解及面配对限小规模。未含开放辐射、有损模、倏逝匹配或自动相位跟踪。
+稠密求解及面配对限小规模。未含开放辐射、有损模或自动相位跟踪。下节另解倏逝匹配。
 上述测试含均匀盒、有限平板解析对照、异格投影和独立中边功率积分。
+
+## Nested PEC steps / 嵌套截面阶跃
+
+~~~python
+from os_photonics import tetra_vector as tv
+case = dict(tv.example(), evanescent_count=4)
+left = tv.modes(**case)
+right = tv.modes(**dict(case, n={k: 1.02*v for k,v in case["n"].items()}))
+s = tv.junction(left=left, right=right)
+drive = [[1,0]] + [[0,0]]*(sum(s["channel_counts"])-1)
+field = tv.trace(basis=right, side="right", scattering=s,
+                 incident_sqrt_W=drive, distance_nm=100)
+print(s["S"], s["unitarity_error"], field["z_nm"])
+~~~
+
+Use **step** or `python -BI -m os_photonics.tetra_vector --junction`
+with a JSON object containing left and right modes **requests** for coefficients
+alone. For repeated coherent drives keep the **results** of modes and pass
+them to junction. The z faces coincide at the seam without a phase shift.
+At the chosen frequency the left guide extends toward −z and the right
+toward +z. Use registered xy coordinates, valid nonoverlapping triangles
+and one aperture contained within the other (relative area tolerance 1e−10).
+The rest of the broad face is PEC. For equal areas the left supplies the
+narrow electric test basis. Exchanging meshes can change truncation error.
+
+step 或上述命令行读取左右两个 modes 原始请求。反复驱动时保存两侧 modes 结果交给
+junction。两参考面无延时对齐，左臂向 −z、右臂向 +z 延伸。需要同频、配准 xy、
+内部无重叠的三角形与嵌套孔径（面积相对容差 1e−10）。宽侧多余面为理想导体。
+等面积时左侧供窄侧电场测试基，调换异格可能改变截断误差。
+
+modes with evanescent_count > 0 additionally keeps up to that many negative
+real squared-index roots, slowest decay first, separate from neff.
+The evanescent block uses β = iα (alpha_nm_inv in 1/nm), with forward
+Im ∫(E × H*)·z/2 = flux_imag_W = ±1 W. Its isolated real power is zero.
+min_neff applies only to propagating roots. A no_retained_mode status
+refers to propagation. One side can be purely evanescent if it retains traces.
+
+evanescent_count 正值另取至多指定个数的有效折射率平方为负实数的模，按衰减从慢到快排列。
+倏逝块正向场以复功率虚部 ±1 W 归一，单个衰减波不输送实功率。
+min_neff 和 no_retained_mode 仅指传播模。允许一侧只留倏逝模。
+
+For narrow and broad incident vectors a,b and outgoing x,y, form
+Cij = ∫(Eᵢ narrow × Hⱼ broad)·z/2 on clipped triangles in m² without
+conjugation. D,G are diagonal self pairings (1 or −i flux_imag_W).
+Solve D(a−x)=C(y−b), Cᵀ(a+x)=G(y+b). These test tangential H over
+the aperture and tangential E over the broad face. S maps incident to
+outgoing propagating amplitudes in √W, left then right, rows output,
+columns input, complex pairs. outgoing_left and outgoing_right append
+each side's outgoing evanescent rows to its own propagating rows.
+trace uses the exact stored basis (sorted compact JSON digest), fields
+as in synthesize, and nonnegative outward distance from the local face.
+The incident amplitudes refer to the seam. Outgoing evanescent fields
+decay as exp(−α distance). No incident evanescent drive.
+
+按上式在交叠三角形以平方米积分，不取共轭。窄、宽两侧入射为 a,b，出射为 x,y。
+分别在孔径匹配切向磁场，在宽端面匹配切向电场。S 按先左后右排列传播模，列入行出，
+复数对表示，振幅单位 √W。outgoing_left/right 各自再附本侧倏逝行。trace 按原基
+摘要核对，输入为接头处的传播模，按各侧面向外非负距离重建六分量，倏逝场指数衰减。
+不含倏逝入射。
+
+Inspect condition, maximum equation, reciprocity, unitarity and self Gram
+errors. For each 1 W incident channel, common_E_jump_L2_V and
+common_H_jump_L2_A integrate tangential jump norms on the common aperture
+only. Algebraic conservation cannot certify modal convergence. Compare
+meshes and retained orders, especially near cutoff. No open radiation,
+lossy walls, non-nested apertures or edge singularity correction.
+Run python -BI tests/tetra_vector_step.py. With five evanescent orders per
+side a synthetic TE10 same-aperture through on 10×4 and 12×5 grids
+still reflects amplitude 0.00754. See #1990.
+
+检查条件数、方程与互易、幺正、自配对最大误差。逐个 1 W 入射的切向场跳量 L2
+范数仅积公共孔径。守恒不保证收敛，需改变网格与保留模数，尤其在截止附近。
+不含开放辐射、损耗壁、非嵌套孔径或棱边奇异修正。上述合成测试两侧各留五个倏逝模，
+同截面异格直通仍有反射振幅 0.00754，见 #1990。
