@@ -24,7 +24,101 @@ def _warm(layer,width,law,span):
     return dict(n=n,thickness_nm=d*factor),(radius,err)
 
 
-def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices):
+def _network(power,links,max_updates):
+    """Positive star elimination, with node -1 held at the bath temperature."""
+    adjacency = {i:{} for i in range(-1,len(power))}
+    def connect(i,j,g):
+        lo,hi = adjacency[i].get(j,(0,0))
+        adjacency[i][j] = adjacency[j][i] = (lo+g[0],hi+g[1])
+    for i,j,g in links:
+        connect(i,j,g)
+    source = list(power)
+    eliminated = []
+    updates = 0
+    while len(adjacency)>1:
+        i = min((i for i in adjacency if i>=0),key=lambda j:len(adjacency[j]))
+        edges = adjacency.pop(i)
+        if not edges:
+            raise ValueError("each thermal component needs a sink")
+        updates += len(edges)*(len(edges)-1)//2
+        if updates>max_updates:
+            raise ValueError("thermal star update budget exceeded")
+        totals = [fsum(g[t] for g in edges.values()) for t in (0,1)]
+        if not totals[0]:
+            raise ValueError("require positive conductances")
+        constant = [pt._power(source[i][t]/totals[1-t]) for t in (0,1)]
+        fractions = {}
+        for j,g in edges.items():
+            del adjacency[j][i]
+            if j==-1:
+                continue
+            # g/sum(g) increases with g and decreases with every other edge.
+            fractions[j] = [g[t]/fsum(v[t if j==k else 1-t] for k,v in edges.items())
+                            for t in (0,1)]
+            source[j] = [source[j][t]+fractions[j][t]*source[i][t] for t in (0,1)]
+            for k,v in edges.items():
+                if k<j:
+                    connect(j,k,[fractions[j][t]*v[t] for t in (0,1)])
+        eliminated.append((i,constant,fractions))
+    result = [None]*len(power)
+    for i,constant,fractions in reversed(eliminated):
+        result[i] = [pt._power(constant[t]+fsum(f[t]*result[j][t] for j,f in fractions.items()))
+                     for t in (0,1)]
+    return result,updates
+
+
+def _lateral(power,geometry,lookup,columns,lateral,max_updates):
+    """Layer-center finite volumes in neighboring, conformal optical patches."""
+    links = []
+    for name,depth in geometry.items():
+        col = columns[name]
+        if set(col)!={"area_m2","conductivity_W_mK","contacts_K_W","front_K_W","rear_K_W"}:
+            raise ValueError("use center sources with lateral diffusion")
+        area = pt._power(col["area_m2"])
+        ks = col["conductivity_W_mK"]
+        contacts = col["contacts_K_W"]
+        if (not area or len(ks)!=len(depth) or len(contacts)!=len(depth)-1
+                or any(not pt._power(k) for k in ks) or any(not a for a,_ in depth)):
+            raise ValueError("give positive patch area, thicknesses and conductivities")
+        half = [[d*5e-10/(area*k) for d in span] for k,span in zip(ks,depth)]
+        for j,r in enumerate(contacts):
+            g = [1/(half[j][t]+half[j+1][t]+pt._power(r)) for t in (1,0)]
+            links.append((lookup[name,j],lookup[name,j+1],g))
+        for j,side in ((0,"front_K_W"),(len(depth)-1,"rear_K_W")):
+            if col[side] is not None:
+                links.append((lookup[name,j],-1,[1/(r+pt._power(col[side])) for r in reversed(half[j])]))
+    seen = set()
+    features = []
+    for edge in lateral:
+        if set(edge)!={"devices","half_widths_m","length_m","contact_m2K_W"}:
+            raise ValueError("give two neighbors and their common boundary geometry")
+        a,b = edge["devices"]
+        pair = frozenset((a,b))
+        x,y = edge["half_widths_m"]
+        length = edge["length_m"]
+        if (len(pair)!=2 or pair in seen or not pair<=geometry.keys()
+                or not all(pt._power(v) for v in (x,y,length))
+                or len(geometry[a])!=len(geometry[b])):
+            raise ValueError("link each neighboring pair once with matching layers")
+        seen.add(pair)
+        for j,(da,db) in enumerate(zip(geometry[a],geometry[b])):
+            r = (x/columns[a]["conductivity_W_mK"][j]+y/columns[b]["conductivity_W_mK"][j]
+                 +pt._power(edge["contact_m2K_W"]))
+            g = [pt._power(length*1e-9*min(u,v)/r) for u,v in zip(da,db)]
+            i,k = lookup[a,j],lookup[b,j]
+            links.append((i,k,g))
+            features.append((i,k,g,x+y))
+    image,updates = _network(power,links,max_updates)
+    edges = []
+    for i,k,g,d in features:
+        delta = [image[i][0]-image[k][1],image[i][1]-image[k][0]]
+        flow = [v*h for v in delta for h in g]
+        edges.append(dict(indices=[i,k],flow_W=[min(flow),max(flow)],
+                          gradient_K_m=[-delta[1]/d,-delta[0]/d]))
+    return image,dict(edges=edges,star_updates=updates)
+
+
+def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices,lateral,max_updates):
     states = pt._states(data,cell)
     devices = [{f["converters"][0]["device"]:f for f in films} for _,films in states]
     selected = devices[0]
@@ -67,6 +161,8 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices):
                 power.append(loads["layer_ranges_W"][a["layer"]] if loads else [0,0])
             if columns is None:
                 image = [[pt._power(fsum(k*q[i] for k,q in zip(row,power))) for i in (0,1)] for row in matrix]
+            elif lateral is not None:
+                image,result["diffusion"] = _lateral(power,geometry,lookup,columns,lateral,max_updates)
             else:
                 from ._process_column import rise
                 image = [None]*len(laws)
@@ -99,10 +195,12 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices):
 
 
 def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,steps=4,max_samples=4096,
-          illumination_vertices=None):
+          illumination_vertices=None,lateral=None,max_star_updates=100000):
     """Enclose every fixed point in the specified rise box, testing initial invariance."""
     data = bundle["data"]
     n = len(layers)
+    if lateral is not None and (not lateral or columns is None or type(max_star_updates) is not int or max_star_updates<1):
+        raise ValueError("give thermal columns, adjacent patches and positive update budget")
     if illumination_vertices is not None:
         if (paths is not None or not illumination_vertices or not all(illumination_vertices)
                 or len(illumination_vertices)!=len(rows)):
@@ -129,6 +227,8 @@ def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,
         raise ValueError("thermal film sample budget exceeded")
     settings = dict(source=source,paths=paths,layers=layers,response_K_W=response_K_W,
                     cold_sha256=bundle["sha256"],steps=steps,columns=columns)
+    if lateral is not None:
+        settings.update(lateral=lateral,max_star_updates=max_star_updates)
     if illumination_vertices is not None:
         settings.update(illumination_vertices=illumination_vertices)
     base = data["base"]
@@ -137,7 +237,8 @@ def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,
     with session() as run:
         for cell in data["cells"]:
             box = models[cell["model"]]["process_boxes"][cell["index"]]
-            updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps,columns,illumination_vertices)
+            updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps,columns,illumination_vertices,
+                                   lateral,max_star_updates)
             reports.append(report)
             if updated:
                 cells.append(updated)
