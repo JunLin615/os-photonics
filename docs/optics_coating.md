@@ -232,3 +232,22 @@ after pattern multiplication. No lateral director coupling is modeled.
 建原生角表，恢复相对载波相位后相干合成，再用 waves 传播。掠射和倏逝
 分量按切向场二范数占比单列，超预算返回未决。需另核功率和空间混叠，
 尤其是图案调制后的高频分量。每个非零传播频点需一次原生建表，限局部一维液晶。
+
+### Finite LC pixels and receiver / 有限液晶像素与接收窗
+
+Use lc_exchange.finite_beam with a sampled incident envelope as in
+`python -BI tests/lc_window.py` (NumPy, OS Optics LC fa6ce19).
+Supply two increasing FFT shapes windows_yx. Only the incident envelope
+is zero extended. Reconstruct the native reflected field on active_nm
+rectangles with the full phase of each bin inside each pixel, referenced
+to the first center origin_nm. The physical array ends at the specified
+pattern. Propagate through gap_nm using the nonperiodic vector kernel.
+Use field_unit_v_m for peak field and finite_aperture detector settings.
+Check each pixel for changes in window and detector sampling. Refine
+subcells and the original incident pitch separately. max_omitted_fraction
+limits discarded incident spectral norm. No lateral LC coupling is solved.
+
+入射包络零填充，两次角谱求解共用原有限器件。各角度按实际载波在有效
+矩形内积分，接收面不周期延拓。合成 532 nm 算例从 2×2 扩到 2×3 时，
+两个像元分别改变 3.403 和 4.429 pW。逐角原生复场与显式子格核对使用
+同一自由空间核。不能据此认为窗口已收敛。另需细化光源采样和器件子格。
