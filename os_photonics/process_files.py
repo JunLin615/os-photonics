@@ -147,12 +147,12 @@ def receiver(filename, name, system, *, conditioning=None):
     raise ValueError("no exported table for that system")
 
 
-def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None):
+def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None,max_product_splits=None):
     """Predict new or repeated counts on archived lots without the optics backend."""
-    return _remeasure(archive.read(filename,name),queries,stage,lp_limits,windows)
+    return _remeasure(archive.read(filename,name),queries,stage,lp_limits,windows,max_product_splits)
 
 
-def _remeasure(saved,queries,stage,lp_limits,windows):
+def _remeasure(saved,queries,stage,lp_limits,windows,max_product_splits=None):
     from .process_drift import LPBudget, remeasure as project, count_queries, add_recheck, ProfileMix
     from .process_lots import _acquire, posterior
     from .process_protocol import followup
@@ -176,10 +176,12 @@ def _remeasure(saved,queries,stage,lp_limits,windows):
         add_recheck(args["recheck"],lots,repeats,rows,meters,mixture)
     count_queries(queries,windows,lots,rows,meters,mixture)
     lp = LPBudget(lp_limits) if lp_limits is not None else None
+    _limits(max_product_splits=max_product_splits)
+    usage = dict(limit=max_product_splits,splits=0,relaxed_extrema=0) if max_product_splits else None
     results,excluded = [],[]
     for case in view.get("process_regions",[]):
         for i,region in enumerate(case["regions"]):
-            predictions = project(meters,lots,repeats,standards,region,queries,mixture,lp,windows)
+            predictions = project(meters,lots,repeats,standards,region,queries,mixture,lp,windows,usage)
             ref = dict(model=case["model"],profile=case["profile"],region=i,
                        status=region["status"],coarse=region["coarse"])
             if predictions is None:
@@ -190,13 +192,15 @@ def _remeasure(saved,queries,stage,lp_limits,windows):
     for i,q in enumerate(queries):
         spans = [r["predictions"][i]["counts"] for r in results]
         if not spans and excluded:
-            combined.append(dict(q,counts=None,reason="incompatible_windows"))
+            combined.append(dict(q,counts=None,reason="incompatible_constraints" if usage else "incompatible_windows"))
         elif not spans or not all(spans):
             combined.append(dict(q,counts=None,reason=results[0]["predictions"][i]["reason"] if spans else "no_region"))
         else:
             combined.append(dict(q,counts=[min(a for a,b in spans),max(b for a,b in spans)]))
     extra = {}
-    if windows is not None:
+    if usage:
+        extra["product_usage"] = usage
+    if windows is not None or excluded:
         extra["joint"] = dict(windows=windows,excluded_regions=excluded,
                               status="possible" if results else "excluded" if excluded else "no_region")
     return dict(**extra,status=view["status"],conditioning=view["conditioning"],regions=results,

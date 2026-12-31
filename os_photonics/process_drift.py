@@ -450,7 +450,7 @@ class ProfileMix:
         return [dict(time_s=float(a),weights=values[a]) for a in self.times]
 
 
-def _correlate(n,constraints,powers,weights,optical):
+def _correlate(n,constraints,powers,weights,optical,products):
     """Outer McCormick relaxation for one static response per scan and specimen."""
     for key,spans in optical.items():
         knots = [t for t in weights if (t,key) in powers]
@@ -470,6 +470,7 @@ def _correlate(n,constraints,powers,weights,optical):
                     constraints.append(({n:1},1))
                     n += 1
                 x,z = shared[name],n
+                products.setdefault(x,[]).append((w,z))
                 n += 1
                 # max(0,w+x-1) <= z <= min(w,x). All LP variables >= 0.
                 constraints.extend([({z:1,w:-1},0),({z:1,x:-1},0),({w:1,x:1,z:-1},1)])
@@ -561,13 +562,14 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
                         powers.setdefault((time,key),offset_col+len(powers))
 
     n = offset_col+len(powers)
+    products = {}
     if optical and len(weights)>1:
-        n = _correlate(n,constraints,powers,weights,optical)
+        n = _correlate(n,constraints,powers,weights,optical,products)
     if remeasure:
-        queries,lots,conditional = remeasure
+        queries,lots,conditional,usage = remeasure
         if conditional and _feasible(n,constraints,lp=lp) is None:
             return None
-        return _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp,mixture)
+        return _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp,mixture,products,usage)
     if ranges:
         from math import nextafter, inf
         out = dict(outer_calibration=_ranges(n,constraints,meters,names,origins,lp))
@@ -823,7 +825,50 @@ def forecast(meters, training, repeats, held, queries, steps, standards=(), *, l
     return predictions
 
 
-def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp,mixture):
+def _product_bound(n,scaled,objective,products,usage,lp):
+    """Tighten a scaled LP maximum by splitting the shared optical response."""
+    if not usage or not products:
+        return _feasible(n+1,scaled,objective,lp=lp)
+    from heapq import heappush, heappop
+    pending = []
+    serial = 0
+
+    def push(bounds):
+        nonlocal serial
+        rows = list(scaled)
+        for x,(a,b) in bounds.items():
+            rows.extend([({x:1,n:-b},0),({x:-1,n:a},0)])
+            for w,z in products[x]:
+                # Local McCormick envelope on x/g in [a,b], w/g in [0,1].
+                rows.extend([({w:a,z:-1},0),({z:1,w:-b},0),
+                              ({x:1,w:b,n:-b,z:-1},0),({z:1,x:-1,w:-a,n:a},0)])
+        point = _feasible(n+1,rows,objective,lp=lp)
+        if point is not None:
+            score = sum(point[i]*v for i,v in objective.items())
+            serial += 1
+            heappush(pending,(-score,serial,point,bounds))
+
+    push({})
+    while pending:
+        _,_,point,bounds = heappop(pending)
+        # All variables have been multiplied by gain g, including the
+        # product z. A physical product therefore satisfies g*z = x*w.
+        gap,x = max((abs(point[n]*point[z]-point[u]*point[w]),u)
+                    for u,terms in products.items() for w,z in terms)
+        if not gap:
+            return point
+        if usage["splits"]>=usage["limit"]:
+            usage["relaxed_extrema"] += 1
+            return point
+        usage["splits"] += 1
+        lo,hi = bounds.get(x,(Fraction(0),Fraction(1)))
+        mid = (lo+hi)/2
+        for a,b in ((lo,mid),(mid,hi)):
+            push({**bounds,x:(a,b)})
+    return None
+
+
+def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp,mixture,products,usage):
     from math import inf,nextafter
     indices = {m["id"]:i for i,m in enumerate(meters)}
     predictions = []
@@ -856,8 +901,10 @@ def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp,
                         coeff[col] = factor*_number(lot["profile_fractions"][key[1]][name][i])
                 else:
                     coeff[n] = _number(lot["fractions"][key[1]][i])
-            point = _feasible(n+1,scaled,{k:sign*v for k,v in coeff.items()},lp=lp)
+            point = _product_bound(n,scaled,{k:sign*v for k,v in coeff.items()},products,usage,lp)
             if point is None:
+                if usage:
+                    return None
                 raise ValueError("inconsistent archived process region")
             opt = shift+sum(point[k]*v for k,v in coeff.items())
             x = float(opt)
@@ -866,7 +913,7 @@ def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp,
     return predictions
 
 
-def remeasure(meters,lots,repeats,standards,region,queries,mixture,lp,windows=None):
+def remeasure(meters,lots,repeats,standards,region,queries,mixture,lp,windows=None,product_usage=None):
     data = {m["id"]:{} for m in meters}
     boxes = region["lots"]
     for lot in lots:
@@ -887,4 +934,4 @@ def remeasure(meters,lots,repeats,standards,region,queries,mixture,lp,windows=No
             strip = (*_pair(window),_number(query["time_s"]),optical)
             data[query["instrument"]].setdefault(key,[]).append(strip)
     return _joint(meters,data,False,standards,lp=lp,mixture=mixture,
-                  remeasure=(queries,boxes,windows is not None))
+                  remeasure=(queries,boxes,windows is not None,product_usage))

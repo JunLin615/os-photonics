@@ -1880,3 +1880,38 @@ process_files.peak_rss()。按字节分别列出内核记录的当前进程峰�
 未提供进程树同时峰值、内存硬限制或强制终止后的报告。工作量估算仍见
 lp_limits。tests/process_files.py compares estimate and a synthetic archive
 write with Node. 合成对照覆盖纯 Python 估算与 Node 联算归档。
+
+### Refine time-dependent count bounds / 自适应细分跨时复测乘积
+
+Use `process_files.remeasure(done,"timed",queries,max_product_splits=16)`
+or add max_product_splits to the remeasure JSON input. For a timed
+profile_mix, each marginal count endpoint takes the best remaining LP
+bound and bisects the shared normalized optical response with the largest
+absolute product discrepancy there. Both closed halves impose local
+McCormick inequalities at all linked times. Gain-scaled variables satisfy
+g z = x w at an exact product. The rational LP checks both children.
+An empty queue excludes that region for this projection. Inspect joint
+for exclusions and the original archive status separately.
+
+The positive split budget spans regions, queries and endpoints in traversal
+order. Each split adds two solves to lp_limits. product_usage reports splits
+and relaxed_extrema, the count of endpoints still violating products at
+the cap. Such endpoints retain their outer bounds. Even zero discrepancy
+does not certify that every optical response can coexist in a physical
+coating. This option leaves the archived fit, blind forecast, recheck and
+plan-counts unchanged. The queue costs extra memory outside LP estimates.
+
+归档 remeasure 可给正整数 max_product_splits。对随时间混合的线型，逐个
+计数端点取当前最外侧解，按乘积偏差绝对值最大处二分共享归一光学响应，
+各关联时刻同时更新局部包络。两个闭半区分别求有理线性规划，队列为空
+才据此排除区域。原归档判定仍保留，另查 joint。各区域、查询和端点
+按遍历顺序共享额度，每次二分额外计两次 LP。product_usage 报二分次数
+及用尽额度后仍违反乘积的端点数 relaxed_extrema，这些端点保留外界。
+即使乘积一致，也未证明所有响应对应同一膜系。队列另占内存，未计入
+单次 LP 估算。原拟合、盲测、回填、选点不变。
+
+In tests/process_timed_profiles.py, equal half mixtures, one dark channel
+and a zero reading require zero again. The upper count drops from 500 to
+250 and 62.5 with one and three splits. One split excludes a 400 reading.
+合成等比例混合、一通道全暗、首次读数为零，第二次也应为零。计数上界
+由 500 细分一次至 250、三次至 62.5，一次已可排除 400。
