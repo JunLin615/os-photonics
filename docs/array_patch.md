@@ -742,3 +742,38 @@ equilibrium or expansion follows from a prescribed field.
 斜率，在各波长的冷态色散值上加一次修正。热态必须保留无源性和原有
 占用格，重建时逐波长查状态。几何、基底和背景不变，未求自热平衡。
 运行 python -I tests/focus_temperature.py 核对手工构造的热态器件。
+
+### Steady focused self-heating / 聚焦稳态自热
+
+Install OS Physics alongside OS Photonics. Run
+`python -I examples/focus_feedback.py` with OS Physics commit
+75c4726aafc966117f1e15f44cba35accc5d8328. The example checks one
+uniform thermal cell with a single cold face, giving a center rise of
+P/(2 k L) for heat P, conductivity k and edge L. This synthetic check
+validates the discrete coupling, not the continuous temperature field.
+
+Use the return_focus arguments above, remove temperature_K and start
+with a cold packet. Supply grid.faces and grid.k_W_mK.
+
+```python
+from os_photonics.cubepolar import steady_focus
+args.pop("temperature_K")
+args["grid"] = dict(grid,k_W_mK=1,faces={"z-":dict(temperature_K=300)})
+result = steady_focus(**args,max_steps=10,tolerance_K=1e-6,
+                      power_tolerance_W=1e-13,relaxation=.8)
+print(result["status"],result["history"])
+```
+
+The installed cubepolar CLI accepts {"steady_focus": args} with the
+iteration controls included. Use time-averaged generation for a thermal
+response slow compared with the exposure cycle. Rebuild the optical
+table each step. Test the undamped temperature residual and external
+power imbalance independently. The last packet and reading correspond
+to the last optical solve and can lag the thermal return by the residual.
+Receiver validity remains per channel. A converged thermal iteration
+alone says nothing about optical sampling, uniqueness or stability.
+
+安装上述 Physics 版本后运行合成例。均匀单格仅底面定温，中心温升按
+半格热阻核对。限热响应慢于曝光周期的时间平均发热，迭代逐次重建光学表。
+从冷态开始，单独检查松弛前温差与环境功率差。末次光学读出和热回传
+仍相差所报残差，逐路接收状态另查。收敛不能证明光学精度、唯一性或稳定性。
