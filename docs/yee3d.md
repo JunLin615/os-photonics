@@ -257,3 +257,22 @@ heat.clock 内用 times_s 给热学时间分段边界，pulse_starts_s 给每个
 间隙补零。热源日志和 heat_J 对应全列，single_pulse_J 和光学结果对应单次。
 仅适用场已衰减且材料不变的独立脉冲，峰温仍需热时钟加密。tests/yee_heat.py
 用 Physics 6a50c6a 逐格核对合成双脉冲，第二次延迟十秒，保留飞秒段能量。
+
+## Disk-backed slabs / 外存分块
+
+Use disk=True with explicit block_x in solve or advance. Set TMPDIR to
+local disk before starting Python. Temporary mappings hold E, H, three
+midpoints, cell and edge coefficients, loss and absorber volumes (allow
+roughly 18 doubles per padded voxel plus boundary state and staggering).
+Coefficient averaging and checkpoint restore also run by slab. The OS
+controls page residency. Allow RAM for material and pole lists, histories,
+probe records, optional spectrum and JSON output. Keep save_fields=False
+for large grids. Checkpoint files require separate space. Scratch is
+disposable and disk I/O can dominate repeated sweeps.
+
+启动前设置 TMPDIR 指向本地磁盘，使用 disk=True 和明确的 block_x。
+扩展网格每格约需 18 个双精度数，另计吸收层、交错边界和续算文件。
+场、系数、损耗和吸收状态临时映射，按块构造系数和恢复存档。操作系统
+管理常驻页面，材料和振子列表、历史、频谱及 JSON 仍需内存，大网格
+避免导出全场。tests/yee_restart.py 合成三源对照 PEC、渐变层与 PML，
+同宽 3 时外存与内存完整结果一致，包括第 1、12、25 步分段续算。

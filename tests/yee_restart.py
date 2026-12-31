@@ -45,3 +45,8 @@ if __name__=="__main__":
         np.testing.assert_allclose(actual["absorber_J"],expected["absorber_J"],rtol=2e-14)
         if width==4:
             verify(tiled)
+    for boundary in (None,request["absorber"],dict(request["absorber"],method="pml")):
+        tiled = dict(case,block_x=3,absorber=boundary)
+        disk = dict(tiled,disk=True)
+        assert solve(**disk)==solve(**tiled)
+        verify(disk)

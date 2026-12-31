@@ -10,12 +10,12 @@ EPS = 1/(MU*C*C)
 
 
 def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None,
-          absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None):
+          absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None, disk=False):
     """Integrate edge E and face H with prescribed half-step free currents."""
     return _solve(source=source, shape=shape, pitch_nm=pitch_nm, courant=courant, steps=steps,
                   cells=cells, drives=drives, probes=probes, save_fields=save_fields,
                   vacuum_padding=vacuum_padding, absorber=absorber, wavelengths_nm=wavelengths_nm,
-                  nodes=nodes, heat=heat, block_x=block_x)
+                  nodes=nodes, heat=heat, block_x=block_x, disk=disk)
 
 
 def advance(request, *, resume=None, stop_step=None, output=None):
@@ -36,7 +36,7 @@ def advance(request, *, resume=None, stop_step=None, output=None):
 
 def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False,
            vacuum_padding=None, absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None,
-           checkpoint=None):
+           disk=False, checkpoint=None):
     try:
         import numpy as np
     except ModuleNotFoundError as exc:
@@ -81,6 +81,26 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         for x in range(0,n,width):
             yield slice(x,min(n,x+width))
 
+    if type(disk)!=bool or (disk and block_x is None):
+        raise ValueError("disk requires a boolean and an explicit block_x when enabled")
+
+    def volume(dims):
+        if not disk:
+            return np.zeros(dims)
+        import os
+        from tempfile import TemporaryFile
+        with TemporaryFile() as f:
+            size = math.prod(dims)*8
+            if hasattr(os,"posix_fallocate"):
+                os.posix_fallocate(f.fileno(),0,size)
+            else:
+                # Write through once to catch insufficient space before mapping.
+                chunk = bytes(min(size,1<<20))
+                for offset in range(0,size,len(chunk)):
+                    f.write(chunk[:size-offset])
+                f.flush()
+            return np.memmap(f,mode="r+",dtype=np.float64,shape=tuple(dims))
+
     def location(ijk,axis=None):
         if (len(ijk)!=3 or any(type(i)!=int or not (0 if axis is None or j==axis else 1)<=i<n
                                 for j,(i,n) in enumerate(zip(ijk,region)))):
@@ -96,7 +116,8 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
             reach = steps-start
             if any(min(x,n-x)<reach+1 for x,n in zip(key,shape)):
                 raise ValueError("increase vacuum_padding to isolate the entire pulse from the walls")
-    er,sigma = np.ones(shape),np.zeros(shape)
+    er,sigma = volume(shape),volume(shape)
+    er.fill(1.)
     occupied = set()
     for cell in cells:
         if set(cell)-{"lorentz"}!={"ijk","epsilon_r","sigma_S_m"}:
@@ -122,8 +143,8 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     active = list(edges(drives,True))
     monitors = list(edges(probes,False))
     axes = range(3)
-    e = [np.zeros([n+(i!=j) for j,n in enumerate(shape)]) for i in axes]
-    h = [np.zeros([n+(i==j) for j,n in enumerate(shape)]) for i in axes]
+    e = [volume([n+(i!=j) for j,n in enumerate(shape)]) for i in axes]
+    h = [volume([n+(i==j) for j,n in enumerate(shape)]) for i in axes]
     inside = [tuple(slice(None) if i==j else slice(1,-1) for j in axes) for i in axes]
 
     def average(array,i):
@@ -135,8 +156,14 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
             array = .5*(array[lo]+array[hi])
         return array
 
-    eps = [EPS*average(er,i) for i in axes]
-    conductance = [average(sigma,i) for i in axes]
+    def coefficient(data,i,factor):
+        out = volume(e[i][inside[i]].shape)
+        for slab in slabs(len(out)):
+            out[slab] = factor*average(data[slab.start:slab.stop+(i!=0)],i)
+        return out
+
+    eps = [coefficient(er,i,EPS) for i in axes]
+    conductance = [coefficient(sigma,i,1.) for i in axes]
 
     # Matched electric and magnetic rates sampled at their own Yee sites.
     # Zero at the cut, so no edge of a material voxel sees artificial loss.
@@ -145,16 +172,18 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     graded = absorber and not pml
     if graded:
         def profile(dims):
-            rate = np.zeros(dims)
+            rate = volume(dims)
             for j,(n,m) in enumerate(zip(shape,dims)):
                 x = np.arange(m)+.5*(n+1-m)
                 depth = np.maximum(0.,1-np.minimum(x,n-x)/pad)
                 rate += depth.reshape([m if k==j else 1 for k in axes])**3
-            return rate*(absorber["strength"]*C/(pad*dx))
+            rate *= absorber["strength"]*C/(pad*dx)
+            return rate
 
-        rates_e = [EPS*profile(e[i].shape)[inside[i]] for i in axes]
+        rates_e = [profile(e[i].shape)[inside[i]] for i in axes]
         rates_h = [profile(a.shape) for a in h]
         for i in axes:
+            rates_e[i] *= EPS
             conductance[i] += rates_e[i]
 
     # One independent polarization per contributing cell, edge and pole.
@@ -235,6 +264,11 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                     count = pad-(kind=="e")
                     if not count:
                         continue
+                    # Pack all pieces of both strips into one file per derivative.
+                    dims = list(target.shape)
+                    dims[axis] = 2*count
+                    pool = volume(dims).reshape(-1)
+                    offset = 0
                     for slab in slabs(len(target)):
                         for a,b in ((0,count),(n-count,n)):
                             if axis==0:
@@ -245,7 +279,9 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                             base = slab.start if axis==0 else 0
                             key[axis] = slice(a-base,b-base)
                             key = tuple(key)
-                            memory = np.zeros(target[slab][key].shape)
+                            piece = target[slab][key]
+                            memory = pool[offset:offset+piece.size].reshape(piece.shape)
+                            offset += piece.size
                             rate = scale*depth[a:b].reshape([b-a if j==axis else 1 for j in axes])**3
                             memories[f"{kind}{i}_{axis}_{slab.start}_{a}"] = memory
                             bands.setdefault((kind,i,slab.start,axis),[]).append((key,rate,memory))
@@ -281,7 +317,8 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
 
     inner_h = [h[i][tuple(slice(1,-1) if i==j else slice(None) for j in axes)] for i in axes]
     work = 0.
-    loss = np.zeros(shape)
+    loss = volume(shape)
+    midpoints = [volume(a.shape) for a in e] if disk else None
     history = [[] for _ in probes]
     first,stop = 0,steps
     if checkpoint:
@@ -309,7 +346,21 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                     return a
 
                 for name,target in arrays.items():
-                    target[:] = read(name,target.shape)
+                    if disk and isinstance(target,np.memmap):
+                        # Our contiguous float64 volumes use simple v1 NPY headers.
+                        fmt = np.lib.format
+                        with archive.zip.open(name+".npy") as member:
+                            if fmt.read_magic(member)!=(1,0):
+                                raise ValueError("expected v1 checkpoint array")
+                            dims,fortran,dtype = fmt.read_array_header_1_0(member)
+                            if dims!=target.shape or fortran or dtype!=target.dtype:
+                                raise ValueError("invalid checkpoint volume "+name)
+                            for s in slabs(len(target)):
+                                tile = target[s]
+                                if member.readinto(tile)!=tile.nbytes or not np.isfinite(tile).all():
+                                    raise ValueError("invalid checkpoint slab "+name)
+                    else:
+                        target[:] = read(name,target.shape)
                 work,sponge = read("budget",(2,))
                 history = read("history",(len(probes),first)).tolist()
                 if heat is not None:
@@ -348,7 +399,7 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                     local -= dt/MU*curl(e,i,slab)
         for i in axes:
             # Only this component's midpoint is needed for four-edge averaging.
-            field = np.zeros_like(e[i])
+            field = midpoints[i] if disk else np.zeros_like(e[i])
             for b,slab in enumerate(slabs(len(eps[i]))):
                 rhs = curl(inner_h,i,slab)
                 if pml:
@@ -398,13 +449,14 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         arrays.update(budget=np.array([work,sponge]),history=np.asarray(history).reshape(len(probes),stop))
         if heat is not None:
             arrays["generation"] = np.asarray(generation).reshape(len(generation),int(extent.prod()))
-        if not all(np.isfinite(a).all() for a in arrays.values()):
+        if not all(np.isfinite(a[s]).all() for a in arrays.values() for s in slabs(len(a))):
             raise ValueError("nonfinite checkpoint")
         np.savez(output,schema="yee3d-1",digest=digest,step=stop,**arrays)
         return dict(status="paused",source=source,completed_steps=stop,time_s=stop*dt,
                     request_sha256=digest)
 
-    loss *= sigma*dt*dx**3
+    for slab in slabs(len(loss)):
+        loss[slab] *= sigma[slab]*dt*dx**3
     # Discrete magnetic square minus the leapfrog cross term. The
     # second factor is a loss-free prediction even inside the absorber.
     electric = sum(np.sum(eps[i][s]*e[i][inside[i]][s]**2)
