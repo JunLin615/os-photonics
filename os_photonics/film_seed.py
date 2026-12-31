@@ -1,6 +1,7 @@
 """Synthesize physical layer thicknesses from optical phase recipes."""
+import cmath
 import json
-from math import radians, sin, sqrt
+from math import radians, sin
 import sys
 
 from . import solve as kernel
@@ -35,9 +36,9 @@ def solve(*, source, stack, materials, recipes, targets, scenarios, tick_nm=None
         layers, thicknesses = [], []
         for label,q in recipe["quarters"]:
             n,k = next(samples)
-            if k or n<=abs(transverse):
-                raise ValueError("phase recipe requires transparent propagating layers at design wavelength")
-            raw = q*recipe["wavelength_nm"]/(4*sqrt(n*n-transverse**2))
+            if k<0 or n<=0 or (not k and n<=abs(transverse)):
+                raise ValueError("phase recipe requires passive propagating layers at design wavelength")
+            raw = q*recipe["wavelength_nm"]/(4*cmath.sqrt(complex(n,k)**2-transverse**2).real)
             d = raw if tick_nm is None else tick_nm*round(raw/tick_nm)
             if d<=0:
                 raise ValueError("thickness tick erased a layer")

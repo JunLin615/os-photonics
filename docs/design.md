@@ -83,7 +83,7 @@ Use film_seed.solve with a stack without front layers, a materials dictionary
 (n and bounds_nm per label) and one or more recipes. Each quarters entry
 is a label and a positive number of quarter waves in front incidence order.
 At recipe wavelength and angle set d = q λ / (4 n cos θ_layer) by Snell's law.
-Use transparent propagating layers at this wavelength. Full material models
+For passive films take the real part of n cos θ_layer in this denominator. Full material models
 remain in the stack. Optional tick_nm rounds to nearest, ties to even.
 Read details for ideal thickness, design for manufactured scenarios including
 rejects and batch for optional coating_batch receiver results. The receiver
@@ -95,7 +95,7 @@ and narrowband cavity workflows. The latter uses reversed mirrors around
 a half-wave spacer. Its two stop samples do not certify the full band.
 
 给定不含前膜的基底、材料表及按入射顺序的材料与四分之一波倍数，按折射角
-生成厚度。设计波长处要求透明传播，可按工艺步距就近取整，正中取偶。
+生成厚度。有损膜取法向复折射率分量的实部计算相位厚度，可按工艺步距就近取整，正中取偶。
 保留材料色散，分别查看理想厚度、工艺筛选、拟合、独立留出和整机判据。
 上述四类合成案例使用独立导纳递推生成参考谱。窄带腔只核两侧离散阻带点。
 
@@ -113,7 +113,7 @@ print(solve(**job)["continuous"])
 This optional check runs on every exported process case. Use the product
 id to pair with design and receiver results. It does not alter their ranks.
 Call `os_photonics.film_accept.check(stack, **band)` separately for a
-single front stack. Require transparent propagating media, constant
+single front stack. For the lossless method require transparent propagating media, constant
 entrance index and constant or piecewise linear tabulated layers and
 semi-infinite substrate. Each band tests inclusive R or T limits at every
 vacuum wavelength for one external angle and polarization. Specify
@@ -166,3 +166,29 @@ Run `python -BI tests/film_cone.py`. 合成六对高反膜 582–618 nm、
 −5° 至 12°、0.99–1.01 倍厚度，s 和 p 反射下界均超过 0.98，
 分别用 481 和 755 盒。两盒预算未决，改为 0° 至 68° 得到可由
 散射法复现的失败点。
+
+### Absorbing coatings / 有损膜连续验收
+
+Use `n=[2,.16]` or a sourced linear n,k table with positive n and
+nonnegative k on a layer. Choose R, T or A (all film absorption divided
+by incident power). Exterior media stay transparent and propagating.
+Each layer segment must have n above the maximum transverse index or
+strictly positive k throughout. A quarter-wave recipe fixes phase only.
+Attenuation enters the design and acceptance calculations separately.
+
+For complex normal wave number q in vacuum units, differentiate
+q² = (n+ik)² − u with u the squared transverse index. Bound |q²| below
+by max(n_min² − u_max, 2 n_min k_min). This controls changes of q and
+log admittance on the segment. Interface norm is exp(|Re η|) and
+propagation norm is exp(|Im phase|). Bound both entrance amplitudes
+f and r by telescoping as above. Use T = 1/|f|², R = |r/f|² and
+A = 1 − T − R. Large loss or loose boxes may leave [0,1].
+No directed rounding or measured calibration.
+
+按层给常数或有来源的线性复折射率表，实部为正，消光非负，每段实部
+下界超过最大切向折射率或消光严格为正。两侧外介质透明可传播。按法向
+波数平方模下界控制相位与对数导纳偏差，计入吸收传播矩阵的范数增长。
+A 为全膜吸收占入射功率比例，强吸收或粗盒可能未决。运行
+`python -BI tests/film_loss.py`，合成单层 590–610 nm、26–30°、±1%
+厚度，标称 s 和 p 吸收率在 [0.08,0.4] 内，分别用 64 和 32 盒。
+另核对偏厚工艺、独立散射样本与失败点。无实测数据。
