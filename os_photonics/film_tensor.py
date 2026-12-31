@@ -59,10 +59,10 @@ def _tilted(materials, angles, transverse, signed):
     length = np.linalg.norm(row)
     dr = np.hypot(dx, de)
     delta = de+dh+di*length**2+(abs(inv)+di)*dr*(2*length+dr)
-    return base-inv*update, delta
+    return base-inv*update, delta, eps
 
 
-def _propagation(layer, wave, transverse, signed):
+def _generator(layer, wave, transverse, signed):
     # [Ey, Ex, -Z0 Hx, Z0 Hy], propagation along +z, exp(-i wt).
     h, dh = transverse
     thickness = _span(layer["thickness_nm"])
@@ -72,7 +72,7 @@ def _propagation(layer, wave, transverse, signed):
     tilt, roll = [np.deg2rad(_span(layer.get(k, 0), -np.inf))
                   for k in ("tilt_deg", "roll_deg")]
     if tilt.any() or roll.any():
-        matrix, variation = _tilted((u, v, z), ((alpha, da), tilt, roll), transverse, signed)
+        matrix, variation, eps = _tilted((u, v, z), ((alpha, da), tilt, roll), transverse, signed)
     else:
         axis = np.array([np.cos(alpha), np.sin(alpha)])
         projector = np.outer(axis, axis)
@@ -85,18 +85,27 @@ def _propagation(layer, wave, transverse, signed):
         zero = np.zeros_like(eye)
         matrix = np.block([[zero, b], [c, zero]])
         variation = max(dc, dt)
+        eps = np.diag([0j, 0j, z[0]])
+        eps[:2, :2] = c+np.diag([h, 0])
     scale, ds = _div(_mul(thickness, (2*pi, 0)), wave)
     generator = 1j*scale*matrix
     norm = np.linalg.norm(generator, 2)
     delta = scale*variation+ds*(norm/scale+variation)
-    # Duhamel bound on a short section, then square the disks.
+    return generator, delta, eps, thickness[0]
+
+
+def _section(generator, delta):
+    # Only exponentiate a short transfer section. Double in power-wave
+    # coordinates to avoid exponentiating the growing solution across glass.
+    norm = np.linalg.norm(generator, 2)
     splits = max(0, ceil(log2(max(norm+delta, 1))))
     m = 2**splits
     radius = exp(norm/m)*expm1(delta/m)
-    result = expm(generator/m), np.full((4, 4), radius)
+    small = expm(generator/m), np.full((4, 4), radius)
+    step = _scatter(small, _PLUS, _MINUS, _PLUS, _MINUS)
     for _ in range(splits):
-        result = _product(result, result)
-    return result
+        step = _join(step, step)
+    return step
 
 
 def _port(n, transverse, sign):
@@ -128,8 +137,80 @@ def _flux(field):
     return np.vdot(e, h).real
 
 
+# Auxiliary unit admittance wave coordinates. These work even when the
+# modes of the material are degenerate or evanescent.
+_PLUS, _MINUS = [_port(1, (0, 0), sign) for sign in (1, -1)]
+_ID = np.eye(4), np.zeros((4, 4))
+
+
+def _linear(lhs, rhs):
+    a, da = lhs
+    b, db = rhs
+    if np.linalg.cond(a) > 1e11:
+        raise ArithmeticError("ill-conditioned scattering connection")
+    center = np.linalg.solve(a, b)
+    inverse = abs(np.linalg.inv(a))
+    feedback = inverse@da
+    if np.linalg.norm(feedback, np.inf) >= 1:
+        return center, None
+    radius = np.linalg.solve(np.eye(4)-feedback, inverse@(db+da@abs(center)))
+    return center, radius
+
+
+def _scatter(step, a, b, c, d):
+    return _linear(_columns(_product(step, b), _negative(c)),
+                   _columns(_negative(_product(step, a)), d))
+
+
+def _blocks(left, right):
+    # [forward, backward] at cut = loop @ cut + source @ outer inputs
+    return (np.block([[np.zeros((2, 2)), left[2:, 2:]],
+                      [right[:2, :2], np.zeros((2, 2))]]),
+            np.block([[left[2:, :2], np.zeros((2, 2))],
+                      [np.zeros((2, 2)), right[:2, 2:]]]))
+
+
+def _outer(a, b):
+    # outer outputs = direct @ outer inputs + emit @ cut
+    direct = np.zeros((4, 4), dtype=np.result_type(a, b))
+    direct[:2, :2], direct[2:, 2:] = a[:2, :2], b[2:, 2:]
+    emit = np.zeros_like(direct)
+    emit[:2, 2:], emit[2:, :2] = a[:2, 2:], b[2:, :2]
+    return direct, emit
+
+
+def _join(left, right, *, cut=False):
+    a, da = left
+    b, db = right
+    loop, source = _blocks(a, b)
+    unresolved = da is None or db is None
+    dl, ds = _ID[1], _ID[1]
+    if not unresolved:
+        dl, ds = _blocks(da, db)
+    field, radius = _linear((np.eye(4)-loop, dl), (source, ds))
+    if unresolved:
+        radius = None
+    if cut:
+        return field, radius
+    direct, emit = _outer(a, b)
+    center = direct+emit@field
+    if radius is None:
+        return center, None
+    de, dd = _outer(da, db)
+    return center, de+abs(emit)@radius+dd@(abs(field)+radius)
+
+
+def _sample(field, eps, x, wavelength):
+    ey, ex, hx_neg, hy = field
+    ez = -(eps[2, :2]@field[:2]+x*hy)/eps[2, 2]
+    electric = np.array([ey, ex, ez])
+    loss = 2*pi/wavelength*np.vdot(electric, eps.imag@electric).real
+    return (_pairs(electric[[1, 0, 2]]), _pairs(np.array([-hx_neg, hy, x*ey])),
+            float(loss))
+
+
 def solve(layers, *, wavelength_nm, angle_deg=0, incident_n=1., exit_n=1.,
-          incident=((1, 0), (0, 0), (0, 0), (0, 0))):
+          depth_fractions=None, incident=((1, 0), (0, 0), (0, 0), (0, 0))):
     """Center S and continuous element radii. Inputs front s,p then rear s,p."""
     wave = _span(wavelength_nm)
     theta, dt = _span(angle_deg, -90)
@@ -145,50 +226,63 @@ def solve(layers, *, wavelength_nm, angle_deg=0, incident_n=1., exit_n=1.,
     transverse = h, max(h2(abs(theta)+dt)-h, h-h2(max(0, abs(theta)-dt)))
     a, b = [_port(incident_n, transverse, s) for s in (1, -1)]
     c, d = [_port(exit_n, transverse, s) for s in (1, -1)]
-    total = np.eye(4), np.zeros((4, 4))
-    sections = []
-    with np.errstate(over="raise", invalid="raise"):
-        for layer in layers:
-            step = _propagation(layer, wave, transverse, signed)
-            total = _product(step, total)
-            sections.append(step)
-        lhs, dl = _columns(_product(total, b), _negative(c))
-        rhs, dr = _columns(_negative(_product(total, a)), d)
-        if np.linalg.cond(lhs) > 1e11:
-            raise ArithmeticError("ill-conditioned transfer, use shorter or less opaque stack")
-        matrix = np.linalg.solve(lhs, rhs)
-        inverse = abs(np.linalg.inv(lhs))
-        feedback = inverse@dl
-        resolved = np.linalg.norm(feedback, np.inf) < 1
-        if resolved:
-            error = np.linalg.solve(np.eye(4)-feedback, inverse@(dr+dl@abs(matrix)))
-        else:
-            error = 1+abs(matrix)
     incident = film_instrument._array(incident, (4, 2))
     drive = incident[:, 0]+1j*incident[:, 1]
-    out = matrix@drive
-    field = a[0]@drive[:2]+b[0]@out[:2]
-    flux = [_flux(field)]
-    field_error = a[1]@abs(drive[:2])+b[1]@abs(out[:2])+(abs(b[0])+b[1])@(error[:2]@abs(drive))
-
-    def uncertainty():
-        e, h = np.split(abs(field), 2)
-        de, dh = np.split(field_error, 2)
-        return de@h + (e+de)@dh
-
-    bound = [uncertainty()]
-    for section in sections:
-        field, field_error = _product(section, (field, field_error))
-        flux.append(_flux(field))
-        bound.append(uncertainty())
-    heat = -np.diff(flux)
-    spread = np.array(bound[1:])+bound[:-1]
+    depths = np.asarray([0., 1.] if depth_fractions is None else depth_fractions, float)
+    if (depths.ndim != 1 or depths.size < 2 or depths[0] != 0 or depths[-1] != 1
+            or not np.all(np.diff(depths) > 0)):
+        raise ValueError("use increasing depth fractions from 0 to 1")
+    sections, materials = [], []
+    with np.errstate(over="raise", invalid="raise"):
+        for layer in layers:
+            g, dg, eps, thickness = _generator(layer, wave, transverse, signed)
+            materials.append((eps, thickness))
+            for fraction in np.diff(depths):
+                sections.append(_section(g*fraction, dg*fraction))
+        left = _scatter(_ID, a, b, _PLUS, _MINUS)
+        right = _scatter(_ID, _PLUS, _MINUS, c, d)
+        suffix = [right]
+        for step in reversed(sections):
+            suffix.append(_join(step, suffix[-1]))
+        matrix, error = _join(left, suffix[-1])
+        resolved = error is not None
+        if not resolved:
+            error = 1+abs(matrix)
+        out = matrix@drive
+        fields, flux, bounds = [], [], []
+        basis = np.hstack((_PLUS[0], _MINUS[0]))
+        for i, back in enumerate(reversed(suffix)):
+            if i:
+                left = _join(left, sections[i-1])
+            inner, radius = _join(left, back, cut=True)
+            field = basis@(inner@drive)
+            fields.append(field)
+            flux.append(_flux(field))
+            if radius is None:
+                bounds.append(np.inf)
+            else:
+                e, h = np.split(abs(field), 2)
+                de, dh = np.split(abs(basis)@radius@abs(drive), 2)
+                bounds.append(de@h+(e+de)@dh)
+    stride = len(depths)-1
+    heat = -np.diff(flux[::stride])
+    spread = np.array(bounds[stride::stride])+bounds[:-1:stride]
     power = np.vdot(drive, drive).real
     ranges = np.clip(np.column_stack([heat-spread, heat+spread]), 0, power)
-    return dict(S=_pairs(matrix), radius=error.tolist(), resolved=bool(resolved),
-                outgoing=_pairs(out), layer_W=heat.tolist(),
-                layer_range_W=ranges.tolist(),
-                balance_W=float(np.sum(abs(drive)**2-abs(out)**2)-flux[0]+flux[-1]))
+    result = dict(S=_pairs(matrix), radius=error.tolist(), resolved=resolved,
+                  outgoing=_pairs(out), layer_W=heat.tolist(),
+                  layer_range_W=ranges.tolist(),
+                  balance_W=float(np.sum(abs(drive)**2-abs(out)**2)-flux[0]+flux[-1]))
+    if depth_fractions is not None:
+        result["profiles"] = []
+        for i, (eps, thickness) in enumerate(materials):
+            block = slice(i*stride, (i+1)*stride+1)
+            samples = [_sample(f, eps, x, wave[0]) for f in fields[block]]
+            electric, magnetic, loss = map(list, zip(*samples))
+            result["profiles"].append(dict(depth_nm=(depths*thickness).tolist(),
+                E=electric, Z0H=magnetic, loss_W_nm=loss, flux_W=flux[block],
+                slice_W=(-np.diff(flux[block])).tolist()))
+    return result
 
 
 def _fabricate(layers, process):
