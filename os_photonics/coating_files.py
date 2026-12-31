@@ -56,6 +56,13 @@ def run(*, design, receiver, files):
         lot = lots[product["index"]]
         grades = dict(design="pass" if lot["meets_limits"] else "fail",
                       fit=product["fit"], holdout=product["holdout"], receiver=product["status"])
+        if "site_models" in product:
+            local_layers = (layer for item in product["site_models"]
+                            for face in ("layers", "back_layers")
+                            for layer in item["model"].get(face, []))
+            in_bounds = all(layer["bounds_nm"][0] <= layer["thickness_nm"] <= layer["bounds_nm"][1]
+                            for layer in local_layers)
+            grades["site_bounds"] = "pass" if in_bounds else "fail"
         status = ("fail" if "fail" in grades.values() else
                   "pass" if set(grades.values()) == {"pass"} else "unresolved")
         checks.append(dict(id=lot["id"], grades=grades, status=status))

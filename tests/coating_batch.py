@@ -57,3 +57,30 @@ for bad in [dict(rays=[]), dict(uncovered_W=-1), dict(max=1.1), dict(quantity="p
     except ValueError:
         continue
     raise AssertionError(bad)
+
+# Site-specific process and holdout use one registered map.
+case = deepcopy(job)
+case["calibration"]["site_map"] = dict(
+    source="synthetic strip", material_ids=["H"],
+    points=[dict(id="edge", x_mm=1, y_mm=0, delta_nm=[-75])])
+case["calibration"]["specimens"][1] = dict(
+    id="part", source="edge", site="edge", use_product=True)
+for band in case["bands"]:
+    for ray in band["rays"]:
+        ray["site"] = "edge"
+local = solve(case)["result"]
+assert local["candidate_ids"][local["products"][0]["index"]] == "H300"
+assert local["calibration"]["rejected"][0]["site_violations"] == [{"site":"edge","indices":[0]}]
+assert local["products"][0]["site_models"][0]["model"]["layers"][0]["thickness_nm"] == 225
+assert math.isclose(local["calibration"]["scores"][0]["residuals"][1]["predicted"], 9/41)
+for key in ("site", "material_ids"):
+    bad = deepcopy(case)
+    if key == "site":
+        del bad["bands"][0]["rays"][0]["site"]
+    else:
+        bad["calibration"]["site_map"]["material_ids"] = ["L"]
+    try:
+        solve(bad)
+    except ValueError:
+        continue
+    raise AssertionError(key)

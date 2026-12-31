@@ -143,3 +143,41 @@ changing membership.
 单一工况须同时满足原设计目标、两项卡方限值及所有波段。任一失败即失败，
 否则缺阈值或覆盖未决则联合判定未决。此例无联合通过。把留出从 36% 改成
 0% 只会交换两项验证等级，保留集不变。
+
+## Registered deposition sites / 配准膜厚图
+
+After installing, run `python -I examples/site_receiver.py` from the
+checkout. It reads [deposition files](deposition.md) with a synthetic
+two-site map. At 600 nm the center has R = 0 and the edge R = 0.36.
+Shifting a 1 W beam from 25% to 75% on the edge raises reflected
+power from 0.09 to 0.27 W. Only the first passes a 10% ceiling. The
+edge thickness of 75 nm also violates the 100 nm process floor in
+batch.json. The example deliberately evaluates the optics of the
+as-built part without activating the calibration process filter.
+
+Set calibration.site_map to an object with source, material_ids in
+deposition order (front then rear) and points. Each point needs a
+unique id, x_mm and y_mm in one surface frame, and a delta_nm vector.
+Import points directly from import_batch's first scenario for a
+front-only map. Retain provenance. Delta is **added** after candidate
+drift. An imported part reproduces the original thicknesses only on
+the reference stack. Reusing offsets across products assumes a common
+additive map. The caller must justify that transfer and match layers.
+
+Name a site on every ray and each use_product mapping. Witness mappings
+still use the reference deposition. No interpolation, spatial coherence
+or lateral propagation. Map weights are ignored, each ray supplies its
+own watts. Route missing power to uncovered_W. Inspect site_models
+for local replay. The model field is the reference. Explicit calibration
+process limits apply to the reference and every site. Inspect rejected
+for site_violations. In coating_files the design grade still covers
+reference targets and site_bounds checks all mapped layer bounds.
+
+上述脚本按测点编号连接厚度图、成品留出和光线。合成例边缘照明从 25%
+升至 75%，反射由 0.09 W 升至 0.27 W。边缘 75 nm 已低于 100 nm 工艺
+下限，此例有意保留成品光学结果，未启用校准工艺筛选。site_map 按前膜
+再后膜提供材料编号与测点（同面毫米坐标及逐层纳米加性偏移），偏移在工况
+之后叠加。跨候选沿用同一图是额外假设。光线和 use_product 映射必须指明
+测点，见证片仍取参考沉积。只计光线自身瓦数，无空间插值或相干传播。
+显式 process 限值检查参考及全图。coating_files 的 design 评级对应原参考
+目标，另查 site_bounds 和各光线加权的接收结果。
