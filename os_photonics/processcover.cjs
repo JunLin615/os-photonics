@@ -42,7 +42,10 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     'Check provenance and process bounds')
   const devices=new Map(),units=new Map()
   let longest=0
-  for(const {id,stack,axes,unit} of stacks){
+  for(const {id,stack,axes,unit,method='reflection'} of stacks){
+    check(['reflection','taylor'].includes(method),'Use reflection or taylor')
+    if(method==='taylor')check(['back_layers','exit_n','coherence','alpha_power_m_inv',
+      'substrate_thickness_nm'].every(k=>stack[k]===undefined),'Taylor requires a front stack only')
     const layers=stack.layers.concat(stack.back_layers??[])
     check(named(id)&&!devices.has(id)&&layers.length&&Array.isArray(axes)&&axes.length===layers.length,
       'Name each stack and map every layer to a process axis or null')
@@ -58,16 +61,20 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
         'Entire thickness range must meet manufacturing limits')
       longest=Math.max(longest,d)
     })
-    devices.set(id,{stack,axes,unit})
+    devices.set(id,{stack,axes,unit,method})
   }
   check(Number.isInteger(min_pass)&&min_pass>0&&min_pass<=units.size,'Check required lot count')
   const ids=new Set(),probes=[],fit=[],verify=[],held=[]
   let work=0
-  const evaluate=rows.map(({id,device,quantity,samples,role,value,abs_error:e,cost,limits},index)=>{
-    check(named(id)&&!ids.has(id)&&devices.has(device)&&['R','T'].includes(quantity)&&
+  const evaluate=rows.map(({id,device,quantity,samples,role,value,abs_error:e,cost,limits,layer_span:span},index)=>{
+    check(named(id)&&!ids.has(id)&&devices.has(device)&&
       Array.isArray(samples)&&samples.length,'Check row id, device, quantity and samples')
     ids.add(id)
-    const {stack,axes,unit}=devices.get(device)
+    const {stack,axes,unit,method}=devices.get(device)
+    const loss=method==='taylor'
+    check((loss?['R','T','A','selected_A']:['R','T']).includes(quantity),'Unsupported power quantity')
+    check(quantity==='selected_A'?pair(span)&&span.every(Number.isInteger)&&span[0]>=0&&
+      span[0]<span[1]&&span[1]<=axes.length:span===undefined,'Give a half-open layer_span for selected_A only')
     if(role==='target'){
       check(unit!==undefined&&pair(limits)&&inside(limits,[0,1]),'Give product power limits')
       units.get(unit).push({index,limits})
@@ -91,8 +98,20 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
         Number.isFinite(r.wavelength_nm)&&r.wavelength_nm>0&&Number.isFinite(r.angle_deg)&&
         Math.abs(r.angle_deg)<90&&(r.coherence===undefined||stack.substrate_thickness_nm!==undefined),
         'Check ray data')
-      return {weight:r.weight/total,range:compile(stack,r)}
+      return {weight:r.weight/total,range:loss?null:compile(stack,r)}
     })
+    if(loss){
+      const power=require('./batchloss.cjs')(stack,samples,total,span)
+      return box=>{
+        // A thickness hull forgets shared coordinates inside one box.
+        // The same process box is still required across every observation.
+        const thickness=stack.layers.map(({thickness_nm:d},i)=>box[0].map((f,j)=>
+          d*f+(axes[i]===null?0:box[axes[i]+1][j])))
+        const range=power(thickness)[quantity]
+        check(pair(range),'Unresolved Taylor range')
+        return range
+      }
+    }
     return box=>{
       const local=[box[0],...axes.map(k=>k===null?[0,0]:box[k+1])]
       let lo=0,hi=0
