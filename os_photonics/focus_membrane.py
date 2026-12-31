@@ -4,28 +4,9 @@ from math import isfinite
 
 def expand(case,line_laws,*,pitch_nm,origin_xy_nm,bottom_nm,counts,line_indices):
     """Build disjoint dipoles with exact local base heights and integer layers."""
-    nx,ny = len(bottom_nm[0]),len(bottom_nm)
-    x0,y0 = origin_xy_nm
-    if (not nx or not counts or not 0<pitch_nm<float("inf") or not all(map(isfinite,(x0,y0)))
-            or len(line_indices)!=len(case) or len(line_laws)!=len(case)
-            or any(len(face)!=ny or any(len(row)!=nx for row in face)
-                   for face in [bottom_nm,*counts])):
-        raise ValueError("require matching rectangular membrane and spectral arrays")
-    sites = []
-    for y,row in enumerate(bottom_nm):
-        for x,z in enumerate(row):
-            if not isfinite(z) or z<0:
-                raise ValueError("require nonnegative base height above support")
-            for j,layer in enumerate(counts):
-                n = layer[y][x]
-                if type(n)!=int or n<0:
-                    raise ValueError("supply nonnegative integer thickness in cubes")
-                for i in range(n):
-                    center = [x0+x*pitch_nm,y0+y*pitch_nm,z+(i+.5)*pitch_nm]
-                    sites.append(dict(layer=j,xy=[x,y],center_nm=center))
-                z += n*pitch_nm
-    if not sites:
-        raise ValueError("empty membrane")
+    if len(line_indices)!=len(case) or len(line_laws)!=len(case):
+        raise ValueError("require matching spectral arrays")
+    sites = _film_sites(pitch_nm,origin_xy_nm,bottom_nm,counts)
     cases,profiles = [],[]
     for c,laws,indices in zip(case,line_laws,line_indices):
         split = len(c["support_layers"])
@@ -40,27 +21,10 @@ def expand(case,line_laws,*,pitch_nm,origin_xy_nm,bottom_nm,counts,line_indices)
 
 def support(case,line_laws,*,pitch_nm,origin_nm,material_ids,line_indices):
     """Append a finite 3-D support to the joint dipole system above z=0."""
-    x0,y0,z0 = origin_nm
-    if (not 0<pitch_nm<float("inf") or not all(map(isfinite,origin_nm))
-            or z0<pitch_nm/2 or not material_ids or not material_ids[0]
-            or not material_ids[0][0] or not case or len(line_indices)!=len(case)
-            or len(line_laws)!=len(case) or not line_indices[0]):
-        raise ValueError("supply support centres in front, a 3-D mask and line indices")
-    ny,nx = len(material_ids[0]),len(material_ids[0][0])
+    if not case or len(line_indices)!=len(case) or len(line_laws)!=len(case) or not line_indices[0]:
+        raise ValueError("require matching spectral arrays")
     count = len(line_indices[0])
-    sites = []
-    for k,plane in enumerate(material_ids):
-        if len(plane)!=ny or any(len(row)!=nx for row in plane):
-            raise ValueError("non-rectangular support mask")
-        for j,row in enumerate(plane):
-            for i,m in enumerate(row):
-                if type(m)!=int or not -1<=m<count:
-                    raise ValueError("support index outside material list")
-                if m>=0:
-                    center = [x0+i*pitch_nm,y0+j*pitch_nm,z0+k*pitch_nm]
-                    sites.append(dict(material=m,ijk=[i,j,k],center_nm=center))
-    if not sites:
-        raise ValueError("empty support")
+    sites = _support_sites(pitch_nm,origin_nm,material_ids,count)
     cases,profiles = [],[]
     for c,laws,indices in zip(case,line_laws,line_indices):
         cells = c.get("cells",[])
@@ -120,13 +84,14 @@ def shift_origin(c,depth):
     return out
 
 
-def thermal_grid(grid,*,voxel_backing,support_layers,materials,layer_names,background):
+def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,background,
+                 finite_support=None,support_names=(),membrane=None,membrane_names=()):
     """Assign aligned finite backing and remaining planar layers to Physics material tables."""
     from itertools import product
     from math import prod
 
     if (grid.get("frame")!="bench" or set(grid)&{"materials","k_W_mK","capacity_J_m3K"}
-            or len(layer_names)!=len(support_layers) or set(materials)!=set(layer_names)|{background}
+            or len(layer_names)!=len(support_layers) or set(materials)!=set(layer_names)|set(support_names)|set(membrane_names)|{background}
             or not all(isinstance(x,str) and x.strip() for x in materials)
             or any("nodes" in row for row in materials.values())):
         raise ValueError("use a bare bench grid, named layer and background tables without nodes")
@@ -144,19 +109,21 @@ def thermal_grid(grid,*,voxel_backing,support_layers,materials,layer_names,backg
             raise ValueError("align grid faces to backing edges and cover the full depth")
         return i
 
-    pitch = voxel_backing["pitch_nm"]
-    layers = voxel_backing["layers"]
-    if (type(layers)!=int or not 0<layers<len(layer_names) or not 0<pitch<float("inf")
-            or len(voxel_backing["shape_xy"])!=2 or len(voxel_backing["origin_xy_nm"])!=2):
-        raise ValueError("require a finite backing and remaining planar layers")
-    extent = []
-    for axis,(x,m) in enumerate(zip(voxel_backing["origin_xy_nm"],voxel_backing["shape_xy"])):
-        if type(m)!=int or m<1:
-            raise ValueError("invalid backing footprint")
-        span = range(boundary(axis,x-pitch/2),boundary(axis,x+(m-.5)*pitch))
-        if not span:
-            raise ValueError("resolve the backing footprint on the thermal grid")
-        extent.append(span)
+    layers = 0
+    if voxel_backing is not None:
+        pitch = voxel_backing["pitch_nm"]
+        layers = voxel_backing["layers"]
+        if (type(layers)!=int or not 0<layers<len(layer_names) or not 0<pitch<float("inf")
+                or len(voxel_backing["shape_xy"])!=2 or len(voxel_backing["origin_xy_nm"])!=2):
+            raise ValueError("require a finite backing and remaining planar layers")
+        extent = []
+        for axis,(x,m) in enumerate(zip(voxel_backing["origin_xy_nm"],voxel_backing["shape_xy"])):
+            if type(m)!=int or m<1:
+                raise ValueError("invalid backing footprint")
+            span = range(boundary(axis,x-pitch/2),boundary(axis,x+(m-.5)*pitch))
+            if not span:
+                raise ValueError("resolve the backing footprint on the thermal grid")
+            extent.append(span)
     owner = [background]*prod(grid["shape"])
     depth = 0.
     for j,(row,name) in enumerate(zip(support_layers,layer_names)):
@@ -171,9 +138,84 @@ def thermal_grid(grid,*,voxel_backing,support_layers,materials,layer_names,backg
         for z,y,x in product(range(first,last),ys,xs):
             owner[x+nx*(y+ny*z)] = name
         depth += d
+    claimed = set()
+    for model,names,key in ((finite_support,support_names,"material"),(membrane,membrane_names,"layer")):
+        if model is None:
+            if names:
+                raise ValueError("supply the optical mask for each named region")
+            continue
+        p = model["pitch_nm"]
+        if (not names or not model["line_indices"] or any(len(row)!=len(names) for row in model["line_indices"])
+                or voxel_backing is not None and p!=pitch
+                or finite_support is not None and p!=finite_support["pitch_nm"]):
+            raise ValueError("give a common cube pitch and one name per optical material")
+        if key=="material":
+            sites = _support_sites(p,model["origin_nm"],model["material_ids"],len(names))
+        else:
+            if len(model["counts"])!=len(names):
+                raise ValueError("supply a material name per membrane layer")
+            sites = _film_sites(p,model["origin_xy_nm"],model["bottom_nm"],model["counts"])
+        for site in sites:
+            spans = [range(boundary(a,c-p/2),boundary(a,c+p/2)) for a,c in enumerate(site["center_nm"])]
+            if not all(spans):
+                raise ValueError("resolve each front cube on the grid")
+            for x,y,z in product(*spans):
+                i = x+nx*(y+ny*z)
+                if i in claimed:
+                    raise ValueError("front support and membrane overlap")
+                claimed.add(i)
+                owner[i] = names[site[key]]
     groups = {}
     for i,name in enumerate(owner):
         if name not in groups:
             groups[name] = dict(materials[name],nodes=[])
         groups[name]["nodes"].append(i)
     return dict(grid,materials=groups)
+
+
+def _film_sites(pitch_nm,origin_xy_nm,bottom_nm,counts):
+    nx,ny = len(bottom_nm[0]),len(bottom_nm)
+    x0,y0 = origin_xy_nm
+    if (not nx or not counts or not 0<pitch_nm<float("inf") or not all(map(isfinite,(x0,y0)))
+            or any(len(face)!=ny or any(len(row)!=nx for row in face)
+                   for face in [bottom_nm,*counts])):
+        raise ValueError("require matching rectangular membrane and spectral arrays")
+    sites = []
+    for y,row in enumerate(bottom_nm):
+        for x,z in enumerate(row):
+            if not isfinite(z) or z<0:
+                raise ValueError("require nonnegative base height above support")
+            for j,layer in enumerate(counts):
+                n = layer[y][x]
+                if type(n)!=int or n<0:
+                    raise ValueError("supply nonnegative integer thickness in cubes")
+                for i in range(n):
+                    center = [x0+x*pitch_nm,y0+y*pitch_nm,z+(i+.5)*pitch_nm]
+                    sites.append(dict(layer=j,xy=[x,y],center_nm=center))
+                z += n*pitch_nm
+    if not sites:
+        raise ValueError("empty membrane")
+    return sites
+
+
+def _support_sites(pitch_nm,origin_nm,material_ids,count):
+    x0,y0,z0 = origin_nm
+    if (not 0<pitch_nm<float("inf") or not all(map(isfinite,origin_nm))
+            or z0<pitch_nm/2 or not material_ids or not material_ids[0]
+            or not material_ids[0][0]):
+        raise ValueError("supply support centres in front, a 3-D mask and line indices")
+    ny,nx = len(material_ids[0]),len(material_ids[0][0])
+    sites = []
+    for k,plane in enumerate(material_ids):
+        if len(plane)!=ny or any(len(row)!=nx for row in plane):
+            raise ValueError("non-rectangular support mask")
+        for j,row in enumerate(plane):
+            for i,m in enumerate(row):
+                if type(m)!=int or not -1<=m<count:
+                    raise ValueError("support index outside material list")
+                if m>=0:
+                    center = [x0+i*pitch_nm,y0+j*pitch_nm,z0+k*pitch_nm]
+                    sites.append(dict(material=m,ijk=[i,j,k],center_nm=center))
+    if not sites:
+        raise ValueError("empty support")
+    return sites
