@@ -1602,3 +1602,47 @@ conditioning 传递，盲算协议和联合验证保持原样。无保留盒时�
 `python -BI tests/process_recheck.py` checks synthetic time-dependent
 scans and same-lot thermal replay against an independent Airy calculation.
 合成双锚线型在 5 秒复测后保留 4 盒中的 2 盒，独立热平衡电流 512.600 µA。
+
+### Choose repeats for receiver decisions / 根据整机门限选择复测
+
+After validation use the exact arguments of a completed process_regions
+archive to build one or more enclosed same_lot film bundles. Optionally
+apply thermal feedback with fixed heating. Each required configuration
+supplies a bundle and detector rows. Run offline with
+`python -BI -m os_photonics.process_files plan-counts done.zip test`
+and JSON on stdin or call Python directly.
+
+```python
+study = archive.read("done.zip","test")["input"]["arguments"]
+cold = process_film.bind(study=study,system_id="part",films=films,
+                         conditioning="joint",enclose=True)
+hot = process_feedback.solve(bundle=cold,**heating)["bundle"]
+request = dict(receivers=[dict(bundle=cold,rows=cold_limits),
+                          dict(bundle=hot,rows=hot_limits)],
+               options=options,budget=3,max_pairs=65536,stage="joint")
+result = process_files.plan_counts("done.zip","test",**request)
+```
+
+Give 1–12 count_options-style candidates on any lot, including cost and
+error_counts. For each region and receiver, disagreement across cells
+stays unresolved. A definite failure in any required configuration
+fails the combined requirement. All must pass for a combined pass.
+Unresolved regions count on both sides and retain a self-pair. The plan
+maximizes opposing pairs separated by at least one disjoint pair of
+closed count intervals after reading errors. Ties prefer lower cost
+then fewer acquisitions. Remaining pairs use region IDs from this
+report. This score depends on the partition and gives no probabilities
+or guarantee of an inner witness. Inspect status before interpreting
+the decision. Use lp_limits for count projections. Mixed heating vertices
+are unsupported. A later recheck can condition on actual outcomes.
+
+验证后，按完成归档中的原参数生成同批连续膜系包，按需计算固定加热的热态。
+每种必需工况给出包和探测行。任一工况确定失败则联合失败，全部通过才算
+通过，区域内分盒意见不一标未决。沿用 count_options 格式，任选批次给
+1–12 项。未决区域可能通过或失败，保留自身配对。预算内最大化扣除读数误差
+后仍能分离的相反判定对数，同分优先低成本再少测次。剩余配对按本报告区域
+编号查询。分数受分盒影响，不代表概率或存在性证明。限制 max_pairs 及
+lp_limits，不支持混合加热顶点。实测后可另做 recheck。
+`python -BI tests/process_decision_counts.py` checks two synthetic
+Airy counts, 166.976 and 343.048, a hot-only disagreement and an
+offline budget choice. 合成两材料冷态均通过，热态出现分歧。
