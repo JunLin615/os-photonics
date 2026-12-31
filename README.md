@@ -1167,3 +1167,23 @@ still need memory. Consume the complete audit to verify all pages.
 复算与独立读窗均按页校验，旧档仍可读。ZIP 目录、页摘要、不同运行环境及
 覆盖角点仍占内存。须读到末尾才能确认所有页。见 tests/field_archive.py 和
 tests/field_workers.py。
+
+### Streaming detector / 流式探测
+
+```sh
+echo '[{"id":"A","rows":[1.5,3],"columns":[3,4.25],"A_W":0.45}]' |
+  python -IS examples/read_tiles.py a.zip b.zip --canonical --first 1 2 --shape 4 5 --detect -
+```
+
+Supply a JSON file or stdin. Contacts may overlap and are evaluated
+independently. Use absolute cell-edge coordinates, so column i occupies
+[i,i+1] with its stored sample at i+0.5 in these coordinates. The reader
+integrates piecewise constant signed normal Poynting flux, preserving
+backflow, and applies the stated responsivity. It adds rounded products
+exactly and emits only after verifying complete coverage. Refine the
+field pitch separately. This does not use the optional subpixel detector
+quadrature. See tests/read_stream.py.
+
+按整幅场的格边坐标给矩形触点，允许小数和重叠。格中心样本代表格内常量，
+积分带符号法向通量并乘指定 A/W，不裁负值。逐格乘积舍入后精确累加，
+覆盖完整才输出。未使用独立子像元求积，须另核场采样误差与响应度。
