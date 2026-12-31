@@ -192,3 +192,35 @@ transport 给毛抽取，terminals 给扣注入后净流出。供电量为极板
 净收集，乘电压得供能。供能加生成减复合的中点电势能，减去内面与接触流的
 中点场功和逐边储能变化得余额。场功可负，不能直接作热或再叠加时钟偏置。
 未解双载流子、化学势、负载反馈或热闭合。近等储能相减问题见 #1990。
+
+### External RC and displacement / 外接 RC 与位移电流
+
+    python -BI -m os_photonics.workflow --example loaded_bias | python -BI -m os_photonics.workflow
+
+In tetra_bias.step or expose, add load to any electrode. voltage_V then
+sets its **initial** voltage. load supplies capacitance_F to ground,
+conductance_S to a constant source_V, both passive. Set both coefficients
+to zero for an open lead. Omit load for an ideal clamp (equal voltage
+clamps for a short). Each connected circuit needs a clamp, capacitance
+or conductance to a reference. To resume, restore each electrode's
+voltage_V from electrode_V as well as the carrier state.
+
+The sparse increment solve joins Poisson to charge balance at every
+loaded electrode. With V the final voltage, the source delivers
+Q = dt G (Vs − V) = C ΔV + displacement_C − sign dt net_out_A.
+Inspect kcl_error_C. The displacement includes motion of the electrode
+potential itself. supply_J remains the device input at midpoint voltages.
+For the combined balance replace this input with source_J (clamps plus
+Vs Q), subtract resistor_J = dt G (Vs − V)², capacitor_change_J and the
+signed endpoint_correction_J = ΔV Q/2 for each branch. This last term
+converts endpoint to midpoint work. It is numerical and cannot be used
+as heat. No other bias term. This is first order in time. In the dark
+1 ns synthetic test, eight steps give 0.31431 V against 0.32686 V
+continuously, even with small balance residuals. See tests/tetra_loaded.py.
+
+电极可选 load，原电压改作初值。对地电容和到恒压源的电导均须非负，
+同时为零代表开路，省略 load 为钳位，同压钳位作短路。每连通网至少一个
+钳位、对地电容或接源电导。续算同时恢复电极电压和载流子。增量泊松方程
+与电极电荷平衡共解，位移电流计入极板电势变化。器件中点供能与外源供能
+不可叠加。总余额另扣电阻耗散、外电容储能变化和末点转中点的有符号数值项，
+后者不能作热。暗态解析对照显示步长误差，见 #1990。仍限单种电荷和独立支路。

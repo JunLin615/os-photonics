@@ -544,6 +544,10 @@ def example(operation):
         paused = dict(setup,id="pause",arguments=dict(setup["arguments"],stop_at=1))
         setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
         return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
+    if operation == "loaded_bias":
+        from .tetra_bias import loaded_example
+        return dict(steps=[dict(id="case",call="tetra_bias.expose",arguments=loaded_example())],
+                    outputs={"$result":["case"]})
     if operation == "event_camera":
         from .space_inputs import event_example
         return dict(steps=[dict(id="case",call="space_spectrum.solve",arguments=event_example())],
