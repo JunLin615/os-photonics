@@ -572,3 +572,30 @@ axis_nm 在末面局部 u,v 上从首点中心量取，光纤沿 u×v 延伸。s
 中的入口轴心，沿 normal 方向增加 distance_nm 可定位后续横截面。多频
 合并时各有解谱线须使用同一光纤坐标系。仍为给定场的投影，小例仅示意配准，
 请另查截窗尾部和积分误差。
+
+### Tested frequency segments / 经留点检验的频段
+
+Use port_receiver.interpolate or add --interpolate to port_receiver.py.
+Keep the solve request, adding knots_Hz (ordered frequency strings),
+max_step_Hz (string) and tolerance (absolute Frobenius norm).
+Every recorded line remains exact or unavailable as recorded. Between
+knots interpolate real and imaginary S linearly only for missing lines.
+All intervening recorded rows are checks. Require at least one inside,
+a common power basis and planes, passive solved rows throughout, and
+all checks within tolerance. Ensure consistent mode tracking and phase
+gauge externally. No extrapolation, inferred absorption or heat transfer.
+
+Optionally supply curvature_per_Hz2, an externally justified upper bound M
+on the Frobenius norm of the second frequency derivative throughout each
+interval. With exact samples the linear remainder is at most
+M(f−a)(b−f)/2. Multiply by the input vector norm to bound each outgoing
+amplitude error, then square magnitude ranges and sum across lines.
+These conditional ranges exclude data and floating-point error. A
+contradictory interior check rejects the interval. Passing checks do
+not prove the derivative bound or exclude unobserved cutoffs.
+
+运行 `python -BI tests/port_interpolation.py`。合成 TE01 在 193–195 THz
+中点复矩阵差 0.13361，超过 0.1 时不插值。193–194 THz 中点差 0.03378，
+可按同一判据接收。仅补未采频率，保留已记录的截止和失败。需自行确认
+模态、相位及参考面一致。给定全段二阶导数范数上界后才输出条件功率区间，
+独立理想延迟对照覆盖 8 W 和 1 W。不推断热源或连续域精度。
