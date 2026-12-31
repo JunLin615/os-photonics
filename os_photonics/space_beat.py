@@ -112,7 +112,7 @@ def solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics,
 
 
 def _solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics,
-           thermal, calibration, nodes=None, owners=None, calibrator=calibrate):
+           thermal, calibration, nodes=None, owners=None, calibrator=calibrate, relay=None):
     from os_optics.contracts import ProjectSnapshot
 
     if not arms or not all(arm["pulses"] for arm in arms):
@@ -174,13 +174,22 @@ def _solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics
     if total > available+tol:
         return dict(out, status="unresolved_gain")
 
+    reflection = 0.
+    if relay is not None:
+        reflection, integrate = relay(terms, owners, opens, closes, tau, times[-1])
+        energy, _ = integrate(0., times[-1])
+        out.update(all_visits_J=float(energy.sum()), in_flight_J=relay.flight_J,
+                   relay_escape_J=relay.escape_J, echo_J=relay.echo_J)
+        if relay.flight_J < -tol:
+            return dict(out, status="unresolved_gain")
+
     photo = np.zeros(shape)
     history = out["thermal_steps"] = []
     for start, stop in zip(times, times[1:]):
         dt = stop-start
         fraction = alpha+derivative*(temp-ref)
         response = gain+slope*(temp-ref)
-        if np.any((fraction < 0) | (fraction > 1) | (response < 0)):
+        if np.any((fraction < 0) | (fraction+reflection > 1) | (response < 0)):
             return dict(out, status="outside_calibration", start_s=start)
         pulse, gated = integrate(start, stop)
         if np.any((pulse < -tol) | (gated < -tol) | (gated > pulse+tol)):
@@ -197,6 +206,13 @@ def _solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics
                             heat_J=heat.tolist(), bath_J=leak.tolist(),
                             stored_J=stored.tolist(), temperature_K=temp.tolist(),
                             residual_J=float((heat-leak-stored).sum()), photo_C=charge.tolist()))
+        if relay is not None:
+            history[-1].update(reflected_J=(reflection*pulse).tolist(),
+                               transmitted_J=((1-fraction-reflection)*pulse).tolist(),
+                               lateral_net_in_J=(leak-dt*(matrix@excess.ravel()).reshape(shape)).tolist())
+    if relay is not None:
+        out["optical_residual_J"] = float(total-relay.flight_J-relay.escape_J-sum(
+            np.sum(h["heat_J"])+np.sum(h["transmitted_J"]) for h in history))
     bounds = calibrator(read_K=temp, **calibration)
     background = dark*(closes-opens)
     charge = photo+background

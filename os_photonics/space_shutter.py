@@ -18,6 +18,7 @@ class _Nodes:
     times_s: np.ndarray
     sag_mm: np.ndarray
     rim_mm: float
+    gradient: np.ndarray = None
 
 
 def _crossings(xy, radius, offsets, times, delay):
@@ -151,11 +152,19 @@ def _receive(state, start, stop, pose, grid, active, motion, speed, pitch, k, no
             errors.append(abs(residual(root))/speed)
             if m == 1 and active[i]:
                 delta, axes = coordinates(root, i)
+                area = 1.
+                if nodes is not None and nodes.gradient is not None:
+                    gx, gy = [np.interp(root, clock, a)
+                              for a in nodes.gradient[:, i[0], i[1]].T]
+                    area = np.sqrt(1+gx*gx+gy*gy)
+                    normal = np.array([-gx, -gy, 1.])/area
+                    u = np.array([1., 0., gx])/np.hypot(1., gx)
+                    axes = axes@np.column_stack((u, np.cross(normal, u), normal))
                 if axes[:, 2]@d <= 1e-10:
                     return dict(status="unresolved_orientation")
                 v, backward, aliased, _ = paths._tilt(
                     field, delta[None, :], d, frame, axes, pitch, k, point_only=True)
-                out[i] = v[0]
+                out[i] = v[0]*np.sqrt(area)
                 lost.append(backward)
                 alias.append(aliased)
     if nodes is not None:
