@@ -614,21 +614,67 @@ def _relief_mapping(mapping):
     mapping.update(slabs=slabs,sections=[summary])
 
 
+def _column_contact(layers,profile,i,patch):
+    """Projected quadrilateral at the snapped height of one material column."""
+    layer = layers[0]
+    nx,ny,_ = layer["shape"]
+    j,k = patch["column_ji"]
+    if (type(j)!=int or type(k)!=int or not 0<=j<ny or not 0<=k<nx or "xy_m" in patch
+            or "polygon_m" in patch):
+        raise ValueError("give one guide column instead of bench coordinates")
+    corners = [(j,k),(j,k+1),(j+1,k+1),(j+1,k)]
+    if profile is None:
+        guide = layer["guide"]
+        x,y = guide.get("center_nm",[0,0])
+        dx,dy = guide["core_nm"]
+        angle = guide.get("angle_rad",0.)
+        c,s = math.cos(angle),math.sin(angle)
+        points = [[x+c*u-s*v,y+s*u+c*v] for a,b in corners
+                  for u,v in [((b/nx-.5)*dx,(a/ny-.5)*dy)]]
+        height = math.fsum(l["length_nm"] for l in layers[:i])
+    else:
+        if "swept_faces_nm" not in profile:
+            raise ValueError("column contacts need swept relief")
+        heights = [profile["entrance_nm"],*profile["joints_nm"],profile["exit_nm"]]
+        height = heights[i][j][k]
+        plane = profile["planes_nm"].index(height)
+        mesh = profile["swept_faces_nm"][plane-1][-1] if plane else profile["swept_faces_nm"][0][0]
+        px,py = layer.get("padding",[0,0])
+        points = [mesh[a+py][b+px] for a,b in corners]
+    return height*1e-9,dict(patch,polygon_m=[[1e-9*x,1e-9*y] for x,y in points])
+
+
+def _overlap(left,right):
+    # Each convex polygon is counterclockwise. A shared edge alone has zero area.
+    for p,q in ((left,right),(right,left)):
+        for (x,y),(a,b) in zip(p,p[1:]+p[:1]):
+            if all((a-x)*(v-y)<=(b-y)*(u-x) for u,v in q):
+                return False
+    return True
+
+
 def register_contacts(grid,report,patches):
-    """Resolve moving flat junctions onto links between thermal cell centers."""
+    """Resolve moving junctions onto links between thermal cell centers."""
     dz,z = grid["spacing_m"][2],grid["origin_m"][2]
     layers = report["tables"][0]["parameters"]["layers"]
     result = []
     for patch in patches:
         if "boundary" not in patch:
+            if "column_ji" in patch:
+                raise ValueError("column contacts require a boundary")
             result.append(patch)
             continue
         i = patch["boundary"]
         limit = patch["max_shift_m"]
-        if (type(i)!=int or not 0<=i<=len(layers) or "z_m" in patch or "relief" in report
+        profile = report.get("relief")
+        count = len(profile.get("joints_nm",[]))+1 if profile else len(layers)
+        if (type(i)!=int or not 0<=i<=count or "z_m" in patch or profile and "column_ji" not in patch
                 or type(limit) not in (int,float) or not 0<=limit<float("inf")):
-            raise ValueError("require a flat section boundary and nonnegative registration limit")
-        location = 1e-9*math.fsum(layer["length_nm"] for layer in layers[:i])
+            raise ValueError("require a registered section boundary and nonnegative registration limit")
+        if "column_ji" in patch:
+            location,patch = _column_contact(layers,profile,i,patch)
+        else:
+            location = 1e-9*math.fsum(layer["length_nm"] for layer in layers[:i])
         face = math.floor((location-z)/dz+.5)
         position = z+face*dz
         if not 0<face<grid["shape"][2] or abs(location-position)>limit+1e-10*dz:
@@ -639,14 +685,25 @@ def register_contacts(grid,report,patches):
 
 
 def axial_contacts(grid,conductivity,patches):
-    """Reduce rectangular bench contact patches to parallel through-face links."""
+    """Reduce convex bench contact patches to parallel through-face links."""
     nx,ny,nz = grid["shape"]
     dx,dy,dz = grid["spacing_m"]
     x,y,z = grid["origin_m"]
     areas = {}
     prior = []
     for patch in patches:
-        a,b,c,d = patch["xy_m"]
+        if "polygon_m" in patch:
+            poly = patch["polygon_m"]
+            if (len(poly)!=4 or "xy_m" in patch or
+                    not all(type(v) in (int,float) and math.isfinite(v) for pt in poly for v in pt)
+                    or not all((u-r)*(t-w)>(v-w)*(s-r)
+                        for (r,w),(u,v),(s,t) in zip(poly,poly[1:]+poly[:1],poly[2:]+poly[:2]))):
+                raise ValueError("require convex counterclockwise contact")
+            xs,ys = zip(*poly)
+            a,b,c,d = min(xs),min(ys),max(xs),max(ys)
+        else:
+            a,b,c,d = patch["xy_m"]
+            poly = [(a,b),(c,b),(c,d),(a,d)]
         h = patch["z_m"]
         resistance = patch["resistance_m2K_W"]
         if (not all(type(v) in (int,float) and math.isfinite(v) for v in (a,b,c,d,h,resistance))
@@ -657,10 +714,10 @@ def axial_contacts(grid,conductivity,patches):
         if (not 0<plane<nz or abs(h-z-plane*dz)>1e-10*dz or
                 a<x-1e-10*dx or b<y-1e-10*dy or c>x+(nx+1e-10)*dx or d>y+(ny+1e-10)*dy):
             raise ValueError("contact must fit on an internal axial grid face")
-        for p,left,bottom,right,top in prior:
-            if p==plane and max(left,a)<min(right,c) and max(bottom,b)<min(top,d):
+        for p,previous in prior:
+            if p==plane and _overlap(poly,previous):
                 raise ValueError("overlapping contact patches")
-        prior.append((plane,a,b,c,d))
+        prior.append((plane,poly))
         for j in range(ny):
             height = max(0.,min(d,y+(j+1)*dy)-max(b,y+j*dy))
             if not height:
@@ -668,8 +725,20 @@ def axial_contacts(grid,conductivity,patches):
             for i in range(nx):
                 width = max(0.,min(c,x+(i+1)*dx)-max(a,x+i*dx))
                 if width:
+                    if "polygon_m" in patch:
+                        piece = _clip(_clip(poly,0,x+i*dx,1),0,x+(i+1)*dx,-1)
+                        piece = _clip(_clip(piece,1,y+j*dy,1),1,y+(j+1)*dy,-1)
+                        if len(piece)<3:
+                            continue
+                        u,v = piece[0]
+                        area = abs(math.fsum((r-u)*(t-v)-(s-u)*(w-v)
+                                   for (r,w),(s,t) in zip(piece,piece[1:])))/2
+                        if not area:
+                            continue
+                    else:
+                        area = width*height
                     node = ((plane-1)*ny+j)*nx+i
-                    areas.setdefault(node,[]).append((width*height/(dx*dy),resistance))
+                    areas.setdefault(node,[]).append((area/(dx*dy),resistance))
     contacts = []
     for node,pieces in sorted(areas.items()):
         neighbor = node+nx*ny
@@ -874,6 +943,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         if contact_patches and any("boundary" in p for p in contact_patches):
             future = register_contacts(target,update["report"],contact_patches)
             same = [p.get("face") for p in registered]==[p.get("face") for p in future]
+            same = same and all(a.get("polygon_m")==b.get("polygon_m") for a,b in zip(registered,future))
             motion_settled = motion_settled and same
             history[-1].update(contacts=registered,next_contacts=future,contacts_settled=same)
         planes = update["report"]["tables"][0].get("reference_planes_nm")
