@@ -574,6 +574,34 @@ thickness give 2.58901 and 0.748215 K in the first layers and a
 703.667 µW weak-probe equivalent transmission for 1 mW normalization.
 合成双区独立矩阵与光学迭代对照，另核厚度区间两端、断热及预算。
 
+### Spatial balance errors / 空间热平衡误差
+
+With lateral, supply spatial_residual_W in layer-law order, e.g.
+[0,1e-5,0,0] for the two-patch case. For the projected target rise
+vector u, grounded network G and power p, bound |Gu−p| componentwise
+over all retained geometries, trial temperatures and illuminations.
+Record the basis in source. Assume passive heating with nonnegative
+target rises. The solver does not infer a bound from a mesh comparison.
+A second elimination on these nonnegative watt bounds shares the
+max_star_updates budget with the first. Because the inverse of G is
+nonnegative, this encloses the absolute temperature corrections.
+Inspect diffusion.spatial_error_K for this contribution at the final
+evaluation. It widens the thermal image before every intersection and
+therefore enters the hot optical limits. Flow and gradient intervals
+still refer to the discrete links. Provide independent evidence for
+subcell optical effects or continuum flux accuracy.
+
+按热定律顺序提供每节点空间离散残差绝对上界（瓦），须覆盖全部
+工艺盒、温升域和照明，并在 source 中记录依据。假定被动加热，
+目标温升非负。热网逆矩阵非负，第二次消元将残差上界映射为温升
+误差，两次共用更新预算。每轮扩大热映射再求交，误差进入热态
+验收。未自动估计残差，热流与梯度仍为离散边量。
+
+Run python -BI tests/process_residual.py. Independent dense balances
+check both signs. A synthetic 10 µW defect allowance widens the
+neighbor response from 703.383–703.951 to 702.456–704.879 µW, changing
+a narrow acceptance from pass to unresolved. 合成邻区探测由通过转未决。
+
 ### Coherent return chains / 片间相干回耦
 
 For process_table.trace, replay and process_feedback.solve use e.g.

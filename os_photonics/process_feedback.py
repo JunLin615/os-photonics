@@ -67,7 +67,7 @@ def _network(power,links,max_updates):
     return result,updates
 
 
-def _lateral(power,geometry,lookup,columns,lateral,max_updates):
+def _lateral(power,geometry,lookup,columns,lateral,max_updates,residual=None):
     """Layer-center finite volumes in neighboring, conformal optical patches."""
     links = []
     for name,depth in geometry.items():
@@ -109,13 +109,22 @@ def _lateral(power,geometry,lookup,columns,lateral,max_updates):
             links.append((i,k,g))
             features.append((i,k,g,x+y))
     image,updates = _network(power,links,max_updates)
+    error = {}
+    if residual is not None:
+        # For every admissible geometry, the inverse grounded conductance
+        # matrix is nonnegative, so |G^-1 r| <= G^-1 |r|.
+        bound,extra = _network([(0,w) for w in residual],links,max_updates-updates)
+        updates += extra
+        radii = [hi for lo,hi in bound]
+        image = [[max(0,a-r),pt._power(b+r)] for (a,b),r in zip(image,radii)]
+        error["spatial_error_K"] = radii
     edges = []
     for i,k,g,d in features:
         delta = [image[i][0]-image[k][1],image[i][1]-image[k][0]]
         flow = [v*h for v in delta for h in g]
         edges.append(dict(indices=[i,k],flow_W=[min(flow),max(flow)],
                           gradient_K_m=[-delta[1]/d,-delta[0]/d]))
-    return image,dict(edges=edges,star_updates=updates)
+    return image,dict(edges=edges,star_updates=updates,**error)
 
 
 def _slice(name,stack,widths,info,depth_fractions):
@@ -143,7 +152,7 @@ def _slice(name,stack,widths,info,depth_fractions):
     return name,dict(stack,layers=layers),errors,info
 
 
-def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices,lateral,max_updates,depth_fractions):
+def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices,lateral,max_updates,depth_fractions,residual):
     states = pt._states(data,cell)
     devices = [{f["converters"][0]["device"]:f for f in films} for _,films in states]
     selected = devices[0]
@@ -193,7 +202,7 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices,lateral,max
             if columns is None:
                 image = [[pt._power(fsum(k*q[i] for k,q in zip(row,power))) for i in (0,1)] for row in matrix]
             elif lateral is not None:
-                image,result["diffusion"] = _lateral(power,geometry,lookup,columns,lateral,max_updates)
+                image,result["diffusion"] = _lateral(power,geometry,lookup,columns,lateral,max_updates,residual)
             else:
                 from ._process_column import rise
                 image = [None]*len(laws)
@@ -226,12 +235,18 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices,lateral,max
 
 
 def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,steps=4,max_samples=4096,
-          illumination_vertices=None,lateral=None,max_star_updates=100000,depth_fractions=None):
+          illumination_vertices=None,lateral=None,max_star_updates=100000,depth_fractions=None,
+          spatial_residual_W=None):
     """Enclose every fixed point in the specified rise box, testing initial invariance."""
     data = bundle["data"]
     n = len(layers)
     if lateral is not None and (not lateral or columns is None or type(max_star_updates) is not int or max_star_updates<1):
         raise ValueError("give thermal columns, adjacent patches and positive update budget")
+    if spatial_residual_W is not None:
+        if lateral is None or len(spatial_residual_W)!=n:
+            raise ValueError("give a lateral grid and one spatial residual bound per thermal node")
+        for value in spatial_residual_W:
+            pt._power(value)
     if illumination_vertices is not None:
         if (paths is not None or not illumination_vertices or not all(illumination_vertices)
                 or len(illumination_vertices)!=len(rows)):
@@ -262,6 +277,8 @@ def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,
         settings.update(depth_fractions=depth_fractions)
     if lateral is not None:
         settings.update(lateral=lateral,max_star_updates=max_star_updates)
+        if spatial_residual_W is not None:
+            settings.update(spatial_residual_W=spatial_residual_W)
     if illumination_vertices is not None:
         settings.update(illumination_vertices=illumination_vertices)
     base = data["base"]
@@ -272,7 +289,7 @@ def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,
             box = models[cell["model"]]["process_boxes"][cell["index"]]
             try:
                 updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps,columns,
-                                       illumination_vertices,lateral,max_star_updates,depth_fractions)
+                                       illumination_vertices,lateral,max_star_updates,depth_fractions,spatial_residual_W)
             except pt._UnresolvedReturn as exc:
                 updated = None
                 report = dict(model=cell["model"],index=cell["index"],status="unresolved",reason=str(exc))
