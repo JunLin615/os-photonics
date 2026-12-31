@@ -17,6 +17,22 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "sheet_heat": ("stack","finite_aperture",dict(
+            front=dict(wavelength_nm=600,dx_nm=120,dy_nm=100,field_unit_v_m=1.,
+                       ex=[[[1,0],[1,0],[1,0]]],ey=[[[0,0],[0,0],[0,0]]]),
+            frame=dict(origin_nm=[0,0,0],u=[1,0,0],v=[0,1,0]),
+            sheets=[dict(kind="synthetic",source="synthetic strip",wavelength_nm=600,
+                         heat_fraction=.7,admittance_S=[[[0,0],[g,.001],[g,0]]])
+                    for g in (.002,.004)],gaps_nm=[75],tolerance_V_m=1e-12,max_iterations=50)),
+        "order_process": ("solve","order_bank",dict(
+            model=dict(source="synthetic strip",solver="rcwa",harmonics=[4,6],tolerance=.01,
+                       nodes=[dict(wavelength_nm=550,angle_deg=0,materials=dict(air=1,glass=1.5))]),
+            designs=dict(strip=dict(period_nm=450,layers=[dict(thickness_nm=80,
+                         segments=[[200,"air"],[250,"glass"]])])),
+            scenarios=dict(nominal=[{}],biased=[dict(edges_nm=[-15])]),
+            min_width_nm=190,min_depth_nm=70,requirements=[dict(lower_W=.0006,upper_W=.001,
+                receiver=dict(axis=[0,0,1],half_angle_deg=5,lines=[dict(wavelength_nm=550,
+                              angle_deg=0,power_W=.001,jones=[[0,0],[1,0]])]))])),
         "wedge_lot": ("solve", "wedge", _wedge_lot()),
         "wedge_system": ("solve", "wedge", dict(plate=_wedge(),coherence_range=[0,1],
             channels=[dict(id="pump",port="T",weights=[1,0],max_W=.00043),
@@ -491,6 +507,8 @@ def guide(name=None):
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["order_bank"].update(requires_node=True, requires_python_packages=["numpy"])
+    catalog["order_process"]["requires_python_packages"] = ["numpy"]
+    catalog["sheet_heat"]["requires_python_packages"] = ["numpy","scipy"]
     catalog["open_heat"]["requires_python_packages"] = ["numpy"]
     catalog["yee3d"]["requires_python_packages"] = ["numpy"]
     catalog["open3d"]["requires_python_packages"] = ["numpy"]

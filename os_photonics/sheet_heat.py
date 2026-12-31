@@ -60,14 +60,18 @@ def solve(*, screens, plane, **path):
 
 def angular(*, front, frame, sheet, back=None, tolerance_V_m, max_iterations):
     """Self-consistent periodic surface current, peak tangential phasors on a shared grid."""
-    return stack(front=front,frame=frame,sheets=[sheet],gaps_nm=[],back=back,
-                 tolerance_V_m=tolerance_V_m,max_iterations=max_iterations)["layers"][0]
+    result = stack(front=front,frame=frame,sheets=[sheet],gaps_nm=[],back=back,
+                 tolerance_V_m=tolerance_V_m,max_iterations=max_iterations)
+    return result["layers"][0] if "layers" in result else result
 
 
 def stack(*, front, frame, sheets, gaps_nm, back=None, tolerance_V_m, max_iterations):
     """Solve all parallel periodic sheet currents in the same homogeneous medium."""
-    import numpy as np
-    from scipy.sparse.linalg import LinearOperator, gmres
+    try:
+        import numpy as np
+        from scipy.sparse.linalg import LinearOperator, gmres
+    except ImportError as exc:
+        return dict(status="missing_dependency",package=exc.name)
     from .aperture_path import _basis
 
     u,v,normal = _basis(frame)
@@ -183,3 +187,9 @@ def stack(*, front, frame, sheets, gaps_nm, back=None, tolerance_V_m, max_iterat
     return dict(status=layers[0]["status"],layers=layers,residual_V_m=residual,
                 absorbed_W=fsum(item["absorbed_W"] for item in layers),
                 flux_drop_W=fsum(item["flux_drop_W"] for item in layers))
+
+
+if __name__=="__main__":
+    import json
+    import sys
+    json.dump(stack(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
