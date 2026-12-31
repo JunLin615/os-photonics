@@ -895,7 +895,19 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     history = []
     previous_grid = previous_columns = previous_lead_columns = None
     check_grid = mechanics is not None or transverse or lead_transverse
-    def close(model):
+    def close(model, state):
+        from .port_load import thermal as load_at
+        if isinstance(modal_return, dict) and "knots" in modal_return:
+            i = modal_return.get("section")
+            if (type(i) is not int or not 0 <= i < len(state)
+                    or set(modal_return) != {"knots","section","load_source","max_condition"}):
+                raise ValueError("supply a thermal load and a valid section")
+            load = load_at(knots=modal_return["knots"], temperature_K=state[i],
+                           channels=receiver["channels"], reference_planes_nm=receiver["reference_planes_nm"])
+            from .port_receiver import feedback
+            result = feedback(report=model, load=load, load_source=modal_return["load_source"],
+                              max_condition=modal_return["max_condition"], **receiver)
+            return dict(result, thermal_load=load)
         from .port_receiver import feedback
         if not isinstance(modal_return,dict) or set(modal_return)-{"load","load_source","load_gauges","max_condition"}:
             raise ValueError("supply passive modal return settings")
@@ -904,7 +916,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     for step in range(max_steps):
         drive = receiver
         if modal_return is not None:
-            loop = close(report)
+            loop = close(report, temperatures)
             if loop["status"]!="computed":
                 return dict(status="incomplete",history=history,report=report,modal_return=loop)
             drive = dict(receiver,lines=loop["loaded_lines"])
@@ -1033,7 +1045,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         settled = motion_settled and residual <= tolerance_K and (not check_grid or grid_delta is not None)
         if settled:
             if modal_return is not None:
-                final = close(update["report"])
+                final = close(update["report"], means)
                 update["modal_return"] = final
                 if final["status"]!="computed":
                     return dict(status="incomplete",history=history,report=update["report"],modal_return=final)
