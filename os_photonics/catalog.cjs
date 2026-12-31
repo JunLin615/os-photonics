@@ -201,6 +201,7 @@ module.exports = {
     "description": "Continuous witness and product ranges / 见证片与成品连续可行域",
     "guide": "docs/feasible.md"
   },
+  "processcover": {"group":"Design and data / 设计和数据","description":"Joint continuous lot and probe bounds / 批次连续工艺与补测联合范围","guide":"docs/processcover.md"},
   "marginbound": {
     "group": "Design and data / 设计和数据",
     "description": "Continuous fabrication margin / 连续工艺偏差余量",
