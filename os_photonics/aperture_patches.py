@@ -168,14 +168,20 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
                       visibility={k:sum(stats[k] for _,stats in masks.values())
                                   for k in ("tested","blocked")}, clearance_m=clearance)
     if radiation is not None:
-        from ._radiation import open_power, local_sheet
+        from ._radiation import open_power, local_sheet, angular_sheet
         from math import fsum
-        if rear is not None or not isinstance(radiation,dict) or set(radiation)!={"polar","azimuth"}:
+        if rear is not None or not isinstance(radiation,dict) or set(radiation)-{"screen_fft_shapes"}!={"polar","azimuth"}:
             raise ValueError("radiation requires one drive and polar, azimuth counts")
-        budget = open_power(primary,plus+minus,**radiation)
+        options = radiation.copy()
+        shapes = options.pop("screen_fft_shapes",[None]*count)
+        if not isinstance(shapes,list) or len(shapes)!=count:
+            raise ValueError("supply one FFT shape or null per upstream screen")
+        budget = open_power(primary,plus+minus,**options)
         sheets = []
         for f,b,(t,r,u,v) in zip(forward,reverse,coeff[:count]):
-            sheets.append(local_sheet(f,b,_scatter(f,b,t,r),_scatter(f,b,u,v)))
+            shape = shapes[len(sheets)]
+            args = f,b,_scatter(f,b,t,r),_scatter(f,b,u,v)
+            sheets.append(local_sheet(*args) if shape is None else angular_sheet(*args,shape))
         result["radiation"] = dict(budget,upstream=sheets,
                                    screen_loss_W=fsum(s["signed_loss_W"] for s in sheets))
     json.dumps(result,allow_nan=False)

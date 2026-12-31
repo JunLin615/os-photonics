@@ -65,3 +65,24 @@ first,last=radiated["upstream"]
 assert first["back_W"]>0 and abs(first["signed_loss_W"])<1e-14*first["front_W"]
 assert isclose(radiated["screen_loss_W"],.84*last["front_W"],rel_tol=1e-13)
 assert isclose(last["pixel_loss_W"][0][0],last["signed_loss_W"])
+
+# One Fourier bin with sin(theta)=0.6. Equal tangential p and s fields
+# see reciprocal and direct cos(theta) weights, respectively.
+import numpy as np
+from os_photonics._radiation import angular_sheet
+a = np.arange(4)*np.pi/2
+field = [np.stack([np.cos(a),np.sin(a)],axis=1).tolist()]
+zero = [[[0,0]]*4]
+empty = dict(ex=zero,ey=zero,wavelength_nm=600,field_unit_v_m=1,dx_nm=250,dy_nm=200)
+normal = 4*250*200*1e-18/(2*376.730313)
+for key,weight in (("ex",1/.8),("ey",.8)):
+    beam = dict(empty,**{key:field})
+    loss = angular_sheet(beam,empty,empty,empty,[1,4])
+    print(key,loss["signed_loss_W"]/normal)
+    assert isclose(loss["signed_loss_W"],normal*weight,rel_tol=1e-13)
+case["radiation"]["screen_fft_shapes"]=[[4,4],[4,4]]
+oblique = run()["radiation"]
+assert oblique["forward_W"]==radiated["forward_W"]
+assert abs(oblique["upstream"][0]["signed_loss_W"])<1e-13*first["front_W"]
+assert isclose(oblique["screen_loss_W"],.84*oblique["upstream"][1]["front_W"],rel_tol=1e-13)
+assert oblique["upstream"][1]["omitted_norm_fraction"]["front"]>0

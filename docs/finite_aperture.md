@@ -846,3 +846,18 @@ the reflection solve downstream of its specified drive plane.
 屏逐像元有符号损失。仅对法向、无其他通道的无源局部屏可解释为吸收。
 斜入射、倏逝波、非局域传递及衍射均会影响估计。范围仅含回返求解中驱动面
 之后的前级屏。原未归属量分解为屏损估计和开放剩余差额，两者均不自动转热。
+
+For oblique screen accounting in aperture_patches.solve or a returning
+camera, set radiation.screen_fft_shapes to one [rows, columns] per
+upstream screen, or null per screen for the normal estimate. Zero pad
+each tangential field, apply the propagating admittance (p divided by
+cos θ, s multiplied by cos θ), then difference the two coherent face
+fluxes at each pixel. omitted_norm_fraction reports the field norm
+fraction at or beyond grazing. The diagnostic leaves radiation and
+thermal sources unchanged. Check sampling, padding and grazing bins.
+Clipping, evanescent flux and edge currents remain unresolved.
+
+逐屏可选二维角谱通量，包含双向相干叠加。像素差值带符号，未覆盖的
+掠射和倏逝频点单列场范数占比，不直接转热。用
+`python -I tests/aperture_patches.py` 核对正弦为 0.6 时等切向场
+p、s 通量倍率 1.25 和 0.8，并复核双向无损屏。
