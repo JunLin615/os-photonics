@@ -41,7 +41,7 @@ def _strips(files, ports, region, pitch, fields, width, weights=None):
     from .yee_modes import _complex
     from .yee_current import _pairs
     camera = [np.stack([_complex(fields[label][k]) for k in ("E_V_s_m","H_A_s_m")])
-              for label in ("signal","reference")]
+              for label in ("signal","reference")] if fields is not None else []
     for dx,ix in _axis(ports,region,pitch,0):
         rows = _axis(ports,region,pitch,1)
         while True:
@@ -58,6 +58,12 @@ def _strips(files, ports, region, pitch, fields, width, weights=None):
                 data = np.fromfile(f,dtype="<c16",count=4*int(y[-1]-y[0]+1))
                 values = data.reshape(-1,2,2)[y-y[0]].transpose(1,2,0)
                 columns.append(values*np.exp(1j*p["phase_rad"]))
+            if fields is None:
+                data = np.array(columns)*scale
+                if not np.isfinite(data).all():
+                    raise ValueError("nonfinite external field")
+                yield data
+                continue
             if weights is not None:
                 lookup = dict(zip(ports, columns))
                 columns = [sum(w*lookup[k] for k,w in terms.items()) for terms in weights.values()]
@@ -91,7 +97,8 @@ def _weights(ports, keys, wave):
     raise ValueError("cannot extrapolate spectral templates")
 
 
-def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cells=512, rtol=1e-10, holdouts=()):
+def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cells=512, rtol=1e-10, holdouts=(),
+             min_overlap=None, exposure=None):
     """Verify every source once, then project one line at a time on local common refinements."""
     from .stack_store import _open, _check, _pair, _numbers, stream, _compress
     _,job,key = _open(directory)
@@ -134,6 +141,13 @@ def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cel
                 digest.update(block)
             if f.tell()!=64*m*n or digest.hexdigest()!=p["sha256"]:
                 raise ValueError(f"template size or digest mismatch for {name}")
+        output = dict(ports=ports,modes=modes)
+        if min_overlap is not None:
+            aligned, transport = _align(opened,{k:ports[k] for k in training},modes,
+                                        job["planes"][plane],job["pitch_nm"],strip_cells,min_overlap)
+            ports = {**ports, **aligned}
+            output.update(transport=transport,min_overlap=min_overlap)
+
         def evaluate(line, weights):
             used = {k:ports[k] for terms in weights.values() for k in terms}
 
@@ -159,4 +173,80 @@ def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cel
                         for arm in ("signal","reference")}
                 result["holdout"] = check
             results.append(result)
-        return dict(ports=ports,modes=modes,results=results)
+        if exposure is not None:
+            output["exposure"] = _exposure(opened,ports,results,job["planes"][plane],
+                                           job["pitch_nm"],strip_cells,**exposure)
+        return dict(output,results=results)
+
+def _align(files, ports, modes, plane, pitch, width, threshold):
+    """Parallel transport of each named field using a positive E,H norm."""
+    import numpy as np
+    from .yee3d import MU, C
+    if not 0 < threshold <= 1 or len(ports) != sum(map(len, modes.values())):
+        raise ValueError("use disjoint mode samples and a positive minimum overlap at most one")
+    registered = dict(ports)
+    audit = {}
+    for mode, keys in modes.items():
+        ordered = sorted(keys, key=lambda k:ports[k]["wavelength_nm"])
+        audit[mode] = []
+        for a,b in zip(ordered,ordered[1:]):
+            pair = {a:registered[a], b:registered[b]}
+            gram = np.zeros((2,2), complex)
+            for values in _strips(files,pair,plane,pitch,None,width):
+                values[:,1] *= MU*C
+                v = values.reshape(2,-1)
+                gram += v.conj()@v.T
+            norm = np.sqrt(gram.diagonal().real).prod()
+            if not norm or not np.isfinite(norm) or not abs(gram[0,1]) or abs(gram[0,1]) < threshold*norm:
+                raise ValueError("unresolved spectral phase overlap")
+            correction = float(-np.angle(gram[0,1]))
+            registered[b] = dict(ports[b], phase_rad=ports[b]["phase_rad"]+correction)
+            audit[mode].append(dict(previous=a,sample=b,correction_rad=correction,
+                                    overlap=float(abs(gram[0,1])/norm)))
+    return registered, audit
+
+
+def _exposure(files, ports, results, plane, pitch, width, *, weights_Hz, gates_s):
+    """Rebuild projected E,H across lines on a joint spatial partition."""
+    import numpy as np
+    from .stack_reader import _gate, _numbers
+    from .yee_modes import _complex
+    n = len(results)
+    if (len(weights_Hz)!=n or not _numbers(weights_Hz) or min(weights_Hz)<0
+            or not any(weights_Hz) or not gates_s
+            or any(not _numbers([a,b]) or b<=a for a,b in gates_s)):
+        raise ValueError("give frequency widths in requested line order and increasing gates")
+    if any(r["status"] != "computed" or r["rank"] != len(r["names"]) for r in results):
+        return dict(status="unresolved",reason="dependent or singular mode basis")
+    names = results[0]["names"]
+    m = len(names)
+    freq = [299792458e9/r["wavelength_nm"] for r in results]
+    keys = list(dict.fromkeys(k for r in results for terms in r["weights"].values() for k in terms))
+    sources = {k:ports[k] for k in keys}
+    mix = np.array([[r["weights"][name].get(k,0.) for k in keys]
+                    for r in results for name in names])
+    # Integrate each ordered E_i x H_j* separately. The bilinear form
+    # can have nonzero off-diagonal entries even at one frequency.
+    matrix = np.zeros((n*m,n*m), complex)
+    for fields in _strips(files,sources,plane,pitch,None,width):
+        e,h = np.einsum("ik,kacx->aicx",mix,fields)
+        matrix += e[:,0]@h[:,1].conj().T-e[:,1]@h[:,0].conj().T
+    matrix *= 2*(pitch*1e-9)**2
+    gates = []
+    for a,b in gates_s:
+        kernel = np.array([[_gate(i,j,a,b) for j in freq] for i in freq])
+        gate = dict(gate_s=[a,b])
+        for arm in ("signal","reference"):
+            c = np.concatenate([w*_complex(r[arm]["coefficients"]) for w,r in zip(weights_Hz,results)])
+            terms = (matrix*c[:,None]*c.conj()).reshape(n,m,n,m)
+            energy = (terms*kernel[:,None,:,None]).real
+            lines = energy.sum(axis=(1,3))
+            diagonal = energy.transpose(0,2,1,3)[np.arange(n),np.arange(n)]
+            same = diagonal.trace(axis1=1,axis2=2).sum()
+            channel = energy.transpose(1,3,0,2).sum(axis=(2,3))
+            gate[arm] = dict(signed_J=float(lines.sum()),single_J=float(same),
+                interference_J=float(diagonal[:,~np.eye(m,dtype=bool)].sum()),
+                beat_J=float(lines[~np.eye(n,dtype=bool)].sum()),
+                by_mode_pair_J=channel.tolist())
+        gates.append(gate)
+    return dict(status="computed",weights_Hz=weights_Hz,names=names,gates=gates)

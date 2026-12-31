@@ -944,3 +944,36 @@ simplex count is factorial. Blind intervals never constrain the fit.
 固定。触点各自积分，总电荷带符号相加后除以记录的标称门宽，慢时钟增益
 和偏置另算。只用训练区间反演，盲测另判。单纯形中点差不保证连续域。
 运行 tests/film_timing.py 核对解析阶跃、原生双频与盲测隔离。
+
+### Gated nonorthogonal modes / 非正交外模曝光
+
+In stack_templates.spectrum set min_overlap to a positive number up to
+one for independent phase transport within each named training sequence.
+The shortest wavelength keeps its supplied phase. At each subsequent
+sample the code rotates the complex field to give positive real overlap
+with its predecessor on the camera area, using the Euclidean metric on
+(E, Z0 H). Inspect transport for corrections in radians and normalized
+overlaps. Low overlap stops the calculation. This fixes a convention
+for smooth interpolation. It cannot measure delay, identify modes
+through a crossing or separate physical phase from basis phase.
+Use disjoint keys. Held fields retain their own references.
+
+Pass exposure={"weights_Hz":[1e13,2e13],"gates_s":[[0,8e-15]]}
+for two lines in request order. At each line the jointly projected
+field is reconstructed in its original nonorthogonal modes.
+Integration uses the common spatial partition and exact rectangular
+time kernels for exp(−iωt). For each arm signed_J is the sum of
+single_J (one mode and frequency at a time), interference_J (different
+modes at equal frequency) and beat_J (different frequencies).
+by_mode_pair_J retains ordered E × H* contributions after time integration.
+Individual entries can be negative. Missing rank returns unresolved.
+This is projected signed +z energy, without a detector bandwidth or
+a guarantee of completeness. Memory includes one strip of all active
+templates and a square matrix of dimension modes times lines.
+
+可选 min_overlap 按短波到长波逐模配相，用接收区 E 和真空阻抗乘 H
+的正定内积。首点按输入相位，后续相邻重叠取正实。低于调用方阈值停止，
+不能由此确定物理延迟或处理模态交换。留出样本不参与配相。
+exposure 按请求行顺序给频宽和秒门，分别计算单通道项、同频异模干涉及
+异频拍频，保留有符号的逐对焦耳量。秩不足时未决。运行 tests/stack_channels.py
+核对异格、独立时间积分、低重叠拒绝和工程复算。

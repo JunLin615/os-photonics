@@ -1,0 +1,58 @@
+"""Independent finite time quadrature for two nonorthogonal synthetic channels."""
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import numpy as np
+from os_photonics import stack_experiment, stack_templates
+
+with TemporaryDirectory() as tmp:
+    job = stack_experiment.example()
+    run = Path(tmp)/"trial"
+    files, ports = {}, {}
+    modes = dict(x=["a","b"], oblique=["c","d"])
+    polarization = np.array([[1.,0.],[.6,.8j]])
+    phases = [.3,-1.2,.6,2.]
+    for j,k in enumerate("abcd"):
+        pitch = [10,20,30,40][j]
+        n = 240//pitch
+        x,y = polarization[j//2]
+        data = np.empty((n,n,2,2),dtype="<c16")
+        data[:] = [[x,y],[-y/377,x/377]]
+        data *= np.exp(1j*phases[j])
+        files[k] = Path(tmp)/k
+        files[k].write_bytes(data.tobytes())
+        ports[k] = dict(shape=[n,n],lower_nm=[0,0],pitch_nm=[pitch,pitch],index=14,
+            wavelength_nm=[500,650][j%2],source="synthetic",phase="exp(-iwt)",basis=["x","y"],
+            phase_rad=0.,sha256=sha256(data.tobytes()).hexdigest())
+    weights = [1e13,2e13]
+    gates = [[0.,8e-15],[3e-15,12e-15]]
+    args = dict(lines=[0,1],plane=0,mixture="p",ports=ports,strip_cells=2,
+                modes=modes,min_overlap=.8,exposure=dict(weights_Hz=weights,gates_s=gates))
+    step = dict(id="channels",receiver="camera",call="stack_templates.spectrum",
+                templates={k:k for k in files},arguments=args)
+    job["analysis"]["steps"].append(step)
+    out = stack_experiment.bound(run,files,**job)["analysis"]["results"]["channels"]
+    assert stack_experiment.replay(run,files)["matches"]
+    for i,key in enumerate(modes):
+        correction = out["transport"][key][0]["correction_rad"]
+        np.testing.assert_allclose(correction,phases[2*i]-phases[2*i+1])
+    pitch = job["spec"]["case"]["pitch_nm"]
+    area = (3*pitch*1e-9)**2
+    for arm in ("signal","reference"):
+        field = []
+        for r in out["results"]:
+            coeff = np.array(r[arm]["coefficients"])@[1,1j]
+            field.append((coeff*np.exp(1j*np.array(phases[::2])))@polarization)
+        nodes,w = np.polynomial.legendre.leggauss(32)
+        for (a,b),gate in zip(gates,out["exposure"]["gates"]):
+            t = .5*((b-a)*nodes+a+b)
+            phase = np.exp(-2j*np.pi*299792458e9*t[:,None]/[550,600])
+            energy = w@(abs((phase*weights)@field)**2).sum(axis=1)*(b-a)*area/377
+            item = gate[arm]
+            assert item["interference_J"] and item["beat_J"]
+            np.testing.assert_allclose([item["signed_J"],np.sum(item["by_mode_pair_J"]),
+                item["single_J"]+item["interference_J"]+item["beat_J"]],energy,rtol=2e-12)
+            print(arm,energy,item["interference_J"],item["beat_J"])
+    with np.testing.assert_raises_regex(ValueError,"phase overlap"):
+        stack_templates.spectrum(run/"camera",files=files,**dict(args,modes=dict(
+            x=["a","d"],oblique=["c","b"])))
