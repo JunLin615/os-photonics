@@ -75,7 +75,7 @@ def solve(*,source,pitch_nm,ijk,lines,bath_K,bath_W_K,links,valid_K,tolerance_K,
         raise ValueError("check backend and receiver column request")
     count = len(ijk)
     lo,hi = map(_number,valid_K)
-    if (not lines or not 1<=count<=(1728 if backend=="fft" else 128) or not 0<lo<=_number(bath_K)<=hi
+    if (not lines or not 1<=count<=(open3d.FFT_CELLS if backend=="fft" else 128) or not 0<lo<=_number(bath_K)<=hi
             or _number(tolerance_K)<=0 or not 0<_number(relaxation)<=1
             or type(max_iterations) is not int or max_iterations<1
             or (receiver_start is not None and

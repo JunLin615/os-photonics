@@ -26,7 +26,7 @@ total complex electric component along edge_axis (0,1,2) at edge_xyz_nm.
 For contrast χ = n²−1 averaged over the four cubes touching each edge,
 solve E = Einc + G χ E. The infinite staggered curl-curl inverse times t²
 has symbol (t²I − ppᵀ)/(p·p − t² − i0). Compute the scalar denominator
-inverse first by tensor midpoint integration on q = u − 0.65i sin u
+inverse first by tensor midpoint integration on q = u − i d sin u (d = 0.65 for kernel radius ≤15 pitches, 8/radius otherwise)
 over the Brillouin zone with the complex Jacobian. This outgoing
 deformation makes the denominator imaginary part negative away from
 stationary corners, which are off shell for these t. Apply staggered
@@ -84,7 +84,7 @@ print(out["fine"]["receiver"]["total"], out["receiver_change"])
 ~~~
 
 Supply 1–256 empty cube centers as integer xyz triples. Each coordinate
-must lie within 12 pitches of the corresponding coordinate of every source
+must lie within 20 pitches of the corresponding coordinate of every source
 center. The probes do not scatter. Both grids of quadrature return xyz_nm
 and complex E and Z0H in xyz order as [real, imaginary] pairs for incident,
 scattered and coherent total fields. The phase origin is unchanged.
@@ -99,7 +99,7 @@ centered flux cos(q_z/2) due to interpolation. receiver_change is the
 largest absolute scattered E or Z0H component change across quadrature
 orders and enters max_change.
 
-用 probes 指定 1–256 个未占用整数格心，各轴距任一源格心不超过 12 格。
+用 probes 指定 1–256 个未占用整数格心，各轴距任一源格心不超过 20 格。
 接收无反作用，返回入射、散射及相干总场的 xyz 复电场、真空阻抗乘磁场，
 相位仍参考原点。电场取四条平行边平均，磁场由各面电场环流求得再对
 相对面平均。flux 为相对参考入射强度的局部能流估计，可能反向，包含
@@ -182,12 +182,12 @@ print(list(zip(out["column_ijk"], out["fine"]["detection"]["column_received_W"])
 ~~~
 
 With NumPy and SciPy ≥1.12 select backend="fft" in solve or detect for up to
-12 pitches per axis, 1728 combined cells and 6084 electric edges. This
+20 pitches per axis, 8000 combined cells and 26460 electric edges. This
 retains the same outgoing Green tensor. Store three staggered components
 by integer address plus component offset. For address span L along each
 axis, padding to 2L+1 separates every signed offset. Each GMRES step
 uses a 3×3 Fourier multiplier on this padded volume without constructing
-an edge-by-edge matrix. Probe evaluation and far-field sums remain direct.
+an edge-by-edge matrix. Probes and requested rays use direct sums in batches.
 
 Restart after 32 inner iterations. max_iterations (1–4096, default 256)
 counts inner iterations per right-hand side. linear_rtol (default 1e−10)
@@ -209,10 +209,10 @@ A separate touching, oblique complex-polarization case matches dense
 edge real and imaginary parts to 2.88e−11 absolute. This compares two
 implementations of the same lattice. Weak feedback sign remains open.
 
-安装 NumPy 与 SciPy ≥1.12，指定 backend="fft" 可算每轴至多 12 格、
-合计 1728 格和 6084 条电场边。按分量保留交错偏移，整数地址跨度
+安装 NumPy 与 SciPy ≥1.12，指定 backend="fft" 可算每轴至多 20 格、
+合计 8000 格和 26460 条电场边。按分量保留交错偏移，整数地址跨度
 L 的轴补零至 2L+1，以三乘三傅里叶乘子实现无限网格张量的线性卷积。
-不组装完整边矩阵。外部探针与远场求和仍用直接法。GMRES 每 32 步重启，
+不组装完整边矩阵。外部探针与指定方向分批直接求和。GMRES 每 32 步重启，
 每个右端项总内迭代上限 max_iterations 默认 256，取 1 至 4096。
 相对二范数残差 linear_rtol 默认 1e−10。两档求积均须检查 linear_solves，
 未达到线性目标时只保留诊断迭代值，状态未决。
@@ -273,3 +273,36 @@ joint powers enter the thermal circuit. Run
 合成 145 格、675 条边，72 列接收 31.98688 nW，最高 303.48478 K。
 逐列核对后层散热、前后温差和吸收之和。小模型与稠密求解对照。
 这些结果仍限同一空间网格与指定热路。
+
+## Larger volumes / 较大体积
+
+~~~python
+from itertools import product
+from os_photonics import open3d
+cells = [dict(ijk=list(p), n=[1.04,.005]) for p in product(range(20), repeat=3)]
+out = open3d.solve(source="synthetic", wavelength_nm=532, pitch_nm=40,
+                   nodes=32, backend="fft", cells=cells)
+print(len(out["edge_E"]), out["max_change"], out["fine"]["linear_solves"])
+~~~
+
+On the FFT path, angular integration factors the edge sum into a z
+transform shared across each latitude, followed by x and y factors for
+each azimuth and the three distinct half-cell phases. This avoids a
+ray-by-edge phase matrix for the spherical quadrature. The shallower
+contour at large distances limits cosine growth at the cost of slower
+quadrature convergence. Check both orders. Larger boxes can exhaust
+the node budget, especially near the low end of the pitch range.
+
+The synthetic cube above has 26,460 edges, fine relative residual
+2.47e−11 and max_change 1.56e−5. Run
+`OPENBLAS_NUM_THREADS=1 python -I tests/open3d_volume.py` for a 20×12×9
+block with mirror-related exterior probes and a sparse oblique control
+matching explicit angular summation to relative 1e−12. Spatial accuracy
+and the sign of weak feedback remain unverified.
+
+FFT 路径在同一纬圈共用 z 变换，再按方位叠加横向因子和各分量半格相位，
+避免球面积分逐边逐方向构造相位矩阵。核半径超过 15 格时复路径下移系数
+改为 8 除以半径，减少余弦增长，但求积收敛可能变慢。长跨度、小格距尤其
+要查两阶结果。上例为合成立方体，26460 边，细阶相对残差 2.47e−11，
+综合变化 1.56e−5。另测长方体镜像探针与稀疏斜入射逐方向求和。
+空间精度及弱反馈符号仍未验证。
