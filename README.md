@@ -338,8 +338,8 @@ print(replay(archive.read("mixed.zip", "delay_alias"), atol=0, rtol=0)["matches"
 
 Use the same request with study record or alongside kernel requests.
 Only named guide entries are callable. Install each utility's dependencies.
-A missing dependency or invalid utility input is a row error. Keep environment
-pins separately. The engine note includes detected NumPy, SciPy and python-flint
+A missing dependency or invalid utility input is a row error. See [project environments](docs/project.md) for optional archive pins. Keep build
+artifacts separately. 项目环境核对见上述链接。 The engine note includes detected NumPy, SciPy and python-flint
 versions and may show null for missing packages or Node.
 
 Run these commands from the checkout. The second needs just the script,
