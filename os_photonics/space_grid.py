@@ -66,3 +66,96 @@ def project(*, boxes, target, temperature_K=None):
     grid = dict(target, generation_W_m3=(powers/float(pitch.prod())).tolist()) if full else None
     return dict(grid=grid, target=target, rows=rows, covered_heat_W=powers.tolist(), input_W=total,
                 remainder_W=total-fsum(powers), full_extent=full)
+
+
+def _cut(vertices, normal, limit):
+    """Split a convex polyhedron in unit cell coordinates, inside first."""
+    from scipy.spatial import ConvexHull
+    d = vertices@normal-limit
+    if d.max() <= 0:
+        return vertices, None
+    if d.min() >= 0:
+        return None, vertices
+    triangles = ConvexHull(vertices).simplices
+    # Both orientations include each edge, plus harmless face diagonals.
+    edges = np.vstack([triangles[:,[a,b]] for a,b in ((0,1),(1,2),(2,0))])
+    i,j = np.unique(np.sort(edges,axis=1),axis=0).T
+    cross = d[i]*d[j] < 0
+    i,j = i[cross],j[cross]
+    points = vertices[i]+(vertices[j]-vertices[i])*(d[i]/(d[i]-d[j]))[:,None]
+
+    def hull(keep):
+        v = np.vstack((vertices[keep],points))
+        if len(v) < 4 or np.linalg.matrix_rank(v-v[0],tol=1e-12) < 3:
+            return None
+        return v[ConvexHull(v).vertices]
+
+    return hull(d<=0), hull(d>=0)
+
+
+def partition(*, boxes, materials, target, temperature_K=None):
+    """First box owns each occupied volume. Preserve heat density on surviving parts."""
+    from scipy.spatial import ConvexHull
+    if (len(materials) != len(boxes) or
+            not all(isinstance(m,str) and m.strip() for m in materials)):
+        raise ValueError("provide one material name per box")
+    raw = project(boxes=boxes, target=target, temperature_K=temperature_K)
+    origin = np.asarray(target["origin_m"])
+    pitch = np.asarray(target["spacing_m"])
+    cell_volume = float(pitch.prod())
+    count = prod(target["shape"])
+    heat = np.zeros(count)
+    fractions = {m:np.zeros(count) for m in materials}
+    candidates = {}
+    owned = [[] for _ in boxes]
+    for index,row in enumerate(raw["rows"]):
+        for cell,w in row["weights"]:
+            candidates.setdefault(cell,[]).append((index,w))
+    cube = np.array(list(product((0.,1.),repeat=3)))
+    for cell,indices in candidates.items():
+        corner = origin+pitch*np.unravel_index(cell,target["shape"],order="F")
+        free = [cube]
+        for index,w in indices:
+            box = boxes[index]
+            size = np.asarray(box["size_m"])
+            volume = float(size.prod())
+            if len(indices) == 1:
+                fraction = w*volume/cell_volume
+            else:
+                delta = np.asarray(box["center_m"])-corner
+                axes = np.asarray(box["axes"]).T
+                remainder = []
+                fraction = 0.
+                # Keep the first violated face of each piece, so the outside
+                # pieces remain disjoint even across three or more boxes.
+                for piece in free:
+                    for normal,half in zip(np.vstack((axes,-axes)), np.tile(size/2,2)):
+                        piece, outside = _cut(piece,normal*pitch,half+normal@delta)
+                        if outside is not None:
+                            remainder.append(outside)
+                        if piece is None:
+                            break
+                    if piece is not None:
+                        fraction += ConvexHull(piece).volume
+                free = remainder
+            if fraction > 0:
+                weight = fraction*cell_volume/volume
+                owned[index].append([cell,weight])
+                fractions[materials[index]][cell] += fraction
+                heat[cell] += weight*box["power_W"]
+    rows = []
+    for m,row,weights in zip(materials,raw["rows"],owned):
+        f = fsum(w for _,w in weights)
+        watts = row["input_W"]
+        mean = None
+        if temperature_K is not None and f > 0:
+            mean = fsum(w*temperature_K[cell] for cell,w in weights)/f
+        rows.append(dict(segment=row["segment"],material=m,weights=weights,
+                         owned_fraction=f,owned_W=f*watts,covered_mean_K=mean,
+                         displaced_W=(row["covered_fraction"]-f)*watts))
+    grid = dict(target,generation_W_m3=(heat/cell_volume).tolist()) if raw["full_extent"] else None
+    return dict(rows=rows,material_fraction={m:v.tolist() for m,v in fractions.items()},
+                free_fraction=(1-sum(fractions.values())).tolist(), grid=grid,
+                input_W=raw["input_W"], outside_W=raw["remainder_W"],
+                displaced_W=fsum(r["displaced_W"] for r in rows), owned_W=fsum(heat),
+                covered_heat_W=heat.tolist())
