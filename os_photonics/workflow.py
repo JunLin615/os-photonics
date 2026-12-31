@@ -9,6 +9,7 @@ from contextlib import nullcontext
 _OPERATIONS = {
     "kernel": ("vectorchannel", "film", "supplier_receiver", "beam", "design", "coating_batch"),
     "space_paths": ("solve", "ghosts"),
+    "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates"),
     "film_campaign": ("solve",),
     "yee_feedback": ("solve", "connect", "loaded", "terminate"),
@@ -457,6 +458,32 @@ def campaign_example():
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
+    if operation == "balanced":
+        job = campaign_example()
+        study = job["steps"].pop()["arguments"]["study"]
+        case = study["exposures"]["assembled"]
+        film = dict(case["film"],**study["lots"]["A"]["center"])
+        response = dict(wavelengths_nm=[600,603],A_W=[2.,.5],phase_rad=[0.,.8],
+                        plane="shared",source="synthetic phase transfer")
+        arm = dict(response=response,initial_A=2e-6,dark_A=1e-7,tau_s=1e-13,weight=1,
+                   analyzers=study["records"][-1]["detector"]["analyzers"])
+        other = dict(arm,weight=-1,tau_s=2e-13,
+                     analyzers=[[[0,0],[1,0]],[[0,0],[0,1]]])
+        standards = [dict(source="synthetic injection",input_A=x,reading_A=1.2*x+1e-6,
+                          split="train" if i<3 else "held")
+                     for i,x in enumerate([0.,.001,-.001,.0002])]
+        job["steps"].extend([
+            dict(id="hot",call="space_feedback.solve",arguments=dict(film=film,**case["feedback"])),
+            dict(id="meter",call="comb_meter.detect",arguments=dict(
+                feedback_status={"$result":["hot","status"]},
+                history={"$result":["hot","history"]},bench={"$result":["plate"]},
+                gates_s=[[4e-13,1e-12],[0,6e-13],[8e-13,1e-12]],
+                contacts=dict(plus=arm,minus=other),
+                calibration=dict(standards=standards,
+                    covariance_A2=[[2e-14,1e-14,0],[1e-14,2e-14,0],[0,0,2e-14]])))])
+        job["outputs"] = dict(paths={"$result":["paths"]},meter={"$result":["meter"]},
+                              feedback={"$result":["hot","status"]})
+        return job
     if operation == "hot":
         from . import film_array
         return dict(steps=[dict(id="design", call="film_array.design",

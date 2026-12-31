@@ -684,3 +684,44 @@ and a separate plate formula with 100000 temporal samples.
 同一模式接收，给定相对相位与复检偏。采集秒钟和 0.4–1 ps 快门分开。
 整机门限不参与训练。检查上述电荷范围、节点拍频与六个单纯形中点误差，
 3 µA 是给定允许值，未证明全域界。单像元未解析横向衍射、电子滤波和拍频发热。
+
+## Balanced comb / 共钟多谱差分
+
+```sh
+python -BI -m os_photonics.workflow --example balanced > balanced.json
+python -BI -m os_photonics.workflow < balanced.json
+```
+
+With OS Optics, NumPy and SciPy, this synthetic two-zone run uses the campaign
+center, two transmitted plate paths per wavelength and three overlapping,
+unordered gates. The first 0.4–1 ps difference is 0.589664 fC before and
+0.708196 fC after calibration. Keep the returned path cutoff with the result.
+See tests/comb_meter.py for independent time integration.
+
+Use comb_meter.detect on converged space_feedback history with its own bench.
+Pass feedback_status when linking a solver. Each independent contact projects
+collect modes with the conjugate analyzer and scales each carrier by
+sqrt(A_W) exp(i phase_rad) on its declared plane before square-law detection.
+The caller supplies mutually consistent taps, planes, splitting losses and a
+common exp(−iωt) phase origin. Contact weights combine electrical currents.
+A first-order circuit starts at initial_A at zero and follows intensity plus
+dark_A through gaps. Zero tau_s bypasses the circuit. Delayed linear envelopes
+start at the first sample upon arrival. Each pair contributes a quadratic
+times a beat, integrated against the exponential response on every interval.
+final_A is the left limit at the latest gate end.
+
+Optional comb_meter.calibrate predicts indicated charge from a shared affine
+meter fitted to training currents by generalized least squares. Supply a
+positive definite reading covariance in training order and exact input currents.
+Held residuals are reading minus prediction. The cross-gate covariance includes
+only gain and bias fit uncertainty. No clock jitter, detector saturation,
+intra-carrier dispersion or thermal beat response is modeled.
+
+安装 NumPy、SciPy 和 OS Optics 后用上述命令保存、复算合成双区中心点。
+传入收敛的热态轨迹及配套光路，按同一时钟和相位原点，在各自登记面以
+检偏矢量共轭投影，叠加逐频响应度平方根和相位后平方。分光损失由调用者给定。
+首样本从各支路到达起保持至首节点，此后线性插值。每路初始电流从零时刻
+开始，暗流和拍频共同驱动一阶电路，零时间常数直通。间隙不复位，重叠门
+分别积分再加权差分。首窗标定前后约 0.589664、0.708196 fC，保留截断路径。
+可用已知输入电流和训练读数正定协方差联合拟合共用增益和偏置，留出只算
+读数减预测。跨窗协方差仅含拟合误差。未计时钟抖动、饱和、单载波内色散和拍频热。
