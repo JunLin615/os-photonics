@@ -1450,3 +1450,23 @@ Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_finite_clad.py` with
 OS Physics a403e35a8b0c92edafcd54cd4e042b11e58c1270. Synthetic swapped
 hosts at 311.63852 and 303.31471 K, checked against a geometric cold
 mixture and a thermal replay / 合成换位包层、冷态几何占比与热格复算。
+
+### Lead conductivity and thermal contacts / 引线导热与接触热阻
+
+With transverse=True and section_k_W_mK supply lead_k_W_mK keyed by
+the same sides as lead_materials, each [core,clad] in W/(m K). Inspect
+mapping.thermal_mix for cell fractions including lead_fractions.
+Optional contact_patches lists fixed bench rectangles with xy_m
+[xmin,ymin,xmax,ymax], z_m and resistance_m2K_W. They must be disjoint,
+inside the window and on internal z faces at every update. Choose these
+or thermal.contacts. hybrid_heat.axial_contacts(grid,conductivity,patches)
+returns the effective Physics contacts. It places contact resistance
+in series with both half cells and adds the covered and bare paths in
+parallel by area. This assumes uniform temperatures per cell and ignores
+spreading within each face. It cannot follow a tilted moving joint.
+
+引线按侧给定芯与包层热导率，随映射更新体积分数。接触片固定在台架
+热格内部 z 面，矩形可局部覆盖但不可重叠。各片和裸露部分把两侧半格
+热阻与接触热阻串联后按面积并联。未解析格内扩散和倾斜移动界面。
+用 OS Physics e81b41c 运行 python -BI tests/guide_contacts.py，
+独立八格双引线热路得到 300.05455 至 300.58940 K。
