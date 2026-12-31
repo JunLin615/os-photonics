@@ -51,3 +51,92 @@ solutions. No measured data enter the example.
 对照独立 harmonic 网格和 yee2d 细网格，逐级复振幅、功率及总吸收最大差
 分别为 s 0.006995 / 0.011084、p 0.008711 / 0.004400。两个时域原判据
 仍为 unresolved。The Yee records remain unresolved under their own tests.
+
+## Conical incidence and material loss / 锥形入射与分材吸收
+
+Use `rcwa.conical(**case)` in Python or add `polarization="jones"` to
+the same case for `rcwa.solve`, utility rcwa or the module CLI. The original
+s and p interface remains in-plane. This synthetic example needs NumPy.
+
+~~~sh
+python -BI -m os_photonics.rcwa <<'JSON'
+{"source":"synthetic","wavelength_nm":600,"period_nm":690,
+ "angle_deg":23,"azimuth_deg":41,"incident_n":1.08,"substrate_n":1.3,
+ "polarization":"jones","harmonics":[8,16],"tolerance":0.000001,
+ "layers":[{"thickness_nm":73,"shift_nm":45,
+            "segments":[[71,1.2],[183,[2.3,0.07]],[436,[1.7,0.013]]]},
+           {"thickness_nm":98,"shift_nm":-101,
+            "segments":[[477,[1.9,0.03]],[213,1]]}],
+ "samples":[{"layer":0,"local_nm":73},{"layer":1,"local_nm":0}]}
+JSON
+~~~
+
+Use the same centered segments, phase origin, time sign and transparent
+half-spaces as above. The signed angle θ is now toward (cos φ,sin φ,0)
+with φ = azimuth_deg. Incident s = (−sin φ,cos φ,0). Each propagating
+order specifies its direction, s perpendicular to the lateral wavevector
+in the incident s hemisphere (incident s at normal emergence) and
+p = s × direction. For complex unit input v in p,s order, multiply
+`jones` by v to get the two power waves. `power` lists pure p and s
+incident efficiencies. All complex numbers end in [real,imaginary].
+
+给出方位角 φ（从 +x 向 +y），入射角 θ 沿该方位有符号。沿用上文的
+相位原点、时间符号与透明外介质。入射 s 取 (−sin φ,cos φ,0)，出射 s
+与横向波矢垂直且朝向入射 s 所在半球，法向出射沿用入射 s。两侧均取
+p = s × 传播方向。传播级给出本地轴、复功率波矩阵（行列均按 p,s）及
+两种纯偏振的效率。所有复数末维为实虚部对。
+
+In `fine.fields`, E and Z0H have indices [order,xyz,incident] before
+complex packing, from order −M to M, with unit incident peak electric
+field per input column. At x,y in nm multiply each order by
+exp(i k₀ (kx_over_k0 x + ky_over_k0 y)) and sum. For local normal
+electric field within a segment, synthesize Dx_over_eps0 instead of
+Ex and divide by that segment's relative permittivity. Choose material
+side explicitly at a wall. Scaling the incident amplitude to E₀ V/m
+gives incident normal irradiance |E₀|² incident_flux_factor / (2 Z₀).
+For any power matrix F (R,T,A, field flux, layer_absorption or
+segment_absorption at a given layer and segment), use v†Fv for the
+fraction of incident normal power on the **whole** period.
+
+细网格内场 E、Z₀H 按 [级次,笛卡尔分量,入射偏振] 排列，每列入射电场
+峰值为一。按给出的横向波数比和真空波数恢复横向相位，再对级次求和。
+局部 Ex 应由 Dx_over_eps0 重建后除以所在段相对介电常数，界面自行选侧。
+入射电场峰值 E₀ 对应法向辐照度 |E₀|² incident_flux_factor / (2 Z₀)。
+R、T、A、层内通量、分层和逐段吸收均为厄米矩阵，单位入射向量 v 的
+功率份额是 v†Fv，分母为整个周期入射法向功率。
+
+Let K stack the diagonal x,y wavevector ratios and J stack −Ky,Kx.
+For tangential e and h = Z₀(Hy,−Hx), the derivatives with respect
+to i k₀ z are (I−K E⁻¹ Kᵀ)h and (diag(B⁻¹,E)−J Jᵀ)e using the
+convolutions above. Diagonalize the product and match both tangential
+vectors by the backward reflection sweep. Layer losses use boundary
+flux differences. Segment losses integrate k₀ Im(ε) |Efield|² using
+the reconstructed normal field, exact interval Fourier products and
+pairwise modal exponential integrals through z. The two calculations
+share one truncated field. `layer_joule_error` compares their sums.
+
+沿用上文介电常数与倒数卷积。求切向麦克斯韦算子乘积的本征模，匹配
+切向电磁场，逆序递推反射。逐层吸收取边界净通量差。逐段耗散独立用
+重建电场积分，横向解析积傅里叶基，深度解析积双向模指数乘积。两者
+共用同一截断解，layer_joule_error 为逐层两法偏差。
+
+Run `python -BI tests/rcwa_conical.py` after installation with Node.
+It checks normal and signed in-plane incidence, uniform films, a thick
+layer, tangential continuity, 24×24 Gauss integration per segment and
+the independent [crossed](crossed.md) Padé propagation at M=2. At that
+cutoff the largest Jones entry and layer loss entry gaps are about
+1.0e−12 and 2.0e−12. For v=(1,i)/√2, A changes from 0.1120590 at M=8
+to 0.1121111 at M=16. The largest change is 0.0007925, unresolved at
+1e−6. The gate uses matrix spectral norms for order, R/T/A, layer and
+segment changes, fine balance and fine layer Joule gaps. Segments are
+flattened in layer order in changes only. This excludes pointwise field
+convergence. Refine separately near walls and resonances. Cutoffs and
+singular mode bases may be unsupported. Limited to infinite 1D periodic,
+scalar passive nonmagnetic layers. No finite edges or measured fields.
+
+安装后按上述命令核对法向、面内入射、均匀膜、厚层、切向连续性、逐段
+高斯求积和 crossed 独立轴向传播。合成算例 M=8 到 16 最大差 0.0007925，
+按 1e−6 仍未决。取各传播级、总反透吸、逐层逐段矩阵变化以及细网格
+守恒和逐层两法偏差的最大谱范数，changes 中各段按层顺序展开。未核
+点值收敛，界面和共振附近须另行加密。截止与奇异模基可能无法求解。
+限一维无限周期、标量无源非磁性分层，不含有限边缘和实测场。
