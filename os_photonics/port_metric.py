@@ -145,13 +145,52 @@ def from_fields(*, samples, cross_tolerance, **request):
     return dict(report, cross_tolerance=cross_tolerance)
 
 
-def track(*, samples, impedance_ohm, max_relative_error, min_overlap, **request):
+def _cell_sample(sample):
+    faces = []
+    for face in sample["faces"]:
+        if "uv_m" in face or "area_m2" in face:
+            raise ValueError("supply grid edges only for rectangular cell traces")
+        u,v = face["edges_m"]
+        for axis in (u,v):
+            if (len(axis)<2 or not all(map(_number,axis))
+                    or any(a>=b for a,b in zip(axis,axis[1:]))):
+                raise ValueError("strictly increasing local grid edges required")
+        area = np.outer(np.diff(v),np.diff(u))
+        faces.append(dict(face,area_m2=area.ravel().tolist(),
+                          uv_m=[[x,y] for y in v[:-1] for x in u[:-1]]))
+    return dict(sample,faces=faces)
+
+
+def _intersection(a,b):
+    # Isometric embedding of both piecewise constant traces on their
+    # common refinement. Inputs already include sqrt(area) per row.
+    axes = []
+    for first,second in zip(a,b):
+        if first[0]!=second[0] or first[-1]!=second[-1]:
+            raise ValueError("rectangular face domains must coincide")
+        axes.append(np.union1d(first,second))
+
+    def embed(power,grid):
+        u,v = grid
+        x,y = axes
+        i = np.searchsorted(u,x[:-1],side="right")-1
+        j = np.searchsorted(v,y[:-1],side="right")-1
+        ratio = np.outer(np.diff(y)/np.diff(v)[j],np.diff(x)/np.diff(u)[i])
+        index = j[:,None]*(len(u)-1)+i
+        values = power.reshape(-1,4,power.shape[1])[index]
+        return (values*np.sqrt(ratio)[...,None,None]).reshape(-1,power.shape[1])
+    return embed, (len(axes[0])-1)*(len(axes[1])-1)
+
+
+def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids=False, **request):
     """Register samples on common face grids and transport power bases in frequency order."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
     if (not _number(impedance_ohm) or impedance_ohm<=0 or not _number(max_relative_error)
             or max_relative_error<0 or not _number(min_overlap) or not 0<min_overlap<=1):
         raise ValueError("give a positive E/H scale, residual limit and minimum overlap in (0,1]")
+    if cell_grids:
+        samples = [_cell_sample(s) for s in samples]
     report = from_fields(samples=samples,**request)
     report["samples"].sort(key=lambda r:_frequency(r["frequency_Hz"]))
     n = len(report["channels"])
@@ -169,11 +208,12 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, **request)
             if (len(points)!=len(face["area_m2"]) or any(len(p)!=2 or not all(map(_number,p)) for p in points)
                     or len(set(map(tuple,points)))!=len(points)):
                 raise ValueError("give distinct local u,v coordinates in metres per face point")
-            order = sorted(range(len(points)),key=lambda i:tuple(points[i]))
+            order = (list(range(len(points))) if cell_grids else
+                     sorted(range(len(points)),key=lambda i:tuple(points[i])))
             key = tuple(sorted(ids))
             registered[key] = (face,ids,order,[(tuple(points[i]),face["area_m2"][i]) for i in order])
         grid = {key:data[-1] for key,data in registered.items()}
-        if grids is not None and grid!=grids:
+        if grids is not None and (grid.keys()!=grids.keys() or not cell_grids and grid!=grids):
             raise ValueError("match face channel sets, coordinates and areas at every frequency")
         grids = grid
         row["channels"] = common
@@ -195,20 +235,28 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, **request)
                 fields *= np.sqrt(np.array(face["area_m2"])[order])[None,:,None]
                 native = fields[np.argsort(ids)].reshape(len(key),-1).T
                 power = np.linalg.solve(factor[idx].T,native.T).T
-                reference = previous.get((direction,key))
-                if reference is not None:
+                old = previous.get((direction,key))
+                if old is not None:
+                    reference,old_grid = old
+                    target = power
+                    extra = {}
+                    if cell_grids:
+                        embed,count = _intersection(face["edges_m"],old_grid)
+                        target = embed(power,face["edges_m"])
+                        reference = embed(reference,old_grid)
+                        extra["intersection_cells"] = count
                     # Closest unitary on this face only. Principal cosines
                     # separately test loss of subspace at a frequency step.
-                    left,_,right = np.linalg.svd(power.conj().T@reference)
+                    left,_,right = np.linalg.svd(target.conj().T@reference)
                     rotation[idx] = left@right
-                    qa,qb = np.linalg.qr(power)[0],np.linalg.qr(reference)[0]
+                    qa,qb = np.linalg.qr(target)[0],np.linalg.qr(reference)[0]
                     overlap = float(np.linalg.svd(qa.conj().T@qb,compute_uv=False)[-1])
-                    error = float(np.linalg.norm(power@rotation[idx]-reference)/np.linalg.norm(reference))
+                    error = float(np.linalg.norm(target@rotation[idx]-reference)/np.linalg.norm(reference))
                     row["registration"].append(dict(direction=direction,channels=[common[i] for i in key],
-                                                     minimum_cosine=overlap,relative_error=error))
+                                                     minimum_cosine=overlap,relative_error=error,**extra))
                     if overlap<min_overlap or error>max_relative_error:
                         stopped = True
-                previous[direction,key] = power@rotation[idx]
+                previous[direction,key] = power@rotation[idx],face.get("edges_m")
             maps[direction] = rotation
             row[direction+"_to_power"] = _pairs(rotation.conj().T@factor)
             row[direction+"_rotation"] = _pairs(rotation)
