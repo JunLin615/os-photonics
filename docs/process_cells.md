@@ -247,3 +247,64 @@ X transmission, 90° turn, Y rear reflection and X rear transmission
 give 62.850 and 71.050 µW absorbed and 28.318 µW out at the center.
 Independent Airy sums check the center and both thickness endpoints.
 合成光路以独立 Airy 公式核对中心与厚度端点，读出仅需标准库。
+
+### Steady thermo-optic feedback / 稳态热光反馈
+
+Use the cold enclose=True bundle, even without heat_basis. As in
+[tests/process_feedback.py](../tests/process_feedback.py), call
+
+    from os_photonics import process_feedback
+    report = process_feedback.solve(bundle=bundle, paths=paths, rows=rows,
+        layers=laws, response_K_W=matrix, source="synthetic", steps=7)
+
+or pass the same keywords as JSON to python -BI -m os_photonics.process_feedback.
+List all heat-generating paths using trace conventions. Each receiver
+row uses replay paths (current or power). The rows observe the device,
+they do not add extra heat. In layers give one record per exported layer,
+including each finite substrate, with device, zero-based layer,
+positive max_rise_K and optional signed dn_K_inv, dk_K_inv and
+expansion_K_inv (default zero). Use constant or tabulated indices for
+shifts. The nonnegative square matrix follows that same order. Each
+row maps layer watts to one mean temperature rise above the cold state.
+Supply the response and source for the actual heat distribution,
+contacts, illuminated areas and boundary conditions. Assume constant
+thermal conductances, local uniform temperatures, linear index changes,
+d(T)=d(cold) times (1+expansion times rise) and fixed exterior distances
+relative to moving faces. No beam steering or stress feedback.
+
+Each cell starts at [0,max_rise_K] per layer. Enclose the integrated
+heating map using process and thermal radii together. For each continuous
+physical model, mapping this compact box into itself implies existence
+of a fixed point. Intersect with successive image boxes, retaining
+all fixed points in the original domain. Inspect history for the
+evaluated rise_K and resulting image_K in each step. Failure to show
+initial inclusion leaves the result unresolved. There is no uniqueness,
+stability or out-of-domain claim. Calculations exclude rounding and
+thermal model errors. Budget max_samples (default 4096) counts nine
+units per exported sample per cell per requested step.
+
+Check status and acceptance separately. With status enclosed, inspect
+receiver or use its companion bundle offline. Its matrices are at the
+last evaluated box center, which need not be an equilibrium. Use the
+ranges. The hot bundle removes cold power-only channels. Offline calls
+label thermal_state and thermal_sha256. They keep the heating paths
+fixed, so rerun from cold if heating changes.
+
+以上入口用冷态连续盒、实际热源路径和独立观测行。每层含有限基板
+按器件名、从零起的层号、有效温升上限和可选热光、消光、膨胀斜率
+列一次。按相同顺序给非负 K/W 矩阵及来源，每行把分层瓦数映射到
+一个平均温升。矩阵须符合实际光斑、热分布、接触和边界。假定热导
+不变，温度分层均匀，折射率和厚度线性变化，参考面相对表面距离
+不变，不含热偏转、应力、舍入或热模型误差。
+
+每盒用全温升域启动，验证连续热映射回到该域，随后与各步像相交，
+保留域内全部稳态。不证明唯一性、稳定性或域外情况。初次包含
+未证实时保持未决。默认 4096 预算按每盒每个谱角每步九份计算。
+分别查 status、acceptance 及 history。热态离线表删除冷态功率通道，
+中心不一定在稳态，应使用区间。更换加热路径须从冷态重算。
+
+Synthetic independent Airy iteration gives rises of 2.504 and 2.243 K,
+moving the current from 372.106 to 369.660 µA. A shared ±0.01 nm
+manufacturing error gives an outer interval of 369.292–370.029 µA
+(rounded) and leaves the narrow window unresolved. A 0.5 K model
+domain fails inclusion. 合成双片串联与独立 Airy 迭代对照，非实测。

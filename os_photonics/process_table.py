@@ -744,6 +744,14 @@ def plan(*, table, rows, options):
                 accepted=best if data["transfer"]=="feasible" else None)
 
 
+def _context(data):
+    base = data["base"]
+    fields = {"conditioning":base["conditioning"]} if "conditioning" in base else {}
+    if "thermal" in data:
+        fields.update(thermal_sha256=_digest(data["thermal"]),thermal_state="fixed_heating_paths")
+    return fields
+
+
 def replay(*, bundle, rows, calibration_budget=False):
     """Read each film at its own process midpoint against only that cell's powers."""
     data = bundle["data"]
@@ -792,7 +800,7 @@ def replay(*, bundle, rows, calibration_budget=False):
     return dict(id=base["id"],scope=scope,cells=entries,
                 transfer=base["transfer"],decision=decision,
                 acceptance=decision if base["transfer"]=="feasible" else "unresolved",
-                **({"conditioning":base["conditioning"]} if "conditioning" in base else {}))
+                **_context(data))
 
 
 def _heat_weights(launch):
@@ -843,7 +851,7 @@ def reheat(*,bundle,illuminations):
         cells.append(dict(model=cell["model"],index=cell["index"],loads=groups))
     base = data["base"]
     return dict(id=base["id"],transfer=base["transfer"],kind="simulated",cells=cells,
-                **({"conditioning":base["conditioning"]} if "conditioning" in base else {}))
+                **_context(data))
 
 
 def _add_load(groups,device,film,i,power,weights,error,incident):
@@ -911,7 +919,7 @@ def trace(*,bundle,paths):
     base = data["base"]
     return dict(id=base["id"],transfer=base["transfer"],kind="simulated",
                 cells=[_trace_cell(cell,paths) for cell in data["cells"]],
-                **({"conditioning":base["conditioning"]} if "conditioning" in base else {}))
+                **_context(data))
 
 
 if __name__=="__main__":
