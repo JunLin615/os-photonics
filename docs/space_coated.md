@@ -61,3 +61,82 @@ piston_nm 给 steps+1 个时刻相对于观测面的轴向位置。按法向光�
 时钟变化。pixel 按行列数、横纵节距、有效宽度与中心偏移（nm）给定，按格内
 均匀密度积分，末温面积平均后作独立二元阈值标定，电荷仅作诊断。above 为空
 表示未决。像元越界、能量账未决、在途超限、孔径加频谱截断超限时不给读数。
+
+## Independent spectral camera / 独立逐波长相机
+
+For stationary vacuum-separated films install OS Photonics, NumPy and SciPy.
+No OS Optics project is required. Run outside the checkout or call
+`space_coated.spectrum(**space_coated.spectral_example())`.
+The case has two synthetic displaced absorbing stacks and opposite circular
+analyzers. No measured data or qualification.
+
+静止真空间隔膜片只需本包、NumPy 和 SciPy。以下仓外入口处理两片偏心吸收膜、
+两条独立谱线及相反旋向的圆检偏像元，均为合成数据。上方动态单色模型仍需 Optics。
+
+```sh
+python -BI -m os_photonics.space_spectrum --example > spectrum.json
+python -BI -m os_photonics.space_spectrum < spectrum.json > image.json
+```
+
+* `lines` carry distinct vacuum wavelength_nm, responsivity_A_W and
+  drive_sqrt_J[tick,y,x,xy,real/imag]. Power waves have squared norm in
+  joules per cell per dt_s. Use exp(−iωt), +z from z=0 to sensor_z_nm.
+  The centered periodic grid has pitch_nm. Each line interferes with its
+  own returns. Lines add in charge with no mutual beats.
+* Each face is a thin screen in vacuum. Its height in nm is z_nm +
+  slope_xy · (xy − center_xy_nm). Test radius_nm in the tilted plane at
+  cell centers. Supply increasing, separated faces and ≥1 tick per gap.
+  Each table row matches wavelength_nm exactly. List positive thickness_nm
+  on the face from left to right, with corresponding row nk pairs [n,k]
+  for n+ik, k≥0. Include substrate as a layer if appropriate. The axial
+  gaps exclude the physical film thickness. Assume small slopes, small
+  angular spread, uniform isotropic layers, negligible transverse walk-off
+  and fixed geometry. Check pixel pitch, angular range, window and clock.
+* `space_spectrum.response` takes wavelength_nm, slope_xy, thickness_nm and
+  nk. It solves continuity at both boundaries of every layer, using decaying
+  internal exponentials. Per-layer heat is the difference in normal flux at
+  its two interfaces, including the cross term from simultaneous inputs.
+  Use its result plus wavelength_nm instead of nk for a precomputed row
+  at that same angle and geometry. Supply complex pairs for S_sp[pol,out,in]
+  and absorption_sp_layer[pol,layer,in,in], ordered s then tangential p,
+  left then right ports at the stack faces. The p axis follows slope_xy
+  (x at normal incidence), s is rotated +90°. The Hermitian forms Q must
+  be positive semidefinite and sum to I − S†S per polarization. The caller
+  must establish phase reference and provenance. Power spectra alone
+  cannot populate this table.
+* By default d arg(t)/dω uses a centered relative wavelength step 10⁻⁶ at
+  fixed angle. Optionally supply dnk_per_nm pairs, otherwise local material
+  derivatives are zero. Supply delay_sp_s explicitly for a known nonnegative
+  common group delay per polarization. Each port applies half the delay
+  before and after scattering with lossless fractional filters. This fits
+  transmission near the carrier, assigning that delay also to reflections
+  and half to heat. Separate reflection delays, broad pulses, high-Q
+  resonances and negative delays require another model. Check the finite
+  difference independently near transmission zeros and rapid phase changes.
+* A matched stationary detector terminates the grid. Each unit Jones vector
+  analyzer_xy[y,x,xy,real/imag] selects |j†E|² within its active rectangle.
+  The charge uses the whole run. sensor_J includes inactive area and rejected
+  polarization. layer_cell_J[layer,y,x] records accumulated heat. Set
+  fields=true for arrival_sqrt_J at the detector and layer_tick_J[tick,face,layer].
+  The energy balance includes film_J, sensor_J, escape_J, clipped_J,
+  rejected_J (nonpropagating orders) and flight_J including filter storage.
+  A missing row skips that wavelength and records missing_faces (zero based).
+  All detected flags survive together and suppress the combined readout.
+
+各谱线用真空波长、响应度和按时步、行、列、横纵分量、实虚排列的功率波输入，
+模平方单位为每格每步焦耳。采用 exp(−iωt)，由零平面沿 +z 传播至静止匹配探测器。
+同线回返相干，异频只累加电荷。网格中心为原点，周期边界。各面以中心偏移、
+中心轴向位置、横纵斜率和面内圆半径定义。膜层自左向右，逐波长严格匹配 [n,k]，
+正 k 为吸收。轴向间距不含膜厚，各间距至少一时步。仅限小倾角、窄角谱、无显著
+横向走离的均匀各向同性薄片。需核对采样、时步和周期绕回。
+
+可把 response 返回值和波长作为同角度复表。s、切向 p 顺序，p 沿斜率，正入射沿 x，
+s 逆时针转九十度。双端均按左、右排序，参考面在膜堆两端。逐层热量按两界面通量差
+计算，保留双侧干涉。吸收矩阵须半正定且合计 I − S†S，功率表不能推相位。
+默认用相对波长步长百万分之一中心差分求透射相位对角频率的导数，可提供材料导数
+或显式非负延迟。出入端各延迟一半，反射共用透射延迟，吸热延迟一半。忽略独立
+反射延迟和展宽，尖锐共振、近零透射与负延迟不宜直接使用。
+
+单位复检偏向量按像元给定，矩形有效区积分全程电荷。sensor_J 含未读区和被滤偏振。
+fields 打开时另存逐步复入射场及分面逐层热量。膜内滤波储能计入在途。缺频保留原谱线
+和缺失面序号，从零起算。超时、裁切、像元越界及能量未决可并存，均不输出联合读数。
