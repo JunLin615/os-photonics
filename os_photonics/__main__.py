@@ -10,6 +10,9 @@ from . import solve
 def main():
     parser = argparse.ArgumentParser(description="Read optical requests on stdin.")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--manual", nargs="?", const="", metavar="FILE",
+                      help="list bundled Markdown or print one page as plain text")
+    mode.add_argument("--find", metavar="TEXT", help="search all installed Markdown by line")
     mode.add_argument("--coverage", nargs="?", const="", metavar="TEXT",
                       help="search installed PLAN coverage by substring")
     mode.add_argument("--python-guide",nargs="?",const="",metavar="NAME",
@@ -20,6 +23,13 @@ def main():
                         help="report one outcome per line and continue after invalid requests")
     args = parser.parse_args()
     try:
+        if args.manual is not None or args.find is not None:
+            from .coverage import manual
+            if args.manual:
+                sys.stdout.write(manual(args.manual))
+            else:
+                print(json.dumps(manual(query=args.find or ""),ensure_ascii=False))
+            return
         if args.coverage is not None:
             from .coverage import search
             print(json.dumps(search(args.coverage), ensure_ascii=False))

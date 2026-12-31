@@ -1103,3 +1103,18 @@ Keep the original archive and plan together on each offline worker.
 不含目录、解析对象、求解内存、时间和输出。分批对象记录首末行号
 （从 1 起，含两端）和清单摘要。分发同一可信原档和计划，逐行复算，
 另查超预算、缺失记录和摘要提取失败。运行 python -BI tests/archive_plan.py。
+
+### Find linked guides offline / 离线查阅关联说明
+
+```sh
+python -BI -m os_photonics --manual
+python -BI -m os_photonics --find process_table.reheat
+python -BI -m os_photonics --manual process_cells.md
+```
+
+Use coverage.manual(), coverage.manual(query="相干") or
+coverage.manual("process_cells.md") in Python. Search returns a line count
+and the first matching line number and excerpt per page. The file option
+prints Markdown directly. Source tests and external links remain separate.
+安装后无需 Node 即可检索所有随包 Markdown，按精确文件名读取专文。
+匹配按行，行号从 1 开始。测试和外部链接需另取。
