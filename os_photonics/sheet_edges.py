@@ -68,7 +68,7 @@ def _environment(np,media,positions,k0,rho,tm):
 
 
 def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights,
-             directions,limit,apertures,iteration,cells,blocks):
+             directions,limit,apertures,iteration,cells,blocks,depth):
     drive = np.zeros(len(layer),complex)
     for wave in waves:
         side = 0 if wave["side"]=="front" else -1
@@ -87,24 +87,36 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     # square-root endpoint singularities of the radial spectrum.
     lossy = np.any(media.imag)
     cuts = sorted({0.,*media.real,*apertures.values(),media.real.max()*np.hypot(1,limit)})
+    exterior = max(media[0].real,media[-1].real)
     def samples(near):
         for lo,hi in zip(cuts,cuts[1:]):
-            if lo>=media.real.max() and not near:
+            if lo>=exterior and not near:
                 break
             for t,w in zip(roots,weights):
                 angle = pi*(1+t)/4
-                rho = lo+(hi-lo)*np.sin(angle)**2
-                measure = w*(hi-lo)*pi/4*np.sin(2*angle)*rho*(k0/(2*pi))**2*2*pi/len(directions)
+                u = np.sin(angle)**2
+                rho = lo+(hi-lo)*u
+                jac = hi-lo
+                shadow = depth and lo>=exterior
+                if shadow:
+                    # Outgoing poles lie above the integration path for exp(-iwt).
+                    # Use one smooth contour over the entire evanescent interval.
+                    span = cuts[-1]-exterior
+                    v = (rho-exterior)/span
+                    rho -= 4j*depth*v*(1-v)
+                    jac *= 1-4j*depth*(1-2*v)/span
+                measure = w*jac*pi/4*np.sin(2*angle)*rho*(k0/(2*pi))**2*2*pi/len(directions)
                 f = basis(directions*(rho/media[0]))
+                test = basis(directions*(rho.conjugate()/media[0])) if shadow else f
                 for tm,d in ((True,directions),(False,directions[:,::-1]*[-1,1])):
                     response,adm,_ = _environment(np,media,positions,k0,rho,tm)
-                    yield rho,measure,f*d[:,axis],response,adm
+                    yield rho,measure,f*d[:,axis],response,adm,test*d[:,axis] if shadow else None
 
     rows = [np.flatnonzero(layer==i) for i in range(len(positions))]
     if iteration is None:
-        for rho,w,f,response,_ in samples(True):
+        for rho,w,f,response,_,test in samples(True):
             for i,ids in enumerate(rows):
-                operator[ids] += (f[:,ids].conj().T@f)*(w*response[i,layer])
+                operator[ids] += ((f if test is None else test)[:,ids].conj().T@f)*(w*response[i,layer])
         current = np.linalg.solve(operator,drive)
         residual = operator@current-drive
         diagnostics = {}
@@ -117,11 +129,11 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
             out = np.zeros_like(drive)
             for (_,_,_,ids,_),block in zip(cells,blocks):
                 out[ids] += block@vector[ids]
-            for _,w,f,response,_ in samples(True):
+            for _,w,f,response,_,test in samples(True):
                 sources = np.stack([f[:,ids]@vector[ids] for ids in rows],axis=1)
                 field = sources@response[:len(rows)].T
                 for i,ids in enumerate(rows):
-                    out[ids] += f[:,ids].conj().T@(w*field[:,i])
+                    out[ids] += (f if test is None else test)[:,ids].conj().T@(w*field[:,i])
             return out
         size = len(layer)
         steps = []
@@ -138,8 +150,13 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     collected = dict.fromkeys(apertures,0.)
     m = len(rows)
     gap_loss = np.zeros(m-1)
-    for rho,w,f,response,adm in samples(lossy):
+    guided = 0.
+    for rho,w,f,response,adm,test in samples(lossy or depth):
         sources = np.stack([f[:,ids]@current[ids] for ids in rows],axis=1)
+        if test is not None:
+            projected = np.stack([test[:,ids]@current[ids] for ids in rows],axis=1)
+            guided += float(.5e-18*(w*np.vdot(projected,sources@response[:m].T)).real)
+            continue
         if lossy:
             # Signed normal fluxes include counterpropagating interference.
             fields = sources@response.T
@@ -153,13 +170,15 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
             radiation[side] += power
             if side in apertures and rho<apertures[side]:
                 collected[side] += power
+    if depth:
+        diagnostics.update(guided_W=guided,contour_depth=depth)
     if lossy:
         diagnostics["gap_scattered_loss_W"] = gap_loss.tolist()
     return drive,current,radiation,collected,residual,diagnostics
 
 
 def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanescent_limit,
-          max_unknowns=None,media_n=None,collection_na=None,iteration=None, gap_k=None):
+          max_unknowns=None,media_n=None,collection_na=None,iteration=None, gap_k=None, contour_depth=None):
     """Compute edge currents, radiation into each half space and registered heat."""
     try:
         import numpy as np
@@ -189,11 +208,14 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
             or any(type(iteration[k])!=int or iteration[k]<1 for k in ("restart","cycles"))
             or not _number(iteration["rtol"]) or not 0<iteration["rtol"]<1):
         raise ValueError("give positive restart and cycles with relative tolerance in (0,1)")
-    layered = gap_k is not None or iteration is not None or media_n is not None or collection_na is not None
+    if contour_depth is not None and (gap_k is not None or not _number(contour_depth)
+                                      or contour_depth<=0):
+        raise ValueError("give positive contour depth for transparent backgrounds only")
+    layered = contour_depth is not None or gap_k is not None or iteration is not None or media_n is not None or collection_na is not None
     media = np.asarray([n]*(len(sheets)+1) if media_n is None else media_n)
     if (len(media)!=len(sheets)+1 or not all(_number(v) and v>0 for v in
             ([n] if media_n is None else media_n)) or media[0]!=n
-            or (gap_k is None and max(media)>max(media[0],media[-1]))):
+            or (gap_k is None and contour_depth is None and max(media)>max(media[0],media[-1]))):
         raise ValueError("require positive indices starting at n, no higher-index guiding layer")
     indices = media.tolist()
     if gap_k is not None:
@@ -233,7 +255,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
         positions = np.array([s["offset_nm"][2] for s in sheets])
         answer = _layered(
             np,media,positions,k/n,layer,axis,basis,waves,operator,roots,weights,
-            directions,evanescent_limit,pupils,iteration,cells,blocks)
+            directions,evanescent_limit,pupils,iteration,cells,blocks,contour_depth)
         if isinstance(answer,dict):
             return answer
         drive,current,radiation,collected,residual,diagnostics = answer
@@ -298,7 +320,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     extracted = float(.5e-18*np.vdot(current,drive).real)
     return dict(status="computed",**extra,unknowns=count,frame=frame,n=n,wavelength_nm=wavelength_nm,
                 sheets=results,absorbed_W=absorbed,scattered_W=scattered,outgoing_W=radiation,
-                extracted_W=extracted,balance_W=extracted-absorbed-scattered-sum(extra.get("gap_scattered_loss_W",[])),
+                extracted_W=extracted,balance_W=extracted-absorbed-scattered-extra.get("guided_W",0.)-sum(extra.get("gap_scattered_loss_W",[])),
                 residual_V_m=float(np.linalg.norm(residual/(dx*dy))))
 
 
@@ -337,6 +359,8 @@ def refine(*,request,factor,quadrature,tolerance_W):
                                  extracted_W=result["extracted_W"]-previous["extracted_W"],
                                  **{side+"_W":p-previous["outgoing_W"][side]
                                     for side,p in result["outgoing_W"].items()})
+            if "guided_W" in result:
+                changes[name]["guided_W"] = result["guided_W"]-previous["guided_W"]
             if "gap_scattered_loss_W" in result:
                 changes[name]["gap_l1_W"] = sum(abs(a-b) for a,b in zip(
                     result["gap_scattered_loss_W"],previous["gap_scattered_loss_W"]))
