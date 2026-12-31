@@ -9,6 +9,9 @@ from contextlib import nullcontext
 _OPERATIONS = {
     "tetra_mesh": ("load", "box", "validate", "refine"),
     "tetra_wave": ("solve",),
+    "tetra_radiation": ("solve", "project"),
+    "tetra_network": ("solve", "convert"),
+    "tetra_guide": ("section", "modes", "overlap", "solve"),
     "tetra_heat": ("solve",),
     "tetra_device": ("solve",),
     "tetra_ports": ("solve",),
@@ -536,7 +539,9 @@ def example(operation):
     if operation == "tetra":
         from . import tetra_device
         return tetra_device.example()
-    physical = {"heated_circuit":("patch_feedback","patch_feedback.solve"),
+    physical = {"tetra_network":("tetra_network","tetra_network.solve"),
+                "tetra_guide":("tetra_guide","tetra_guide.solve"),
+                "heated_circuit":("patch_feedback","patch_feedback.solve"),
                 "flowing_guide":("hybrid_flow","hybrid_flow.solve"),
                 "coated_camera":("space_coated","space_coated.solve"),
                 "modal_circuit":("patch_circuit","patch_circuit.solve"),
