@@ -55,7 +55,7 @@ def constrained(request,cold,grid,temperatures,shared):
     if (set(leads)!={"left","right"} or params["polarization"]!="both"
             or not request["save_traces"] or not request["retain"] or not request["subspaces"]):
         raise ValueError("require two mapped leads, both sectors, save_traces, retain and subspaces")
-    if (not isinstance(shared,dict) or set(shared)-{"zero_shear_below","stops","wedge","slide"}!=
+    if (not isinstance(shared,dict) or set(shared)-{"zero_shear_below","stops","wedge","slide","block_z_m","lead_delta_n"}!=
             {"solid","stress_free_K","groups","laws","tolerance_m","strain_kind","follow_port"}
             or type(shared["follow_port"]) is not bool):
         raise ValueError("supply one shared solid, section groups, laws and boolean follow_port")
@@ -67,6 +67,10 @@ def constrained(request,cold,grid,temperatures,shared):
     slide = options.pop("slide",None)
     if slide is not None and (not wedge or len(slide)!=len(shared["stops"])):
         raise ValueError("slide requires wedge returns")
+    block_z = options.pop("block_z_m",None)
+    tuning = options.pop("lead_delta_n",None)
+    if (block_z is not None or tuning is not None) and slide is None:
+        raise ValueError("moving clamps or switched leads require sliding blocks")
     follow = options.pop("follow_port")
     solid = options.pop("solid")
     tol = options["tolerance_m"]
@@ -95,7 +99,7 @@ def constrained(request,cold,grid,temperatures,shared):
         body,result,nodal,_ = _thermal_solid(grid,temperatures,solid,reference,None,tol)
     else:
         from .hybrid_contact import contact
-        body,result,nodal,evidence = contact(grid,temperatures,solid,reference,tol,stack,groups,start,stops,slide is not None)
+        body,result,nodal,evidence = contact(grid,temperatures,solid,reference,tol,stack,groups,start,stops,slide is not None,block_z)
         closed = [s["layer"] for s in evidence["stops"] if s["closed"]]
     fit = dict(fields=[],sections=[],**options)
     planes = [start]
@@ -158,6 +162,10 @@ def constrained(request,cold,grid,temperatures,shared):
     for side,layer in (("left",stack[0]),("right",stack[-1])):
         layer.pop("length_nm")
         leads[side] = layer
+        if tuning is not None:
+            if not follow or set(tuning)!={"left","right"} or not math.isfinite(tuning[side]):
+                raise ValueError("finite core index tuning on both following exterior leads")
+            layer["guide"]["n_core"] += tuning[side]
         if follow:
             params[side] = dict(layer["guide"])
     origin = float(hot[1])
