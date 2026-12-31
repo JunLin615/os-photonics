@@ -19,7 +19,7 @@ def _load(path):
 def _open(directory, kind="map"):
     root = Path(directory)
     job, key = _load(root/"job")
-    if job["format"] != f"stack-{kind}/1":
+    if job["format"] != f"stack-{kind}/1" and not (kind=="map" and job["format"]=="stack-map/2"):
         raise ValueError("wrong archive type")
     return root, job, key
 
@@ -196,6 +196,23 @@ def _contact(directory, job, lines, contact):
     return totals
 
 
+def _terminal(rows, contact, area):
+    """Receive a calibrated coherent superposition at the output of a finite lead."""
+    amps = []
+    for i,row in rows.items():
+        if "terminal" not in row:
+            raise ValueError("requires a map with terminal loads")
+        out = row["terminal"]["feedback"]["transmitted_sqrt_J_Hz"]
+        v = contact["analyzer"][i]
+        if len(v)!=len(out) or any(len(z)!=2 or not _numbers(z) for z in v):
+            raise ValueError("analyzer must cover the transmitted channels")
+        if math.fsum(abs(complex(*z))**2 for z in v)>1+1e-12:
+            raise ValueError("active output analyzer")
+        amps.append(sum(complex(*a).conjugate()*complex(*b) for a,b in zip(v,out)))
+    # Power amplitudes already carry the one-sided normalization.
+    return [[a*b.conjugate()/(2*area) for b in amps] for a in amps]
+
+
 def detect(directory, *, contacts, weights_Hz, gates_s):
     """Steady signed flux and one-pole electronics, with optional known initial current."""
     root, job, key = _open(directory)
@@ -219,7 +236,14 @@ def detect(directory, *, contacts, weights_Hz, gates_s):
             t0, current = initial["time_s"],initial["A"]
             if not tau or not _numbers([t0,current]) or any(a<t0 for a,b in gates_s):
                 raise ValueError("give positive tau and initialize before all gates")
-        totals = _contact(directory,job,lines,c)
+        if ("paths" in c)==("analyzer" in c):
+            raise ValueError("choose aligned images or a lead output analyzer")
+        if "analyzer" in c:
+            if sign!=1 or len(c["analyzer"])!=len(weights_Hz):
+                raise ValueError("transmitted outputs use direction +1 and one analyzer per line")
+            totals = _terminal(rows,c,area)
+        else:
+            totals = _contact(directory,job,lines,c)
         pairs = [(f,g,2*area*sign*weights_Hz[lines[i]]*weights_Hz[lines[j]]*totals[i][j])
                  for i,f in enumerate(freq) for j,g in enumerate(freq)]
         filtered = [(f,g,gain*p/(1-2j*math.pi*(f-g)*tau)) for f,g,p in pairs]
@@ -261,6 +285,10 @@ def heat(directory, *, mixture, weights_Hz, repetition_Hz, nodes_m, fractions, f
                 lost[f"{kind}.{j}"] = value
         if "tail_heat_J_Hz" in energy:
             lost["tail"] = energy["tail_heat_J_Hz"]
+        if mixture=="loaded" and "terminal" in row:
+            lead = row["terminal"]["feedback"]
+            for j,(u,v) in enumerate(zip(lead["forward_loss_J_Hz"],lead["reverse_loss_J_Hz"])):
+                lost[f"lead.{j}"] = u+v
         if not set(fractions)<=set(lost):
             raise ValueError("unknown absorption region")
         scale = weights_Hz[i]*repetition_Hz
@@ -276,6 +304,11 @@ def heat(directory, *, mixture, weights_Hz, repetition_Hz, nodes_m, fractions, f
         bands[str(i)] = dict(absorbed_W=absorbed,unmapped_W=residual,source_W=scale*energy["source_J_Hz"],
                              balance_W=scale*energy["balance_J_Hz"],layers=row["layers"],
                              interface=row["interface"],depths_cells=row.get("depths_cells",[]))
+        if mixture=="loaded" and "terminal" in row:
+            bands[str(i)].update(terminal_source_W=scale*math.fsum(lead["source_work_J_Hz"]),
+                                 transmitted_W=scale*math.fsum(lead["transmitted_J_Hz"]),
+                                 terminal_unaccounted_W=scale*lead["terminal_unaccounted_J_Hz"],
+                                 terminal_residual_W=scale*row["terminal_residual_J_Hz"])
     total = math.fsum(v for d in bands.values() for v in d["absorbed_W"].values())
     missing = math.fsum(v for d in bands.values() for v in d["unmapped_W"].values())
     return dict(status="computed",key=key,mixture=mixture,weights_Hz=weights_Hz,repetition_Hz=repetition_Hz,

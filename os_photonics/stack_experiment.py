@@ -45,6 +45,28 @@ def example():
             heat={"$result":["loss"]},links=[[0,1,1e-9],[1,2,2e-9],[2,3,3e-9]],fixed_K={"3":300}))]))
 
 
+def loaded_example():
+    """Two dispersive reflective leads feeding registered absorption and detector gates."""
+    job = example()
+    job["mapping"].pop("mixtures")
+    def network(w):
+        lead = dict(length_nm=100,beta_nm_inv=[2*3.141592653589793*1.45/w,.001])
+        return dict(names=["x","y"],wavelength_nm=w,drive_sqrt_J_Hz=[[1e-18,0],[0,3e-19]],
+                    segments=[lead,lead],reflection=[[[0,0],[.6,0]],[[.6,0],[0,0]]],
+                    transmission=[[[.8,0],[0,0]],[[0,0],[.8,0]]])
+    job["mapping"]["networks"] = [network(w) for w in job["spec"]["wavelengths_nm"]]
+    readout,heat,_ = job["analysis"]["steps"]
+    contacts = readout["arguments"]["contacts"]
+    for contact in contacts.values():
+        for path in contact["paths"]:
+            path["mixture"] = "loaded"
+    contacts["lead"] = dict(direction=1,tau_s=0,A_W=.48,dark_A=0,weight=0,
+                            analyzer=[[[.6,0],[0,.8]]]*2)
+    heat["arguments"]["mixture"] = "loaded"
+    heat["arguments"]["fractions"].update({"lead.0":[0,1,0,0],"lead.1":[0,0,1,0]})
+    return job
+
+
 def run(directory, *, spec, mapping, analysis, workers=1):
     """Produce a new trusted archive and evaluate its read-only workflow."""
     root = Path(directory)
@@ -60,5 +82,5 @@ def run(directory, *, spec, mapping, analysis, workers=1):
 
 
 if __name__=="__main__":
-    json.dump(example() if sys.argv[1:]==["--example"] else run(sys.argv[1],**json.load(sys.stdin)),
+    json.dump(loaded_example() if sys.argv[1:]==["--loaded"] else example() if sys.argv[1:]==["--example"] else run(sys.argv[1],**json.load(sys.stdin)),
               sys.stdout,allow_nan=False)

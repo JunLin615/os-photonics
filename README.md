@@ -48,6 +48,10 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How do reflective leads change depth heating and detector charge? / 引线回扰、分层吸热和多窗电荷 | [stack_experiment](docs/workflow.md#layered-camera-and-thermal-network--分层多窗与热网) | tests/stack_experiment.py and tests/stack_loaded.py with OS Physics |
+| Where does a finite terminal return energy? / 双向引线和吸收半空间 | [yee_feedback](docs/yee3d.md) | tests/yee_feedback.py |
+| Can several delayed ghosts interfere in a hot instrument? / 多谱热态与双向鬼像 | [space_paths and space_comb](docs/space_guide.md) | tests/space_paths.py and tests/space_comb.py with OS Optics |
+| How do calibrated repeats constrain a spatial batch? / 面内漂移与跨仪器补测 | [film_campaign](docs/film_feedback.md) | tests/film_campaign.py, synthetic costs |
 | How do calibrated hot lots behave in a folded imaging train? / 多轴热膜、标定与原生延迟回送 | [workflow.example relay](docs/workflow.md#folded-imaging-and-registered-logs--折叠成像与登记读数) | tests/workflow_relay.py, tests/film_axes.py and tests/space_relay.py |
 | How do coherent spectral lines interfere in a finite shutter? / 分层多激励谱档与跨频曝光 | [stack_store and stack_reader](docs/workflow.md#layered-spectra-and-time-gates--分层多激励存档和跨频曝光) | tests/stack_store.py and tests/stack_migrate.py |
 | What heats a lossy support or reaches a substrate port? / 有损夹层与基底端口 | [yee_stack and yee_layers](docs/yee3d.md) | tests/yee_support.py, weak-loss peaks unresolved |
