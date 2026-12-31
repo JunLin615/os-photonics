@@ -58,3 +58,14 @@ for field,value in [("role","witness"),("spot",{"edge":.5})]:
     except ValueError:
         continue
     raise AssertionError(field)
+
+beam = json.loads(subprocess.check_output(cmd,input=subprocess.check_output(cmd+["--example","mapped_beam"])))["results"]["beam"]
+assert set(beam["predictions"])=={"linear","radial"}
+for key,row in beam["predictions"].items():
+    for name,sensor in row.items():
+        assert sensor["unmapped_W"]==.0001
+        bins = sensor["bins"]
+        assert bins["rim"]["current_A"]==[0,.00005]
+        assert sensor["prediction"][1]-sensor["prediction"][0]>=.00005
+        print(key,name,sensor["status"],sensor["prediction"])
+    assert row["signal"]["status"]=="unresolved"

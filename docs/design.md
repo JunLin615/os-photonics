@@ -581,3 +581,15 @@ Save plan, source, permission, observations and raw acquisition files.
 成品谱和电流独立判定。合成例两种面内分布均符合见证片，径向项预测的电流
 满足设计下限却不符合电流留出。限所列点及谱窗，未含连续线翼、片间衍射、
 完整信号带或实测良率。独立递推见 tests/film_batch_map.py。
+
+Use workflow example mapped_beam or film_map.forecast(audit=..., plate=...,
+channels=..., source=...) on the saved mapped_batch audit to change illumination
+without refitting. Each analyzed receiver bin adds a site name. Its watts
+already include the spatial weight. Unmapped sites contribute between zero
+and full incident watts times peak responsivity, with no renormalization.
+Interpret each retained hypothesis jointly across channels, including those
+that failed a holdout. Use only trusted reports with their original plan.
+
+可从已存 audit 离线重配各空间点的谱角偏振功率。每个分箱加 site，入射瓦数已含空间权重。
+未登记位置按无源上限计入并单列瓦数，禁止把其余点重新归一。留出失败的假设照列，
+按同一假设联合读取各通道。只用保有原排程的可信记录。

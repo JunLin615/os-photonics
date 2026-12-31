@@ -48,6 +48,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Does a spatial batch transfer to a new beam? / 面内分布、谱仪和整机电流 | [workflow.example mapped_batch and mapped_beam](docs/design.md) | tests/film_batch_map.py |
+| How uncertain are joint pass rates? / 配对采样误差 | [workflow.example clock_confidence](docs/workflow.md) | tests/film_confidence.py |
+| Does thermal bending change optical geometry? / 热弯曲与条带反力 | [workflow.example bent_support](docs/rcwa.md) | tests/patch_bend.py |
+| Which contacts open during cooling? / 局部接触与引线回程 | [workflow.example local_contact](docs/hybrid_facet.md) | tests/hybrid_local.py |
+| How does a moving shutter alter delayed feedback? / 动态遮挡与热态回送 | [workflow.example sweep and resume_sweep](docs/space_guide.md) | tests/space_sweep.py, tests/workflow_feedback.py |
 | Can a receiver change the selected batch? / 整机约束与成品留出 | [workflow.example receiver_batch and witness_batch](docs/design.md) | tests/film_batch_receiver.py, tests/film_selection.py |
 | Which paired shots passed? / 配对与缺测 | [workflow.example clock_log](docs/workflow.md) | tests/film_clocks.py |
 | How much heat reaches a deeper grid? / 深层热网与约束 | [workflow.example support_grid](docs/rcwa.md) | tests/patch_support.py |
