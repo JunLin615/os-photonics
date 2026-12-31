@@ -44,3 +44,40 @@ with TemporaryDirectory() as tmp:
     assert len(checked["operating"]) == 6 and checked["status"] == "match"
     mixed["result"]["materials"]["baseline"]["pass_count"][0] = 999
     assert lot_receiver.compare(mixed,**tol)["status"] == "mismatch"
+
+    # Verify sharing across distinct shapes and a separate known-power exposure.
+    mixed["result"]["materials"]["baseline"]["pass_count"][0] = 2
+    point = mixed["result"]["materials"]["baseline"]["continuous"]["minimum_at"]
+    def rejected(raw, phrase):
+        try:
+            lot_receiver.compare(raw, **tol)
+        except ValueError as e:
+            assert phrase in str(e), e
+        else:
+            raise AssertionError("expected incompatible calibration")
+    point["units"]["B"]["weighted_rows"][0]["weighted_A_per_W"] = "23/20"
+    rejected(mixed,"shared error group")
+    mixed = lot_receiver.read(third)
+    ref = mixed["input"]["arguments"]["continuous"]["references"]["pump"]
+    ref["text"] = ref["text"].replace(",.001,.001,",",.001,.002,")
+    rejected(mixed,"independent reference")
+
+    # Infer a different shape per unit and audit the original references.
+    reference["text"] = reference["text"].replace(",.0001,0",",0,0")
+    alt = job["response_shapes"]["tilt"]["pump"]
+    alt["text"] = alt["text"].replace(",.0001,0",",0,0")
+    def known(v):
+        return dict(reference,text=reference["text"].replace(",.001,.001,",f",.001,{v},")
+                    .replace(",0,0\n",",.000001,0\n"))
+    job["continuous"] = dict(shared_rows=True,source="synthetic",drift_A=[0,0],
+                             unit_references=dict(A=dict(pump=known(.00102)),B=dict(pump=known(.00106))))
+    fourth = Path(tmp)/"inverse.zip"
+    archive.write(fourth,[dict(id="lot",request=request)],source="synthetic")
+    inverse = lot_receiver.read(fourth)
+    checked = lot_receiver.compare(inverse,**tol)
+    assert checked["status"] == "match" and len(checked["operating"]) == 6
+    for row in checked["operating"]:
+        assert [v["unit"] for v in row["calibration"]["references"]] == ["A","B"]
+    inverse["result"]["materials"]["baseline"]["continuous"]["minimum_at"]["units"]["A"][
+        "weights"] = dict(baseline="0",tilt="1")
+    rejected(inverse,"independent reference")

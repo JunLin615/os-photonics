@@ -99,7 +99,7 @@ def _meter(spec):
     return response
 
 
-def _blend(shapes, point, band):
+def _blend(shapes, point, band, *, errors=None, groups=None):
     weights = {k:Q(v) for k,v in point["weights"].items()}
     if weights.keys() != shapes.keys() or sum(weights.values()) != 1 or min(weights.values()) < 0:
         raise ValueError("invalid shape weights")
@@ -119,8 +119,69 @@ def _blend(shapes, point, band):
             value = lo if lo == hi else z[name,spec["instrument"],spec["dark_A"],digest,reader.line_num]
             if not lo <= value <= hi:
                 raise ValueError("weighted response outside raw interval")
+            if errors is not None and lo != hi:
+                shared = ((spec["instrument"],spec["dark_A"],digest,reader.line_num)
+                          if groups is None else (groups[name],spec["instrument"],spec["dark_A"],k))
+                position = (value-lo)/(hi-lo)
+                if errors.setdefault(shared,position) != position:
+                    raise ValueError("inconsistent fractional response in a shared error group")
             curve[k] = curve.get(k,0)+value
     return curve
+
+
+def _joint(shapes, root, config, roster):
+    """Verify a common calibration point directly from the reference files."""
+    drift = Q(root["drift_A"])
+    errors, checked = {}, []
+    fixed = config.get("unit_weights")
+    per_unit = config.get("unit_references")
+    if fixed is not None:
+        points = dict(root["units"])
+        if set(points) != set(roster):
+            raise ValueError("missing operating point for unit")
+        expected = dict(fixed)
+        if config.get("references"):
+            points[None] = root["reference"]
+            expected[None] = config["reference_weights"]
+        for name, point in points.items():
+            raw = {k:Q(x) for k,x in expected[name].items()}
+            total = sum(raw.values())
+            if {k:Q(v) for k,v in point["weights"].items()} != {k:x/total for k,x in raw.items()}:
+                raise ValueError("incorrect prescribed mixture")
+            for band in shapes["baseline"]:
+                _blend(shapes, point, band, errors=errors, groups=config.get("endpoint_groups"))
+        points = {None:points.get(None)}
+    elif per_unit is not None:
+        points = root["units"]
+        if set(points) != set(roster):
+            raise ValueError("missing fitted mixture")
+        for point in points.values():
+            for band in shapes["baseline"]:
+                _blend(shapes, point, band)
+    else:
+        points = {None:root}
+
+    for name, point in points.items():
+        refs = per_unit.get(name,{}) if per_unit is not None else config.get("references") or {}
+        for band, spec in refs.items():
+            curve = _blend(shapes,point,band)
+            support = _meter(spec).keys()
+            for shape,files in shapes.items():
+                if fixed is None or Q(point["weights"][shape]):
+                    support = support & _meter(files[band]).keys()
+            reader = _rows(spec["text"])
+            for row in reader:
+                key = float(row["wavelength_nm"]),float(row["angle_deg"]),row["polarization"].strip()
+                if key not in support:
+                    raise ValueError("missing reference response")
+                p, i = Q(float(row["reference_W"])), Q(float(row["raw_A"]))
+                dp, di = Q(float(row.get("abs_error_W",0))), Q(float(row.get("abs_error_A",0)))
+                predicted = p*curve[key]+drift+Q(spec["dark_A"])
+                margin = di+dp*curve[key]-abs(predicted-i)
+                if margin < 0:
+                    raise ValueError("incompatible independent reference")
+                checked.append(dict(unit=name,band=band,line=reader.line_num,margin_A=float(margin)))
+    return dict(references=checked, error_variables=len(errors))
 
 
 def _operating(case, shapes, material, args, rays):
@@ -138,6 +199,7 @@ def _operating(case, shapes, material, args, rays):
         drift = Q(root["drift_A"])
         if not config["drift_A"][0] <= drift <= config["drift_A"][1]:
             raise ValueError("dark drift outside bounds")
+        audit = _joint(shapes,root,config,[u["id"] for u in case["shapes"]["baseline"]["units"]])
         count, readings = 0,[]
         for unit in case["shapes"]["baseline"]["units"]:
             name = unit["id"]
@@ -185,7 +247,7 @@ def _operating(case, shapes, material, args, rays):
             count += "fail" not in grades and (endpoint == "maximum_at" or
                                                set(grades) <= {"pass","ungraded"})
         outputs.append(dict(material=material,endpoint=endpoint,count=count,
-                            expected=expected,readings=readings))
+                            expected=expected,readings=readings,calibration=audit))
     return outputs
 
 
