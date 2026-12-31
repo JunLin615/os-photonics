@@ -105,7 +105,7 @@ def _material_table(law,cell,reference,low,high,real):
 
 def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
           pulses, integrator="backward_euler", substrate=None,
-          feedback=False, sample_s=(), source_steps=(), peak_limit=None):
+          feedback=False, sample_s=(), source_steps=(), peak_limit=None, spatial_error=None):
     """Rebuild the optical material at each isolated pulse's initial temperature."""
     try:
         import numpy as np
@@ -149,6 +149,22 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
             bath = max(bath,face.get("temperature_K",face.get("ambient_K")))
         capacity = np.asarray(thermal["capacity_J_m3K"],float)
         error = peak_limit["sample_error_K"]
+
+    spatial_K = 0.
+    if spatial_error is not None:
+        if (peak_limit is None or not isinstance(spatial_error,dict)
+                or set(spatial_error)!={"source","voxel_W_m3","grid_W_m3"}
+                or not isinstance(spatial_error["source"],str) or not spatial_error["source"].strip()):
+            raise ValueError("supply peak_limit and sourced voxel and thermal grid error bounds")
+        for key,size in (("voxel_W_m3",len(cells)),("grid_W_m3",state.size)):
+            rows = spatial_error[key]
+            if (not isinstance(rows,list) or len(rows)!=len(pulses)
+                    or any(not isinstance(r,list) or len(r)!=size or
+                           not all(real(x) and x>=0 for x in r) for r in rows)):
+                raise ValueError("supply nonnegative spatial source errors per pulse and cell")
+        if (capacity.shape not in ((),state.shape) or not np.isfinite(capacity).all()
+                or not (capacity>0).all()):
+            raise ValueError("require positive volumetric capacity per grid cell")
 
     def enclose(history,times,sources=None):
         # At a hottest node above all baths, conductive inflow is nonpositive.
@@ -212,12 +228,29 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
                   sampled_peak_K=float(state.max()),heat_J=0.)
     if tables:
         result["material_tables"] = [dict(cell_index=i,**slopes[i]) for i in tables]
-    for pulse in pulses:
+    for pulse_index,pulse in enumerate(pulses):
+        if spatial_error is not None:
+            # Positive overlap transfer preserves componentwise absolute bounds.
+            voxel = np.asarray(spatial_error["voxel_W_m3"][pulse_index],float)
+            if substrate is None:
+                mapped_error = np.zeros_like(state)
+                mapped_error[sites] = voxel
+            else:
+                mapped_error = (weights.T @ voxel)*ratio
+            combined = mapped_error+spatial_error["grid_W_m3"][pulse_index]
+            rate = float(np.max(combined/capacity))
+            duration = request["steps"]*(request["courant"]*(request["pitch_nm"]*1e-9)/C)
+            spatial_K += rate*duration
+            if not math.isfinite(spatial_K):
+                raise ValueError("nonfinite spatial error budget")
         material = state[sites] if substrate is None else weights @ state
         hot = properties(material)
         drives = [dict(d,J_A_m2=[j*pulse["current_scale"] for j in d["J_A_m2"]])
                   for d in request["drives"]]
         run = dict(pulse,initial_K=state.tolist(),material_K=material.tolist())
+        if spatial_error is not None:
+            run["spatial_error"] = dict(mapped_W_m3=mapped_error.tolist(),combined_W_m3=combined.tolist(),
+                                        max_rate_K_s=rate,cumulative_K=spatial_K)
         if tables:
             run["initial_cells"] = hot
         if peak_limit is not None:
@@ -289,6 +322,11 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
         upper = max(r["peak_upper_K"] for r in runs)
         if lower>upper:
             raise ValueError("sampled peak inconsistent with assumed error")
+        if spatial_error is not None:
+            result["spatial_error"] = dict(source=spatial_error["source"],cumulative_K=spatial_K,
+                                           nominal_range_K=[lower,upper])
+            lower -= spatial_K
+            upper += spatial_K
         limit = peak_limit["max_K"]
         result["conditional_peak"] = dict(**peak_limit,range_K=[lower,upper],
             status="fail" if lower>limit else "pass" if upper<=limit else "unresolved")
