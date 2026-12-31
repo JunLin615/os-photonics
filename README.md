@@ -48,6 +48,9 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How do calibrated hot lots behave in a folded imaging train? / 多轴热膜、标定与原生延迟回送 | [workflow.example relay](docs/workflow.md#folded-imaging-and-registered-logs--折叠成像与登记读数) | tests/workflow_relay.py, tests/film_axes.py and tests/space_relay.py |
+| How do coherent spectral lines interfere in a finite shutter? / 分层多激励谱档与跨频曝光 | [stack_store and stack_reader](docs/workflow.md#layered-spectra-and-time-gates--分层多激励存档和跨频曝光) | tests/stack_store.py and tests/stack_migrate.py |
+| What heats a lossy support or reaches a substrate port? / 有损夹层与基底端口 | [yee_stack and yee_layers](docs/yee3d.md) | tests/yee_support.py, weak-loss peaks unresolved |
 | What reaches a detector after thermal feedback? / 热膜回馈与曝光 | [workflow.example bench](docs/film_feedback.md#gate-a-returning-instrument--闭环整机曝光) | tests/workflow_bench.py and tests/space_feedback.py |
 | How do incidence directions and lens apertures change imaging? / 逐方向偏振与薄透镜 | [space_field.solve](docs/space_guide.md) | tests/space_directional.py with OS Optics |
 | Can new coherent drives reuse a layered solve? / 分层全波离线重配 | [yee_stack and workflow.example stratified](docs/yee3d.md#offline-coherent-illumination--离线重配相干激励) | tests/yee_stack.py and tests/stack_bank.py |

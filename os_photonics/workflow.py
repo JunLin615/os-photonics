@@ -11,9 +11,12 @@ _OPERATIONS = {
     "film_feedback": ("solve", "screen", "conduction"),
     "space_field": ("solve", "register"),
     "film_array": ("design", "solve", "screen", "fit"),
+    "space_relay": ("register", "solve", "bench"),
+    "film_readings": ("ingest",),
+    "stack_store": ("expose", "project", "summary"),
     "space_feedback": ("solve",),
     "film_lots": ("solve",),
-    "yee_stack": ("solve", "freeze", "illuminate", "project"),
+    "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
     "yee_remote": ("solve", "receive"),
     "receiver_store": ("write", "detect", "project"),
     "yee_current": ("solve",),
@@ -119,6 +122,10 @@ def _run(steps, outputs, spool_bytes, select_spool, receivers):
             if spool_bytes is None:
                 raise ValueError("receiver maps require spool_bytes")
             store_last[name] = i
+        elif step["call"] in ("stack_store.expose", "stack_store.project", "stack_store.summary"):
+            if step.get("receiver") not in receivers:
+                raise ValueError("bind a read-only layered map alias")
+            store_last[step["receiver"]] = i
         elif step["call"] in ("receiver_store.detect", "receiver_store.project"):
             if step.get("receiver") not in store_last:
                 raise ValueError("expected a prior receiver_store.write step")
@@ -209,6 +216,10 @@ def _run(steps, outputs, spool_bytes, select_spool, receivers):
                     stores[name] = dest, value["bytes"]
                     size += value["bytes"]
                     peak = max(peak, size)
+                elif step["call"].startswith("stack_store."):
+                    from . import stack_store
+                    operation = getattr(stack_store, step["call"].split(".")[1])
+                    value = operation(stores[step["receiver"]][0], **args)
                 elif step["call"] == "receiver_store.project":
                     from . import receiver_store
                     value = receiver_store.project(stores[step["receiver"]][0],
@@ -330,6 +341,63 @@ def pulse_example(*, frequency=False):
         volume=ref("part","volume_nm3"), material=ref("dispersion"), ratio=ref("ratio")))
 
 
+def relay_example():
+    """Synthetic native folded imaging, registered gated logs and blind predictions."""
+    import numpy as np
+    from os_optics import builders as b
+    from os_optics.contracts import ProjectSnapshot
+    from os_optics.contracts.materials import ConstantIndexMaterial
+    from . import film_lots
+    from .space_guide import _pairs
+
+    glass = ConstantIndexMaterial(material_id="G", valid_wavelength_nm=(400,800),
+                                 refractive_index=1.5, absorption_coefficient_per_mm=0.)
+    x,y = (1,0,0),(0,1,0)
+    def lens(name, pos):
+        return b.singlet_lens(name, r1_mm=.6, r2_mm=-.6, thickness_mm=.05,
+                              clear_radius_mm=.13, material="G", position=pos)
+    elements = (lens("L1",(.6,0,0)),
+                b.mirror_for_reflection("M",position=(1.2,0,0),d_in=x,d_out=y),
+                b.mirror_for_reflection("N",position=(1.2,.6,0),d_in=y,d_out=x),
+                lens("L2",(1.8,.6,0)))
+    project = ProjectSnapshot(components=(b.laser("A",wavelength_nm=600,position=(0,0,0)),*elements),
+                materials=(glass,), observations=(b.observation_plane("D",position=(2.4,.6,0),normal=x),))
+    grid = (np.arange(64)-31.5)*.004
+    spot = np.exp(-(grid**2+grid[:,None]**2)/.025**2)
+    modes = np.stack([f[...,None]*p/np.linalg.norm(f)
+                      for f in (spot,spot*grid) for p in np.eye(2)])
+    route = dict(project=project.model_dump(mode="json",by_alias=True),source="A",
+                 train=[e.instance_id for e in elements],observation="D",wavelength_nm=600,
+                 pitch_nm=4000,launch=_pairs(modes),collect=_pairs(modes[:2]),
+                 routing=_pairs(np.vstack([a*np.eye(2) for a in (.1,.1,.2)])))
+    inputs = film_lots.axes_example()
+    bench = film_lots.bench_example()
+    exposure = bench["exposures"]["bench"]
+    exposure["feedback"]["bench"] = {"$result":["relay"]}
+    inputs["exposures"]["bench"] = exposure
+    plan, targets = [], []
+    log = ["id,receiver,acquisition,clock_s,current_A,half_width_A"]
+    for row in inputs.pop("records"):
+        if row["split"] == "probe":
+            targets.append(row)
+        elif row["split"] != "system":
+            low,high = row.pop("interval_A")
+            log.append(f'{row["id"]},{row["receiver"]},run-{row["id"]},{row.pop("clock_s")},'
+                       f'{(low+high)/2},{(high-low)/2}')
+            del row["source"], row["kind"]
+            plan.append(row)
+    targets.extend(r for r in bench["records"] if r["split"]=="system")
+    readings = dict(plan=plan,csv_text="\n".join(log),kind="synthetic",
+                    source="synthetic current log",permission="redistributable example")
+    inputs["records"] = [{"$result":["log",i]} for i in range(len(plan))]+targets
+    return dict(steps=[dict(id="log",call="film_readings.ingest",arguments=readings),
+                       dict(id="relay",call="space_relay.bench",arguments=route),
+                       dict(id="lots",call="film_lots.solve",arguments=inputs)],
+                outputs=dict(csv_sha256={"$result":["log",0,"csv_sha256"]},
+                             relay={"$result":["relay","relay"]},lots={"$result":["lots"]}),
+                spool_bytes=8000000,select_spool=True)
+
+
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
     if operation == "hot":
@@ -428,6 +496,8 @@ def example(operation):
             dict(id="read", call="yee_current.solve", arguments=job)],
             outputs=outputs,
             select_spool=True, spool_bytes=1000000)
+    if operation == "relay":
+        return relay_example()
     if operation == "bench":
         from . import film_lots
         return dict(steps=[dict(id="lots",call="film_lots.solve",arguments=film_lots.bench_example())],
