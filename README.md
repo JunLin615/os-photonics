@@ -48,6 +48,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| What reaches a finite polarized grating detector? / 锥形级次与分材吸收 | [workflow.example conical](docs/rcwa.md) | tests/rcwa_conical.py and tests/rcwa_receiver.py, check truncation |
+| How does delayed recirculation affect the charge? / 分深度遮挡与延迟再注入 | [workflow.example echo_meter](docs/space_guide.md) | tests/space_depth.py and tests/space_echoes.py with OS Optics |
+| How does a hot twisted fiber move? / 椭圆弯纤芯包层受约束热回馈 | [workflow.example hot_fiber](docs/hybrid_facet.md) | tests/hybrid_fiber_heat.py with OS Physics |
+| Do asynchronous contacts constrain jitter? / 共钟抖动和触点标定 | [workflow.example timing](docs/workflow.md#asynchronous-charge-integration--异步门联合反演) | tests/film_timing.py, late midpoint mismatch |
+| Can independently phased modes interfere? / 外模独立配相与非正交曝光 | [stack_templates.spectrum](docs/workflow.md#gated-nonorthogonal-modes--非正交外模曝光) | tests/stack_channels.py |
 | How much power is uncovered in a twisted fiber? / 高阶弯扭导模与缺频 | [workflow.example fiber](docs/hybrid_facet.md) | tests/hybrid_fiber.py and tests/hybrid_open.py |
 | Do moving scatterers and layers share heat? / 同网异质热与受约束位移 | [workflow.example assembly](docs/yee3d.md) | tests/yee_motion.py with OS Physics |
 | How does clipping a curved surface change pulse arrival? / 曲面遮挡与多段角谱延迟 | [space_paths.discover and space_comb.bench](docs/space_guide.md) | tests/space_curve.py and tests/space_train.py with OS Optics |
