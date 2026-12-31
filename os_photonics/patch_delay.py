@@ -78,6 +78,7 @@ def _run(job,directory=None,pairs=None,initial=None,link=None):
         raise ValueError("pairs must be a positive integer")
     job = json.loads(json.dumps(job,allow_nan=False))
     mesh = _prepare(job,link)
+    extract = getattr(link,"extract",None)
     _,cold,tets,ids = mesh
     valid = np.array([job["laws"][i]["valid_K"] for i in ids])
     def inside(T):
@@ -89,13 +90,13 @@ def _run(job,directory=None,pairs=None,initial=None,link=None):
     if len(state["node_K"])!=len(cold):
         raise ValueError("one initial temperature per node")
     history,attempts = [],[]
-    def advance(segment,tick,queue,a,b):
+    def advance(segment,tick,queue,a,b,after=None):
         tick += 1
         if tick==job["intervals"][segment]["steps"]:
             segment,tick = segment+1,0
         return dict(segment=segment,tick=tick,depth=0,node_K=b["end_K"],
                     flight=(_flight(_flight(queue,a,count),b,count) if link is None else
-                            link.advance(queue,a,b)))
+                            link.advance(queue,a,b)) if after is None else after)
     if directory is not None:
         for _,_,m in p1._checkpoints(directory,job):
             a,b = m["history"]
@@ -125,7 +126,7 @@ def _run(job,directory=None,pairs=None,initial=None,link=None):
         else:
             early,late = link.arrivals(queue)
         def sample(temp,drive):
-            first,evolve,fields = p1._freeze(mesh,job,s,temp,external=drive)
+            first,evolve,fields = p1._freeze(mesh,job,s,temp,external=drive,extract=extract)
             if link is not None:
                 link.receive(first,fields,tets)
             first["coarse_outgoing_sqrt_W"] = [
@@ -138,25 +139,36 @@ def _run(job,directory=None,pairs=None,initial=None,link=None):
         mid,a = evolve(dt)
         if not inside(mid):
             return report("outside_temperature_range",failed=a)
+        if extract is not None:
+            # Temperature-dependent paths can only predict the next arrival
+            # after advancing the external state with the actual launch.
+            halfway = link.forward(queue,a)
+            if a["status"]!="computed":
+                return report(a["status"],failed=a)
+            late = link.arrivals(halfway)[0]
         second,finish,other = sample(mid,_drive(row,late))
         if second["status"]!="computed":
             return report(second["status"],failed=second)
         end,b = finish(dt)
         if not inside(end):
             return report("outside_temperature_range",failed=b)
+        if extract is not None:
+            after = link.forward(halfway,b)
+            if b["status"]!="computed":
+                return report(b["status"],failed=b)
         # Freeze geometry, indices and conduction for a full pair. The
         # predictor must still see the actual second delayed waveform.
         if early==late:
             full,_ = evolve(2*dt)
         else:
-            _,predict,_ = p1._freeze(mesh,job,s,T,external=_drive(row,late,fields[1]),
+            _,predict,_ = p1._freeze(mesh,job,s,T,external=_drive(row,late,fields[1]),extract=extract,
                                      thermal_start=mid)
             full,_ = predict(dt)
         trial = dict(segment=s,tick=tick,depth=0,difference_K=float(abs(full-end).max()))
         attempts.append(trial)
         if trial["difference_K"]>job["tolerance_K"]:
             return report("unresolved_time",failed=trial)
-        state = advance(s,tick,queue,a,b)
+        state = advance(s,tick,queue,a,b,after if extract is not None else None)
         if directory is not None:
             p1._save(directory/f"{len(history)//2:09}.zip",job,[a,b],[fields,other],state,[trial])
         history.extend([a,b])

@@ -61,7 +61,7 @@ def _advance(net, T, power, ambient, dt):
                          imbalance_J=energy-stored-out)
 
 
-def _freeze(mesh, job, segment, T, *, external=None, thermal_start=None):
+def _freeze(mesh, job, segment, T, *, external=None, thermal_start=None, extract=None):
     from os_physics import solve as physics
     body,cold,tets,ids = mesh
     laws,case = job["laws"],job["case"]
@@ -111,6 +111,8 @@ def _freeze(mesh, job, segment, T, *, external=None, thermal_start=None):
     for key,mask in (("mapped",keep),("omitted",~keep)):
         ledger["material_"+key+"_nm3"] = np.bincount(ids[tet],weights=volume*mask,
                                                       minlength=len(laws)).tolist()
+    if extract is not None:
+        heat = extract(ledger,parts,results,keep)
     power = np.zeros_like(T)
     np.add.at(power,tets[tet],basis*(heat*keep)[:,None])
     ledger["conjugacy_W_K"] = float(T@power-local@(heat*keep))
