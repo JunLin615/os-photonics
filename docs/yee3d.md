@@ -962,3 +962,95 @@ tensors 沿用 build 参数，材料坐标下的介电及电导率可用标量�
 平均，标量洛伦兹强度按占比分配。若旋转求和的舍入误差使本征值越过
 被动边界，对角线作浮点修正。尚无界面场修正。矩阵输出交给 yee_current，
 原 build 和 spectrum 继续用于标量。
+
+### Matrix-free currents and finite observation / 矩阵自由电流与有限接收
+
+With NumPy and SciPy ≥1.12, use `backend="fft"` for either method in
+`yee_current.solve`. The dense limits above still apply to the default
+backend. FFT assembles neither the material matrix nor the interaction
+matrix. It gathers the three edge values at each corner, multiplies by
+the local tensor and sums back to shared edges. The transient mass step
+uses CG. The infinite lattice uses restarted GMRES with zero-padded dyadic
+convolution on the union of source, material and observation edges. The
+20-pitch source/material span and common 21-pitch span including receivers
+still apply. The padded grid can cost more than a dense solve for a few
+distant edges. Set linear_rtol (default 1e-10) and max_iterations (200
+per solve). Failed frequency iterations retain diagnostics with unresolved
+status. A failed transient correction raises ArithmeticError before the
+next step. These residuals measure linear solves only.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -BI -m os_photonics.yee_current --example | python -c '
+import json,sys
+a=json.load(sys.stdin)
+for d in a["drives"]:
+    d["J_A_m2"]=d["J_A_m2"][10:28]
+a.update(backend="fft",steps=18,gate=[6,17],contour_samples=64,
+         absorber=dict(vacuum_padding=19),rays=[[0,0,1]])
+json.dump(a,sys.stdout)' | python -BI -m os_photonics.yee_current
+```
+
+gate is a half-open pair of step indices, defaulting to all recorded
+steps. It applies to the pulse receiver and optional window result.
+cell_dissipated_J still covers the entire transient. For short records
+vacuum_padding > steps keeps all edges isolated from terminal walls.
+Otherwise use the absorber above and check boundary sensitivity.
+
+Set contour_samples N even and at least twice steps to compute window.
+On the discrete frequency circle evaluate the complete current history
+and outgoing response at ωdt = 2πj/N + 22i/N. Sum the inverse transform
+directly against the requested half-step Fourier weights over the gate.
+The negative frequencies follow by conjugacy of real fields. Each
+wrapped period has factor exp(-22), with no guaranteed relative bound
+near cancellations. Cost is N/2+1 extra solves at twice nodes. Increase
+nodes and N separately and inspect pulse_minus_window. This uses the
+supplied constitutive law throughout the discrete spectrum, so a finite
+gate can mix frequencies outside valid_nm. Band checks concern reported
+wavelengths only. The original fine, coarse and pulse_minus_open retain
+the infinite-decay frequency reference. No contour result replaces it.
+
+The full-decay energy object in coarse and fine gives one-sided J/Hz.
+For total edge field E before midpoint averaging and direct moment D,
+source work is 2 cos(θ) t Δx² Im(D†E)/Z₀ with t=ΩΔx/c. Cell heat uses
+the same factor with Im(E†χ_cell E) including conductivity and poles.
+radiated_J_Hz integrates the **total** direct plus induced field on
+the lattice shell. residual_J_Hz is work minus radiation minus heat.
+The optional rays are unit vectors u in the shell coordinate
+2 sin(q/2)=t u, not group directions. shell_V_s gives xyz complex
+transverse Fourier amplitude Δx t²/(4π) times the projected moment sum,
+phase exp(-iq·r) for positions r in pitches from cell [0,0,0] centre.
+differential_J_Hz_sr multiplies its squared norm by
+2 cos(θ)/(Z₀ ∏ cos(qᵢ/2)). Finite-plane modes sample the same solution.
+They are not additional sinks. Use captured in each plane and direction
+for the joint projection of overlapping templates. Do not sum across
+overlapping planes or add their powers to the shell integral.
+
+Run `python -BI tests/yee_fft.py` after installation. The synthetic
+567-voxel tensor solid uses 2140 material edges at 550 nm and gives
+a fine energy residual about −9.61e−13 times source work. The 18-step
+test adds a Lorentz pole to the CLI example above. Its isolated window
+agrees with leapfrog E and H to relative map norms 7.49e−12 and 1.84e−12.
+With the example six-layer absorber instead, the observed differences
+were about 1.75e−4 and 1.05e−4. These test discretized equations, without
+subcell interface corrections or any revision of the 600 nm unresolved
+comparison.
+
+安装 NumPy 和 SciPy ≥1.12 后，按上例或用 yee_current.solve 指定
+backend="fft"。逐角点张量乘加，瞬态用 CG，开放域用零填充并集格点
+卷积及重启 GMRES。无 640、2048 边限制，保留源及材料跨度 20 格、
+含接收面共 21 格。linear_rtol 和 max_iterations 控制每次线性求解，
+频域不收敛标未决，瞬态失败抛出异常。短记录可令 vacuum_padding 大于
+总步数隔离边界。gate 为左闭右开接收步窗，耗散焦耳数仍含整段。
+contour_samples 为至少两倍步数的偶数 N，在带指数衰减的复频率上做
+N/2+1 次细网格求解，反变换与有限窗同源卷积，输出 window 和
+pulse_minus_window。每绕一周期衰减 exp(-22)，另需检查节点和 N，
+有限时窗混入带外，材料全频延拓仅为给定模型。粗细频域仍含完整衰减。
+
+energy 在各频点按单边 J/Hz 列源功、逐体元热、总辐射及剩余。rays
+为格点色散壳单位坐标，不是群速度方向。复振幅以首体元中心为相位原点，
+微分能量含壳坐标雅可比。各面同方向重叠模看联合 captured，不重复加到
+总辐射。合成 567 体元、2140 材料边的 550 nm 细解相对能量残差约
+−9.61e−13。18 步含极点隔离窗与瞬态电磁场相对差约 7.49e−12 和
+1.84e−12，换六层吸收边界约 1.75e−4 和 1.05e−4。未修正亚格界面，
+原 600 nm 仍未决。

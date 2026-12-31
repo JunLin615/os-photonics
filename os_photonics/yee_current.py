@@ -27,7 +27,7 @@ def _tensor(value, minimum):
 
 class _Material:
     """Assemble the eight positive corner contributions of each voxel."""
-    def __init__(self, cells, shape):
+    def __init__(self, cells, shape, backend="dense", linear_rtol=1e-10, max_iterations=200):
         import numpy as np
         self.edges = {}
         self.blocks = []
@@ -57,6 +57,15 @@ class _Material:
                 self.poles.append((len(self.blocks),np.unique(corners),w,g,r))
             self.blocks.append((np.array(corners),er-np.eye(3),sigma))
         n = len(self.edges)
+        self.backend = backend
+        self.rtol = linear_rtol
+        self.limit = max_iterations
+        self.iterations = 0
+        self.residual = 0.
+        if n:
+            self.ids, self.delta, self.conductivity = map(np.array,zip(*self.blocks))
+        if backend == "fft":
+            return
         if n > 640:
             raise ValueError("dense tensor mass supports up to 640 material edges")
         self.chi = np.zeros((n,n))
@@ -67,19 +76,46 @@ class _Material:
                 self.chi[key] += delta/8
                 self.sigma[key] += sigma/8
 
+    def apply(self, tensor, vector):
+        import numpy as np
+        out = np.zeros_like(vector)
+        np.add.at(out,self.ids,(vector[self.ids] @ tensor)/8)
+        return out
+
     def updater(self, dt, dx, pad):
         """Correct the vacuum E increment before any receiver samples it."""
         import numpy as np
         n = len(self.edges)
-        left = np.eye(n)+self.chi+dt/(2*EPS)*self.sigma
+        diagonal = np.ones(n)
         oscillators = []
         for j,ids,w,g,r in self.poles:
             strength = EPS*r*w*w
             denom = 1+g*dt/2+(w*dt/2)**2
             coupling = dt*.5*strength/denom
-            left[ids,ids] += dt*coupling/(8*EPS)
+            diagonal[ids] += dt*coupling/(8*EPS)
             oscillators.append((j,ids,w,g,strength,denom,coupling,np.zeros(12),np.zeros(12)))
-        inverse = np.linalg.solve(left,np.eye(n))
+        if self.backend == "fft":
+            from scipy.sparse.linalg import LinearOperator, cg
+            block = self.delta+dt/(2*EPS)*self.conductivity
+            op = LinearOperator((n,n),lambda x: diagonal*x+self.apply(block,x),dtype=float)
+            def solve_mass(rhs):
+                count = 0
+                def tick(_):
+                    nonlocal count
+                    count += 1
+                delta, info = cg(op,rhs,rtol=self.rtol,atol=0.,maxiter=self.limit,callback=tick)
+                rel = float(np.linalg.norm(op@delta-rhs)/(np.linalg.norm(rhs) or 1.))
+                self.iterations = max(self.iterations,count)
+                self.residual = max(self.residual,rel)
+                if info or not rel <= self.rtol:
+                    raise ArithmeticError("transient material CG did not converge")
+                return delta
+            def conduct(x):
+                return self.apply(self.conductivity,x)
+        else:
+            left = np.diag(diagonal)+self.chi+dt/(2*EPS)*self.sigma
+            solve_mass = np.linalg.solve(left,np.eye(n)).__matmul__
+            conduct = self.sigma.__matmul__
         groups = []
         xyz,axis = map(np.array,zip(*self.edges))
         for i in range(3):
@@ -91,16 +127,15 @@ class _Material:
             raw = np.empty(n)
             for field,(ids,key) in zip(e,groups):
                 raw[ids] = field[key]
-            rhs = raw-old-dt/EPS*(self.sigma@old)
+            rhs = raw-old-dt/EPS*conduct(old)
             free = []
             for _,ids,w,_,_,denom,coupling,p,v in oscillators:
                 free.append((v-dt*.5*w*w*p)/denom)
                 rhs[ids] -= dt/(4*EPS)*(free[-1]+coupling*old[ids])
-            delta = inverse @ rhs
+            delta = solve_mass(rhs)
             mid = old+delta/2
-            for j,(indices,_,sigma) in enumerate(self.blocks):
-                v = mid[indices]
-                loss[j] += dt*dx**3*np.sum((v@sigma)*v)/8
+            v = mid[self.ids]
+            loss[:] += dt*dx**3*np.sum((v@self.conductivity)*v,axis=(1,2))/8
             for velocity,(j,ids,_,g,strength,_,coupling,p,v) in zip(free,oscillators):
                 current = velocity+coupling*mid[ids]
                 p += dt*current
@@ -117,15 +152,103 @@ def _pairs(a):
     return np.stack((a.real,a.imag),axis=-1).tolist()
 
 
-def _open(request, material, planes, w, nodes):
+def _fields(material, xyz, axes, t, omega, center, direct, nodes):
+    import numpy as np
+    n = len(material.edges)
+    scale = 1j*center/(EPS*omega)
+    freq = omega/center
+    pole = np.zeros(n,complex)
+    for _,ids,w0,g,r in material.poles:
+        pole[ids] += r*w0**2/(4*(w0**2-freq**2-1j*g*freq))
+    log = dict(material_edges=n,all_edges=len(xyz),iterations=0,relative_residual=0.,
+               converged=True)
+    if material.backend=="fft":
+        from scipy.sparse.linalg import LinearOperator, gmres
+        propagate = open3d._convolution(t,xyz,axes,nodes)
+        blank = propagate(direct)
+        if not n:
+            return blank,blank,direct,log
+        block = material.delta+scale*material.conductivity
+        def moment(x):
+            return material.apply(block,x)+pole*x
+        def matvec(x):
+            p = np.zeros_like(direct)
+            p[:n] = moment(x)
+            return x-propagate(p)[:n]
+        op = LinearOperator((n,n),matvec,dtype=complex)
+        history = []
+        field,info = gmres(op,blank[:n],rtol=material.rtol,atol=0.,maxiter=material.limit,
+                           restart=32,callback=history.append,callback_type="legacy")
+        rel = float(np.linalg.norm(op@field-blank[:n])/(np.linalg.norm(blank[:n]) or 1.))
+        log.update(iterations=len(history),relative_residual=rel,
+                   converged=bool(info==0 and rel<=material.rtol))
+        joint = direct.copy()
+        joint[:n] += moment(field)
+        return blank,propagate(joint),joint,log
+    # Keep receiver edges out of the dense source matrix.
+    src = np.flatnonzero((np.arange(len(xyz))<n) | (direct!=0))
+    if not len(src):
+        return direct,direct,direct,log
+    joint = direct.copy()
+    if n:
+        kernel = open3d._dyadic(t,xyz[src],axes[src],nodes,(xyz[:n],axes[:n]))
+        chi = material.chi+scale*material.sigma+np.diag(pole)
+        field = np.linalg.solve(np.eye(n)-kernel[:,:n]@chi,kernel@direct[src])
+        joint[:n] += chi@field
+    # Dense callers may put receivers on opposite sides of compact sources.
+    extent = max((xyz.max(axis=0)-xyz[src].min(axis=0)).max(),
+                 (xyz[src].max(axis=0)-xyz.min(axis=0)).max())
+    green = open3d._green(t,int(extent)//2+2,nodes)
+    batch = max(1,48000//len(src))
+    values = []
+    vectors = np.column_stack((direct,joint))[src]
+    for start in range(0,len(xyz),batch):
+        s = slice(start,start+batch)
+        values.append(open3d._dyadic(t,xyz[src],axes[src],nodes,(xyz[s],axes[s]),green)@vectors)
+    blank,total = np.vstack(values).T
+    return blank,total,joint,log
+
+
+def _energy(material,xyz,axes,t,omega,center,dx,direct,joint,total,nodes,rays):
+    import numpy as np
+    factor = 2*center/(MU*C)
+    heat = np.zeros(len(material.blocks))
+    if len(heat):
+        v = total[material.ids]
+        heat += center/(EPS*omega)*np.sum((v@material.conductivity)*v.conj(),axis=(1,2)).real/8
+        freq = omega/center
+        for j,ids,w0,g,r in material.poles:
+            heat[j] += (r*w0**2/(w0**2-freq**2-1j*g*freq)).imag*np.sum(abs(total[ids])**2)/4
+        heat *= factor*t*dx**2
+    work = float(factor*t*dx**2*np.vdot(direct,total).imag)
+    mu,weights = np.polynomial.legendre.leggauss(nodes//2)
+    xy = np.sqrt(1-mu[:,None]**2)*np.exp(2j*np.pi*np.arange(nodes)/nodes)
+    shell = np.stack((xy.real,xy.imag,np.broadcast_to(mu[:,None],xy.shape)),axis=-1)
+    intensity = open3d._shell_radiation(t,dx,xyz,axes,joint,shell)
+    radiated = float(factor*2*np.pi/nodes*(weights@intensity.sum(axis=1)))
+    out = dict(source_J_Hz=work,radiated_J_Hz=radiated,cell_heat_J_Hz=heat.tolist(),
+               residual_J_Hz=float(work-radiated-heat.sum()))
+    if len(rays):
+        q = 2*np.arcsin(t*rays/2)
+        moment = joint[:,None]*np.eye(3)[axes]
+        vector = np.array([np.exp(-.5j*(xyz@k))@moment for k in q])
+        transverse = vector-rays*(vector*rays).sum(axis=1,keepdims=True)
+        far = dx*t**2/(4*np.pi)*transverse
+        angular = factor*np.sum(abs(far)**2,axis=1)/np.cos(q/2).prod(axis=1)
+        out.update(shell_V_s=_pairs(far),differential_J_Hz_sr=angular.tolist())
+    return out
+
+
+def _open(request, material, planes, w, nodes, rays, *, angle=None):
     import numpy as np
     dx = request["pitch_nm"]*1e-9
     dt = request["courant"]*dx/C
-    angle = math.pi*C*dt/(w*1e-9)
-    omega = 2*math.sin(angle)/dt
+    harmonic = angle is None
+    if harmonic:
+        angle = math.pi*C*dt/(w*1e-9)
+    omega = 2*np.sin(angle)/dt
     t = omega*dx/C
-    center = math.cos(angle)
-    n = len(material.edges)
+    center = np.cos(angle)
     edges = material.edges.copy()
     weights = dt*np.exp(2j*angle*(np.arange(request["steps"])+.5))
     moments = {}
@@ -133,54 +256,89 @@ def _open(request, material, planes, w, nodes):
         i = "xyz".index(drive["axis"])
         k = edges.setdefault(_key(drive["ijk"],i),len(edges))
         moments[k] = moments.get(k,0j)+1j*(weights@drive["J_A_m2"])/(EPS*omega)
-    xyz,axes = map(np.array,zip(*edges))
-    if np.ptp(xyz,axis=0).max() > 40 or len(edges) > 2048:
-        raise ValueError("limit source and material to 20 pitches per axis and 2048 edges")
-    direct = np.zeros(len(edges),complex)
-    for i,value in moments.items():
-        direct[i] = value
-    joint = direct.copy()
-    if n:
-        kernel = open3d._dyadic(t,xyz,axes,nodes,(xyz[:n],axes[:n]))
-        chi = material.chi+1j*center/(EPS*omega)*material.sigma
-        freq = omega/center
-        for _,ids,w0,g,r in material.poles:
-            chi[ids,ids] += r*w0**2/(4*(w0**2-freq**2-1j*g*freq))
-        field = np.linalg.solve(np.eye(n)-kernel[:,:n]@chi,kernel@direct)
-        joint[:n] += chi@field
-
-    out = [dict(request=request,wavelengths_nm=[w],planes=[]) for _ in range(2)]
+    xyz = np.array([k[0] for k in edges])
+    if np.ptp(xyz,axis=0).max()>40 or (material.backend=="dense" and len(edges)>2048):
+        raise ValueError("limit sources and material to 20 pitches per axis (dense 2048 edges)")
     shape = request["shape"]
+    source_count = len(edges)
+    receivers = []
     for p in planes:
         i = "xyz".index(p["axis"])
         u,v = (i+1)%3,(i+2)%3
         size = (shape[u],shape[v])
+        if max(size)>21:
+            raise ValueError("limit receivers to 21 pitches per axis")
         points = []
         for a,b in product(*map(range,size)):
             ijk = [p["index"]]*3
             ijk[u],ijk[v] = a,b
-            points.extend(open3d._edges(ijk))
-        x,j = map(np.array,zip(*points))
-        extent = int(np.ptp(np.vstack([xyz,x]),axis=0).max())
-        if extent > 42:
-            raise ValueError("limit receiver and sources to a common 21 pitch span")
-        values = []
-        src = np.column_stack((direct,joint))
-        green = open3d._green(t,extent//2+2,nodes)
-        batch = max(1,48000//len(edges))
-        for start in range(0,len(x),batch):
-            s = slice(start,start+batch)
-            values.append(open3d._dyadic(t,xyz,axes,nodes,(x[s],j[s]),green)@src)
-        for maps,edges_at_plane in zip(out,np.vstack(values).T):
-            e,zh = open3d._center(edges_at_plane,t)
+            points.extend(edges.setdefault(k,len(edges)) for k in open3d._edges(ijk))
+        receivers.append((p,u,v,size,points))
+    xyz,axes = map(np.array,zip(*edges))
+    if np.ptp(xyz,axis=0).max()>42:
+        if material.backend=="fft" or any(
+                np.ptp(np.vstack((xyz[:source_count],xyz[points])),axis=0).max()>42
+                for _,_,_,_,points in receivers):
+            raise ValueError("limit receivers and sources to a common 21 pitch span")
+    direct = np.zeros(len(edges),complex)
+    for i,value in moments.items():
+        direct[i] = value
+    blank,total,joint,log = _fields(material,xyz,axes,t,omega,center,direct,nodes)
+    if harmonic:
+        src = slice(source_count)
+        log["energy"] = _energy(material,xyz[src],axes[src],t,omega,center,dx,
+                                direct[src],joint[src],total[src],nodes,rays)
+    out = [dict(request=request,wavelengths_nm=[w],planes=[]) for _ in range(2)]
+    for p,u,v,size,points in receivers:
+        for maps,values in zip(out,(blank,total)):
+            e,zh = open3d._center(values[points],t)
             def pack(f):
                 return [_pairs(f[:,[u,v]].T.reshape(2,*size))]
             maps["planes"].append(dict(p,basis=["xyz"[u],"xyz"[v]],
                 E_V_s_m=pack(e*center),H_A_s_m=pack(zh/(MU*C))))
-    return out
+    return out,log
 
 
-def _pulse(request, material, planes, waves, absorber):
+def _window(request, material, planes, waves, nodes, gate, samples):
+    """Project damped discrete resolvent values directly onto a finite DFT window."""
+    import numpy as np
+    dt = request["courant"]*request["pitch_nm"]*1e-9/C
+    times = np.arange(*gate)+.5
+    phase = 2*np.pi*C*dt/(np.asarray(waves)*1e-9)
+    alpha = 22/samples
+    log = dict(samples=samples,damping_per_step=alpha,max_relative_residual=0.,
+               max_iterations_used=0,converged=True)
+    keys = ("E_V_s_m","H_A_s_m")
+    # J is real. The ±frequency pair represents a real half-step field.
+    # DC and Nyquist are self-paired after undoing the half-step phase.
+    for j in range(samples//2+1):
+        angle = np.pi*j/samples+.5j*alpha
+        values,info = _open(request,material,planes,None,nodes,(),angle=angle)
+        log["max_relative_residual"] = max(log["max_relative_residual"],info["relative_residual"])
+        log["max_iterations_used"] = max(log["max_iterations_used"],info["iterations"])
+        log["converged"] &= info["converged"]
+        if not j:
+            out = [dict(request=request,wavelengths_nm=waves,indices=gate,planes=[
+                dict(p,basis=v["basis"]) for p,v in zip(planes,item["planes"])]) for item in values]
+        weight = np.exp(1j*np.outer(phase-2*angle,times)).sum(axis=1)/samples
+        mirror = np.exp(1j*np.outer(phase+2*angle.conjugate(),times)).sum(axis=1)/samples
+        for item,acc in zip(values,out):
+            for p,a in zip(item["planes"],acc["planes"]):
+                for key in keys:
+                    pair = np.asarray(p[key][0])
+                    f = pair[...,0]+1j*pair[...,1]
+                    term = weight[:,None,None,None]*f+mirror[:,None,None,None]*f.conj()
+                    if j in (0,samples//2):
+                        term *= .5
+                    a[key] = a.get(key,0)+term
+    for item in out:
+        for p in item["planes"]:
+            for key in keys:
+                p[key] = _pairs(p[key])
+    return out,log
+
+
+def _pulse(request, material, planes, waves, absorber, gate):
     import numpy as np
     # Correct vacuum edges before collecting midpoints. Only use plane samples,
     # never the vacuum kernel's internal material or source energy diagnostics.
@@ -188,20 +346,30 @@ def _pulse(request, material, planes, waves, absorber):
     dt = request["courant"]*request["pitch_nm"]*1e-9/C
     add,finish = yee3d._projection(request,planes,dt,waves)
     correct,loss = None,np.empty(0)
+    boundary = dict(absorber=absorber)
+    if set(absorber)=={"vacuum_padding"}:
+        pad = absorber["vacuum_padding"]
+        if type(pad)!=int or pad<=request["steps"]:
+            raise ValueError("isolate all material edges with padding greater than steps")
+        boundary = absorber
+    else:
+        pad = absorber["layers"]
     if material.edges:
-        correct,loss = material.updater(dt,request["pitch_nm"]*1e-9,absorber["layers"])
+        correct,loss = material.updater(dt,request["pitch_nm"]*1e-9,pad)
     def observe(step,e,h,pad,dt):
         if h is not None and correct:
             correct(e)
         for i,f in yee3d._samples(planes,request["shape"],previous,e,h,pad):
-            add(step,i,f)
-    yee3d._solve(**request,cells=[],probes=[],absorber=absorber,observe=observe)
-    return finish(),loss.tolist()
+            if gate[0]<=step<gate[1]:
+                add(step,i,f)
+    yee3d._solve(**request,cells=[],probes=[],**boundary,observe=observe)
+    return dict(finish(),indices=gate),loss.tolist()
 
 
 def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, planes, wavelengths_nm,
           modes, incident, absorber, valid_nm, nodes=24, floor=0., fields=False,
-          method="both"):
+          method="both", backend="dense", linear_rtol=1e-10, max_iterations=200, rays=(),
+          gate=None, contour_samples=None):
     """Share impressed currents and directional receivers. Return pulse units."""
     if open3d.np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -220,17 +388,35 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, planes, wav
                 or len(d["J_A_m2"])!=steps
                 or any(type(x) not in (int,float) or not math.isfinite(x) for x in d["J_A_m2"])):
             raise ValueError("use finite half-step edge current histories")
-    material = _Material(cells,shape)
+    import numpy as np
+    if (backend not in ("dense","fft") or type(linear_rtol) not in (float,int) or not 0<linear_rtol<1
+            or type(max_iterations)!=int or max_iterations<1):
+        raise ValueError("invalid linear solver controls")
+    if backend=="fft":
+        try:
+            import scipy.sparse.linalg
+        except ModuleNotFoundError:
+            return dict(status="missing_dependency",package="scipy")
+    rays = np.asarray(rays)
+    if rays.shape!=(0,) and (rays.ndim!=2 or rays.shape[1]!=3 or rays.dtype.kind not in "fiu"
+                      or not np.allclose(np.linalg.norm(rays,axis=1),1,atol=1e-10,rtol=0)):
+        raise ValueError("use unit shell directions")
+    material = _Material(cells,shape,backend,linear_rtol,max_iterations)
     dt = courant*pitch_nm*1e-9/C
     yee3d._validate_planes(planes,shape)
-    yee3d._windows(wavelengths_nm,None,steps,dt)
+    gate, = yee3d._windows(wavelengths_nm,None if gate is None else [gate],steps,dt)
+    if contour_samples is not None and (method=="pulse" or type(contour_samples)!=int
+            or contour_samples%2 or contour_samples<2*steps):
+        raise ValueError("use an even contour_samples >= twice the record length with open or both")
     for p in planes:
         if any(c["ijk"]["xyz".index(p["axis"])]==p["index"] for c in cells):
             raise ValueError("place receiving planes in vacuum")
     request = dict(source=source,shape=shape,pitch_nm=pitch_nm,courant=courant,steps=steps,drives=drives)
     result = dict(request=dict(request,cells=cells,planes=planes,wavelengths_nm=wavelengths_nm,
         modes=modes,incident=incident,absorber=absorber,valid_nm=valid_nm,nodes=nodes,floor=floor,
-        fields=fields,method=method),dt_s=dt,phase="exp(-iwt)",time_origin="pulse_start",
+        fields=fields,method=method,backend=backend,linear_rtol=linear_rtol,
+        max_iterations=max_iterations,rays=rays.tolist(),gate=gate,contour_samples=contour_samples),
+        dt_s=dt,phase="exp(-iwt)",time_origin="pulse_start",
         unit="J/Hz",lines=[],grid_refinement_verified=False)
     rows = []
     for w in wavelengths_nm:
@@ -259,18 +445,33 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, planes, wav
     if rows and method!="open":
         if not isinstance(absorber,dict):
             raise ValueError("give an open absorber for transient propagation")
-        args = planes,[r["wavelength_nm"] for r in rows],absorber
+        args = planes,[r["wavelength_nm"] for r in rows],absorber,gate
         blank,_ = _pulse(request,_Material([],shape),*args)
         sample,result["cell_dissipated_J"] = _pulse(request,material,*args)
+        if backend=="fft":
+            result["pulse_mass"] = dict(max_iterations_used=material.iterations,
+                                        max_relative_residual=material.residual)
         for row,q in zip(rows,read(blank,sample,rows)):
             row["pulse"] = q
         if fields:
             result["pulse_maps"] = [blank,sample]
+    if rows and contour_samples is not None:
+        window,result["contour"] = _window(request,material,planes,
+            [r["wavelength_nm"] for r in rows],2*nodes,gate,contour_samples)
+        for row,q in zip(rows,read(*window,rows)):
+            row["window"] = q
+            if not result["contour"]["converged"]:
+                row["status"] = "unresolved"
+        if fields:
+            result["window_maps"] = window
     if method!="pulse":
         for row in rows:
             for key,count in (("coarse",nodes),("fine",2*nodes)):
-                maps = _open(request,material,planes,row["wavelength_nm"],count)
+                maps,log = _open(request,material,planes,row["wavelength_nm"],count,rays)
+                if not log["converged"]:
+                    row["status"] = "unresolved"
                 row[key] = next(read(*maps,[row]))
+                row[key].update(log)
             if fields:
                 row["open_maps"] = maps
             def difference(a,b):
@@ -282,6 +483,8 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, planes, wav
             row["fine_minus_coarse"] = difference(row["fine"],row["coarse"])
             if method=="both":
                 row["pulse_minus_open"] = difference(row["pulse"],row["fine"])
+                if contour_samples is not None:
+                    row["pulse_minus_window"] = difference(row["pulse"],row["window"])
     json.dumps(result,allow_nan=False)
     return result
 
