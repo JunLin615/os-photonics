@@ -12,6 +12,7 @@ from .study import engine, _utility, replay as replay_study
 
 
 SCHEMA = "os-photonics/archive/1"
+SHARED = "os-photonics/archive/2"
 
 
 def _encode(value):
@@ -31,12 +32,15 @@ def _select(result, path):
     return result
 
 
-def write(filename, rows, *, source, project=None):
+def write(filename, rows, *, source, project=None, share_paths=False):
     """Consume mappings or JSON lines. Return a manifest after closing the ZIP."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe source and applicability")
     entries = []
-    manifest = dict(schema=SCHEMA, engine=engine(), source=source, entries=entries)
+    if type(share_paths) is not bool:
+        raise ValueError("share_paths must be boolean")
+    stored = set()
+    manifest = dict(schema=SHARED if share_paths else SCHEMA, engine=engine(), source=source, entries=entries)
     if project is not None:
         manifest["project"] = capture(**project)
     seen = set()
@@ -77,6 +81,15 @@ def write(filename, rows, *, source, project=None):
                     entry["error"] = str(exc)
                     continue
                 result = solved["result"]
+                if share_paths and request.get("utility") == "aperture_tiles":
+                    args = request["arguments"]
+                    boundary = _encode(args["path"])
+                    digest = hashlib.sha256(boundary).hexdigest()
+                    if digest not in stored:
+                        out.writestr(f"paths/{digest}.json", boundary)
+                        stored.add(digest)
+                    entry["path_sha256"] = digest
+                    request = dict(request, arguments=dict(args, path={"sha256":digest}))
                 payload = _encode(dict(kind="calculation", input=request, result=result))
                 out.writestr(f"{line}.json", payload)
                 entry.update(task=request.get("task"), sha256=hashlib.sha256(payload).hexdigest(),
@@ -97,7 +110,7 @@ def write(filename, rows, *, source, project=None):
 
 def _manifest(archive):
     data = json.loads(archive.read("manifest.json"))
-    if data.get("schema") != SCHEMA:
+    if data.get("schema") not in (SCHEMA, SHARED):
         raise ValueError("unknown archive schema")
     return data
 
@@ -125,8 +138,18 @@ def _record(archive, data, line, entry):
     payload = archive.read(f"{line}.json")
     if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
         raise ValueError("record digest mismatch")
+    record = json.loads(payload)
+    if data["schema"] == SHARED and entry.get("utility") == "aperture_tiles":
+        args = record["input"]["arguments"]
+        digest = entry["path_sha256"]
+        if args["path"] != {"sha256":digest}:
+            raise ValueError("boundary reference mismatch")
+        boundary = archive.read(f"paths/{digest}.json")
+        if hashlib.sha256(boundary).hexdigest() != digest:
+            raise ValueError("boundary digest mismatch")
+        args["path"] = json.loads(boundary)
     return dict(schema="os-photonics/study/1", source=data["source"],
-                engine=data["engine"], **json.loads(payload))
+                engine=data["engine"], **record)
 
 
 def replay(filename, *, atol, rtol, tolerances=None):

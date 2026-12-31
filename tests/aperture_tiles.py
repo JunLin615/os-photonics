@@ -50,3 +50,18 @@ with TemporaryDirectory() as folder:
         ny,nx = tile["shape"]
         assert tile["plane"]["ex"] == [row[i:i+nx] for row in original["plane"]["ex"][j:j+ny]]
     assert all(row["ok"] for row in archive.replay(name,atol=0,rtol=0))
+
+    from zipfile import ZipFile
+    shared = Path(folder)/"shared.zip"
+    manifest = aperture_tiles.write(shared,path=path,tile_shape=[3,2],reuse=True,share_paths=True)
+    assert manifest["schema"] == archive.SHARED
+    broken = Path(folder)/"broken.zip"
+    with ZipFile(shared) as src, ZipFile(broken,"x") as dst:
+        assert len([n for n in src.namelist() if n.startswith("paths/")]) == 1
+        for member in src.namelist():
+            dst.writestr(member,b"{}" if member.startswith("paths/") else src.read(member))
+    for e in m["entries"]:
+        assert archive.read(name,e["id"]) == archive.read(shared,e["id"])
+    assert all(row["ok"] for row in archive.replay(shared,atol=0,rtol=0))
+    rows = list(archive.replay(broken,atol=0,rtol=0))
+    assert rows[0]["ok"] and all(r["error"].endswith("boundary digest mismatch") for r in rows[1:])
