@@ -5,12 +5,12 @@ import math
 from .hybrid_mechanics import _array, np, solve
 
 
-def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0.):
-    """Volume mean strain and boundary triangle mean offsets on conforming core boxes."""
+def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0., clip=False):
+    """Volume mean strain and boundary triangle mean offsets on rectangular cores."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     layers = band["parameters"]["layers"]
-    if (any(o.get("kind")!="solid" or o.get("frame")!="bench" for o in (solid,result))
+    if (type(clip) is not bool or any(o.get("kind")!="solid" or o.get("frame")!="bench" for o in (solid,result))
             or solid.get("order",1)!=1 or strain_kind not in ("total","elastic")
             or len(groups)!=len(layers) or len(laws)!=len(layers)
             or not math.isfinite(zero_shear_below) or zero_shear_below<0
@@ -46,27 +46,41 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         average = np.zeros((3,3))
         thermal = 0.
         sigma = np.zeros(6)
+        areas = np.zeros((3,2))
+        offsets = np.zeros_like(areas)
+        contributions = []
+        if clip:
+            used.clear()  # One host element may intersect multiple guide sections.
         for index in ids:
             if type(index) is not int or not 0<=index<len(cells) or index in used:
                 raise ValueError("unique tetrahedron indices required")
             used.add(index)
             cell = cells[index]
-            if np.any(abs(local[cell])>spans/2+tolerance_m):
+            if not clip and np.any(abs(local[cell])>spans/2+tolerance_m):
                 raise ValueError("tetrahedron outside core")
             x = points[cell]
             u = motion[cell]
             dx = x[1:]-x[0]
             grad = np.linalg.solve(dx,u[1:]-u[0])
             v = abs(np.linalg.det(dx))/6
+            if clip:
+                from .guide_overlap import intersect
+                overlap = intersect(local[cell],u,spans,axes)
+                if overlap is None:
+                    continue
+                v,area,integral = overlap
+                areas += area
+                offsets += integral
+                contributions.append([index,float(v)])
             volume += v
             average += v*(grad+grad.T)/2
             sigma += v*stress[index]
             material = solid["materials"][solid["material_ids"][index]]
             thermal += v*material.get("alpha_per_K",0)*delta[cell].mean()
+            if clip:
+                continue
             for face in combinations(sorted(cell),3):
                 faces[face] = faces.get(face,0)+1
-        areas = np.zeros((3,2))
-        offsets = np.zeros_like(areas)
         for face,count in faces.items():
             if count==2:
                 continue
@@ -96,8 +110,10 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         records.append(dict(face_m=offsets.tolist(),photoelastic=dict(law,strain=active.tolist())))
         fields.append(dict(volume_m3=float(volume),face_m=raw,total=total.tolist(),elastic=elastic.tolist(),
                            stress_Pa=(sigma/volume).tolist(),free_thermal_strain=float(thermal/volume)))
+        if clip:
+            fields[-1]["cell_overlap_m3"] = contributions
     return dict(sections=records,fields=fields,strain_kind=strain_kind,tolerance_m=tolerance_m,
-                zero_shear_below=zero_shear_below)
+                zero_shear_below=zero_shear_below,**({"clip":True} if clip else {}))
 
 
 def return_band(**request):
@@ -115,7 +131,7 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, **project
     from os_physics import solve as physics
     from itertools import product
     if (grid["frame"]!="bench" or "delta_K" in solid or not math.isfinite(stress_free_K)
-            or stress_free_K<=0 or set(projection)-{"groups","laws","tolerance_m","strain_kind","zero_shear_below"}):
+            or stress_free_K<=0 or set(projection)-{"groups","laws","tolerance_m","strain_kind","zero_shear_below","clip"}):
         raise ValueError("require bench grid, stress-free K and a solid without delta_K")
     shape = np.array(grid["shape"])
     values = _array(temperature_K,(math.prod(grid["shape"]),)).reshape(tuple(shape),order="F")

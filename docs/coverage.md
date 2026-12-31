@@ -60,7 +60,7 @@ unless marked public. No device qualification follows from a match.
 | Guide materials / 导波材料 | partial 部分 | hybrid_band.solve, hybrid_heat.return_band | tests/hybrid_materials.py | Temperature spectra / 芯区温变表，外部导模需无损 |
 | Guide expansion / 波导热膨胀 | partial 部分 | hybrid_heat.return_band, hybrid_heat.steady | tests/hybrid_expansion.py, examples/guide_equilibrium.py | Free expansion / 给定自由膨胀，未求约束应力 |
 | Guide mechanics / 波导应变光学 | partial 部分 | hybrid_mechanics.solve, hybrid_heat.assemble | tests/hybrid_mechanics.py | Prescribed faces and transverse photoelastic block / 给定位移和光弹表，待接空间场及纵横耦合 |
-| Solid guide / 导波固体联算 | partial 部分 | hybrid_solid.project, hybrid_solid.return_band | examples/guide_solid.py | Linear fitted tetrahedra / 线性贴体四面体，待补非匹配网格 |
+| Solid guide / 导波固体联算 | partial 部分 | hybrid_solid.project, hybrid_solid.return_band | examples/guide_solid.py, tests/guide_overlap.py | Linear host intersections / 线性宿主单元裁剪，待补二阶与翘曲 |
 | Constrained feedback / 约束自热 | partial 部分 | hybrid_heat.steady mechanics, hybrid_solid.thermal_return | examples/guide_clamp_loop.py | Fixed thermal grid / 固定热网格，形变后热边界未更新 |
 | Coupled archive / 联算归档 | implemented 已实现 | hybrid_loop.solve, examples/read_guide_loop.py | tests/guide_loop_archive.py | Trusted converged state / 可信收敛档案，复算需 Physics |
 | Portable heat / 独立热源 | implemented 已实现 | port_receiver.heat | tests/read_guide_heat.py | Saved section matrices / 需完整体积分矩阵，旋转网格需另配准 |
