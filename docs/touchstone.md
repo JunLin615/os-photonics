@@ -689,3 +689,35 @@ against direct complex field superpositions on three synthetic samples.
 跨频插值前须统一场相位和次序或配准正交基。正交表可离线交给
 port_receiver，原坐标用上面的 apply 在已解频点驱动。native_outgoing
 是系数，不能直接对其模方求和。测试独立叠加三分量合成复场核对功率。
+
+### Power metrics from tangential fields / 由端面切向场求功率矩阵
+
+Use `port_metric.from_fields` or `python -I -m os_photonics.port_metric --fields`
+with the previous W request and a nonnegative cross_tolerance. Each
+sample now supplies frequency_Hz, S and faces. Each face lists channels
+at one reference plane, positive quadrature weights area_m2 and incident
+and outgoing arrays indexed by local channel then quadrature point.
+At each point supply peak [Ex,Ey,Hx,Hy] phasors in V/m and A/m as four
+real/imaginary pairs in an orthonormal frame with x cross y pointing
+outward. Register both directions on the same points. Assign each channel
+to exactly one face. Channel names set the order in S.
+
+The Hermitian part of the integrated complex flux yields the outward
+power form with diagonal blocks −Gᵢ and Gₒ and off-diagonal block C.
+The spectral norm d of Rᵢ⁻† C Rₒ⁻¹ bounds the omitted cross term by
+d times the sum of directional powers. Above cross_tolerance, coupled_flux
+withholds the orthogonal S and passivity flag. Below it the flag concerns
+only the separated powers. Verify field sampling, registration, signs and
+the permitted residual independently. This input does not fit S.
+
+用上节 W 输入，另给非负 cross_tolerance，逐频改给 frequency_Hz、S 和
+faces。各面列本面 channels、正面积权重 area_m2、incident 和 outgoing。
+依次按本面通道、采样点给 [Ex,Ey,Hx,Hy] 四个峰值复数对，单位 V/m、A/m。
+两方向共用点位，正交局部 x 叉乘 y 指向外侧。每通道仅属一个面，面内
+参考面一致。对复通量积分取厄米部，得到两个方向的功率矩阵和交叉块。
+relative_cross_bound 乘双向功率之和界定略去的交叉功率。超限则保留原始
+采样与诊断，不给正交 S 和无源结论。限内的无源标记仅针对分离功率。
+采样误差、方向与配准另核，散射矩阵须自行提供。
+
+Run / 运行 `python -BI tests/port_flux.py` for independent pointwise flux
+and an incompatible impedance / 独立逐点功率对照与波阻抗不相容的合成例。
