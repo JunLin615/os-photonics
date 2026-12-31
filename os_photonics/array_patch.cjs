@@ -274,6 +274,11 @@ module.exports = function patch({
   }
   if (receivers) {
     result.receivers=receivers.map(r=>receiver({...r,device:finite,irradiance_W_m2},solved))
+    if (periodic) {
+      const aperture=require('./patch_aperture.cjs')
+      result.periodic.apertures=receivers.map(r=>aperture(r,result.periodic.orders,result.footprint_W))
+      result.warnings.push('periodic_total_and_finite_scattered_power_differ')
+    }
     if (result.receivers.some(r=>r.status!=='computed')) result.warnings.push('receiver_unresolved')
   }
   const {moments,...summary}=solved

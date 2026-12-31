@@ -190,3 +190,27 @@ assert.equal(supported.interface_z_nm,105)
 assert.equal(supported.finite_model.origin_nm[2],82.5)
 assert.throws(()=>patch({...spec,support:{n:1.5,gap_nm:0}}))
 assert.throws(()=>patch({...spec,support:{n:1.5,gap_nm:2},iterative:{}}))
+
+// The same physical rectangle clips the order directions. Specular
+// power is kept separate even when the finite structure is empty.
+const ports=read.periodic.apertures
+close(ports[0].collected_W,read.footprint_W*read.periodic.T,1e-26)
+close(ports[1].specular_W,read.footprint_W*read.periodic.R,1e-26)
+assert.equal(ports[1].diffracted_W,0)
+assert.equal(ports[0].hits.find(h=>h.side==='R').xy_m,null)
+const plane=patch({...scan,indices:[[1]]})
+close(plane.periodic.apertures[0].specular_W,plane.footprint_W,1e-22)
+assert.equal(plane.receivers[0].collected_W,0)
+const firstAngle=Math.asin(532/630)
+const firstOrder={...detector,axis:[Math.sin(firstAngle),0,Math.cos(firstAngle)],
+  x_axis:[Math.cos(firstAngle),0,-Math.sin(firstAngle)]}
+const clipped=patch({...spec,pixel_nm:70,indices:[[1,1,1,1,n,1,1,1,1]],
+  receivers:[detector,firstOrder]})
+const off=clipped.periodic.apertures[1]
+assert.equal(off.specular_W,0)
+const accepted=off.hits.filter(h=>h.accepted)
+assert.equal(accepted.length,1)
+assert.equal(accepted[0].m,1)
+assert.equal(accepted[0].side,'T')
+close(accepted[0].xy_m[0],0,1e-14)
+assert(off.diffracted_W>0)

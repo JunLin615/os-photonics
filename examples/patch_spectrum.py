@@ -27,6 +27,9 @@ def sweep():
         if r["status"] == "computed":
             row.update(absorption_W=r["finite"]["absorption_W"],
                        periodic_W=r["periodic"]["absorption_W"],
+                       periodic_specular_W=[a["specular_W"] for a in r["periodic"]["apertures"]],
+                       scattered_W=[d["collected_W"] if d["status"] == "computed" else None
+                                    for d in r["receivers"]],
                        receiver_status=[d["status"] for d in r["receivers"]],
                        mode_W=[d["mode_W"] if d["status"] == "computed" else None
                                for d in r["receivers"]])
