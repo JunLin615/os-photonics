@@ -1646,3 +1646,32 @@ lp_limits，不支持混合加热顶点。实测后可另做 recheck。
 `python -BI tests/process_decision_counts.py` checks two synthetic
 Airy counts, 166.976 and 343.048, a hot-only disagreement and an
 offline budget choice. 合成两材料冷态均通过，热态出现分歧。
+
+### Independent designs from one lot / 同批独立设计
+
+Before freezing the protocol, set a system's `same_lot`, export options
+and process_regions as above. To use its own stacks, grids and budgets,
+also set e.g. `latent_axes=[{"job":"layer:0","system":"layer:1","sign":-1}]`.
+Each pair shares one normalized coordinate in [0,1] across the two
+declared ranges, with -1 reversing the system coordinate and +1 preserving
+it. Select nonconstant axes once per side as `scale`, `layer:<zero-based
+radius index>` or `error:<error_axes id>`. Supply the physical transfer
+assumption in the design source. All unlinked axes and local layer errors
+stay independent. Without latent_axes the original exact-grid join applies.
+
+The posterior keeps every product box touching a retained projected lot
+box, including closed faces. It evaluates whole boxes, so coarser product
+grids can increase uncertainty. Runtime includes the product of distinct
+projected grid sizes. The table stores axis indices and ranges. Cell links
+continue into film binding, thermal replay and repeat planning.
+
+冻结前在同批成品系统加入上述 latent_axes，可独立设定膜系、网格和预算。
+两侧按各自声明范围归一到 [0,1]，sign 为 +1 同向、−1 反向。可选整体
+比例 scale、厚度半径序号 layer:0（从零起）和误差轴 error:名称。每侧每个
+非常量轴只能绑定一次。请在来源中记录物理假设。未绑定轴和局部层误差独立；
+省略此项仍要求同一清单和网格。按闭区间投影相交保留整个成品盒，因此粗网格
+可能扩大不确定性。比较量随两边不同投影数之积增长。表中记录轴序号和范围，
+区域关联可供热态复算与复测选点使用。`tests/process_same_lot.py` 的合成
+见证片 +3 nm 对应双层成品 −6 nm，64 盒缩至 6 盒，另一层独立偏差 −1、
+0、+1 nm 的 Airy 电流均被包围。Synthetic Airy check with a second
+independent layer error at both ends and center, 64 → 6 boxes.
