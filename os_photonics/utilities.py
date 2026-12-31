@@ -39,6 +39,14 @@ def _records():
                       dict(id="signal",port="T",weights=[0,1],min_W=.00043)])),
         "wedge": ("solve", "wedge", dict(_wedge(),coherence=[0,.5,1])),
         "process_lots": ("solve","processcover",_process_lots()),
+        "plate_residual": ("solve","backside",dict(
+            plate=dict(substrate_n=1.5,substrate_thickness_nm=12000,coherence=.8,
+                       layers=[dict(material_id="film",thickness_nm=75)]),
+            materials=[dict(source="synthetic "+str(n),indices=dict(film=n)) for n in (2,2.08)],
+            metadata=dict(source="synthetic held plate",specimen="test",instrument="box",
+                          wavelength_unit="nm",power_unit="percent",kind="synthetic"),
+            holdout_csv="wavelength,angle_deg,polarization,R,abs_error_R\n600,30,unpolarized,21,1\n",
+            width_nm=5,width_deg=2,grids=[[1,1],[4,4]])),
         "film_seed": ("solve","design",dict(source="synthetic high reflector",
             materials={k:dict(n=n,bounds_nm=[30,250]) for k,n in (("H",2.2),("L",1.4))},
             stack=dict(substrate_n=1.5),tick_nm=.1,
@@ -505,6 +513,7 @@ def guide(name=None):
     catalog["wedge_system"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["process_lots"]["requires_node"] = True
+    catalog["plate_residual"]["requires_node"] = True
     catalog["film_seed"]["requires_node"] = True
     catalog["optics_coating"]["requires_node"] = True
     catalog["camera_readout"]["requires_node"] = True
