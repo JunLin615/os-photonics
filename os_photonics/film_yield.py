@@ -150,7 +150,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
     if schedule is None:
         del frozen["schedule"]
     else:
-        if ("shifts" in schedule or "standards" in schedule) and "parallel" not in schedule:
+        if any(k in schedule for k in ("shifts","standards","audit_training")) and "parallel" not in schedule:
             raise ValueError("shifts and standards require parallel scheduling")
         if "parallel" in schedule and instruments is None:
             raise ValueError("parallel batches require frozen instruments")
@@ -221,6 +221,10 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
             quotes[key] = name,q
         for r in l["training"]+l["candidates"]+l["blind"]:
             role,ch = r["role"],r["channel"]
+            if "integrate_gain" in r and (instruments is None or ch not in ("R","T")):
+                raise ValueError("gain integration requires instrument R/T")
+            if ("skills" in r or "operator" in r) and (instruments is None or role=="blind"):
+                raise ValueError("staff apply to frozen training or purchases")
             if instruments is not None:
                 if ch in ("R","T"):
                     film_surface.setting(initial,r)

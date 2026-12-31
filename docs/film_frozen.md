@@ -317,3 +317,82 @@ manual 为真时换台紧接在采集前占一人，否则允许无人自动换�
 按 resolved_s 和换台末态重排。新功能写入 /3 档，旧 /1 和 /2 档可读。
 合成四格用独立逐秒枚举核对 16 种排程，失约后下班次重排，盲预测为
 [0.52,0.53]，评分不回训。缩小光学例只核登记，不代表实测。
+
+## Integrated exposures and amended bookings / 扫描积分、人员与改约
+
+The following options use wafer-campaign/4. Earlier archives remain readable.
+For a fixed optical setting, set integrate_gain=True on individual R or T
+rows with positive duration_s. The prediction uses the **mean** of the
+meter surface and additive reference over the exposure ending at time_s.
+For degree n in time, write L(t)=1−t+t z with normalized clock t. Over
+[a,b] the mean of L(t)^n is the average of L(a)^j L(b)^(n−j) for j=0…n.
+The coefficients give nonnegative integrated Bernstein weights. Each
+linear reference segment is integrated separately. The same weights
+constrain all training, receipt and blind projections. This assumes
+constant flux, fixed wavelength distribution, uniform integration and
+a constant optical sample. Omit the flag to retain endpoint sampling.
+No extrapolation or certified floating point enclosure.
+
+For a named roster set staff on every shift. For example
+`dict(slot_s=[0,5],operators=2,staff=dict(a=["change","Y","Z"],b=["Y"]))`.
+Use skills on candidates or manual stations to require all listed skills.
+Set operator to pin a task to one person. At every scan, switch or shift
+boundary a matching assigns distinct qualified people to simultaneous
+jobs. Inspect design.staffing for a feasible assignment on each segment.
+Instant handovers are allowed unless pinned. No travel, rest or handover
+delay is inferred. A change and the following scan are distinct jobs.
+
+Set schedule.audit_training=True to require time_s and positive duration_s
+on **every** training row, including thickness. Register each selector's
+initial meter at zero in initial and its actual planning state in active.
+The solver checks historical shifts, switches, physical resources and
+final selector states before accepting the registration. See
+packet.training_audit. Supply operator for known historical identities.
+Unpinned assignments show feasibility only. Training predates the budget.
+This audit does not inspect blind targets.
+
+Before the first switch or scan of an uncommitted parallel design, a
+time amendment can reuse the sealed optical predictions. For example,
+move a synthetic witness scan to finish at 51 s in the parallel example.
+
+```python
+from os_photonics import film_frozen
+new = film_frozen.rebook(archive=archive, expected_prediction=saved_digest,
+    times_s={"spectrumA":51}, now_s=1, source="synthetic amendment",
+    permission="public example")
+print(new["packet"]["design"])
+```
+
+Only future available candidate IDs can move. Duration, instrument,
+settings, cost, observations and targets stay fixed. Every amendment
+stores the parent digest, previous design and changed times. The planner
+recomputes gain windows, staffing and selection. A moved quote can lose
+its place. The budget is unchanged. Save the new archive and digest
+separately before acting. Resolve started batches with update instead.
+As with all offline packets the operator must prevent forks, preserve
+the clock log and end all training before accessing blind files.
+
+Run `python -BI tests/film_roster.py` after installation. The synthetic
+four-cell case compares 16 rosters against worker permutations. For a
+triangular shared offset peaking at 0.06 at 4 s, the means on [4,8] and
+[3,7] s are 0.03 and 0.04125. Two purchased readings predict a blind
+R=0.5 over [0,4] s in [0.51495454,0.51504546] after outward display
+rounding. The reduced optical example covers registration and amendment
+without an actual purchase conflict.
+
+上述选项启用 /4，旧档可读。逐条 R 或 T 设置 integrate_gain=True 和正 duration_s，
+以 time_s 为结束时刻。对时间 Bernstein 权重取区间均值，参考误差逐段线性积分，
+训练、回填与留出共用。假定光通量、谱分布和试件不变，曝光均匀。默认仍取末值，
+不外推，未认证浮点舍入。
+
+每班 staff 列出与 operators 人数相同的姓名和技能表。候选或人工换台指定 skills
+需全部满足，operator 可固定个人。每个班次或任务边界允许即时交接，按二分图匹配
+给出 design.staffing，不计路程和交接耗时。启用 audit_training 后，所有训练含测厚
+须给时刻和正时长。各换台须登记零时 initial 和计划开始时 active，核历史占用、
+证书、技能及末态。未指定人员仅证实存在可行排班，训练不扣后续预算。
+
+整批首次换台或扫描开始前，rebook 仅改仍可用的未来候选结束时刻。登记当前秒数、
+来源、许可和原摘要，保留父档及原计划，重算增益与人员选择，改约后可能落选。
+开始后改用 update 结清。另存新档与摘要，开盲后不得继续回填，离线分叉和文件隔离
+仍由使用者负责。合成四格的两项回填给出约 [0.51495454,0.51504546]，独立读器
+覆盖手算 0.515。缩小光学例仅核八条训练登记与改约，无新增实测。
