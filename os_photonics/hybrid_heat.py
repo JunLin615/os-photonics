@@ -4,7 +4,7 @@ from .open_facet import np, _pair_complex
 
 
 def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
-    from .hybrid_facet import _basis
+    from .hybrid_facet import _basis, _rectangle
     nx,ny,nz = layer["shape"]
     guide = layer["guide"]
     widths = [*guide["core_nm"],layer["length_nm"]]
@@ -24,6 +24,18 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
     for axis,count in enumerate((nx+2*px,ny+2*py)):
         terms.append([_basis(n,pitch[axis],scale[axis],k,origin[axis]+(i+.5)*pitch[axis],full)[0]
                       for i in range(count)])
+    angle = guide.get("angle_rad",0)
+    rectangles = {}
+    if angle:
+        c,s = math.cos(angle), math.sin(angle)
+        for iy in range(ny+2*py):
+            for ix in range(nx+2*px):
+                rx = (ix+.5-px-nx/2)*pitch[0]
+                ry = (iy+.5-py-ny/2)*pitch[1]
+                location = [center[0]+c*rx-s*ry,center[1]+s*rx+c*ry]
+                rectangles[ix,iy] = _rectangle(n,pitch[:2],location,scale,angle)
+        rx,ry = origin[0]-center[0],origin[1]-center[1]
+        origin[:2] = [center[0]+c*rx-s*ry,center[1]+s*rx+c*ry]
     nodes,weights = np.polynomial.legendre.leggauss(layer.get("nodes",6))
     cells = []
     regions = []
@@ -45,7 +57,9 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                 inside = px <= ix < px+nx and py <= iy < py+ny
                 regions.append("core" if inside else "clad")
                 eps = core if inside else clad
-                if full:
+                if angle:
+                    xx = yy = zz = rectangles[ix,iy]
+                elif full:
                     xx = yy = zz = np.kron(x,y)
                 else:
                     i = int(sector == "Ex")
@@ -59,7 +73,7 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                 if clad.imag:
                     tail -= integral(clad) if inside else gram
                 cells.append([list(map(_pair_complex,row)) for row in gram])
-    return dict(shape=[nx+2*px,ny+2*py,nz],origin_nm=origin,spacing_nm=pitch,absorption=cells,
+    return dict(angle_rad=angle,shape=[nx+2*px,ny+2*py,nz],origin_nm=origin,spacing_nm=pitch,absorption=cells,
                 regions=regions,outside=[list(map(_pair_complex,row)) for row in tail],k_clad=layer.get("k_clad",0))
 
 
@@ -82,6 +96,8 @@ def grid(trial, incident_sqrt_W, *, index, heat_fraction):
     grid = dict(frame="bench",shape=data["shape"],origin_m=[v*1e-9 for v in data["origin_nm"]],
                 spacing_m=[v*1e-9 for v in data["spacing_nm"]],
                 generation_W_m3=[x/volume for x in heat])
+    if data.get("angle_rad"):
+        grid.update(frame="rotated_section",angle_rad=data["angle_rad"])
     regions = data.get("regions", ["core"]*len(loss))
     by_region = {r:math.fsum(x for x,t in zip(loss,regions) if t==r) for r in ("core","clad")}
     outside = 0.
@@ -131,11 +147,61 @@ def band(*, report, index, heat_fraction, **receiver):
                 grid=total["grid"] if result["status"]=="computed" else None)
 
 
+def _clip(poly, axis, bound, sign):
+    result = []
+    for a,b in zip(poly,poly[1:]+poly[:1]):
+        da,db = sign*(a[axis]-bound),sign*(b[axis]-bound)
+        if da>=0:
+            result.append(a)
+        if da*db<0:
+            result.append(tuple(x+(y-x)*da/(da-db) for x,y in zip(a,b)))
+    return result
+
+
+def _rotated(section,target,z):
+    """Clip each transverse footprint against candidate target rectangles."""
+    src = section["grid"]
+    c,s = math.cos(src["angle_rad"]),math.sin(src["angle_rad"])
+    dx,dy,dz = src["spacing_m"]
+    hx,hy,hz = target["spacing_m"]
+    x0,y0,_ = [a-b for a,b in zip(src["origin_m"],target["origin_m"])]
+    nx,ny,nz = src["shape"]
+    tx,ty,tz = target["shape"]
+    watts = np.asarray(section["heat_W"]).reshape(nz,ny,nx)
+    core = (np.asarray(section["regions"])=="core").reshape(nz,ny,nx)
+    heat,volume = np.zeros((2,tz,ty,tx))
+    complete = True
+    for j in range(ny):
+        for i in range(nx):
+            corners = [(x0+x*c-y*s,y0+x*s+y*c) for x,y in
+                       ((i*dx,j*dy),((i+1)*dx,j*dy),((i+1)*dx,(j+1)*dy),(i*dx,(j+1)*dy))]
+            xs,ys = zip(*corners)
+            total = 0.
+            power = z @ watts[:,j,i]
+            material = z @ core[:,j,i]
+            for row in range(max(0,math.floor(min(ys)/hy)),min(ty,math.ceil(max(ys)/hy))):
+                strip = _clip(_clip(corners,1,row*hy,1),1,(row+1)*hy,-1)
+                for col in range(max(0,math.floor(min(xs)/hx)),min(tx,math.ceil(max(xs)/hx))):
+                    poly = _clip(_clip(strip,0,col*hx,1),0,(col+1)*hx,-1)
+                    if len(poly)<3:
+                        continue
+                    u,v = poly[0]
+                    area = abs(math.fsum((x-u)*(b-v)-(y-v)*(a-u)
+                               for (x,y),(a,b) in zip(poly,poly[1:])))/2
+                    total += area/(dx*dy)
+                    heat[:,row,col] += power*(area/(dx*dy))
+                    volume[:,row,col] += material*(area*dz/(hx*hy*hz))
+            if abs(total-1)>1e-10:
+                complete = False
+    return heat.ravel(),volume.ravel(),complete
+
+
 def _map(section, target):
     source = section["grid"]
     fractions = []
     complete = True
-    for i in range(3):
+    rotated = source["frame"]=="rotated_section"
+    for i in ([2] if rotated else range(3)):
         width = source["spacing_m"][i]
         a = source["origin_m"][i] + width*np.arange(source["shape"][i]+1)
         b = target["origin_m"][i] + target["spacing_m"][i]*np.arange(target["shape"][i]+1)
@@ -147,6 +213,10 @@ def _map(section, target):
         if np.max(abs(matrix.sum(axis=0)-1)) > 1e-10:
             complete = False
         fractions.append(matrix)
+
+    if rotated:
+        heat,core,inside = _rotated(section,target,fractions[0])
+        return heat,core,inside and complete
 
     def project(values):
         x,y,z = fractions

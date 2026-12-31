@@ -305,9 +305,23 @@ rectangle. In hybrid_bend.solve add twist_rad to the fixed projection
 model to advance the starting angle by twist_rad times 3t²−2t³.
 Use zero offset for a straight twisted guide. Do not combine twist
 with normal_sections. Section absorption is retained, local thermal
-grids for rotated sections are unsupported.
+grids for rotated sections require mapping as described below.
 
 全扇区支持绕芯中心转角，坐标按 x 朝 y 为正。沿轴向三次函数扭转，
 固定台架展开基。tests/hybrid_twist.py 核对四分之一转与宽高交换及镜像扭转。
 合成 ±0.7 rad、四项展开仍为 unstable_port_count，不能给出器件定值。
-旋转段可读总吸收，暂不能直接输出逐格热源。
+旋转段可读总吸收，热源需另作坐标映射。
+
+## Rotated thermal windows / 旋转热窗
+
+For nonzero angle_rad the local grid from hybrid_heat.grid or band is
+marked rotated_section. Its origin_m is the bench position of the lower
+local corner. Local axes are rotated by angle_rad about +z. Use assemble
+to clip each xy footprint against bench cells and transfer by area fraction
+times axial overlap. Only use the resulting bench grid with Physics.
+Each rotated transverse cell requires a dense overlap matrix.
+
+tests/hybrid_rotated_heat.py 核对 45° 正方形面积、裁半、双端入射与热功率，
+轴向十点。六点默认积分的转热误差超过原判据，见
+[#1990](https://github.com/JunLin615/os-photonics/issues/1990#issuecomment-8240421693)。
+逐层局部网格的原点是旋转后局部下角的台架坐标，须经 assemble 映入台架。
