@@ -1228,3 +1228,18 @@ Use modest contact lists as each tile scans all requested contacts.
 末面探测器按有效区中点重算复场，保留倾斜坐标和死区，指定像元按行列从零编号。
 细网格每轴加倍，另存 fine=False 作对照。重复节距须与子格整比。保留原始
 探测器说明和触点列表。见 tests/field_pixels.py。
+
+For arbitrary pitches use one local archive per selected active pixel.
+
+    for job in aperture_tiles.detector_windows(path, pixels=[[0,0],[1,2]], A_W=.52):
+        j,i = job["pixel"]
+        aperture_tiles.write(f"fine-{j}-{i}.zip", path=job["path"], tile_shape=[3,3])
+
+Use --detect separately on each archive with that job's channels and
+local shape. The iterator computes the intermediate plane once. Save
+the original path separately to reproduce those intermediate steps.
+Dead gaps cost no samples. File count grows with selected pixel count.
+
+非整比节距可用 detector_windows，逐像元以有效区中心重定位，沿用倾斜
+坐标轴。中间面只算一次，原光路需单独保留。各档案从局部零点独立流读，
+触点编号保留全局行列。档案数随所选像元数增长。
