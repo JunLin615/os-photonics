@@ -73,7 +73,11 @@ all near-surface gradients.
 
 ## Numerical limits / 数值限制
 
-Maximum 64 occupied sites. Require 0.01≤H≤24, r≤6, r/H≤4 for all pairs.
+max_cells defaults to 64 occupied sites. Cubes allow up to 256,
+spheres up to 64. Above a budget of 64, store the reciprocal reflected
+dyadic once per unordered pair. Apply its transpose in the reverse
+direction without conjugation. diagnostics.packed_bytes counts only
+this array, 72 n(n+1) bytes for n sites. Work remains quadratic. Require 0.01≤H≤24, r≤6, r/H≤4 for all pairs.
 The inner solve accepts rtol, max_iterations, restart as in voxeliter.
 feedback_steps defaults to 12 (24 with sphere_gradient, range 0–32). Stop when the largest site norm of
 the change in feedback field is ≤feedback_rtol (default 10⁻⁷ in incident
@@ -90,7 +94,9 @@ amplification by ill-conditioned feedback. Check all statuses, including
 over_budget, inner_unresolved, feedback_unresolved, quadrature_unresolved
 and power_unresolved. A computed result never certifies grid convergence.
 
-最多 64 个占用格点，所有格点对满足上述几何范围。内层容差沿用 voxeliter。
+max_cells 默认 64，球体最多 64，立方格最多 256。预算超过 64 时，
+每对格点只存一个反射张量，反向用转置，不共轭。packed_bytes 仅计
+该数组字节数，非内存峰值。所有格点对满足上述几何范围。内层容差沿用 voxeliter。
 外层监测每点返回场变化的最大范数，强反馈可能不收敛。径向面板、远场方位节点加倍，
 检查格林张量变化、辐射积分变化与做功闭合。误差估计不覆盖格距、反馈核固定方位规则、
 高频截断和病态放大。须查看状态和迭代历史，computed 也不保证网格收敛。

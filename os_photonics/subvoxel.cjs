@@ -150,7 +150,38 @@ function affine(blocks,sites,k,sphere,moments) {
   return {before,after};
 }
 
-function operator(sites,m,k,N,sphere,moments,uniform,linear,stack) {
+// For a reciprocal isotropic interface Gji = transpose(Gij), without
+// conjugation. Keep each ordered component once per unordered site pair.
+function packedOperator(sites,block,k) {
+  const n=sites.length,data=new Float64Array(9*n*(n+1));
+  let cursor=0;
+  sites.forEach((target,i)=>{
+    for(let j=0;j<=i;j++) for(const [re,im] of block(target,sites[j])) {
+      data[cursor++]=re;
+      data[cursor++]=im;
+    }
+  });
+  function apply(moments) {
+    const field=array(n,()=>array(3,zero));
+    let offset=0;
+    for(let i=0;i<n;i++) for(let j=0;j<=i;j++) {
+      const p=moments[j].moment_nm3,q=moments[i].moment_nm3;
+      for(let a=0;a<3;a++) for(let b=0;b<3;b++) {
+        const r=data[offset++],s=data[offset++];
+        field[i][a][0]+=r*p[b][0]-s*p[b][1];
+        field[i][a][1]+=s*p[b][0]+r*p[b][1];
+        if(i!==j) {
+          field[j][b][0]+=r*q[a][0]-s*q[a][1];
+          field[j][b][1]+=s*q[a][0]+r*q[a][1];
+        }
+      }
+    }
+    return field.map(row=>row.map(z=>scale(z,k**3)));
+  }
+  return {apply,packed_bytes:data.byteLength};
+}
+
+function operator(sites,m,k,N,sphere,moments,uniform,linear,stack,packed) {
   const cache=new Map();
   let error=0;
   function block(a,b) {
@@ -169,6 +200,8 @@ function operator(sites,m,k,N,sphere,moments,uniform,linear,stack) {
     return [add(T,scale(D,u*u)),scale(D,u*v),A,scale(D,u*v),
       add(T,scale(D,v*v)),B,scale(A,-1),scale(B,-1),[...Z]];
   }
+  const probe=point=>({blocks:sites.map(site=>block(point,site)),change:error});
+  if(packed) return {...packedOperator(sites,block,k),green_change:error,distinct_pairs:cache.size,probe};
   const blocks=sites.map(a=>sites.map(b=>block(a,b)));
   let consistency;
   if(uniform) {
@@ -205,8 +238,7 @@ function operator(sites,m,k,N,sphere,moments,uniform,linear,stack) {
       return E.map(z=>scale(z,k**3));
     });
   }
-  return {apply,green_change:error,distinct_pairs:cache.size,consistency,gradient,
-    probe:(point)=>({blocks:sites.map(site=>block(point,site)),change:error})};
+  return {apply,green_change:error,distinct_pairs:cache.size,consistency,gradient,probe};
 }
 
 // Far powers directly from angular radiation, independent of the pair
@@ -452,8 +484,11 @@ function solve(input,cache) {
   const pupil=input.collection===undefined?null:aperture(input.collection,host,g,jones);
   // voxeliter's free-space far integral is not a power diagnostic for
   // this boundary problem. Reintegrate all channels after feedback.
+  const max_cells=input.max_cells===undefined?64:input.max_cells;
+  if(!Number.isInteger(max_cells)||max_cells<1||max_cells>(sphere?64:256))
+    throw Error("use max_cells from 1 to 256 for cubes, up to 64 for spheres");
   const request={sphere,cells,pitch_nm,origin_nm,wavelength_nm,background_n:host,
-    max_cells:64,max_iterations:input.max_iterations??80,restart:input.restart??12,
+    max_cells,max_iterations:input.max_iterations??80,restart:input.restart??12,
     rtol:input.rtol??1e-10,polar_nodes:6,azimuth_nodes:12,balance_rtol:1};
   // Parallel transport the input Jones axes from normal incidence.
   const theta=angle_deg*pi/180,[a,b]=phase(incident_azimuth_deg*pi/180);
@@ -511,7 +546,7 @@ function solve(input,cache) {
   if (result.status!=="converged") return failure();
   const sites=result.moments.map(x=>x.center_nm);
   const active=cache.active??=operator(sites,m,k,N,sphere,result.moments,
-    sphere_feedback==="uniform",sphere_gradient,stack);
+    sphere_feedback==="uniform",sphere_gradient,stack,max_cells>64);
   const external=sites.map(drive);
   const threshold=lower?tol*Math.max(...external.map(norm)):tol;
   const lookup=new Map(sites.map((v,i)=>[v.join(','),i]));
@@ -588,7 +623,7 @@ function solve(input,cache) {
     focusedNear(input,moments,active,k,m,jones,quadrature_rtol):{status:"source_unresolved"};
   return {status,...(near?{near}:{}),...(beam?{beam}:{}),jones,illumination:focus?.diagnostics??illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,gradient:active.gradient,
-      grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
+      packed_bytes:active.packed_bytes,grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,feedback_threshold:threshold,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
     ...(collections?{collections}:{}),...(collection?{collection}:{})};

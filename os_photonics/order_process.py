@@ -272,7 +272,7 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
             raise ValueError("give 1..16 named subvoxel power apertures")
         if support is None:
             support = {}
-    controls = {"panels","azimuth_nodes","feedback_steps","feedback_rtol",
+    controls = {"max_cells","panels","azimuth_nodes","feedback_steps","feedback_rtol",
                 "quadrature_rtol","rtol","max_iterations","restart"}
     if support is not None and (iterative is not None or set(support)-controls):
         raise ValueError("use subvoxel numerical controls alone with the saved substrate")

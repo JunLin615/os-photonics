@@ -89,7 +89,7 @@ module.exports = function patch({
   if (azimuth_deg===undefined) azimuth_deg=0
   if (jones===undefined) jones=[[1,0],[0,0]]
   if (supported) {
-    const keys=['n','gap_nm','panels','azimuth_nodes','feedback_steps','feedback_rtol',
+    const keys=['n','gap_nm','max_cells','panels','azimuth_nodes','feedback_steps','feedback_rtol',
       'quadrature_rtol','rtol','max_iterations','restart','collection','collections']
     if (focused) keys.push('glass_pupil','polarization','near_nm','support_layers')
     check(support && typeof support==='object' && Object.keys(support).every(k=>keys.includes(k)) &&
@@ -132,6 +132,10 @@ module.exports = function patch({
   }
   const useDipoles=iterative!==undefined
   let maxCells=64
+  if (supported && support.max_cells!==undefined) {
+    maxCells=support.max_cells
+    check(Number.isInteger(maxCells) && maxCells>=1 && maxCells<=256,'Use support max_cells from 1 to 256')
+  }
   if (useDipoles) {
     const keys=['interaction','max_cells','max_iterations','restart','rtol','balance_rtol',
       'pair_cache_bytes','polar_nodes','azimuth_nodes','fields']
@@ -289,7 +293,7 @@ module.exports = function patch({
   if (overrides.length && (periodic || result.periodic_model))
     result.warnings.push('periodic_reference_ignores_local_overrides')
   const fail=reason=>({...result,status:'over_budget',reason})
-  const maxTiles=useDipoles?8192:64
+  const maxTiles=useDipoles?8192:Math.max(64,maxCells)
   if (cubes>maxCells || count>maxTiles)
     return fail(`Reduce patch size or subdivision to ${maxCells} occupied cubes and ${maxTiles} tiles`)
   const kd=2*Math.PI*background_n/wavelength_nm*pitch_nm
