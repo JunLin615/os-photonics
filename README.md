@@ -950,3 +950,23 @@ can change between machines. Verify with field_archive.replay.
 和支持硬链接的文件系统。每批重新传播中间面，已保存末面不重算。
 剩余为零后组装新 ZIP。清单保存准备环境及各块运行环境索引。跨机浮点
 可能有差异，复算成功前保留原件。摘要只防误改，使用可信目录。
+
+### Intermediate field checkpoints / 中间场断点
+
+For long paths use `field_resume.resume("run",cache_planes=True,strip_limit=50)`
+to compute up to 50 new intermediate strips per call. Omit strip_limit to
+finish. The existing limit still counts new final tiles. Copy the closed
+directory including .strip files and inputs.zip between workers. A strip
+stores the unscreened field, its runtime and registration against the job,
+source files and upstream plane values. Resume rereads the raw inputs,
+reapplies screens and rebuilds temporary emission files in order. It skips
+cached propagation. Budget disk for all saved strips and temporary files.
+Use one writer and a trusted directory. The final ZIP includes upstream
+runtime records for cached runs and replays from raw data. Keep original
+jobs with their original solver installation.
+
+开启 cache_planes 后按中间面逐条保存传播结果，strip_limit 限制新算条数。
+连同原始输入、.strip 和 .tile 复制整个已关闭目录，保持求解器源码一致。
+重读原文并重新施加屏幕，跳过已有条带的传播。仅剩余末面块数为零才完成。
+运行 `python -I tests/field_planes.py` 验证同机不同进程间的两面接续、
+错位和损坏拒绝及原始输入复算。跨硬件浮点一致性仍需单独验证。
