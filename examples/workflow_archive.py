@@ -10,7 +10,7 @@ from os_photonics.utilities import guide
 
 
 def rows():
-    utilities = ("camera_readout", "hybrid_bend", "hybrid_band", "aperture_tiles", "aperture_return",
+    utilities = ("hybrid_mechanics", "camera_readout", "hybrid_bend", "hybrid_band", "aperture_tiles", "aperture_return",
                  "hybrid_facet", "aperture_camera", "aperture_sampling", "aperture_fringe",
                  "open_path", "open_facet", "aperture_path", "coating_manifest",
                  "coating_lot", "coating_record", "field_csv", "screen_power", "touchstone",
