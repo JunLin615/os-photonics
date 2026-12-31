@@ -10,7 +10,7 @@ from os_optics_lc.engine import to_modulator_model, device_plane_field
 from os_photonics import lc_exchange, aperture_path
 
 
-def native(root, beams=("G",), tilted=False):
+def native(root, beams=("G",), tilted=False, model=None, reflectance=.84):
     os.environ["OPENSCI_CATALOG_DIR"] = str(root/"catalog")
     from os_optics.local import run_optical_project
     from os_optics.results import load_run
@@ -19,8 +19,8 @@ def native(root, beams=("G",), tilted=False):
     material = lc.Material(n_o=lc.Cauchy(1.48,.004),n_e=lc.Cauchy(1.60,.012),
                            k11_pn=14.,k33_pn=16.,eps_par=3.5,eps_perp=7.5)
     cell = lc.Cell(material,gap_um=3.,mode="VA",pretilt_deg=88.,incident_index=1.,
-                   alignment_azimuth_deg=30,mirror_reflectance=.84)
-    model = to_modulator_model(cell,lc.DriveMap.linear(4,0.,5.),[532.],pixel_count=(4,3),
+                   alignment_azimuth_deg=30,mirror_reflectance=reflectance)
+    model = model or to_modulator_model(cell,lc.DriveMap.linear(4,0.,5.),[532.],pixel_count=(4,3),
                                pitch_mm=(.008,.006),fill_factor=.81,coupling="include")
     np.save(root/"p.npy",pattern)
     digest = hashlib.sha256((root/"p.npy").read_bytes()).hexdigest()
@@ -112,3 +112,34 @@ for beams in (("G","H"),("G",),("H",)):
     tilted.append(camera(doc,normal_incidence=False))
 print("oblique delivered and received W",tilted)
 assert np.allclose(tilted[0],np.add(*tilted[1:]),rtol=1e-9,atol=0)
+
+# Keep the original lossy runs. The coupled Berreman contract cannot
+# represent resonant overshoot relative to the declared .84 reflector.
+with TemporaryDirectory() as temp:
+    baseline,_,_ = native(Path(temp),("G","H"),tilted=True,reflectance=1.)
+fixed = camera(baseline,normal_incidence=False)
+print("ideal mirror fixed table",fixed)
+
+def rerun(label,model):
+    with TemporaryDirectory() as temp:
+        single,_,_ = native(Path(temp),(label.split("#")[0],),tilted=True,model=model)
+    independent.append(camera(single,normal_incidence=False))
+    return single
+
+independent = []
+material = lc.Material(n_o=lc.Cauchy(1.48,.004),n_e=lc.Cauchy(1.60,.012),
+                       k11_pn=14.,k33_pn=16.,eps_par=3.5,eps_perp=7.5)
+cell = lc.Cell(material,gap_um=3.,mode="VA",pretilt_deg=88.,incident_index=1.,
+               alignment_azimuth_deg=30,mirror_reflectance=1.)
+response = lc_exchange.angular_modes(baseline,cell=cell,drive=lc.DriveMap.linear(4,0.,5.),
+    rerun=rerun,steps=[step_for(8)],**{k:v for k,v in args.items() if k!="normal_incidence"})
+camera_out = aperture_camera.solve(source=args["source"],modes=response["modes"],
+                                   calibration=dict(wavelength_nm=532.),observations=None)
+actual = response["delivered_W"],camera_out["signed_active_W"]
+print("angle-specific Berreman delivered and received W",actual)
+assert np.allclose(actual,np.add(*independent),rtol=1e-11,atol=0)
+assert abs(actual[1]-fixed[1])>1e-12
+for row in response["beams"]:
+    sign = 1 if row["label"]=="G#0" else -1
+    assert row["azimuth_deg"]==(0 if sign==1 else 180)
+    assert abs(np.radians(row["polar_deg"])-(.05 if sign==1 else .04))<1e-10

@@ -227,3 +227,43 @@ def device_modes(document, *, source, pitch_mm, fill_factor, normal_incidence, s
     modes = [dict(id=f"beam-{i}",path=deepcopy(dict(emitter,steps=steps)))
              for i,emitter in enumerate(report.pop("emitters"))]
     return dict(report,modes=modes)
+
+
+def angular_modes(document, *, cell, drive, rerun, source, pitch_mm, fill_factor, steps):
+    """Regenerate one angle-specific native model and single-beam project per beam."""
+    from math import atan2, degrees, hypot, fsum
+    import numpy as np
+    from os_optics_lc.engine import to_modulator_model
+
+    options = dict(source=source,pitch_mm=pitch_mm,fill_factor=fill_factor,normal_incidence=False)
+    baseline = _planes(document,**options)
+    if cell.incident_index!=1:
+        raise ValueError("device plane assumes vacuum")
+    wave = document["settings"]["wavelength_nm"]
+    grid = document["arrays"]["device_plane"]
+    size = len(grid["x_mm"]),len(grid["y_mm"])
+    beams = document["arrays"]["summary"]["beams"]
+    labels = [b["label"] for b in beams]
+    if len(set(labels))!=len(labels):
+        raise ValueError("need distinct beam labels")
+    modes,records = [],[]
+    for label,d in zip(labels,baseline["directions"]):
+        x,y,z = d
+        theta = degrees(atan2(hypot(x,y),z))
+        phi = degrees(atan2(y,x))%360 if theta else 0.
+        model = to_modulator_model(cell,drive,[wave],pixel_count=size,pitch_mm=tuple(pitch_mm),
+                                   fill_factor=fill_factor,method="berreman",coupling="include",
+                                   polar_deg=theta,azimuth_deg=phi)
+        single = rerun(label,model)
+        receipt = device_modes(single,steps=steps,**options)
+        beam, = single["arrays"]["summary"]["beams"]
+        plane = single["arrays"]["device_plane"]
+        if (beam["label"]!=label or single["settings"]["wavelength_nm"]!=wave
+                or any(not np.array_equal(plane[key],grid[key]) for key in ("x_mm","y_mm"))
+                or not np.allclose(receipt["directions"][0],d,atol=1e-10,rtol=0)):
+            raise ValueError("single-beam project changed label, wavelength, grid or direction")
+        mode, = receipt.pop("modes")
+        modes.append(dict(mode,id=label))
+        records.append(dict(receipt,label=label,polar_deg=theta,azimuth_deg=phi,model=model))
+    return dict(source=source,identity=baseline["identity"],issues=baseline["issues"],
+                delivered_W=fsum(r["delivered_W"] for r in records),beams=records,modes=modes)
