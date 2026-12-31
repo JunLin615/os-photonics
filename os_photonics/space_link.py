@@ -81,7 +81,7 @@ def propagate(*, a, b, pitch_nm, wavelength_nm, distance_nm, padding, incident=N
     return result
 
 
-def path(*, points_nm, up, boxes, modes, corners, links, incident, roll_rad=None, networks=()):
+def path(*, points_nm, up, boxes, modes, corners, links, incident, roll_rad=None, networks=(), fields=()):
     """Close all guided and registered pupil links at once, including native loads."""
     frames = sg.frames(points_nm, up, roll_rad)
     n, k = len(modes), len(corners)
@@ -142,6 +142,22 @@ def path(*, points_nm, up, boxes, modes, corners, links, incident, roll_rad=None
         load[np.ix_(ib,ia)] = t
         load[np.ix_(ia,ib)] = r
         audits.append((ia,ib,ab,ba))
+    shared = []
+    for group in fields:
+        from .space_field import _build
+        ids, windows = [], []
+        for pane in group["windows"]:
+            pose = dict(pane)
+            indices, basis, (nx, ny), pitch = banks[tuple(pose.pop("bank"))]
+            ids.extend(indices)
+            windows.append(dict(pose, pitch_nm=pitch,
+                                modes=sg._pairs(basis.T.reshape(-1, ny, nx, 2))))
+        reserve(ids)
+        t, gain, audit = _build(windows, wave, group.get("tile", 64))
+        if gain > 1+1e-10:
+            return dict(status="unresolved_interception", max_intercept_fraction=gain)
+        load[np.ix_(ids, ids)] = t
+        shared.append((ids, audit))
     for network in networks:
         names, link = network["channels"], network["link"]
         ids = [keys.index(key) for key in names]
@@ -167,7 +183,8 @@ def path(*, points_nm, up, boxes, modes, corners, links, incident, roll_rad=None
     free = [i for i in range(total) if i not in occupied]
     for row, lo, hi in zip(info, offsets, offsets[1:]):
         row.update(unmatched_W=_power(incoming[lo:hi])-_power(outgoing[lo:hi]))
-    return dict(status="solved", wavelength_nm=wave, frames=frames, bends=info,
+    extra = {"fields": [audit(outgoing[ids]) for ids, audit in shared]} if shared else {}
+    return dict(status="solved", wavelength_nm=wave, frames=frames, bends=info, **extra,
                 modes=modes, S=sg._pairs(matrix), outgoing=sg._pairs(matrix@drive),
                 channels=keys, local_in=sg._pairs(incoming), local_out=sg._pairs(outgoing),
                 condition=float(np.linalg.cond(loop)), phase="exp(-iwt)", power_unit="W",

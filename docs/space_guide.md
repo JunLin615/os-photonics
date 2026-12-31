@@ -253,3 +253,66 @@ path 用无负载弯头及端口激励，角序从零起。光斑可仅提供 fi
 光程或斜面投影。原生 networks 通道加角序前缀，每路只能接一次。联合求解
 保留导模与全部回路，检查条件数和残差。tests/space_link.py 以解析平面波、
 跨三弯头合成回路及 OS Optics edf7a9e 的 50 mm 原生光路核对相位和功率。
+
+### Shared vector field / 共用矢量辐射场
+
+With NumPy installed, run a synthetic tilted three-window return locally.
+
+```sh
+python -I -m os_photonics.space_field --example | python -I -m os_photonics.space_field
+```
+
+`space_field.solve(**case)` takes `windows` in channel order, `wavelength_nm`
+in vacuum and `drive` (concatenated complex pairs in √W). Each rectangle has
+`center_nm`, `axes` (right-handed local x,y,outward z as world columns),
+square pixel `pitch_nm` and orthonormal outgoing `modes` as in propagate.
+Reference each component to its pixel center on the face. Rows and columns
+increase along y and x. Incoming modes are time reverses. Supply an optional
+passive complex matrix `returns` or one `network` as for space_bend.solve,
+with channel names in window then mode order. The returned S is free
+propagation. For exp(-iωt) solve emitted b = drive + returns S b.
+`samples=true` retains incident complex x,y pixel power waves before
+projection. With space_link.path use `links=[]` for no parallel relays.
+Each entry of `fields` holds `windows` whose `bank=[corner,side]` supplies
+modes and pitch. Set center and axes explicitly to register each spot bank.
+An ideal relay introduces zero extra phase. Different field groups are isolated.
+
+For visible facing pixels at separation r and outward direction cosines
+c,d, the midpoint kernel is
+`pitch_i pitch_j sqrt(c d) exp(i 2πr/λ)/(i λr)`.
+Rotate each transverse frame by the shortest rotation toward the other
+pixel and take their vector dot products. Reverse by transpose. This is
+a radiative, obliquity-weighted diffraction model in vacuum. Use separated
+windows many wavelengths apart. It omits reactive fields, exact Maxwell
+boundary matching and edge currents. Opaque rectangles block intervening
+segments from either side. Coplanar overlap belongs to the earlier window
+by pixel center on half-open rectangles. Refine pitch at fixed extent to
+check phase and shadow sampling. `tile` limits pixel pairs to tile² per
+block. Storage also includes the full pixel by mode map.
+
+Sum incident fields coherently before projection. A largest squared singular
+value above unity (roundoff allowance 1e-10) for this full map gives
+`unresolved_interception`. No gain clipping. A singular return gives
+`unresolved_return`. Inspect condition and residual even if solved.
+`net_drive_W` equals uncaptured watts plus all unresolved modal watts and
+unreturned modal watts. None determines heat. `absorbed_W` stays null.
+Tests space_field, space_native and space_link cover a continuous sinc
+reference, interference, partial and full occlusion, feedback with two
+mirrors in OS Optics edf7a9e and coupling into a three-corner circuit.
+
+NumPy 环境可按上式离线运行。各矩形窗按列表顺序提供世界坐标中心（nm）、
+右手局部 x、y、外法线为列的旋转阵、正方像元间距（nm）与正交出射模。
+行列分别沿 y、x 递增，参考面在各窗像元中心，时间约定 exp(-iωt)。
+drive 按窗再按模排列复数对，单位 √W。returns 给被动复矩阵，或用
+network 登记同顺序原生光路。S 仅含自由传播。联立出射 b = drive + returns S b。
+samples 为真时保存投影前相干叠加的双偏振入射场。space_link.path 的
+fields 逐组指定 windows，用 bank=[角序,侧名] 代替模和间距，显式给出
+位置、姿态，理想中继不附加相位。组间无光路。
+
+真空辐射核见上式，按最短旋转把两端横轴转到连线的横平面做点积，反向
+取转置。限相隔多个波长的面，未解近场、严格边界和边缘电流。中间矩形
+双面遮挡，共面重叠像元按中心归前窗，范围左闭右开。固定口径加密检查
+相位和阴影。tile 控制成对像元分块，仍需存下像元到全部模的映射。
+投影前最大功率增益超出 1+1e-10 或回路奇异则未决，另查条件数与残差。
+净驱动功率分列未截获、截获但未耦入模、已入模未回送，吸热未知，保留空值。
+上述测试用解析矩形孔径、相干相消、重叠窗、双反射镜原生回路及三弯头联调。

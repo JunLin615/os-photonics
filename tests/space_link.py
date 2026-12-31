@@ -80,3 +80,18 @@ assert np.linalg.norm(matrix(single["S"])-matrix(free["S"])) > 1e-7
 with np.testing.assert_raises(ValueError):
     space_link.path(**path,links=[link,link])
 print(loss,report["residual_sqrt_W"], L)
+
+# Register the same auxiliary banks on unequal poses, close with native feedback.
+panes = [dict(bank=[0,"right"],center_nm=[0,0,0],axes=np.eye(3).tolist()),
+         dict(bank=[2,"left"],center_nm=[1500,0,10000],
+              axes=[[.8,0,.6],[0,-1,0],[.6,0,-.8]])]
+shared = space_link.path(**path, links=[], fields=[dict(windows=panes)], networks=[network])
+audit = shared["fields"][0]
+assert 0 < audit["max_intercept_fraction"] < 1
+deficit = audit["uncaptured_W"]+sum(w["unresolved_mode_W"] for w in audit["windows"])
+deficit += sum(item["unmatched_W"] for item in shared["bends"])+sum(shared["unlinked_W"].values())
+deficit += sum(shared["native"][0][key] for key in
+               ("unlaunched_W","network_deficit_W","uncollected_W"))
+np.testing.assert_allclose(deficit,1.09-np.linalg.norm(matrix(shared["outgoing"]))**2,atol=1e-13)
+assert np.linalg.norm(matrix(shared["S"])-matrix(space_link.path(**path,links=[],networks=[network])["S"])) > 1e-9
+print("posed field deficit", deficit, shared["residual_sqrt_W"])
