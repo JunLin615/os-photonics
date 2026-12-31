@@ -35,3 +35,23 @@ for x in np.linspace(-.3,.4,13):
             beat = np.exp(-2j*pi*(i+.5)/4)*np.sinc(.25)
             w = abs(p)**2+abs(q)**2+2*(q*p.conjugate()*beat).real
             assert lo-1e-14<=w<=hi+1e-14
+
+# Complex launch rotation with an independently uncertain off-diagonal phase.
+mix["axes"].append(dict(range_rad=[.4,.8],parts=4))
+mix["rotations"][0].update(phase_rad=.23,phase_axis=2)
+mix["rotations"][1].update(phase_rad=-.64)
+def unitary(theta,phase):
+    z = np.sin(theta)*np.exp(1j*phase)
+    return np.array([[np.cos(theta),-z],[z.conjugate(),np.cos(theta)]])
+def direct(x,y,t):
+    h = unitary(y,-.64)@np.array([.3+.2j,.7-.1j])
+    p,q = [.5*np.vdot(h,unitary(x,.23+t)@v) for v in ([1,1],[1j,.5+.1j])]
+    beat = np.exp(-2j*pi*(np.arange(2)+.5)/4)*np.sinc(.25)
+    return abs(p)**2+abs(q)**2+2*(q*p.conjugate()*beat).real
+lo,hi = np.array(gates(**job)["mix_bounds_W"]).T
+for coords in np.ndindex(7,7,7):
+    val = direct(*([-.3,-.1,.4]+np.array(coords)*[.7,.3,.4]/6))
+    assert np.all((lo<=val+1e-14)&(val<=hi+1e-14))
+for axis,value in zip(mix["axes"],[.2,-.06,.58]):
+    axis.update(range_rad=[value,value],parts=1)
+np.testing.assert_allclose(gates(**job)["mix_bounds_W"],direct(.2,-.06,.58)[:,None]*[1,1])

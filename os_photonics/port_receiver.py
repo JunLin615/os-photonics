@@ -227,7 +227,7 @@ def _phase_powers(report,drive,mode,windows,beat,anchor):
 def _mix_powers(report,drive,mode,windows,beat,anchor):
     """Finite multivariate Fourier expansion of ordered channel rotations."""
     from itertools import product
-    from cmath import phase
+    from cmath import exp, phase
     from math import ceil, cos, floor, pi
     n = len(mode)
     if (set(anchor)!={"source","axes","rotations"} or not isinstance(anchor["source"],str)
@@ -241,7 +241,10 @@ def _mix_powers(report,drive,mode,windows,beat,anchor):
                 or axis["range_rad"][0]>axis["range_rad"][1]):
             raise ValueError("invalid mixing interval")
     for r in anchor["rotations"]:
-        if (set(r)!={"direction","channels","axis","slope"} or r["direction"] not in ("incident","outgoing")
+        if (set(r)-{"phase_rad","phase_axis"}!={"direction","channels","axis","slope"}
+                or not _number(r.get("phase_rad",0))
+                or ("phase_axis" in r and (type(r["phase_axis"]) is not int
+                    or not 0<=r["phase_axis"]<len(axes))) or r["direction"] not in ("incident","outgoing")
                 or type(r["axis"]) is not int or not 0<=r["axis"]<len(axes)
                 or len(r["channels"])!=2 or any(c not in drive["channels"] for c in r["channels"])
                 or len(set(r["channels"]))!=2 or not _number(r["slope"])):
@@ -264,8 +267,15 @@ def _mix_powers(report,drive,mode,windows,beat,anchor):
                 for sign in (-1,1):
                     v = list(k)
                     v[r["axis"]] += sign*Fraction(r["slope"])
-                    key = tuple(v)
-                    for h,z in ((i,a+sign*1j*b),(j,b-sign*1j*a)):
+                    ph = exp(1j*r.get("phase_rad",0))
+                    for h,z,offset in ((i,a,0),(j,b,0),(i,sign*1j*b*ph,1),
+                                       (j,-sign*1j*a*ph.conjugate(),-1)):
+                        if not z:
+                            continue
+                        shifted = v.copy()
+                        if "phase_axis" in r:
+                            shifted[r["phase_axis"]] += offset
+                        key = tuple(shifted)
                         polys[h][key] = polys[h].get(key,0j)+z/2
         return polys
 
