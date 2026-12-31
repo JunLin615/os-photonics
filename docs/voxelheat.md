@@ -551,3 +551,26 @@ a volumegrid transfer and direct comparisons.
 保留可信原档、曝光条件与留出偏差。逐路接收缺测不影响已解出的吸收，
 但光学覆盖不全或体元未决时禁止当作完整热源。旧包缺局部数据需重建。
 转热比例在混合后施加，须适用于所有曝光。上述测试另含体积传递。
+
+### Spectral heat fractions / 逐谱线转热
+
+For different heat fractions at different wavelengths replace the common
+local_conversion above with the following synthetic records.
+
+```python
+local_conversion = dict(spectrum=[
+    dict(wavelength_nm=550, source="synthetic green", layer_fractions=[.5]),
+    dict(wavelength_nm=532, source="synthetic excitation", layer_fractions=[.8])])
+```
+
+For focused_absorption only, give exactly one sourced layer record
+per positive-dwell wavelength, in any order. Each may include overrides.
+The reader combines repeated draws at the same wavelength. Site spectral_W
+and conversion.absorbed_by_term_W use device.wavelengths_nm order and
+already include dwell factors. The conversion applies before the spectral
+sum. total_other_W retains the excluded energy without assigning a pathway.
+
+仅针对 focused_absorption，按非零曝光的不同波长逐一提供有来源的逐层
+比例，可逐条附加局部 overrides。顺序任意，同波长重复曝光合并。每个
+体元的 spectral_W 和转热输出 absorbed_by_term_W 按 device.wavelengths_nm
+排列，已含曝光权重。先按谱线转热再相加，其余能量另记，未推断去向。
