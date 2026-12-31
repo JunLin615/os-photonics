@@ -38,14 +38,14 @@ def _axis(n, pitch, origin, count, spacing, offset, m):
 
 
 def solve(*, plane, origin_nm, shape, dx_nm, dy_nm, target_origin_nm, steps,
-          magnification=1, phase_rad=0, periodic_extension=False):
+          magnification=1, phase_rad=0, periodic_extension=False, image_z_nm=0):
     """Image one periodic screens input plane, then propagate on a new parallel grid."""
     m = magnification
     if (not all(isinstance(p, list) and len(p) == 2 and all(map(_finite, p))
                 for p in (origin_nm, target_origin_nm))
             or not isinstance(shape, list) or len(shape) != 2
             or any(type(v) is not int or not 1 <= v <= 128 for v in shape)
-            or not all(map(_finite, (m, dx_nm, dy_nm, phase_rad)))
+            or not all(map(_finite, (m, dx_nm, dy_nm, phase_rad, image_z_nm)))
             or not m or min(dx_nm, dy_nm) <= 0 or type(periodic_extension) is not bool):
         raise ValueError("invalid origins, sampling, magnification or phase")
     if "steps" in plane or "task" in plane:
@@ -58,7 +58,7 @@ def solve(*, plane, origin_nm, shape, dx_nm, dy_nm, target_origin_nm, steps,
     ay, sy, fy, cy = _axis(h, plane["dy_nm"], origin_nm[1], shape[0], dy_nm, target_origin_nm[1], m)
     result = dict(input=before, coverage=cx*cy, target_origin_nm=target_origin_nm,
                   origin_nm=origin_nm, magnification=m, phase_rad=phase_rad,
-                  periodic_extension=periodic_extension, request=None, output=None)
+                  image_z_nm=image_z_nm, periodic_extension=periodic_extension, request=None, output=None)
     if cx*cy < 1-1e-12 and not periodic_extension:
         return dict(result, status="incomplete_window")
 
@@ -100,7 +100,7 @@ def solve(*, plane, origin_nm, shape, dx_nm, dy_nm, target_origin_nm, steps,
         request[key] = [[[z.real, z.imag] for z in row] for row in _transform(g, sx, sy)]
     output = kernel(request)["result"]
     return dict(result, status="propagated", rejected_transverse_mean_square=rejected,
-                request=request, output=output)
+                output_z_nm=image_z_nm+output["z_nm"], request=request, output=output)
 
 
 if __name__ == "__main__":

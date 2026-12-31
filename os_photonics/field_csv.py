@@ -11,7 +11,7 @@ from . import solve as kernel
 _COLUMNS = "wavelength_nm,x_nm,y_nm,z_nm,component,real,imag,unit".split(",")
 
 
-def solve(*, source, kind, phase, text, shape, dx_nm, dy_nm, steps, n=1):
+def solve(*, source, kind, phase, text, shape, dx_nm, dy_nm, steps, n=1, origin_nm=None):
     """Read a right-handed, x-fast periodic field with explicit phase convention."""
     if not isinstance(source, str) or not source.strip() or kind not in (
             "synthetic", "measured", "simulated", "fitted"):
@@ -23,6 +23,11 @@ def solve(*, source, kind, phase, text, shape, dx_nm, dy_nm, steps, n=1):
         raise ValueError("shape must be [rows, columns] within 1..128")
     if any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in (dx_nm, dy_nm)):
         raise ValueError("positive finite grid pitches required")
+    if origin_nm is None:
+        origin_nm = [0, 0]
+    if (not isinstance(origin_nm, list) or len(origin_nm) != 2
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in origin_nm)):
+        raise ValueError("expected first sample origin_nm [x,y]")
     rows, cols = shape
     data = csv.reader(io.StringIO(text, newline=""), strict=True)
     if next(data, None) != _COLUMNS:
@@ -42,6 +47,7 @@ def solve(*, source, kind, phase, text, shape, dx_nm, dy_nm, steps, n=1):
             raise ValueError("expected one wavelength, plane and common unit")
         if key not in ("field", "ex", "ey", "ez"):
             raise ValueError("unknown field component")
+        x, y = x-origin_nm[0], y-origin_nm[1]
         ix, iy = round(x/dx_nm), round(y/dy_nm)
         if not (0 <= ix < cols and 0 <= iy < rows and
                 abs(x/dx_nm-ix) <= 1e-9 and abs(y/dy_nm-iy) <= 1e-9):
@@ -64,7 +70,7 @@ def solve(*, source, kind, phase, text, shape, dx_nm, dy_nm, steps, n=1):
                    n=n, steps=steps, **fields)
     result = kernel(request)["result"]
     return dict(status="propagated", source=source, kind=kind, phase=phase, input_z_nm=z,
-                output_z_nm=z+result["z_nm"], sha256=hashlib.sha256(text.encode()).hexdigest(),
+                origin_nm=origin_nm, output_z_nm=z+result["z_nm"], sha256=hashlib.sha256(text.encode()).hexdigest(),
                 supplied_ez_ignored=supplied is not None, request=request, output=result)
 
 
