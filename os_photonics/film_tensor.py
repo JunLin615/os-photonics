@@ -1,4 +1,4 @@
-"""Two-sided stratified dielectric with rotating in-plane principal axes."""
+"""Two-sided stratified dielectric with rotating biaxial principal axes."""
 
 from math import ceil, exp, expm1, log2, pi
 
@@ -34,26 +34,61 @@ def _product(left, right):
     return a@b, abs(a)@s + r@(abs(b)+s)
 
 
-def _propagation(layer, wave, transverse):
+def _tilted(materials, angles, transverse, signed):
+    # Rotations in the ordered Ey, Ex, Ez frame. First choose the tilt
+    # azimuth, then tilt the normal, then roll the two transverse axes.
+    (a, da), (b, db), (g, dg) = angles
+    u = np.array([np.cos(a), np.sin(a), 0.])
+    v = np.array([-np.sin(a), np.cos(a), 0.])
+    z = np.array([0., 0., 1.])
+    u, z = u*np.cos(b)-z*np.sin(b), z*np.cos(b)+u*np.sin(b)
+    axes = np.column_stack([u*np.cos(g)+v*np.sin(g), v*np.cos(g)-u*np.sin(g), z])
+    indices, errors = zip(*materials)
+    eps = (axes*indices)@axes.T
+    # Separate the isotropic part before bounding the two projector motions.
+    de = max(errors)+sum(abs(x-indices[2]) for x in indices[:2])*min(1., da+db+dg)
+    h, dh = transverse
+    x, dx = signed
+    zero = np.zeros((2, 2))
+    base = np.block([[zero, np.eye(2)], [eps[:2, :2]-np.diag([h, 0]), zero]])
+    # Eliminate Ez using Dz = -kx Z0 Hy / k0. The two linear terms
+    # reverse sign with transverse momentum. Complex eps is symmetric.
+    row = np.array([*eps[:2, 2], 0, x])
+    inv, di = _div((1., 0.), (eps[2, 2], de))
+    update = np.outer(np.roll(row, 2), row)
+    length = np.linalg.norm(row)
+    dr = np.hypot(dx, de)
+    delta = de+dh+di*length**2+(abs(inv)+di)*dr*(2*length+dr)
+    return base-inv*update, delta
+
+
+def _propagation(layer, wave, transverse, signed):
     # [Ey, Ex, -Z0 Hx, Z0 Hy], propagation along +z, exp(-i wt).
     h, dh = transverse
     thickness = _span(layer["thickness_nm"])
     alpha, da = np.deg2rad(_span(layer.get("axis_deg", 0), -np.inf))
     u, v, z = [_material(layer[k], wave, layer.get("index_error", 0))
                for k in ("n_u", "n_v", "n_z")]
-    axis = np.array([np.cos(alpha), np.sin(alpha)])
-    projector = np.outer(axis, axis)
-    eye = np.eye(2)
-    c = v[0]*eye + (u[0]-v[0])*projector - np.diag([h, 0])
-    # Norm of the difference between rotated rank-one projectors is |sin(delta)|.
-    dc = max(u[1], v[1])+abs(u[0]-v[0])*min(da, 1)+dh
-    t, dt = _div(transverse, z)
-    b = np.diag([1, 1-t])
+    tilt, roll = [np.deg2rad(_span(layer.get(k, 0), -np.inf))
+                  for k in ("tilt_deg", "roll_deg")]
+    if tilt.any() or roll.any():
+        matrix, variation = _tilted((u, v, z), ((alpha, da), tilt, roll), transverse, signed)
+    else:
+        axis = np.array([np.cos(alpha), np.sin(alpha)])
+        projector = np.outer(axis, axis)
+        eye = np.eye(2)
+        c = v[0]*eye + (u[0]-v[0])*projector - np.diag([h, 0])
+        # Norm of the difference between rotated rank-one projectors is |sin(delta)|.
+        dc = max(u[1], v[1])+abs(u[0]-v[0])*min(da, 1)+dh
+        t, dt = _div(transverse, z)
+        b = np.diag([1, 1-t])
+        zero = np.zeros_like(eye)
+        matrix = np.block([[zero, b], [c, zero]])
+        variation = max(dc, dt)
     scale, ds = _div(_mul(thickness, (2*pi, 0)), wave)
-    zero = np.zeros_like(eye)
-    generator = 1j*scale*np.block([[zero, b], [c, zero]])
+    generator = 1j*scale*matrix
     norm = np.linalg.norm(generator, 2)
-    delta = scale*max(dc, dt)+ds*(norm/scale+max(dc, dt))
+    delta = scale*variation+ds*(norm/scale+variation)
     # Duhamel bound on a short section, then square the disks.
     splits = max(0, ceil(log2(max(norm+delta, 1))))
     m = 2**splits
@@ -100,8 +135,12 @@ def solve(layers, *, wavelength_nm, angle_deg=0, incident_n=1., exit_n=1.,
     theta, dt = _span(angle_deg, -90)
     if theta+dt >= 90 or not (0 < incident_n < np.inf and 0 < exit_n < np.inf):
         raise ValueError("invalid exterior")
+    def kx(a):
+        return incident_n*np.sin(np.deg2rad(a))
     def h2(a):
-        return (incident_n*np.sin(np.deg2rad(a)))**2
+        return kx(a)**2
+    x = kx(theta)
+    signed = x, max(kx(theta+dt)-x, x-kx(theta-dt))
     h = h2(theta)
     transverse = h, max(h2(abs(theta)+dt)-h, h-h2(max(0, abs(theta)-dt)))
     a, b = [_port(incident_n, transverse, s) for s in (1, -1)]
@@ -110,7 +149,7 @@ def solve(layers, *, wavelength_nm, angle_deg=0, incident_n=1., exit_n=1.,
     sections = []
     with np.errstate(over="raise", invalid="raise"):
         for layer in layers:
-            step = _propagation(layer, wave, transverse)
+            step = _propagation(layer, wave, transverse, signed)
             total = _product(step, total)
             sections.append(step)
         lhs, dl = _columns(_product(total, b), _negative(c))
@@ -157,10 +196,12 @@ def _fabricate(layers, process):
         result = dict(layer)
         if "group" in layer:
             step = process[layer["group"]]
-            if set(step)-{"scale", "rotation_deg", "delta_n"}:
+            if set(step)-{"scale", "rotation_deg", "delta_n", "tilt_offset_deg", "roll_offset_deg"}:
                 raise ValueError("unknown process parameter")
             result["thickness_nm"] = np.asarray(layer["thickness_nm"])*step.get("scale", 1.)
             result["axis_deg"] = np.asarray(layer.get("axis_deg", 0))+step.get("rotation_deg", 0.)
+            for name in ("tilt", "roll"):
+                result[name+"_deg"] = np.asarray(layer.get(name+"_deg", 0))+step.get(name+"_offset_deg", 0.)
             for key in ("n_u", "n_v", "n_z"):
                 n = layer[key]
                 shift = step.get("delta_n", 0.)
