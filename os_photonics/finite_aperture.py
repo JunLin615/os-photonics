@@ -37,7 +37,7 @@ def _flux(ex, ey, ez, hx, hy, hz):
     return .5*(ex*hy.conjugate()-ey*hx.conjugate()).real
 
 
-def _detector(spec, sample):
+def _detector(spec, sample, check=None):
     required = {"shape", "center_nm", "pitch_nm", "samples_per_axis"}
     if not isinstance(spec, dict) or not required <= set(spec) <= required | {"active_nm"}:
         raise ValueError("expected detector shape, center, pitch, samples and optional active area")
@@ -48,6 +48,11 @@ def _detector(spec, sample):
             or any(not 0 < a <= p for a, p in zip(active, pitch))):
         raise ValueError("invalid detector grid, active rectangle or quadrature count")
     rows, cols = shape
+    if check is not None:
+        for sign in (-1, 1):
+            for other in (-1, 1):
+                check(center[0]+sign*((cols-1)*pitch[0]+active[0])/2,
+                      center[1]+other*((rows-1)*pitch[1]+active[1])/2)
 
     def integrate(i, j, m):
         x = center[0]+(i-(cols-1)/2)*pitch[0]
@@ -67,8 +72,8 @@ def _detector(spec, sample):
                 active_W=fsum(map(fsum, fine)), active_change_W=fsum(map(fsum, delta)))
 
 
-def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
-          subcells=1, input_z_nm=0, detector=None):
+def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
+               subcells, input_z_nm, detector, frame=None):
     """Integrate constant source pixels into point samples in the forward half space."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the aperture and illumination")
@@ -113,13 +118,31 @@ def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, ga
                     v = origin_nm[1]+dy*(j+(b+.5)/subcells-.5)
                     emitters.append((u, v, *weights))
 
+    minimum = gap_nm
+
+    def position(u, v):
+        nonlocal minimum
+        anchor, axes = frame
+        x, y, z = [a+u*b+v*c for a, b, c in zip(anchor, axes[0], axes[1])]
+        if z <= 0:
+            raise ValueError("observation must lie in the forward half space")
+        minimum = min(minimum, z)
+        return x, y, z
+
     def sample(x, y):
+        z = gap_nm
+        if frame is not None:
+            x, y, z = position(x, y)
         if vector:
-            return _vector(emitters, x, y, gap_nm, k, n)
+            fields = _vector(emitters, x, y, z, k, n)
+            if frame is None:
+                return fields
+            return tuple(sum(a*b for a, b in zip(axis, values))
+                         for values in (fields[:3], fields[3:]) for axis in frame[1])
         value = 0j
         for u, v, weight in emitters:
-            r = hypot(x-u, y-v, gap_nm)
-            value += weight*exp(1j*k*r)*(1-1j*k*r)*gap_nm/(tau*r**3)
+            r = hypot(x-u, y-v, z)
+            value += weight*exp(1j*k*r)*(1-1j*k*r)*z/(tau*r**3)
         return [value.real, value.imag]
 
     grid = [[sample(target_origin_nm[0]+i*dx_nm, target_origin_nm[1]+j*dy_nm)
@@ -140,9 +163,22 @@ def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, ga
                       H_A_m={axis: component(i+3) for i, axis in enumerate("xyz")},
                       flux_z_W_m2=[[_flux(*s) for s in row] for row in grid])
         if detector is not None:
-            result["detector"] = _detector(detector, sample)
+            result["detector"] = _detector(detector, sample, position if frame else None)
+    if frame is not None:
+        result.pop("output_z_nm")
+        result.pop("origin_nm")
+        result["diagnostics"].update(min_normal_gap_nm=minimum,
+                                     subcell_diagonal_over_gap=hypot(dx, dy)/(subcells*minimum))
     json.dumps(result, allow_nan=False)
     return result
+
+
+def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
+          subcells=1, input_z_nm=0, detector=None):
+    """Integrate constant source pixels onto a parallel grid."""
+    return _integrate(source=source, plane=plane, origin_nm=origin_nm, target_origin_nm=target_origin_nm,
+                      shape=shape, dx_nm=dx_nm, dy_nm=dy_nm, gap_nm=gap_nm, subcells=subcells,
+                      input_z_nm=input_z_nm, detector=detector)
 
 
 if __name__ == "__main__":

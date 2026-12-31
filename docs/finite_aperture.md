@@ -98,3 +98,46 @@ No detector backaction, quantum efficiency or clipping of negative flux.
 和全部有效面积上的有符号净瓦数。输入每轴 m 点，返回每轴 2m 点的中点积分
 及其与 m 点结果的差。差值不代表误差界，源面与探测面应分别加密。未考虑
 探测器反作用、量子效率或负通量截断。
+
+## Oriented stops and sensors / 任意取向的光阑和探测面
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.aperture_path import solve
+case = guide("aperture_path")["example"]
+stop, sensor = solve(**case)["steps"]
+print(stop["normal"], sensor["detector"]["active_W"])
+again = solve(source=case["source"], frame=stop["frame"], plane=stop["plane"],
+              steps=case["steps"][1:])
+```
+
+Use `python -I -m os_photonics.aperture_path` with JSON stdin. Supply the
+same scalar or vector plane as above. Each frame gives the first sample
+center origin_nm in bench xyz, orthonormal column direction u and row
+direction v. Local xyz means (u, v, u × v) for all field components,
+including incident tangential E, and flux_z_W_m2 projects onto this local
+normal. Detector center_nm is relative to that first sample in local xy.
+Observations and entire active rectangles must be strictly ahead of the
+preceding plane along its normal. min_normal_gap_nm reports the smallest
+such distance among grid centers and detector corners. Reversing the
+sensor normal reverses the flux sign. The detector never modifies the field.
+
+Every intermediate rectangle, including its half-cell margins, defines a
+new finite boundary emitting along its own positive normal. Tangential E
+(or scalar amplitude) is sampled at centers and held constant across each
+cell. H is recomputed from this new boundary. This prescription neglects
+backaction and can redirect power. Use one step per independent observation
+to avoid inserting a stop. Refine subcells, intermediate pitch at fixed
+extent and detector sampling separately. The example yields about
+5.04e-20 W with coarse synthetic inputs. See tests/aperture_path.py.
+
+相同标量或矢量输入，frame 的 origin_nm 为台架三维首点中心，u 和 v 为列、
+行方向正交单位矢量。所有场分量取局部坐标 (u,v,u×v)，能流取局部法向，
+探测器中心用首点为原点的局部二维坐标。各观察点、探测器整个有效面和
+中间光阑全幅均须位于上一步的正向半空间。最小法向间距按网格中心和探测器
+角点统计。反转法向会改变通量符号，探测器自身不改变场。
+
+每个中间矩形含半格边缘，取中心切向电场或标量振幅，按格内常数向该面
+正法向半空间重新辐射，重新计算磁场。这个规定边界可能改变能流，忽略反作用。
+独立观察请分开单步求解，避免引入额外光阑。分别加密源积分、固定尺寸的
+中间面网格及探测器采样。上述合成粗网格结果约为 5.04e-20 W。
