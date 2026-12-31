@@ -1105,3 +1105,21 @@ maps for local thermal transfer. Refine narrow resonances independently.
 逐间隔给正消光系数，外部透明。间隔功率只计散射场两端净通量差，
 含同一横波数内的反向干涉。不能作总热源。片上发热仍按总电流计算。
 运行 python -BI tests/sheet_loss.py 核对独立 Airy 场及反向双间隔。
+
+### Guided emission / 导模功率
+
+For transparent spacers set contour_depth (e.g. 0.36) to include
+high-index guiding layers. Beyond the larger exterior light line,
+deform transverse wavenumber divided by vacuum k along a parabola
+below outgoing poles, returning at the original cutoff. The parameter
+is the maximum imaginary excursion. Continue the testing factor as
+conj(F(conj(rho))). guided_W gives the real work on this segment,
+summed over all bound modes. It is separate from exterior radiation and
+may show signed quadrature error. Check multiple depths, cutoffs and
+node counts. Large lateral spans can amplify exponential cancellation.
+Avoid exact cutoffs. No mode identification or certified tail bound.
+
+透明间隔含导模时给正 contour_depth，以外侧最大光线和原截断点为两端，
+向下绕过出射极点，分列导模总功率与两侧辐射。比较不同深度和网格。
+运行 python -BI tests/sheet_guided.py 独立核对对称板两基模留数。
+有限间隔损耗改用 gap_k。两种方式不混用。
