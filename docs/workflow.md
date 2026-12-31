@@ -1046,3 +1046,49 @@ caller supplied. This convention cannot recover physical delay or absolute gain.
 低于 min_overlap 或局部秩亏即停止。复系数在各文件自带相位之后使用。
 留出不参与跟踪。分组需调用方给出，不推断真实时延或绝对增益。
 见 tests/stack_channels.py。
+
+### Finite devices and dynamic paths / 有限器件与动态路径
+
+Install NumPy, SciPy and OS Optics. These inputs are synthetic.
+
+```sh
+for name in edges dynamic regroup
+do
+    python -BI -m os_photonics.workflow --example "$name" | python -BI -m os_photonics.workflow
+done
+```
+
+* edges shares one 120 nm period between infinite conical orders and finite
+  cuts of 1, 2 and 4 periods. Compare scattered energy at two delays for
+  600 and 611 nm. The largest cut uses FFT. Quadrature checks leave spatial
+  refinement open. Periodic efficiencies and finite cross sections have different units.
+* dynamic passes one native two-depth shadow to both a switched coupler
+  and a junction heated by its own loss. Both use two causal filter taps.
+  Compare gates and budgets over the same 1 ps, with fixed geometry.
+* regroup follows the leading pair at each end from 194 to 130 THz.
+  Inspect other_guided and uncovered_incident_power separately. Use fiber
+  for the original full-set requirement.
+
+edges 共用非等宽条纹，区分无限周期效率与有限截面，比较两道双色散射门。
+四周期走 FFT，数值求积通过仍需空间加密。dynamic 由同一原生双深度遮挡
+分别驱动外定切换和自热回路，检查相同时间窗及能量账。regroup 仅要求
+各端首组，其他导模与缺频分列。完整模组需求仍可用 fiber。见 tests/workflow_physical.py。
+
+### Paired charge decisions / 双门电荷判定
+
+Use `--example joint_jitter` for a two-gate difference in [24,26] aC.
+film_lots.joint_jitter takes a frozen report, two system or blind IDs from
+one lot, dimensionless weights, inclusive limits_C and max_pairs per node.
+For each original mesh node, solve two transportation problems over all
+joint laws preserving the supplied marginal masses. Coupling witnesses
+contain zero-based histogram indices and probability. Compare independent
+draws and, for matching histograms, identical offsets. Check the mass
+residuals. Budget or numerical failure leaves bounds unresolved. These are
+physical pre-meter charges before interpolation and calibration uncertainty
+is pooled. Every node is included, even if later ruled out by training.
+No continuous posterior or device yield follows. See tests/film_joint_jitter.py.
+
+在同批两条整机或盲测记录上按权重相加电荷，自定闭区间。固定各门的
+边缘概率，逐节点求任意相关结构下达标概率的最小和最大值，给出联合
+概率表的非零项和边缘残差。独立抽样与完全同步另列。覆盖原网格所有
+节点，不筛后验，不反馈训练。保留原中点失败和预算未决，不代表量产良率。

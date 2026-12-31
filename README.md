@@ -48,6 +48,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Which material sequence costs least? / 可变层序成本界 | [workflow.example recipes](docs/design.md) | tests/film_recipes.py, synthetic costs |
+| What changes at real grating edges? / 有限条阵列 | [workflow.example edges](docs/rcwa.md) | tests/workflow_physical.py, grid accuracy open |
+| How does a returning pulse see a hot switch? / 动态分支回送 | [workflow.example dynamic](docs/space_guide.md) | tests/space_dynamic.py with OS Optics |
+| Can the retained modes survive a cutoff? / 跨模数配准 | [workflow.example regroup](docs/hybrid_facet.md) | tests/hybrid_regroup.py |
+| What does a jitter histogram predict? / 离散抖动分布 | [workflow.example jitter](docs/workflow.md) | tests/film_timing.py, late midpoint mismatch |
 | How many manufacturable stacks pass? / 共享膜厚组全局计数 | [workflow.example film_grid.solve](docs/design.md#grouped-deposition-grid--分组沉积网格) | tests/film_grid.py, standard library |
 | What reaches a finite polarized grating detector? / 锥形级次与分材吸收 | [workflow.example conical](docs/rcwa.md) | tests/rcwa_conical.py and tests/rcwa_receiver.py, check truncation |
 | How does delayed recirculation affect the charge? / 分深度遮挡与延迟再注入 | [workflow.example echo_meter](docs/space_guide.md) | tests/space_depth.py and tests/space_echoes.py with OS Optics |

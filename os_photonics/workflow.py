@@ -11,6 +11,8 @@ _OPERATIONS = {
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates", "echoes"),
+    "space_dynamic": ("solve",),
+    "rcwa_patch": ("solve","expose"),
     "rcwa": ("conical",),
     "rcwa_receiver": ("expose",),
     "hybrid_loop": ("solve",),
@@ -30,7 +32,7 @@ _OPERATIONS = {
     "stack_store": ("expose", "project", "summary", "detect", "external", "heat"),
     "stack_experiment": ("network",),
     "space_feedback": ("solve",),
-    "film_lots": ("solve",),
+    "film_lots": ("solve","joint_jitter"),
     "film_grid": ("solve","recipes"),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
     "yee_remote": ("solve", "receive"),
@@ -480,6 +482,63 @@ def campaign_example():
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
+    if operation == "regroup":
+        job = example("fiber")
+        case = job["steps"][0]["arguments"]
+        case.update(retain=[2,2],frequencies_Hz=["194e12","130e12"])
+        job["steps"][1]["arguments"]["lines"] = [
+            dict(frequency_Hz=f,incident=[[1.,0.]]+[[0.,0.]]*3) for f in case["frequencies_Hz"]]
+        return job
+    if operation == "dynamic":
+        import numpy as np
+        from os_optics import builders as b
+        from os_optics.contracts import ProjectSnapshot
+        from . import space_paths as sp, space_dynamic
+        source = b.laser("A", wavelength_nm=600, position=(0, 0, 0))
+        sensor = b.observation_plane("D", position=(.06, 0, 0), normal=(1, 0, 0))
+        mask = b.beam_dump("X", position=(.024, 0, 0), axis=(1, 0, 0), radius_mm=.00029)
+        scene = ProjectSnapshot(components=(source, mask), observations=(sensor,))
+        project = scene.model_dump(mode="json", by_alias=True)
+        project["components"][1]["surfaces"] = [dict(
+            geometry="sag", origin_mm=[0, 0, 0], normal=[0, 0, 1], u_axis=[1, 0, 0],
+            aperture=dict(shape="circle", radius_mm=.00029), curvature_per_mm=2000.,
+            conic=-1., surface_id="dump", interaction=dict(kind="absorber"))]
+        mode = np.zeros((1, 1, 5, 2), complex)
+        mode[..., 0] = 1/np.sqrt(5)
+        launch = sp._pairs(mode)
+        channel = dict(source="A", observation="D", wavelength_nm=600, pitch_nm=200,
+                       vector=True, angular_delays=True, max_delay_fields=4, mask_slices=4,
+                       discovery=dict(max_hits=1, max_reflections=0, pixel_masks=True),
+                       project=project, launch=launch, collect=launch,
+                       routing=sp._pairs(np.array([[.4j], [.5]])))
+        args = space_dynamic.example()
+        args["bench"] = {"$result":["bench"]}
+        hot = dict(args,thermal=dict(initial_K=300,bath_K=300,capacity_J_K=1e-14,
+                                     conductance_W_K=.1,heat_fraction=.5),
+                   frames=[dict(source=f["source"],end_s=f["end_s"]) for f in args["frames"]])
+        return dict(steps=[dict(id="bench",call="space_comb.bench",arguments=dict(channels=[channel])),
+                           dict(id="switched",call="space_dynamic.solve",arguments=args),
+                           dict(id="thermal",call="space_dynamic.solve",arguments=hot)])
+    if operation == "edges":
+        base = dict(source="synthetic",wavelength_nm=600,period_nm=120,
+                    layers=[dict(thickness_nm=40,segments=[[40,1],[80,[1.4,.03]]])],
+                    angle_deg=25,azimuth_deg=35)
+        steps = [dict(id="periodic",call="rcwa.conical",
+                      arguments=dict(base,harmonics=[1,2],tolerance=1e-6))]
+        gate = dict(ray=[0,0,-1],solid_angle_sr=.0002,distance_nm=300000,start_fs=999,duration_fs=19)
+        beams = [dict(wavelength_nm=w,angle_deg=25,azimuth_deg=35,jones=[[.6,0],[0,.8]],
+                      phase_rad=phase,irradiance_W_m2=1e6) for w,phase in [(600,0.),(611,.72)]]
+        for count in (1,2,4):
+            steps.append(dict(id="patch"+str(count),call="rcwa_patch.solve",
+                              arguments=dict(base,periods=count,length_y_nm=80,pitch_nm=40,
+                                             backend="fft" if count>3 else "dense")))
+            args = steps[-1]["arguments"]
+            steps.append(dict(id="red"+str(count),call="rcwa_patch.solve",
+                              arguments=dict(args,wavelength_nm=611)))
+            steps.append(dict(id="gate"+str(count),call="rcwa_patch.expose",
+                              arguments=dict(responses=[{"$result":[s["id"]]} for s in steps[-2:]],
+                                             beams=beams,detectors=[gate,dict(gate,start_fs=1035)])))
+        return dict(steps=steps)
     if operation == "hot_fiber":
         from . import hybrid_fiber
         return dict(steps=[dict(id="fiber",call="hybrid_loop.solve",
@@ -564,6 +623,13 @@ def example(operation):
         from .film_grid import recipe_example
         return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=recipe_example())],
                     outputs={"$result":["case"]})
+    if operation == "joint_jitter":
+        job = example("jitter")
+        job["steps"].append(dict(id="paired",call="film_lots.joint_jitter",
+            arguments=dict(report={"$result":["study"]},gates=["assembled","late"],
+                           weights=[1.,-1.],limits_C=[24e-18,26e-18],max_pairs=9)))
+        job["outputs"] = {"$result":["paired"]}
+        return job
     if operation == "jitter":
         job = example("timing")
         for row in job["steps"][-1]["arguments"]["records"]:
