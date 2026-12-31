@@ -134,3 +134,87 @@ def example():
         bands=[dict(id=pol,range_nm=[590,610],angle_deg=0,angle_range_deg=[0,5],
                     polarization=pol,quantity="R",limits=[0,.003],scale_range=[.995,1.005],
                     layer_errors_nm=[[-.1,.1]],max_intervals=32) for pol in ("s","p")])
+
+
+def recipes(*, source, substrate, catalog, sequences, ticks_nm, bands,
+            cost_unit, change_cost, max_boxes, max_orders):
+    """Enumerate material assignments and bound nominal process cost across both faces."""
+    from itertools import product
+    if (not cost_unit.strip() or not sequences or not catalog or
+            type(max_orders)!=int or max_orders<1 or type(max_boxes)!=int or max_boxes<1 or
+            not _number(change_cost) or change_cost<0 or {"layers","back_layers"} & substrate.keys()):
+        raise ValueError("supply bare substrate, catalog, sequences, cost unit and budgets")
+    for key, item in catalog.items():
+        if (not key.strip() or set(item)!={"layer","setup","per_nm","per_layer"}
+                or any(not _number(item[k]) or item[k]<0 for k in ("setup","per_nm","per_layer"))):
+            raise ValueError("use named materials with nonnegative manufacturing costs")
+    plans = []
+    total = 0
+    used = set()
+    for name, seq in sequences.items():
+        slots = seq["front"]+seq.get("back",[])
+        if not name.strip() or not slots or set(seq)-{"front","back"}:
+            raise ValueError("use named sequences of front and optional back slots")
+        for slot in slots:
+            options = slot["materials"]
+            used.add(slot["group"])
+            if (set(slot)!={"materials","group"} or not isinstance(options,list)
+                    or not options or len(set(options))!=len(options) or not set(options)<=catalog.keys()):
+                raise ValueError("choose distinct catalog materials per slot")
+        total += prod(len(s["materials"]) for s in slots)
+        plans.append((name,seq,slots))
+    if total>max_orders or total>max_boxes or used!=ticks_nm.keys():
+        raise ValueError("cover all material orders with at least one box each and supply used grids")
+    counts = dict(unresolved=0,fail=0,**{"pass":0})
+    orders = []
+    best = lower = None
+    visited = 0
+    for name,seq,slots in plans:
+        groups = [slot["group"] for slot in slots]
+        grids = {k:ticks_nm[k] for k in dict.fromkeys(groups)}
+        n = len(seq["front"])
+        for keys in product(*(s["materials"] for s in slots)):
+            layers = [catalog[k]["layer"] for k in keys]
+            stack = dict(substrate,layers=layers[:n])
+            if "back" in seq:
+                stack["back_layers"] = layers[n:]
+            # Share remaining evaluations across all unvisited orders.
+            budget = (max_boxes-visited)//(total-len(orders))
+            report = solve(source=source,stack=stack,groups=groups,ticks_nm=grids,
+                           bands=bands,max_boxes=budget)
+            visited += report["visited"]
+            for status,count in report["counts"].items():
+                counts[status] += count
+            changes = sum(a!=b for a,b in zip(keys,keys[1:]))
+            fixed = (sum(catalog[k]["setup"] for k in dict.fromkeys(keys))
+                     +sum(catalog[k]["per_layer"] for k in keys)+changes*change_cost)
+            for i,leaf in enumerate(report["leaves"]):
+                ds = [grids[g][leaf["indices"][g][0]] for g in groups]
+                cost = fixed+sum(catalog[k]["per_nm"]*d for k,d in zip(keys,ds))
+                leaf["minimum_cost"] = cost
+                if leaf["status"]=="fail":
+                    continue
+                lower = cost if lower is None else min(lower,cost)
+                if leaf["status"]=="pass" and (best is None or cost<best["cost"]):
+                    built = [dict(layer,thickness_nm=d) for layer,d in zip(layers,ds)]
+                    design = dict(stack,layers=built[:n])
+                    if "back" in seq:
+                        design["back_layers"] = built[n:]
+                    best = dict(order=len(orders),leaf=i,cost=cost,stack=design)
+            orders.append(dict(sequence=name,materials=list(keys),fixed_cost=fixed,
+                               groups=groups,grid=report))
+    return dict(source=source,cost_unit=cost_unit,orders=orders,best=best,visited=visited,
+                counts=counts,status="partial" if counts["unresolved"] else "classified",
+                minimum_cost=[lower,best["cost"] if best else None],
+                feasible_count=[counts["pass"],counts["pass"]+counts["unresolved"]])
+
+
+def recipe_example():
+    slot = dict(materials=["L","H"],group="d")
+    return dict(source="synthetic",substrate=dict(substrate_n=1.5),
+        catalog=dict(L=dict(layer=dict(n=1.5**.5,bounds_nm=[30,140]),setup=4,per_layer=1,per_nm=.05),
+                     H=dict(layer=dict(n=1.8,bounds_nm=[30,140]),setup=2,per_layer=1,per_nm=.02)),
+        sequences=dict(single=dict(front=[slot]),pair=dict(front=[slot,slot])),
+        ticks_nm=dict(d=[60,85,120]),cost_unit="synthetic credits",change_cost=2,
+        max_boxes=30,max_orders=6,bands=[dict(id="AR",range_nm=[595,605],angle_deg=0,
+            polarization="s",quantity="R",limits=[0,.015],max_intervals=16)])
