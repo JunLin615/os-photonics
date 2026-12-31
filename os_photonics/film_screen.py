@@ -53,9 +53,38 @@ def _compare(prediction, low, high, margin):
 def screen(*, model, candidates, observations, setups, requirements, sigma_margin=0.):
     """Apply shared processes to continuous exposures, retaining blind failures."""
     from .film_tensor import current_range
+    def predict(process, setup):
+        spec = setups[setup]
+        regions = spec["regions"] if isinstance(spec, dict) else [spec]
+        if not regions:
+            raise ValueError("empty region union")
+        parts = []
+        for states in regions:
+            fields = {"layers","incident","wavelength_nm","angle_deg"}
+            if any(set(s) != fields for s in states):
+                raise ValueError("expected air ports and four state fields")
+            parts.append(current_range(model, states, process=process))
+        if len(parts) == 1:
+            return parts[0]
+        else:
+            spans = [p["current_range_A"] for p in parts]
+            hull = ([min(x[0] for x in spans), max(x[1] for x in spans)]
+                    if all(spans) else None)
+            return dict(
+                regions=parts, current_range_A=hull,
+                status="covered" if hull else "incomplete",
+                calibration_sigma_upper_A=max(
+                    p["calibration_sigma_upper_A"] for p in parts) if hull else None)
+
+    return _screen(candidates, observations, setups, requirements, sigma_margin,
+                   model["observations"], model["source"], predict)
+
+
+def _screen(candidates, observations, setups, requirements, sigma_margin,
+            calibration, source, predict):
     if not candidates or not requirements or not isfinite(sigma_margin) or sigma_margin < 0:
         raise ValueError("need candidates, requirements and nonnegative sigma multiplier")
-    used = {row["id"].strip() for row in model["observations"]}
+    used = {row["id"].strip() for row in calibration}
     checks = {}
     for row in observations:
         name = row["id"].strip()
@@ -77,27 +106,7 @@ def screen(*, model, candidates, observations, setups, requirements, sigma_margi
         predictions = {}
         def evaluate(setup, limits):
             if setup not in predictions:
-                spec = setups[setup]
-                regions = spec["regions"] if isinstance(spec, dict) else [spec]
-                if not regions:
-                    raise ValueError("empty region union")
-                parts = []
-                for states in regions:
-                    fields = {"layers","incident","wavelength_nm","angle_deg"}
-                    if any(set(s) != fields for s in states):
-                        raise ValueError("expected air ports and four state fields")
-                    parts.append(current_range(model, states, process=process))
-                if len(parts) == 1:
-                    predictions[setup] = parts[0]
-                else:
-                    spans = [p["current_range_A"] for p in parts]
-                    hull = ([min(x[0] for x in spans), max(x[1] for x in spans)]
-                            if all(spans) else None)
-                    predictions[setup] = dict(
-                        regions=parts, current_range_A=hull,
-                        status="covered" if hull else "incomplete",
-                        calibration_sigma_upper_A=max(
-                            p["calibration_sigma_upper_A"] for p in parts) if hull else None)
+                predictions[setup] = predict(process, setup)
             return _compare(predictions[setup], *limits, sigma_margin)
 
         tests = {name: evaluate(setup, limits) for name, (split,setup,limits) in checks.items()
@@ -127,5 +136,5 @@ def screen(*, model, candidates, observations, setups, requirements, sigma_margi
                "pass" if unanimous("system", "inside") else
                "fail" if all("outside" in r["system"].values() for r in pool) else "unresolved")
     return dict(status=verdict, reports=reports, current_hulls_A=bands,
-                calibration_source=model["source"], observations=observations,
+                calibration_source=source, observations=observations,
                 requirements=requirements, sigma_margin=sigma_margin)
