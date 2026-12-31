@@ -8,10 +8,11 @@ from contextlib import nullcontext
 
 _OPERATIONS = {
     "kernel": ("vectorchannel", "film", "supplier_receiver", "beam", "design", "coating_batch"),
-    "space_paths": ("solve", "ghosts"),
+    "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates"),
     "film_campaign": ("solve",),
+    "yee_volume": ("resolve", "project", "steady", "band"),
     "yee_feedback": ("solve", "connect", "loaded", "terminate"),
     "film_feedback": ("solve", "screen", "conduction"),
     "space_field": ("solve", "register"),
@@ -470,6 +471,21 @@ def campaign_example():
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
+    if operation == "drift":
+        job = campaign_example()
+        _,plate,study = job["steps"]
+        job["steps"] = [plate,study]
+        for channel in plate["arguments"]["channels"]:
+            del channel["branches"]
+            channel.update(discovery=dict(max_hits=7,max_reflections=2),
+                           vector=True,pixel_delays=True)
+        spec = study["arguments"]["study"]
+        spec["models"]["D"]["comb"].update(transfers=[None,"lo"],
+                electronics=dict(tau_s=1e-13,initial_A=2e-6))
+        target = spec["records"][-1]
+        spec["records"].append(dict(target,id="late",gate_s=[8e-13,1e-12]))
+        del job["outputs"]["paths"]
+        return job
     if operation == "balanced":
         job = campaign_example()
         study = job["steps"].pop()["arguments"]["study"]

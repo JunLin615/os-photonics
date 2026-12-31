@@ -48,6 +48,8 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can shared phase drift affect two filtered exposures? / 共用漂移和动态工艺区间 | [workflow.example drift](docs/workflow.md#shared-drift--共用复漂移) | tests/workflow_drift.py with OS Optics |
+| Where does each band heat a multilayer? / 分层体热源和多谱温度回馈 | [yee_volume.band](docs/yee3d.md) | tests/yee_band.py with OS Physics |
 | Can a template exceed RAM? / 外模分带及整项复算 | [stack_templates.project](docs/workflow.md#stream-external-modes--异格模板流读与工程复算) | tests/stack_templates.py, trusted binary input |
 | How do bandwidth and common calibration affect balanced charges? / 共钟多谱差分 | [workflow.example balanced](docs/workflow.md#balanced-comb--共钟多谱差分) | tests/comb_meter.py with OS Optics |
 | Can two hot regions share a calibrated detector? / 双区补测至多谱整机 | [workflow.example campaign](docs/workflow.md#two-zone-campaign--双区补测至多谱整机) | tests/workflow_campaign.py and tests/film_comb.py with OS Optics |
