@@ -26,7 +26,7 @@ Phases coincide at origin_xy_nm (default [0,0]) on the rear face.
 从后侧透明物镜入射，沿 +z 传播。按前端到后端顺序给各层厚度和横向、轴向折射率。
 均匀环形入瞳，后表面指定相位原点。near_nm 为层内 [x,y,z] 探针列表，
 单位 nm，按深度左闭右开，即界面归后侧层。默认计算平面层背景，可按下节添加有限体元。
-不含热反馈。不能把裸层吸收直接加到透明支撑的散射结果上。
+热反馈请用下文 steady。不能把裸层吸收直接加到透明支撑的散射结果上。
 
 For each transverse wave number, start with the outgoing or decaying
 front wave. Transfer tangential electric and magnetic fields backward,
@@ -226,3 +226,59 @@ or count them again in the energy ledger. No receiver back-action.
 不同接收模可能重叠，不计入额外损耗。上述合成例后、前端分别约
 7.68846 和 697.501 µW。运行 `python -BI tests/focus_detect.py`
 核对均匀介质匹配、正交暗场、单界面 Fresnel 角积分和复相位。
+
+## Stationary thermo-optical feedback / 稳态热形变反馈
+
+~~~python
+from os_photonics.focus_loss import steady
+from os_photonics.utilities import guide
+
+case = guide("focus_loss")["example"]
+case["glass_pupil"].update(na=.85,radial=28,azimuth=16)
+case.update(receivers=[dict(side="front",na=.85,jones=case["jones"])],
+            cells=[dict(n=[1.6,.07],center_nm=[7,0,30])],pitch_nm=30)
+problem = dict(case=case,source="synthetic thermal resistors",
+               nodes=[dict(bath_W_K=1e-4,heat_fraction=.8,expansion_K_inv=.001,
+                           dn_dK=[.001,-.0005],dn_z_dK=.002),{},
+                      dict(motion_nm_K=[[0,.3,0],[0,0,0],[.2,0,.1]],dn_dK=.001)],
+               links=[[0,1,2e-5],[1,2,1e-6]],bath_K=295,tolerance_K=1e-8)
+result = steady(**problem)
+print(result["status"],result["history"][-1])
+~~~
+
+Pipe the JSON problem to `python -I -m os_photonics.focus_loss`.
+One isothermal node per film followed by one per cube, in optical
+input order. Set bath_W_K per node (default zero) and reciprocal
+links [i,j,W/K] with zero-based indices. Each connected component
+must exchange heat with the common bath. Multiply each integrated
+absorption by heat_fraction (default one). Keep signed roundoff.
+Solve the linear conductance network for temperature rises, then
+iterate from the reference geometry using relaxation in (0,1]
+(default 1) for at most max_steps optical solves (default 30).
+Stop on the maximum absolute unrelaxed temperature correction in K,
+or return thermal_unresolved at exhaustion. A quadrature_unresolved
+optical solve stops feedback immediately. Inspect signed imbalance_W
+(heat minus conducted power), residual_K and the complex readings at
+every step. The returned case, optical and outgoing bath_out_W all
+refer to the last evaluated geometry. Check stability separately.
+
+Use `deform(case,nodes,rises_K)` alone for externally supplied rises
+relative to bath_K. Linear dn_dK (real or [real,imaginary] per K)
+updates each local index. Axial dn_z_dK defaults to dn_dK. Each film
+changes thickness with expansion_K_inv, holding the front face at z=0.
+The rear source and rear receiver phase references follow the rear
+face. Probe coordinates stay fixed. Each rigid cube translates by its
+3 × node-count motion_nm_K matrix times the vector of rises. Omitted
+slopes and motions are zero. Supply calibrated reduced coefficients
+for the mount and illuminated region for engineering use. This model
+omits in-plane gradients, film bending, cube strain and changes to
+conductance. Invalid overlaps or gains are rejected by the optical solve.
+
+每层、每体元按输入顺序各用一个等温节点。按热化比例分配吸收，
+通过对称热导网络求温升。由参考态重算各向折射率、层厚和各体元
+三轴位移，逐轮返回接收复振幅。前表面固定，后表面相位基准随动，
+层内探针不动。可单用 deform 接外部温升。仅适用线性小变形降阶模型，
+无横向温差、膜弯曲、体元应变和热导变化。实际安装需另校准系数。
+运行 `python -BI tests/focus_feedback.py` 核对串联热阻、温度残差、
+功率收支与未决状态。合成例五轮后温升约 2.188、2.196 和 2.361 K，
+未做实测。
