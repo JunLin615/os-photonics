@@ -97,6 +97,13 @@ def _records():
                        shape=[1,2], center_nm=[0,0], pitch_nm=[100,200])),
                    dict(gap_nm=150, jones=[[[[[1,0],[0,0]],[[0,0],[.5,0]]]]],
                         detector=dict(shape=[1,1], center_nm=[0,0], pitch_nm=[200,200]))])),
+        "focus_feedback": ("run","focus_loss",dict(source="synthetic gated receiver",
+            case=dict(source="synthetic immersed layer",wavelength_nm=532,rear_n=1.5,
+                      jones=[[1,0],[0,0]],glass_pupil=dict(na=.8,power_W=.001,radial=12),
+                      receivers=[dict(side="front",na=.8,jones=[[1,0],[0,0]])],
+                      support_layers=[dict(n=[1.24,.12],thickness_nm=110)]),
+            nodes=[dict(bath_W_K=.0001,expansion_K_inv=.001,dn_dK=.002)],bath_K=300,
+            tolerance_K=1e-9,capacity_J_K=[.0001],times_s=[0,.5,1,1.5],power_scale=[[1],[0],[.1]])),
         "focus_loss": ("solve", "focus_loss", dict(source="synthetic immersed stack",
             wavelength_nm=532,rear_n=1.5,jones=[[.6,0],[0,.8]],near_nm=[[7,-9,-55]],
             glass_pupil=dict(na=1.4,inner_na=.2,power_W=.001,radial=16),
@@ -486,6 +493,7 @@ def guide(name=None):
     catalog["yee3d"]["requires_python_packages"] = ["numpy"]
     catalog["open3d"]["requires_python_packages"] = ["numpy"]
     catalog["rcwa"]["requires_python_packages"] = ["numpy"]
+    catalog["focus_feedback"]["requires_python_packages"] = ["numpy"]
     catalog["focus_loss"]["requires_python_packages"] = ["numpy"]
     catalog["open_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_facet"]["requires_python_packages"] = ["numpy"]

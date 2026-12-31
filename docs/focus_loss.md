@@ -330,3 +330,17 @@ Absolute errors are 0.0766, 0.0417 and 0.0219 K with 2, 4 and 8 steps.
 绝热节点。段末热源与接收振幅已含倍率，形变工况保留原驱动，关闭的光束
 仍检查参考解。失败仅保留已完成区间及失败尝试。假设光学与形变相对热过程
 即时平衡，需另做时间加密。CLI 传 times_s 选择此操作。
+
+### Replay / 归档复算
+
+Use the registered focus_feedback utility for either thermal operation,
+including mixed archives. Run the installed synthetic heating, cooling
+and probe sequence, then exercise both archives and CLI from the checkout.
+
+~~~sh
+python -I -m os_photonics --python-example focus_feedback | python -I -m os_photonics.focus_feedback
+python -I tests/focus_replay.py
+~~~
+
+用 focus_feedback 登记稳态或分段输入。混合归档示例另存独立三维色散
+脉冲，三例互不传递热源。零容差复算仅核同环境重复性。
