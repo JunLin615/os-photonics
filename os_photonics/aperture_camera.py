@@ -5,10 +5,42 @@ import sys
 
 from . import solve as kernel
 from .aperture_path import solve as propagate
+from .finite_aperture import _number
 from .screen_power import _response
 
 
-def solve(*, source, modes, calibration, observations, response=None):
+def assess(comparison, *, holdout_ids, max_chi2):
+    """Check complete raw frames individually. Never pool shared calibration errors."""
+    if (not isinstance(holdout_ids, list) or not holdout_ids
+            or not all(isinstance(k, str) and k and k.strip() == k for k in holdout_ids)
+            or len(set(holdout_ids)) != len(holdout_ids)
+            or not _number(max_chi2) or max_chi2 < 0):
+        raise ValueError("declare distinct holdout ids and a nonnegative per-frame chi2 limit")
+    frames = {row["id"]: row for row in comparison["frames"]}
+    predicted = any(p.get("predicted_saturated") for row in comparison["calibration"]["pixels"]
+                    for p in row)
+    decisions = []
+    for name in holdout_ids:
+        frame = frames.get(name)
+        status, reason = "unresolved", None
+        if frame is None:
+            reason = "missing_frame"
+        elif frame["split"] != "holdout":
+            reason = "not_held_out"
+        elif frame["excluded_count"] or frame["chi2"] is None:
+            reason = "incomplete_frame"
+        elif predicted:
+            reason = "predicted_saturation"
+        else:
+            status = "pass" if frame["chi2"] <= max_chi2 else "fail"
+        decisions.append(dict(id=name, status=status, reason=reason,
+                              chi2=None if frame is None else frame["chi2"]))
+    states = {r["status"] for r in decisions}
+    status = "fail" if "fail" in states else "unresolved" if "unresolved" in states else "pass"
+    return dict(status=status, holdout_ids=holdout_ids, max_chi2=max_chi2, frames=decisions)
+
+
+def solve(*, source, modes, calibration, observations, response=None, criterion=None):
     """Use actual peak V/m per mode, with no inferred power normalization."""
     if not isinstance(modes, list) or not modes:
         raise ValueError("expected nonempty incoherent modes")
@@ -62,6 +94,8 @@ def solve(*, source, modes, calibration, observations, response=None):
                   response=response, missing_modes=missing, backflow=negative,
                   signed_pixel_W=signed, signed_active_W=fsum(map(fsum, signed)),
                   equivalent_pixel_W=equivalent, comparison=check)
+    if criterion is not None:
+        result["acceptance"] = assess(check, **criterion)
     json.dumps(result, allow_nan=False)
     return result
 
