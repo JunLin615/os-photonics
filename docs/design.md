@@ -432,8 +432,29 @@ between the cheapest remaining leaf and cheapest passing corner, with null for a
 All rates are nonnegative. Costs use nominal thickness and supplied units, independent of
 the realized deposition error. The example uses synthetic rates. See tests/film_recipes.py.
 
-各候选层序按正面列表随后背面列表的顺序计费，实际工序不同需另建成本模型。
+默认各候选层序按正面列表随后背面列表的顺序计费，实际工序可用下列选项。
 每种材料首次使用收 setup，每层收 per_layer 加 per_nm 乘名义厚度，
 相邻材料不同另收 change_cost，跨面也计。每组厚度在该层序内共享。
 每种材料组合至少评估一盒，未决保留在成本下界和数量上界。
 按命名工艺计数，等效膜系不合并。仅限所列离散组合，不推断报价或良率。
+
+### Deposition order / 双面沉积路径
+
+Use workflow --example routes or film_grid.route_example(). Optional deposition
+specifies max_flips, flip_cost and a nested transitions map from material to
+next material. A listed cost replaces the change charge, null forbids that
+step. Otherwise different materials cost change_cost and repeats cost zero.
+Start on either face without a flip. Each face grows from substrate outward,
+reversing front only. Dynamic programming retains the cheapest prefix per
+pair of layer counts, last face and flip count. It allows switching after any
+layer, with shared setups across the job. Cost is independent of timing and
+interruption history. Output deposition.indices references the concatenated
+optical lists from zero. A null path excludes that order from overall feasibility
+while its grid still reports optical and thickness results. Count designs once
+regardless of path multiplicity. See tests/film_routes.py.
+
+从基底向外沉积，正面倒序、背面顺序。任选起始面，逐层允许换面，
+受 max_flips 限制，每次另收 flip_cost。transitions 按前后材料指定
+替代费用，null 禁止该步。按两面进度、末面和翻面数保留最低成本。
+返回正背拼接光学列表的零起点索引。无路径时仍保留光学及厚度判定，
+总计按设计计一次。未考虑中断对膜质的影响、工时和实际机台数据。

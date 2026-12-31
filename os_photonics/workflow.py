@@ -619,9 +619,9 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
-    if operation == "recipes":
-        from .film_grid import recipe_example
-        return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=recipe_example())],
+    if operation in ("recipes","routes"):
+        from .film_grid import recipe_example, route_example
+        return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=route_example() if operation=="routes" else recipe_example())],
                     outputs={"$result":["case"]})
     if operation == "joint_jitter":
         job = example("jitter")

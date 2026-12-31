@@ -136,8 +136,39 @@ def example():
                     layer_errors_nm=[[-.1,.1]],max_intervals=32) for pol in ("s","p")])
 
 
+def _path(keys, split, change_cost, flip_cost, transitions, max_flips):
+    """Minimize directed setup changes along two substrate-outward chains."""
+    chains = (range(split-1,-1,-1),range(split,len(keys)))
+    # A prefix's future depends only on progress, last face and remaining flips.
+    states = {(0,None,0):(0,[])}
+    for depth in range(len(keys)):
+        following = {}
+        for (front,last,flips),(cost,path) in states.items():
+            for side,pos in enumerate((front,depth-front)):
+                switched = last is not None and last!=side
+                count = flips+switched
+                if count>max_flips or pos>=len(chains[side]):
+                    continue
+                index = chains[side][pos]
+                charge = 0
+                if path:
+                    a,b = keys[path[-1]],keys[index]
+                    charge = transitions.get(a,{}).get(b,0 if a==b else change_cost)
+                    if charge is None:
+                        continue
+                state = (front+(side==0),side,count)
+                value = cost+charge+(flip_cost if switched else 0)
+                if state not in following or value<following[state][0]:
+                    following[state] = value,path+[index]
+        states = following
+    if not states:
+        return None
+    (_,_,flips),(cost,path) = min(states.items(),key=lambda item:item[1])
+    return dict(indices=path,flips=flips,cost=cost)
+
+
 def recipes(*, source, substrate, catalog, sequences, ticks_nm, bands,
-            cost_unit, change_cost, max_boxes, max_orders):
+            cost_unit, change_cost, max_boxes, max_orders, deposition=None):
     """Enumerate material assignments and bound nominal process cost across both faces."""
     from itertools import product
     if (not cost_unit.strip() or not sequences or not catalog or
@@ -148,6 +179,17 @@ def recipes(*, source, substrate, catalog, sequences, ticks_nm, bands,
         if (not key.strip() or set(item)!={"layer","setup","per_nm","per_layer"}
                 or any(not _number(item[k]) or item[k]<0 for k in ("setup","per_nm","per_layer"))):
             raise ValueError("use named materials with nonnegative manufacturing costs")
+    if deposition is not None:
+        if set(deposition)!={"flip_cost","max_flips","transitions"}:
+            raise ValueError("specify flip_cost, max_flips and directed transitions")
+        flips = deposition["max_flips"]
+        fee = deposition["flip_cost"]
+        if type(flips)!=int or flips<0 or not _number(fee) or fee<0:
+            raise ValueError("use a nonnegative flip budget and charge")
+        for key,row in deposition["transitions"].items():
+            if (key not in catalog or not set(row)<=catalog.keys() or
+                    any(c is not None and (not _number(c) or c<0) for c in row.values())):
+                raise ValueError("supply nonnegative or forbidden catalog transitions")
     plans = []
     total = 0
     used = set()
@@ -183,11 +225,19 @@ def recipes(*, source, substrate, catalog, sequences, ticks_nm, bands,
             report = solve(source=source,stack=stack,groups=groups,ticks_nm=grids,
                            bands=bands,max_boxes=budget)
             visited += report["visited"]
+            changes = sum(a!=b for a,b in zip(keys,keys[1:]))
+            path = None
+            if deposition is not None:
+                path = _path(keys,n,change_cost,**deposition)
+                if path is None:
+                    counts["fail"] += sum(report["counts"].values())
+                    orders.append(dict(sequence=name,materials=list(keys),fixed_cost=None,
+                                       groups=groups,grid=report,deposition=None))
+                    continue
             for status,count in report["counts"].items():
                 counts[status] += count
-            changes = sum(a!=b for a,b in zip(keys,keys[1:]))
             fixed = (sum(catalog[k]["setup"] for k in dict.fromkeys(keys))
-                     +sum(catalog[k]["per_layer"] for k in keys)+changes*change_cost)
+                     +sum(catalog[k]["per_layer"] for k in keys)+(path["cost"] if path else changes*change_cost))
             for i,leaf in enumerate(report["leaves"]):
                 ds = [grids[g][leaf["indices"][g][0]] for g in groups]
                 cost = fixed+sum(catalog[k]["per_nm"]*d for k,d in zip(keys,ds))
@@ -203,6 +253,8 @@ def recipes(*, source, substrate, catalog, sequences, ticks_nm, bands,
                     best = dict(order=len(orders),leaf=i,cost=cost,stack=design)
             orders.append(dict(sequence=name,materials=list(keys),fixed_cost=fixed,
                                groups=groups,grid=report))
+            if path:
+                orders[-1]["deposition"] = path
     return dict(source=source,cost_unit=cost_unit,orders=orders,best=best,visited=visited,
                 counts=counts,status="partial" if counts["unresolved"] else "classified",
                 minimum_cost=[lower,best["cost"] if best else None],
@@ -218,3 +270,13 @@ def recipe_example():
         ticks_nm=dict(d=[60,85,120]),cost_unit="synthetic credits",change_cost=2,
         max_boxes=30,max_orders=6,bands=[dict(id="AR",range_nm=[595,605],angle_deg=0,
             polarization="s",quantity="R",limits=[0,.015],max_intervals=16)])
+
+
+def route_example():
+    job = recipe_example()
+    low,high = [dict(group="d",materials=[k]) for k in ("L","H")]
+    job.update(substrate=dict(substrate_n=1.5,substrate_thickness_nm=500,coherence=1.),
+               sequences=dict(plate=dict(front=[high,low],back=[low,high])),
+               deposition=dict(flip_cost=.25,max_flips=3,transitions={"H":{"L":None}}))
+    job["bands"][0]["limits"] = [0,1]
+    return job
