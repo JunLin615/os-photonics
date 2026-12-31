@@ -843,3 +843,33 @@ and window. A null window preserves the legacy unchecked domain.
 meter_domains 记录各自来源及时段，未给时段仍需自行核实。运行
 `python -BI tests/process_forecast.py`，合成 M 表 −10 至 20 秒，N 表
 −15 至 30 秒，端点可用，M 的 −20 秒预报不再外推。
+
+### Cross-instrument transfer / 跨仪器标定
+
+In process_lots.solve give transfer_standards, a list of records with
+unique id, source, fraction [low,high] in [0,1] and readings. Each reading
+contains instrument, time_s, counts and error_counts. Use at least two
+shared meters per standard. The meters still need individual references
+such as a dark reading. A meter may now serve only as a reference for
+another. These standards are calibration inputs, independent of held
+samples. Keep the optical fraction unchanged across instruments, including
+illumination, angular weighting and polarization.
+
+For positive gain g use h=1/g. Divide each count constraint by g, scaling
+the three dark coefficients likewise. This gives linear constraints on h,
+scaled coefficients and one fraction per standard. Repeated training and
+held samples on different meters also use one fraction per lot and row
+in the outer test. The inner test requires one calibration to cover every
+fraction in each candidate optical interval. Rational dual simplex keeps
+equality constraints. Use modest datasets. The reported standard_fractions
+give one joint witness, without implying uniqueness. Blind counts omit
+held data while retaining transfers and common training samples.
+
+transfer_standards 列表逐件给唯一编号、来源、功率比例区间和至少两台共用
+仪器的计数、误差及时间。各表仍需暗场等独立参考，允许一台仅作传递基准。
+标准件必须独立于留出样品，照明、角度权重和偏振一致。计数约束除以正增益，
+共用同一标准件比例及各表漂移参数，外包时同批同行的跨表重复观测也共用比例。
+用有理数对偶单纯形求可行解，standard_fractions 仅为一组见证。运行
+`python -BI tests/process_transfer.py`，合成标准比例 0.5，第二表增益
+2000，盲算从约 673–817 缩至 745。留出改成 760 后联合排除而盲算不变。
+无实测，也不保证未知仪器的真实漂移符合多项式。
