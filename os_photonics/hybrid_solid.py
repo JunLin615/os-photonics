@@ -71,14 +71,52 @@ def relief(*, layer, solid, result, tolerance_m, origin_nm=0., snap_nm=None):
     return data
 
 
-def relief_stack(*, layers, solid, result, tolerance_m, snap_nm):
+def _swept_faces(layers,solid,result,tolerance,snap,edges):
+    """Track padded lattice vertices through deformed z, holding endpoints outside."""
+    first = layers[0]
+    nx,ny,nz = first["shape"]
+    px,py = first.get("padding",[0,0])
+    g = first["guide"]
+    pitch = np.asarray(g["core_nm"])/[nx,ny]
+    x,y = np.meshgrid((np.arange(nx+2*px+1)-px-nx/2)*pitch[0],
+                      (np.arange(ny+2*py+1)-py-ny/2)*pitch[1])
+    angle = g.get("angle_rad",0)
+    c,s = math.cos(angle),math.sin(angle)
+    xy = np.stack((c*x-s*y,s*x+c*y),axis=-1)+g.get("center_nm",[0,0])
+    cuts = np.cumsum([0.]+[layer["length_nm"] for layer in layers])
+    z = [0.]+[t for a,b in zip(cuts,cuts[1:]) for t in np.linspace(a,b,nz+1)[1:]]
+    query = np.empty((len(z),*x.shape,3))
+    query[...,:2] = xy
+    query[...,2] = np.asarray(z)[:,None,None]
+    cells = np.asarray(solid["tetrahedra"])
+    moved = _sample(query.reshape(-1,3)*1e-9,np.asarray(solid["nodes_m"]),
+                    np.asarray(result["displacement_m"]),cells,range(len(cells)),
+                    tolerance,pitch*1e-9).reshape(query.shape)*1e9
+    if np.any(np.diff(moved[...,2],axis=0)<=0):
+        raise ValueError("deformed guide vertices must increase in z")
+    # Snap transverse offsets, leaving the original pitch and angle intact.
+    for a,b in zip(edges,edges[1:]):
+        planes = np.linspace(a,b,nz+1)
+        faces = np.empty((nz+1,*xy.shape))
+        for j,i in np.ndindex(x.shape):
+            track = moved[:,j,i]
+            for axis in (0,1):
+                faces[:,j,i,axis] = np.interp(planes,track[:,2],track[:,axis])
+        if snap is not None:
+            faces = xy+snap*np.rint((faces-xy)/snap)
+        yield faces.tolist()
+
+
+def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False):
     """Build a single axial partition of registered guides sharing deformed joints."""
     from copy import deepcopy
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     if not layers:
         raise ValueError("supply at least one guide")
-    if len(layers)==1:
+    if type(sweep)!=bool:
+        raise ValueError("sweep must be boolean")
+    if len(layers)==1 and not sweep:
         return relief(layer=layers[0],solid=solid,result=result,tolerance_m=tolerance_m,snap_nm=snap_nm)
     first = layers[0]
     nx,ny,_ = first["shape"]
@@ -118,15 +156,22 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm):
         segment = int(ids[active].min())
         slab = dict(deepcopy(layers[segment]),length_nm=float(b-a),core_mask=active.tolist())
         padded = np.pad(ids,((py,py),(px,px)),constant_values=-1).ravel().tolist()
-        if ids[active].max()!=segment:
+        if sweep or ids[active].max()!=segment:
             slab["column_index"] = [index(layers[k],"core") if k>=0 else index(first,"clad")
                                     for k in padded]
         owners.append(padded)
         sections.append(slab)
-    return dict(layers=sections,planes_nm=edges.tolist(),column_sections=owners,
+    profile = dict(layers=sections,planes_nm=edges.tolist(),column_sections=owners,
                 entrance_nm=heights[0].tolist(),exit_nm=heights[-1].tolist(),
                 joints_nm=heights[1:-1].tolist(),
                 ignored_transverse_nm=max(p["ignored_transverse_nm"] for p in profiles))
+    if sweep:
+        profile.pop("ignored_transverse_nm")
+        meshes = list(_swept_faces(layers,solid,result,tolerance_m,snap_nm,edges))
+        for slab,faces in zip(sections,meshes):
+            slab["faces_nm"] = faces
+        profile["swept_faces_nm"] = meshes
+    return profile
 
 
 def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0., clip=False, spin=False, warp=False):
@@ -346,7 +391,7 @@ def return_band(**request):
     return report
 
 
-def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, relief_snap_nm=None, **projection):
+def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, relief_snap_nm=None, relief_sweep=False, **projection):
     """Sample bench cell temperatures at reference or moved vertices and solve a linear solid."""
     from os_physics import solve as physics
     from itertools import product
@@ -371,6 +416,8 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_no
     body = dict(solid,delta_K=(nodal-stress_free_K).tolist())
     result = physics(body)
     if relief_snap_nm is None:
+        if relief_sweep:
+            raise ValueError("relief_sweep needs relief_snap_nm")
         report = return_band(band=band,solid=body,result=result,**projection)
     else:
         from .hybrid_band import solve as scatter
@@ -379,7 +426,7 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_no
                 or params["polarization"]!="both"):
             raise ValueError("relief requires both-sector layers and tolerance_m without strain projection")
         profile = relief_stack(layers=params["layers"],solid=body,result=result,
-                         tolerance_m=tol,snap_nm=relief_snap_nm)
+                         tolerance_m=tol,snap_nm=relief_snap_nm,sweep=relief_sweep)
         if profile["planes_nm"][0]!=0:
             raise ValueError("relief requires first occupied entrance at bench z=0 after snapping")
         sections = profile.pop("layers")

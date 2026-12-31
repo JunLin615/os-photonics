@@ -79,6 +79,8 @@ def audit(run,settings):
         names = ["entrance_nm","exit_nm"]
         if len(settings["materials"])>1:
             names.append("joints_nm")
+        if settings["mechanics"].get("relief_sweep"):
+            names.append("swept_faces_nm")
         if not last["faces_settled"] or any(run["report"]["relief"][k]!=state["report"]["relief"][k]
                                             for k in names):
             raise ValueError("moving relief mismatch")

@@ -1234,3 +1234,32 @@ Physics ad36bc7. Synthetic 200/300 nm sections, mixed slab from 202.529
 to 202.606 nm. Independent overlap integrals give 307.51552 and
 307.51868 K. 合成双段独立分柱体积核温，混合柱逐一核对复折射率，
 热源与环境收支差 1.23e−19 W。
+
+### Moving joints with transverse motion / 共面横向扫掠
+
+Add `sweep=True` to hybrid_solid.relief_stack, or set
+`settings["mechanics"]["relief_sweep"]=True` together with relief_snap_nm
+in hybrid_loop. Cover all padded vertices with the registered solid.
+Sample P1 motion at each reference section's nz+1 transverse faces.
+Follow each vertex in increasing deformed z, linearly interpolating
+bench x and y to each new slab's nz+1 faces. Hold the nearest endpoint
+where a column-centre height extends beyond a vertex track. Snap
+transverse offsets at the axial snap spacing. Outer ports stay fixed.
+
+The optical cascade and thermal transfer share faces_nm. The inverse
+thermal map weights each original material by actual swept column
+volumes (column_volume_m3). Convergence also requires unchanged
+swept_faces_nm. Check axial subdivision, snap spacing and transverse
+coverage. Piecewise-linear tracks approximate the solid between
+samples. This geometry option does not apply strain optics.
+
+多段共面反馈可在 relief_snap_nm 之外启用 relief_sweep，独立几何入口用
+sweep=True。四面体域须覆盖含外圈的所有顶点。逐原段采 nz+1 个面，在每条
+形变后 z 严格递增的顶点轨迹上线性插值至新薄片端面与内分面。柱心高度
+超出顶点轨迹时保持最近端点横坐标。横移按同一间距取整，外部端口固定。
+光学、转热共用扫掠网格，按各柱实际体积回算材料均温。收敛另查横向网格
+不再变化。需独立加密轨迹、横向网格与取整间距。本选项不含光弹。
+
+Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_sweep.py`
+with OS Physics 51155b9. Synthetic affine shear and independent
+shoelace/Simpson volume checks / 合成仿射剪切及独立鞋带公式、辛普森体积检验。

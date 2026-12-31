@@ -359,6 +359,9 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=
                         raise ValueError("incomplete column coverage")
                     for entry in column:
                         entry[1] /= norm
+                if "cell_volume_m3" in section["grid"]:
+                    dv = np.asarray(section["grid"]["cell_volume_m3"]).reshape(-1,len(columns))
+                    summary["column_volume_m3"] = dv.sum(axis=0).tolist()
                 summary.update(column_weights=columns,column_regions=section["regions"][:len(columns)])
             weights = fraction / math.fsum(fraction)
             summary["core_weights"] = [[int(i),float(weights[i])] for i in np.flatnonzero(weights)]
@@ -530,10 +533,11 @@ def _joint_mapping(mapping,profile,count):
     weights = np.zeros((count,len(mapping["core_fraction"])))
     slabs = mapping["sections"]
     for slab,layer,owners in zip(slabs,mapping["reference_layers"],profile["column_sections"]):
-        for owner,column in zip(owners,slab["column_weights"]):
+        volumes = slab.get("column_volume_m3",[layer["length_nm"]]*len(owners))
+        for owner,column,volume in zip(owners,slab["column_weights"],volumes):
             if owner>=0:
                 for i,w in column:
-                    weights[owner,i] += layer["length_nm"]*w
+                    weights[owner,i] += volume*w
     sections = []
     for j,row in enumerate(weights):
         norm = math.fsum(row)
@@ -593,6 +597,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     if moving_faces and (transverse or use_clad):
         raise ValueError("moving relief requires one mean core law per section")
     joint = moving_faces and len(materials)>1
+    partitioned = joint or (moving_faces and mechanics.get("relief_sweep",False))
     lead_K = {}
     if lead_materials is not None:
         if not isinstance(lead_materials,dict) or not lead_materials:
@@ -607,11 +612,12 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     check_grid = mechanics is not None or transverse or lead_transverse
     for step in range(max_steps):
         mapping = assemble(report=report,target=target,heat_fraction=heat_fraction,
-                           keep_weights=True,clad_weights=use_clad or bool(lead_K),column_weights=transverse or lead_transverse or joint,
+                           keep_weights=True,clad_weights=use_clad or bool(lead_K),
+                           column_weights=transverse or lead_transverse or partitioned,
                            include_leads=bool(lead_K),**receiver)
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
-        if joint:
+        if partitioned:
             if "relief" in report:
                 _joint_mapping(mapping,report["relief"],len(materials))
         elif moving_faces:
@@ -646,7 +652,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         if lead_K:
             residual = max(residual,max(abs(t-update["lead_K"][side][region])
                                         for side,row in lead_K.items() for region,t in row.items()))
-        power_sections = mapping.get("slabs",mapping["sections"]) if joint else mapping["sections"]
+        power_sections = mapping.get("slabs",mapping["sections"]) if partitioned else mapping["sections"]
         power_sections = power_sections+list(mapping.get("leads",{}).values())
         history.append(dict(input_K=temperatures,returned_K=means,residual_K=residual,
                             heat_W=math.fsum(mapping["covered_heat_W"]),
@@ -674,6 +680,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
                 names = ["entrance_nm","exit_nm"]
                 if joint:
                     names.append("joints_nm")
+                if "swept_faces_nm" in profile:
+                    names.append("swept_faces_nm")
                 motion_settled = all(profile[k]==report.get("relief",{}).get(k) for k in names)
                 history[-1].update(relief=profile,faces_settled=motion_settled)
             else:
