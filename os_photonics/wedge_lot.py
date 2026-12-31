@@ -1,6 +1,6 @@
 """Fit common wedge coherence and qualify registered two-face deposition sites."""
 import json
-from math import isfinite, radians, tan
+from math import cos, isfinite, radians, tan
 import sys
 
 from .deposition import import_batch
@@ -14,7 +14,7 @@ def _mask(nodes, runs):
     return mask
 
 
-def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, channels, panels=128, profile=None):
+def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, channels, panels=128, profile=None, rear_map=None):
     """Apply fit restrictions only. Evaluate holdout and system separately."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -43,13 +43,21 @@ def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, 
     layers = batch["layers"]+batch.get("back_layers",[])
     sites = {}
     tracks = {}
-    if "profile" in settings:
-        raise ValueError("provide registered profile CSV separately from site conditions")
-    if profile is not None:
-        if set(profile)!={"thickness_csv","beamlets","width_ratio"}:
+    if rear_map is not None:
+        if (profile is not None or not batch.get("back_layers")
+                or set(rear_map)!={"edges_nm","thickness_csv","q_range"}):
+            raise ValueError("give one rear map for deposited back layers")
+        edges = np.asarray(rear_map["edges_nm"],float)
+        if edges.ndim!=1 or len(edges)<2 or not np.all(np.isfinite(edges)) or not np.all(np.diff(edges)>0):
+            raise ValueError("give increasing rear tangent edges")
+        centers = .5*(edges[1:]+edges[:-1])*cos(radians(settings["wedge_deg"]))
+    if "profile" in settings or "rear_screen" in settings:
+        raise ValueError("provide registered deposition CSV separately from site conditions")
+    if profile is not None or rear_map is not None:
+        if profile is not None and set(profile)!={"thickness_csv","beamlets","width_ratio"}:
             raise ValueError("provide extra thickness sites, beamlets and width ratio")
-        extra = import_batch(spec,constants_csv.encode("utf8"),profile["thickness_csv"].encode("utf8"))
-        batch["provenance"]["profile_sha256"] = extra["provenance"]["thickness_sha256"]
+        extra = import_batch(spec,constants_csv.encode("utf8"),(profile or rear_map)["thickness_csv"].encode("utf8"))
+        batch["provenance"]["profile_sha256" if profile else "rear_map_sha256"] = extra["provenance"]["thickness_sha256"]
         for sample in points+extra["scenarios"][0]["points"]:
             line = tracks.setdefault(sample["y_mm"],{})
             if sample["x_mm"] in line:
@@ -67,6 +75,15 @@ def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, 
             plate["profile"] = dict(source=spec["source"],beamlets=profile["beamlets"],
                 width_ratio=profile["width_ratio"],x_nm=[(x-point["x_mm"])*1e6 for x in sorted(line)],
                 thickness_nm=[line[x] for x in sorted(line)])
+        if rear_map is not None:
+            line = tracks[point["y_mm"]]
+            x = np.array([(value-point["x_mm"])*1e6 for value in sorted(line)])
+            if centers[0]<x[0] or centers[-1]>x[-1]:
+                raise ValueError("deposition must cover every rear strip center")
+            values = np.array([line[value][front:] for value in sorted(line)])
+            strips = np.column_stack([np.interp(centers,x,col) for col in values.T])
+            plate["rear_screen"] = dict(source=spec["source"],edges_nm=edges.tolist(),
+                                        thickness_nm=strips.tolist(),q_range=rear_map["q_range"])
         data = study(plate=plate,coherence_range=coherence_range,panels=panels,
                      channels=channels+local[name])
         for key,result in data["channels"].items():

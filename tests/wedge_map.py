@@ -1,0 +1,27 @@
+"""Registered site maps through common coherence panels and held observations."""
+from math import cos,radians
+import numpy as np
+from os_photonics import wedge_lot
+from os_photonics.utilities import guide
+
+job = guide("wedge_lot")["example"]
+settings = job["spec"]["conditions"]
+settings.update(samples=96,returns=2,atol_W=1e-5)
+csv = job["thickness_csv"].splitlines()[0]+"\n"
+for key,x,d in [("C",-.05,65),("D",.05,100),("E",.95,115),("F",1.05,75)]:
+    csv += f"{key},{x},0,1,0,H,71\n{key},{x},0,1,1,L,{d}\n"
+screen = dict(thickness_csv=csv,edges_nm=[-40000,0,40000],q_range=[.19,.24])
+for obs in job["observations"]:
+    obs.update(reading_W=.0002,atol_W=.0002)
+report = wedge_lot.solve(**job,rear_map=screen)
+assert report["provenance"]["rear_map_sha256"]
+assert set(report["sites"])=={"A","B"}
+for name,center,adjacent in [("A",90,[65,100]),("B",92,[115,75])]:
+    for medium in report["sites"][name]["media_by_beam"]:
+        values = medium["rear_screen"]["thickness_nm"]
+        np.testing.assert_allclose(np.ravel(values),center+.4*cos(radians(.08))*(np.array(adjacent)-center))
+print(report["fit"],report["holdout"],report["system"])
+assert report["fit"]==[[0,1]] and report["holdout"]["status"]=="pass"
+assert report["system"]["status"]=="fail"
+with np.testing.assert_raises(ValueError):
+    wedge_lot.solve(**job,rear_map=dict(screen,edges_nm=[-120000,0,40000]))
