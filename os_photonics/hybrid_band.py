@@ -317,9 +317,9 @@ def _leads(parameters,planes,leads):
         if side not in leads:
             continue
         spec = leads[side]
-        if (not isinstance(spec,dict) or set(spec)-{"guide","k_core","k_clad","shape","nodes","padding","column_index"}
+        if (not isinstance(spec,dict) or set(spec)-{"photoelastic","guide","k_core","k_clad","shape","nodes","padding","column_index"}
                 or lengths[side]<=0):
-            raise ValueError("finite lead requires positive distance and optional guide, k_core, k_clad, shape, nodes, padding, column_index")
+            raise ValueError("finite lead requires positive distance and optional guide, k_core, k_clad, shape, nodes, padding, column_index, photoelastic")
         indices[side] = len(layers)
         layers.append(dict({"guide":parameters[side]},**spec,length_nm=lengths[side]))
     return dict(parameters,layers=layers),indices
@@ -405,7 +405,7 @@ def register(*, report, reference, tolerance):
 
 
 def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None, project_waves=None,
-          exterior_planes_nm=None, exterior_leads=None, save_traces=False, windows=(), subspaces=None):
+          exterior_planes_nm=None, exterior_leads=None, save_traces=False, windows=(), subspaces=None, _cold=None):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -442,6 +442,13 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                  reference_ohm=str(Fraction(str(reference_ohm))))
     if subspaces is not None:
         table["subspaces"] = subspaces
+    if _cold is not None:
+        # The cold run has already chosen and aligned its retained groups.
+        anchors = {r["frequency_Hz"]:r for r in _cold["samples"]}
+        blocks = [[w for w,end in zip(side,np.cumsum(side)) if end<=count]
+                  for side,count in zip(subspaces,retain)]
+        table["thermal_anchor"] = dict(source=_cold["tables"][0]["source"],
+            method="cold H per frequency",blocks=blocks)
     if save_traces:
         table["save_traces"] = True
     if exterior_planes_nm is not None:
@@ -571,7 +578,17 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             table.update(channels=[f"{s}{i}" for s,i in labels],
                          reference_planes_nm=[planes[int(s=="right")] for s,_ in labels])
         elif retain is not None:
-            if hz==frequencies[0]:
+            if _cold is not None:
+                anchor = anchors[hz]
+                if anchor["status"]!="solved":
+                    row.update(status="missing_cold_reference")
+                    continue
+                values = np.asarray(anchor["aligned_H"])
+                if np.any(values[:,:,1]):
+                    raise ValueError("require real retained cold traces")
+                reference,groups = values[:,:,0],blocks
+                row["cold_aligned_H"] = anchor["aligned_H"]
+            elif hz==frequencies[0]:
                 if subspaces is not None and not _compatible(subspaces,signature):
                     row.update(status="incompatible_subspaces")
                     continue

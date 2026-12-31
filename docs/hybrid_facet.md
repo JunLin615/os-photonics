@@ -1880,7 +1880,7 @@ index in the cascade including any finite left lead). Its absorption is
 zero. This is lateral escape in a projected boundary model. It depends on
 the transverse basis and need not be a separately observable detector
 power. Refine both quadratures and the Hermite space. Separate spacers
-with guide layers. No swept faces or spacer heat grids.
+with guide layers. No swept faces. Thermal footprints are described below.
 
 With retain and subspaces together, give the complete groups at the
 highest frequency. Retain a prefix of whole groups per end. Each must
@@ -1905,7 +1905,7 @@ left_load，保留另一侧导模入射。两端角窗均按向外极角与固�
 间隙两面磁场在连续角谱中共同决定电场，掠射奇点两侧配对求主值，
 出射留数按两端径向磁场差计入 gapN 侧向辐射，N 从含有限左引线的
 级联第零层起算。该功率随投影基改变，不能直接当作独立探测器读数。
-间隙之间需隔导波段，暂不接扫掠面和间隙热网。
+间隙之间需隔导波段，暂不接扫掠面。热采样见下。
 
 同时给 retain 和 subspaces 时，以最高频的完整分组为锚，只保留各侧
 前若干完整组。按最小主角余弦门限匹配本频连续完整本征空间的并集，
@@ -1913,7 +1913,75 @@ left_load，保留另一侧导模入射。两端角窗均按向外极角与固�
 有效折射率矩阵。仍检查三次横向试算端口数，需另做保留组横向收敛检查。
 引线自由热应变按芯区均温及参考温度差乘宽、高、长三个膨胀系数。
 从器件两端向外移动参考面，固定热网需留余量，只有跟随移动端面的
-驱动才设 follow_exit。暂不含引线受约束力学及光弹张量。
+驱动才设 follow_exit。受约束引线另见下节。
 
 Synthetic checks / 合成检查：tests/hybrid_open_gap.py and
 tests/hybrid_regroup.py. Run after installation with python -BI.
+
+### Mounted leads and multiple open gaps / 受约束引线与多开放间隙
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -BI -c 'import json; from os_photonics.hybrid_leads import example; print(json.dumps(example()))' |
+  python -BI -m os_photonics.hybrid_loop
+```
+
+Install NumPy, SciPy and OS Physics (tested with
+4862671c18c468db0846ba8eb2bf9dbadef81f23). Use
+`hybrid_loop.solve(**hybrid_leads.example())` or supply
+`hybrid_heat.return_band` with a saved cold map and new cell temperatures.
+For each transparent spacer add shape. Its core_nm rectangle, position
+and angle define a thermal sampling volume. The volume average updates one
+uniform index across the entire transverse plane. Use one temperature law
+with zero extinction throughout, no separate clad. In section_k_W_mK the
+core entry applies inside the rectangle. Radiation leaves laterally,
+deposits no heat there and appears in port_receiver.heat under
+receiver.lines[].radiation_W.gapN, counting the finite left lead.
+
+Supply settings.lead_mechanics and lead_materials keyed by finite lead.
+Each mount takes one bench solid, groups and laws for one rectangular core,
+stress_free_K, strain_kind, tolerance_m and follow_port. The optional
+clip and zero_shear_below work like hybrid_solid.project. Bench temperatures
+are interpolated to cold nodes every iteration. Mechanics uses independent
+linear tetrahedral solids, a fixed device, zero mean axial displacement
+at each attachment and plane-averaged face motion. Inspect
+returned.lead_solids for nodal K, displacement, stress and projected strain.
+The photoelastic response applies to the finite lead. A following exterior
+copies the lead geometry and mean real thermo-optic indices, staying isotropic
+and lossless. Otherwise the exterior cross section remains fixed.
+Use follow_exit for following axial reference planes and allow grid margin.
+Do not combine this model with free expansion, moving internal solids or
+modal_return. No joint stress transfer or bent lead reconstruction.
+
+Use both polarizations, save_traces, retain and subspaces. At each frequency
+the retained cold H traces anchor the hot groups directly, including the
+highest frequency. Inspect cold_aligned_H, native_port_counts and min_cosines.
+Missing or ambiguous groups leave the incident power uncovered. The input
+uses the transported basis at each updated plane in sqrt(W), exp(−iωt).
+This models a following drive. It does not propagate a lab-fixed emitter.
+
+`tests/hybrid_leads.py` checks a synthetic 9 µW
+input at 194 THz. The two gaps radiate about 60.74 and 112.67 nW.
+The last thermal solve receives 122.43 nW at 50% thermalization.
+A separate 330 K uniform test with exaggerated index slope changes four
+modes to two per side. The constrained axial strain is 0.001, matching
+αΔT(1+ν)/(1−ν) for fixed transverse dimensions and zero axial traction.
+These are discrete checks. The bend convergence issue in #1990 remains.
+
+在上例的两个无损开放间隙中，shape 与 core_nm 定义有限热采样体，
+体均温更新无限横截面上的统一折射率。仅给一套透明材料律，间隙侧向辐射
+不作热源。独立读出保留 gapN，编号计入有限左引线。若按区给热导率，
+矩形内取芯区值。多间隙仍需逐段检查半波限制与角谱积分精度。
+
+每条有限引线按侧给 lead_materials 和 lead_mechanics，独立的线性四面体
+固体沿用单芯段投影参数。每轮按冷态节点从固定热格插值，器件侧轴向面均
+位移为零，端面按平均位移更新，光弹张量仅用于有限段。follow_port 控制
+外导波横截面是否跟随几何和实部热光均值，外端仍为各向同性无损导波。
+follow_exit 控制入射参考面轴向跟随。不能同时叠加自由膨胀、内部结构运动
+或外部模态负载。尚未考虑接头传力与引线弯曲。
+
+保留两种偏振，给 save_traces、retain、subspaces。热态逐频按同频冷态
+保留组磁场配准，缺组或歧义时保留未覆盖入射功率。驱动随基底与端面移动。
+安装后运行 python -BI tests/hybrid_leads.py。合成 194 THz 热网接收约
+122.43 nW。独立 330 K 对照以夸大折射率斜率使每端四模降为两模，
+侧向约束下轴向应变为 0.001。弯纤收敛性仍未决。
