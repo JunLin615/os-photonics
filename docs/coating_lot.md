@@ -691,3 +691,33 @@ independence separately. The digest check detects identical bytes only.
 为 inconsistent。保留原验收，不重拟合，结论依赖于方案覆盖和误差界。
 请自行核实采集独立性。安装后运行 `python -I tests/lot_decision.py`，
 合成两件例在三项中选成本 3 和 2 的两项，补测后分别检查通过、失败和矛盾。
+
+### Standalone power and current check / 脱离求解器核对功率与电流
+
+```sh
+python -I examples/lot_process.py raw.zip
+python -I -S os_photonics/lot_receiver.py raw.zip --atol_W 1e-16 --atol_A 1e-16 --rtol 0
+```
+
+Copy lot_receiver.py and a trusted archive/1 or /2 ZIP to a machine with
+Python 3.10+ alone. Use --name for a different entry. read checks the
+record digest. compare starts from embedded product n,k, site thickness,
+drift, receiver ray and calibration inputs. It propagates tangential
+fields from the substrate by a characteristic matrix, with exp(-iωt),
+incident-side angle, equal s/p powers for unpolarized rays and linear n,k
+interpolation in vacuum wavelength. Compare reflected and transmitted W
+and net current bounds in A for every discrete process and detector file.
+Errors are reconstruction minus saved value. Use tolerances appropriate to
+your data. Missing products yield partial. Only match exits successfully.
+
+Limit this check to moderate optical depths, constant real half spaces,
+front coatings with a single nominal design and fully covered rays and
+meter rows. Thick absorbing stacks can overflow the matrix. It checks
+individual calibration endpoints. It leaves continuous mixture inference,
+fit, verification and acceptance to the main workflow.
+
+仅携带单文件和可信归档即可核对原始材料、厚度、偏移、光线与仪器表到
+反射透射功率及净电流上下界。独立特征矩阵法从基底反推切向场，差值为
+复算减存档。支持实常数半空间、正面膜、单一标称设计、覆盖完整的各离散
+标定和工艺方案。强吸收厚膜可能溢出。未重算拟合、连续混合、补测或验收。
+缺成品返回 partial。安装后运行 `python -I tests/lot_receiver.py`。
