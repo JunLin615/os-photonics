@@ -16,7 +16,7 @@ is nominal_nm times a common scale in scale_range plus u[axes[i]] in nm.
 A null axis adds zero. Axis numbers start at zero and may be reused across
 stacks or layers to assert a physical link. Each u independently spans
 ±layer_radius_nm on its axis. Require layer bounds_nm to contain the entire
-process. Indices may depend on wavelength. The substrate thickness is fixed.
+process. Indices may depend on wavelength. Substrate thickness is fixed by default.
 
 Each row names a device, a unique id, R or T and positively weighted
 incoherent samples (vacuum wavelength_nm, external angle_deg, s or p,
@@ -315,16 +315,16 @@ correlations. Unresolved divisions or excessive round-trip phases can
 give [0,1]. The receiver independently propagates tangential fields back
 from unit exit E. Before input normalization, front fields are affine
 in the random round-trip phasor. Normalize before averaging flux.
-This assumes parallel faces with overlapping returns. It excludes lateral
-walkoff, varying spacer thickness and coherent superposition across rays. A thick absorbing coating can overflow the receiver.
+By default returns overlap on parallel faces. The extensions below
+retain mutually incoherent rays. A thick absorbing coating can overflow the receiver.
 
 按入射方向先排正面再排背面，误差轴同序。膜厚共用比例与附加偏差不作用于
 固定基底。外介质与基底须透明可传播，基底另给每米光程路径上的功率衰减系数。
 相干参数可按光线覆盖。总 A 含 substrate_A，selected_A 的左闭右开层号跨越
 基底时仍只计膜层。双面 Taylor 入口采用复圆盘传播均值负载与反向照明方差，
 盒内相关性放宽，未决可退至 [0,1]。独立接收器从出口单位切向电场反推，
-先归一至单位入射再平均通量。限平行、回返重叠、固定基底厚度，
-不含横向走离或光线之间的相干叠加。厚吸收膜的独立矩阵可能溢出。
+先归一至单位入射再平均通量。限平行板，默认回返重叠、固定基底厚度，
+下文扩展仍不含光线之间的相干叠加。厚吸收膜的独立矩阵可能溢出。
 
 合成例按三种相干度与 backside 分层对照，并用独立 64 点相位积分核对无基底
 衰减的部分相干反透。补测后保留 130 → 36 盒，1 mW 背膜吸收外包络从
@@ -348,3 +348,36 @@ plate checked against the closed Airy intensity average.
 观测和整机光束共用同一轴。仅建模回返相干参数的线性变化，光线间仍加功率。
 合成透明板以独立 Airy 平均强度核对，补测使保留盒从 68 减至 8，1 mW 入射
 的透射外包络从 760.660–832.258 收至 793.439–801.971 µW。
+
+### Substrate drift and Gaussian walkoff / 基底厚度偏差与高斯走离
+
+```python
+device["substrate_error"] = dict(axis="polish", delta_nm=70)
+job["error_axes"].append(dict(id="polish",source="synthetic",resolution=.015625))
+ray["waist_nm"] = 125000
+```
+
+For a finite Taylor plate add the signed shift times the named coordinate
+to the substrate thickness. Require positive thickness throughout. The
+same thickness enters attenuation, phase and lateral shift. Independently,
+a sample may specify the surface Gaussian 1/e field radius w along the
+plane of incidence. This gives total powers integrated over the whole face.
+For lag j multiply the temporal correlation μ^j by exp[−(j s/w)²/2],
+where s is twice the thickness times the tangent of the internal angle.
+With round-trip field gain g and phase phasor Z having these moments,
+sum M = E[Z/(1−gZ)] through at most 128 lags, enclosing the remainder by
+a geometric tail using decreasing overlap. The forward intensity factor is
+(1+2 Re(g M))/(1−|g|²). Broad boxes can remain unresolved. The independent
+receiver sums up to 4096 lags. Use collimated beams with negligible
+diffraction and coating angular variation. No wedge, clipping or edge loss.
+
+双面 Taylor 板用具名轴坐标乘有符号偏差，叠加到基底厚度，全域须为正。
+衰减、相位和每轮横移共用该厚度。光线可独立给出入射面方向沿板面电场
+降至 1/e 的半径。按回返阶数差 j 的高斯重叠乘相干系数，累计全平面功率，
+最多 128 阶并包住几何余尾。独立矩阵接收器最多求和 4096 阶。限准直、
+衍射与膜系角度变化可忽略，无楔角、裁切和边损。
+
+Run `python -BI tests/process_walkoff.py` for synthetic oblique s/p and
+explicit walkoff path pairs. 合成斜入射双偏振与逐路径求和差小于 2e−12。
+补测使保留盒 128 → 10，1 mW 入射透射外包络 560.020–609.027 →
+581.235–587.817 µW。无实测标定。

@@ -38,7 +38,35 @@ function face(media,load=zero,span){
   return {r,t,T:times(norm(t),ratio(media[last].y,media[0].y)),loss}
 }
 
-function ray(stack,row,span,errors){
+// M = E[Z/(1-gZ)] for a wrapped phase Z including lateral overlap.
+// The second moment follows by summing all path pairs of equal lag.
+function average(g,mu,step){
+  const den=sub(one,times(g,mu))
+  if(!step){
+    const variance=mu[0]===1&&mu[2]===0?zero:
+      ratio(sub(one,norm(mu)),times(sub(one,norm(g)),norm(den)))
+    return {load:mu,variance,forward:plus(ratio(one,norm(den)),times(norm(g),variance))}
+  }
+  const h=times(g,mu),bound=Math.hypot(h[0],h[1])+h[2]
+  if(!(bound<1))throw unresolved
+  const overlap=(j,x)=>Math.exp(-.5*(j*x)**2)
+  let M=zero,power=mu
+  for(let j=1;j<=128;j++){
+    const lo=overlap(j,step[1]),hi=overlap(j,step[0])
+    M=plus(M,times(power,[(hi+lo)/2,0,(hi-lo)/2]))
+    const tail=overlap(j+1,step[0])*bound**j/(1-bound)
+    if(tail<1e-13||j===128){
+      M[2]+=tail
+      break
+    }
+    power=times(power,h)
+  }
+  const gm=times(g,M)
+  const forward=ratio(plus(one,plus(gm,conj(gm))),sub(one,norm(g)))
+  return {load:ratio(M,plus(one,gm)),variance:sub(forward,norm(M)),forward}
+}
+
+function ray(stack,row,span,errors,gap){
   const {substrate_thickness_nm:d,alpha_power_m_inv:alpha=0,layers,back_layers=[]}=stack
   const {wavelength_nm:w,polarization,angle_deg,coherence:mu=stack.coherence}=row
   const index=m=>indexAt(m,w)
@@ -51,9 +79,8 @@ function ray(stack,row,span,errors){
   const shift=row.coherence_error
   if(shift&&(mu-Math.abs(shift.delta)<0||mu+Math.abs(shift.delta)>1))
     throw new RangeError('Coherence must remain in [0,1] over the entire error axis')
-  const c=Math.sqrt(1-(x/ns)**2),exponent=-alpha*d*1e-9/c,P=Math.exp(exponent)
-  const phase=mu===0?0:4*Math.PI*ns*c*d/w
-  const round=scale([Math.cos(phase),Math.sin(phase),1e-13*(1+phase)],P)
+  const c=Math.sqrt(1-(x/ns)**2)
+  const walk=row.waist_nm&&x?2*Math.abs(x)/(ns*c*row.waist_nm):0
   const m=layers.length
   const films=layers.concat(back_layers).map(({n},i)=>{
     const [a,b]=index(n),e=errors[i]
@@ -70,7 +97,15 @@ function ray(stack,row,span,errors){
       return {q,y:polarization==='s'?q:ratio(eps,q)}
     }
     try{
-      if(!(phase<1e7))throw unresolved
+      const [a,b]=gap?process[gap.coordinate]:[0,0]
+      const delta=gap?.delta??0,center=d+delta*(a+b)/2,radius=Math.abs(delta)*(b-a)/2
+      const k=mu===0?0:4*Math.PI*ns*c/w,phase=k*center
+      if(!(k*(center+radius)<1e7))throw unresolved
+      const attenuation=t=>Math.exp(-alpha*1e-9*t/c)
+      const min=attenuation(center+radius),max=attenuation(center-radius)
+      const P=[(min+max)/2,0,(max-min)/2]
+      const round=times(P,[Math.cos(phase),Math.sin(phase),Math.min(2,k*radius)+1e-13*(1+phase)])
+      const step=walk?[walk*(center-radius),walk*(center+radius)]:null
       const modes=films.map(([a,b],i)=>{
         const e=errors[i]
         let n=[a,b,0]
@@ -89,29 +124,29 @@ function ray(stack,row,span,errors){
       const left=[mode(real(n0)),...modes.slice(0,m),substrate]
       const right=[substrate,...modes.slice(m),mode(real(ne))]
       const F=face(left),V=face(left.slice().reverse(),zero,reverse),B=face(right,zero,rear)
-      // Average over Z with E[Z^j]=mu^|j|. The mean field sees
-      // load mu*L. Fluctuations illuminate the front in reverse.
+      // The mean field sees an effective load. Fluctuations
+      // illuminate the front in reverse.
       const [l,h]=shift?process[shift.coordinate]:[0,0]
       const slope=shift?.delta??0
       const coherence=[mu+slope*(l+h)/2,0,Math.abs(slope)*(h-l)/2]
-      const L=times(B.r,round),g=times(V.r,L),D=norm(sub(one,times(g,coherence)))
-      const variance=mu===1?zero:ratio(sub(one,norm(coherence)),times(sub(one,norm(g)),D))
-      const mean=face(left,times(L,coherence),front)
-      const residual=times(F.T,times(norm(L),variance))
-      const forward=times(F.T,plus(ratio(one,D),times(norm(g),variance)))
+      const L=times(B.r,round),g=times(V.r,L)
+      const avg=average(g,coherence,step)
+      const mean=face(left,times(L,avg.load),front)
+      const residual=times(F.T,times(norm(L),avg.variance))
+      const forward=times(F.T,avg.forward)
       const R=plus(norm(mean.r),times(V.T,residual))
-      const T=scale(times(forward,B.T),P)
-      const substrate_A=scale(times(forward,plus(one,scale(norm(B.r),P))),-Math.expm1(exponent))
+      const T=times(times(forward,B.T),P)
+      const substrate_A=times(times(forward,plus(one,times(norm(B.r),P))),sub(one,P))
       const powers={R,T,A:sub(one,plus(R,T)),substrate_A}
-      if(span)powers.selected_A=plus(plus(mean.loss,times(residual,V.loss)),scale(times(forward,B.loss),P))
+      if(span)powers.selected_A=plus(plus(mean.loss,times(residual,V.loss)),times(times(forward,B.loss),P))
       return powers
     }catch(e){if(e!==unresolved)throw e}
     return null
   }
 }
 
-module.exports=function plate(stack,rows,total,span,errors=[]){
-  const terms=rows.map(r=>({evaluate:ray(stack,r,span,errors),weight:r.weight/total}))
+module.exports=function plate(stack,rows,total,span,errors=[],gap){
+  const terms=rows.map(r=>({evaluate:ray(stack,r,span,errors,gap),weight:r.weight/total}))
   return (boxes,process)=>{
     const result={R:[0,0],T:[0,0],A:[0,0],substrate_A:[0,0]}
     if(span)result.selected_A=[0,0]

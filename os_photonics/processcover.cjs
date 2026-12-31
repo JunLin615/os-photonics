@@ -54,7 +54,7 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     return coordinates.get(id)
   }
   let longest=0
-  for(const {id,stack,axes,unit,index_errors,method='reflection'} of stacks){
+  for(const {id,stack,axes,unit,index_errors,substrate_error,method='reflection'} of stacks){
     check(['reflection','taylor'].includes(method),'Use reflection or taylor')
     if(method==='taylor'&&stack.substrate_thickness_nm===undefined)
       check(['back_layers','exit_n','coherence','alpha_power_m_inv'].every(k=>stack[k]===undefined),
@@ -87,7 +87,15 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
         return {coordinate:coordinate(e.axis),delta_n,delta_k}
       })
     }
-    devices.set(id,{stack,axes,unit,method,errors,layers})
+    let gap
+    if(substrate_error!==undefined){
+      const d=stack.substrate_thickness_nm,delta=substrate_error?.delta_nm
+      check(method==='taylor'&&Number.isFinite(d)&&Number.isFinite(delta)&&
+        d>Math.abs(delta)&&Number.isFinite(d+Math.abs(delta)),
+        'Supply signed substrate shift on a positive finite Taylor plate')
+      gap={coordinate:coordinate(substrate_error.axis),delta}
+    }
+    devices.set(id,{stack,axes,unit,method,errors,layers,gap})
   }
   check(Number.isInteger(min_pass)&&min_pass>0&&min_pass<=units.size,'Check required lot count')
   const ids=new Set(),probes=[],fit=[],verify=[],held=[]
@@ -99,7 +107,7 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     check(named(id)&&!ids.has(id)&&devices.has(device)&&
       Array.isArray(samples)&&samples.length,'Check row id, device, quantity and samples')
     ids.add(id)
-    const {stack,axes,unit,method,errors,layers}=devices.get(device)
+    const {stack,axes,unit,method,errors,layers,gap}=devices.get(device)
     const loss=method==='taylor'
     const enclose=stack.substrate_thickness_nm===undefined?
       require('./batchloss.cjs'):require('./process_plate.cjs')
@@ -134,6 +142,8 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     check((absolute||mode==='normalized')&&(role!=='target'||(!absolute&&channel===null)),
       'Response requires a measurement row and normalized or absolute mode')
     const rays=samples.map(r=>{
+      if(r.waist_nm!==undefined)check(loss&&stack.substrate_thickness_nm!==undefined&&
+        Number.isFinite(r.waist_nm)&&r.waist_nm>0,'Specify positive Gaussian radius on a Taylor plate')
       if(r.coherence_error===undefined)return r
       const e=r.coherence_error
       check(loss&&stack.substrate_thickness_nm!==undefined&&Number.isFinite(e?.delta),
@@ -152,12 +162,12 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
       check(absolute?Number.isFinite(efficiency)&&efficiency>=0&&efficiency*(1+Math.abs(slope??0))<=1:
         efficiency===undefined,'Supply passive efficiency for absolute response only')
       const range=loss?(absolute||channel!==null?
-        enclose(stack,[r],r.weight,span,errors):null):errors?
+        enclose(stack,[r],r.weight,span,errors,gap):null):errors?
         require('./process_index.cjs')(stack,r,errors,axes):compile(stack,r)
       return {weight:r.weight/total,slope:slope??0,efficiency:efficiency??1,range}
     })
     const joint=loss&&!absolute&&channel===null?
-      enclose(stack,rays,total,span,errors):null
+      enclose(stack,rays,total,span,errors,gap):null
     return box=>{
       const thickness=loss?layers.map(({thickness_nm:d},i)=>box[0].map((f,j)=>
         d*f+(axes[i]===null?0:box[axes[i]+1][j]))):null
