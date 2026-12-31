@@ -7,7 +7,7 @@ import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from . import session
-from .study import engine, _utility
+from .study import engine, _utility, replay as replay_study
 
 
 SCHEMA = "os-photonics/archive/1"
@@ -112,27 +112,72 @@ def read(filename, name):
         for line, entry in enumerate(data["entries"], 1):
             if entry.get("id") != name or name is None:
                 continue
-            if "sha256" not in entry:
-                raise ValueError(entry["error"])
-            payload = archive.read(f"{line}.json")
-            if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
-                raise ValueError("record digest mismatch")
-            return dict(schema="os-photonics/study/1", source=data["source"],
-                        engine=data["engine"], **json.loads(payload))
+            return _record(archive, data, line, entry)
     raise KeyError(name)
+
+
+def _record(archive, data, line, entry):
+    if "sha256" not in entry:
+        raise ValueError(entry["error"])
+    payload = archive.read(f"{line}.json")
+    if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
+        raise ValueError("record digest mismatch")
+    return dict(schema="os-photonics/study/1", source=data["source"],
+                engine=data["engine"], **json.loads(payload))
+
+
+def replay(filename, *, atol, rtol, tolerances=None):
+    """Yield a compact comparison per manifest row. Tolerance lists keyed by case ID."""
+    if not all(type(v) in (float, int) and 0 <= v < float("inf") for v in (atol, rtol)):
+        raise ValueError("specify finite nonnegative tolerances")
+    rules = {} if tolerances is None else tolerances
+    with ZipFile(filename) as archive:
+        data = _manifest(archive)
+        ids = {e["id"] for e in data["entries"] if "sha256" in e}
+        if not isinstance(rules, dict) or rules.keys() - ids or any(
+                not isinstance(group, list) for group in rules.values()):
+            raise ValueError("tolerances require saved IDs and lists of path rules")
+        for line, entry in enumerate(data["entries"], 1):
+            item = dict(line=line, id=entry.get("id"), original_ok=entry["ok"],
+                        saved_status=entry.get("status"), ok=False)
+            if "sha256" not in entry:
+                item.update(outcome="no_record", error=entry["error"])
+            else:
+                try:
+                    saved = _record(archive, data, line, entry)
+                    report = replay_study(saved, atol=atol, rtol=rtol, tolerances=rules.get(entry["id"]))
+                    del report["engine"]
+                    item.update(outcome="match" if report["matches"] else "mismatch",
+                                ok=entry["ok"] and report["matches"], **report)
+                except Exception as exc:
+                    # A damaged member or missing optional solver must not hide later rows.
+                    item.update(outcome="error", error=f"{type(exc).__name__}: {exc}")
+            yield item
+
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("run", "index", "read"):
+    for command in ("run", "index", "read", "replay"):
         sub = commands.add_parser(command)
         sub.add_argument("filename")
         if command == "run":
             sub.add_argument("--source", required=True)
         elif command == "read":
             sub.add_argument("id")
+        elif command == "replay":
+            sub.add_argument("--atol", type=float, required=True)
+            sub.add_argument("--rtol", type=float, required=True)
+            sub.add_argument("--tolerances", type=argparse.FileType("r", encoding="utf8"))
     args = parser.parse_args()
+    if args.command == "replay":
+        failed = False
+        rules = json.load(args.tolerances) if args.tolerances else None
+        for item in replay(args.filename, atol=args.atol, rtol=args.rtol, tolerances=rules):
+            print(json.dumps(item, allow_nan=False), flush=True)
+            failed |= not item["ok"]
+        return int(failed)
     if args.command == "run":
         data = write(args.filename, sys.stdin, source=args.source)
     elif args.command == "index":
