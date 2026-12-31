@@ -124,7 +124,7 @@ def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, ga
 
     grid = [[sample(target_origin_nm[0]+i*dx_nm, target_origin_nm[1]+j*dy_nm)
              for i in range(shape[1])] for j in range(shape[0])]
-    result = dict(source=source, method="scalar_rayleigh_sommerfeld_I",
+    result = dict(source=source, status="propagated", method="scalar_rayleigh_sommerfeld_I",
                   origin_nm=target_origin_nm, output_z_nm=input_z_nm+gap_nm,
                   plane=dict(field=grid, wavelength_nm=wave, n=n, dx_nm=dx_nm, dy_nm=dy_nm),
                   diagnostics=dict(nonzero_subcells=len(emitters), subcells=subcells,
