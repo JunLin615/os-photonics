@@ -1,5 +1,6 @@
 """Continuous spectral checks by independent flux-normalized transfer products."""
 from bisect import bisect_left
+import cmath
 from cmath import exp
 from collections import deque
 from math import cosh, exp as real_exp, isfinite, log, pi, radians, sin, sinh, sqrt
@@ -13,12 +14,15 @@ def _index(spec, cuts):
         if spec.get("model") or not rows or not spec.get("source"):
             raise ValueError("use sourced linear index tables")
         ws, ns, ks = zip(*rows)
-        if (not all(_number(x) and x>0 for x in ws+ns) or any(ks)
+        if (not all(_number(x) and x>0 for x in ws+ns) or any(not _number(k) or k<0 for k in ks)
                 or any(a>=b for a,b in zip(ws,ws[1:]))
                 or ws[0]>min(cuts) or ws[-1]<max(cuts)):
-            raise ValueError("use ordered transparent tables covering the band")
+            raise ValueError("use ordered passive tables covering the band")
         low,high = min(cuts),max(cuts)
         cuts.update(w for w in ws if low<w<high)
+
+        if any(ks):
+            ns = tuple(complex(n,k) for n,k in zip(ns,ks))
 
         def interpolate(w):
             i = bisect_left(ws,w)
@@ -26,10 +30,14 @@ def _index(spec, cuts):
                 return ns[i]
             return ns[i-1]+(ns[i]-ns[i-1])*(w-ws[i-1])/(ws[i]-ws[i-1])
         return interpolate
-    if isinstance(spec,list) and len(spec)==2 and spec[1]==0:
-        spec = spec[0]
+    if isinstance(spec,list) and len(spec)==2 and all(map(_number,spec)):
+        n,k = spec
+        if n>0 and k>0:
+            return lambda w:complex(n,k)
+        if k==0:
+            spec = n
     if not _number(spec) or spec<=0:
-        raise ValueError("transparent positive indices required")
+        raise ValueError("passive positive indices required")
     return lambda w:spec
 
 
@@ -88,10 +96,73 @@ def _panel(indices,ds,pol,box):
     return bounds(norm*(variation+rounding)),bounds(norm*rounding),1/(1+abs(r)**2)
 
 
+def _passive(indices,ds,pol,box,quantity):
+    """Flux-normalized transfer with complex internal wave admittances."""
+    (a,b),(left,right),(thin,thick) = box
+    n0 = indices[0](a)
+    def x2(angle):
+        return (n0*sin(radians(angle)))**2
+    u = x2((left+right)/2)
+    ul,uh = sorted((x2(left),x2(right)))
+    if left<=0<=right:
+        ul = 0.
+    du = max(u-ul,uh-u)
+    mid = (a+b)/2
+    h = (thin+thick)/(2*mid)
+    dh = max(h-thin/b,thick/a-h)
+    waves = []
+    for index,d in zip(indices,ds):
+        n = index(mid)
+        ends = index(a),index(b)
+        dn = max(abs(v-n) for v in ends)
+        low = min(v.real for v in ends)
+        high = max(map(abs,ends))
+        # Along a straight path in (n, transverse²), |q²| >= Re(n)²-u
+        # for Re(n)>sqrt(u), since |n²-u| = |n-sqrt(u)| |n+sqrt(u)|.
+        floor2 = max(low*low-uh,2*low*min(v.imag for v in ends))
+        q = cmath.sqrt(n*n-u)
+        change = high*dn+du/2
+        dq = change/sqrt(floor2)
+        dy = change/floor2
+        y = cmath.log(q)
+        if pol=="p":
+            y = 2*cmath.log(n)-y
+            dy += 2*dn/low
+        phase = 2*pi*d*h*q
+        dp = 2*pi*d*(dh*abs(q)+thick/a*dq)
+        waves.append((y,dy,phase,dp))
+
+    f,r = 1,0
+    growth = variation = rounding = 0.
+    for i in range(len(waves)-2,-1,-1):
+        y,dy,phase,dp = waves[i]
+        v,dv,_,_ = waves[i+1]
+        eta,de = (y-v)/2,(dy+dv)/2
+        growth += abs(eta.real)+de+abs(phase.imag)+dp
+        variation += de+dp
+        rounding += 1e-13*(1+abs(phase)+abs(y)+abs(v))
+        if growth>350 or not isfinite(growth+variation+rounding):
+            return [0.,1.],[0.,1.],None
+        c,s = cmath.cosh(eta),cmath.sinh(eta)
+        p = exp(-1j*phase)
+        f,r = p*(c*f+s*r),(s*f+c*r)/p
+
+    def bounds(delta):
+        radius = real_exp(growth)*delta
+        # Passivity with transparent ports implies |f| >= 1.
+        l,h = max(1.,abs(f)-radius),abs(f)+radius
+        if h<l or not isfinite(h):
+            return [0.,1.]
+        t0,t1 = (1/h)**2,(1/l)**2
+        r0,r1 = min(1.,max(0.,abs(r)-radius)/h)**2,min(1.,(abs(r)+radius)/l)**2
+        return dict(T=[t0,t1],R=[r0,r1],A=[max(0.,1-t1-r1),max(0.,1-t0-r0)])[quantity]
+    return bounds(variation+rounding),bounds(rounding),bounds(0.)[0]
+
+
 def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max_intervals=1024,
           angle_range_deg=None, scale_range=(1.,1.)):
     """Check inclusive pointwise limits on a wavelength, angle and thickness box."""
-    if (not isinstance(id,str) or not id.strip() or quantity not in ("R","T")
+    if (not isinstance(id,str) or not id.strip() or quantity not in ("R","T","A")
             or not _number(angle_deg) or abs(angle_deg)>=90 or polarization not in ("s","p")
             or len(range_nm)!=2 or not all(map(_number,range_nm)) or not 0<range_nm[0]<range_nm[1]
             or len(limits)!=2 or not all(map(_number,limits)) or not 0<=limits[0]<=limits[1]<=1
@@ -114,10 +185,26 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
             l,h = layer["bounds_nm"]
             if not l<=layer["thickness_nm"]*scale_range[0]<=layer["thickness_nm"]*scale_range[1]<=h:
                 raise ValueError("scaled process must remain inside manufacturing limits")
+    if any(index(w).imag for index in (indices[0],indices[-1]) for w in cuts):
+        raise ValueError("transparent exterior media required")
+    if isinstance(indices[-1](range_nm[0]),complex):
+        substrate = indices[-1]
+        indices[-1] = lambda w:substrate(w).real
+    passive = any(isinstance(index(w),complex) for index in indices for w in cuts)
     xmax = indices[0](range_nm[0])*sin(radians(max(map(abs,angles))))
-    if any(index(w)<=xmax for index in indices for w in cuts):
+    if any(index(w).real<=xmax and index(w).imag==0 for index in indices for w in cuts):
         raise ValueError("require propagating media throughout the domain")
     knots = sorted(cuts)
+    if any(min(index(a).real,index(b).real)<=xmax and min(index(a).imag,index(b).imag)==0
+           for index in indices for a,b in zip(knots,knots[1:])):
+        raise ValueError("cannot bound longitudinal wavenumber across this segment")
+
+    def evaluate(box):
+        if passive:
+            return _passive(indices,ds,polarization,box,quantity)
+        if quantity=="A":
+            return [0.,0.],[0.,0.],0.
+        return _panel(indices,ds,polarization,box)
     todo = deque(((a,b),tuple(angles),tuple(scale_range)) for a,b in zip(knots,knots[1:]))
     if len(todo)>max_intervals:
         raise ValueError("budget must cover all material segments")
@@ -127,8 +214,8 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
     while todo:
         box = todo.popleft()
         center = [sum(pair)/2 for pair in box]
-        outer,point,value = _panel(indices,ds,polarization,box)
-        if quantity=="R":
+        outer,point,value = evaluate(box)
+        if not passive and quantity=="R":
             outer,point = ([1-y,1-x0] for x0,y in (outer,point))
             value = None if value is None else 1-value
         if point[0]>limits[1] or point[1]<limits[0]:
@@ -140,7 +227,7 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
                 # Split along the axis producing the widest range by itself.
                 def width(i):
                     line = tuple(pair if i==j else (center[j],center[j]) for j,pair in enumerate(box))
-                    bound,_,_ = _panel(indices,ds,polarization,line)
+                    bound,_,_ = evaluate(line)
                     return bound[1]-bound[0]
                 i = max(choices,key=width) if len(choices)>1 else choices[0]
                 a,b = box[i]
