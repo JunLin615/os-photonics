@@ -41,8 +41,8 @@ def _registration(np, case, grid):
     return parts,np.array(weights)
 
 
-def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tolerance_W,
-           max_steps=20,relaxation=1,mechanics=None):
+def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tolerance_W,
+           max_steps=20,relaxation=1,mechanics=None,interval=None):
     """Map layer midpoint density and integrated cube losses to Physics, x fastest."""
     try:
         import numpy as np
@@ -68,6 +68,12 @@ def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_to
                 or not 0<=law.get("heat_fraction",1)<=1 for law in laws):
             raise ValueError("supply optical slopes and heat fractions per layer then cube")
     state = np.full(weights.shape[1],reference_K,float)
+    scale = np.ones(len(case))
+    options = {}
+    if interval is not None:
+        previous,seconds,scale = interval
+        state = previous.copy()
+        options = dict(initial_K=previous.tolist(),times_s=[0,seconds])
     history = []
     for step in range(max_steps):
         rise = weights@(state-reference_K)
@@ -78,7 +84,7 @@ def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_to
                 raise ValueError("mechanics needs front cubes")
             projection = cubes(case[0],grid,state,reference_K,source=source,**mechanics)
         hot,results,lines,differences = [],[],[],[]
-        for c,laws in zip(case,line_laws):
+        for c,laws,gain in zip(case,line_laws,scale):
             current = deform(c,laws,rise.tolist())
             if projection:
                 for cell,site in zip(current["cells"],projection["displacement_field"]["sites"]):
@@ -98,13 +104,13 @@ def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_to
                 start += len(ids)
             for j,power in enumerate(result.get("cell_absorbed_W",[]),len(parts)):
                 heat += weights[j]*power*laws[j].get("heat_fraction",1)
-            lines.append(heat.tolist())
+            lines.append((heat*gain).tolist())
             differences.append(gap)
         total = np.sum(lines,axis=0)
         record = dict(temperature_K=state.tolist(),material_rise_K=rise.tolist(),
                       line_heat_W=lines,layer_minus_window_W=differences,
                       heat_W=float(total.sum()),receiver_W=[
-                          [r["total_W"] for r in o.get("receivers",[])] for o in results])
+                          [float(g*r["total_W"]) for r in o.get("receivers",[])] for o,g in zip(results,scale)])
         history.append(record)
         out = dict(source=source,history=history,case=hot,optical=results)
         if projection:
@@ -113,12 +119,15 @@ def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_to
         if any(o["status"]!="computed" for o in results):
             return dict(out,status="quadrature_unresolved")
         generation = total/prod(grid["spacing_m"])
-        thermal = physics(dict(kind="thermal",grid=dict(grid,generation_W_m3=generation.tolist())))
+        thermal = physics(dict(kind="thermal",grid=dict(grid,generation_W_m3=generation.tolist()),**options))
         out.update(thermal=thermal)
         target = np.asarray(thermal["temperature_K"])
         delta = target-state
         residual = float(max(abs(delta)))
         imbalance = float(total.sum()-sum(thermal["environment_W"]))
+        if interval is not None:
+            energy, = thermal["intervals"]
+            imbalance = float(total.sum()-(energy["environment_J"]+energy["sink_J"]+energy["stored_J"])/seconds)
         record.update(residual_K=residual,imbalance_W=imbalance)
         if not isfinite(imbalance) or abs(imbalance)>power_tolerance_W:
             return dict(out,status="thermal_balance_unresolved")
@@ -128,3 +137,40 @@ def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_to
             return dict(out,status="computed")
         state += relaxation*delta
     return dict(out,status="thermal_unresolved")
+
+
+def steady(**request):
+    return _step(**request,interval=None)
+
+
+def transient(*,times_s,power_scale,initial_K=None,**request):
+    """Re-solve optical loss and constrained motion at each backward Euler endpoint."""
+    try:
+        import numpy as np
+        import os_physics
+    except ImportError as exc:
+        return dict(status="missing_dependency",requires=[exc.name])
+    grid = request["grid"]
+    count = prod(grid["shape"])
+    state = np.asarray(initial_K if initial_K is not None else [request["reference_K"]]*count,float)
+    t = np.asarray(times_s,float)
+    gains = np.asarray(power_scale,float)
+    low,high = request["valid_K"]
+    if ("capacity_J_m3K" not in grid or t.ndim!=1 or len(t)<2 or t[0]!=0
+            or not np.all(np.diff(t)>0) or not np.isfinite(t).all()
+            or gains.shape!=(len(t)-1,len(request["case"])) or not np.isfinite(gains).all()
+            or gains.min()<0 or state.shape!=(count,) or not np.all((state>=low)&(state<=high))):
+        raise ValueError("require grid capacity, clock from zero, line powers and valid initial K")
+    intervals = []
+    out = dict(status="computed",source=request["source"],initial_K=state.tolist(),intervals=intervals)
+    for i,(dt,scale) in enumerate(zip(np.diff(t),gains)):
+        step = _step(**request,interval=(state,float(dt),scale))
+        if step["status"]!="computed":
+            return dict(out,status=step["status"],failed_interval=i,attempt=step)
+        state = np.asarray(step["thermal"]["temperature_K"])
+        last = step["history"][-1]
+        intervals.append(dict(end_s=float(t[i+1]),power_scale=scale.tolist(),
+                              iterations=len(step["history"]),endpoint=last,
+                              temperature_K=state.tolist(),energy=step["thermal"]["intervals"][0],
+                              receiver_J=[[float(p*dt) for p in line] for line in last["receiver_W"]]))
+    return out

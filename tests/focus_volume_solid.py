@@ -34,3 +34,12 @@ for c,o in zip(result["case"],result["optical"]):
     diff = solve(**fixed)["receivers"][0]["total_W"]-o["receivers"][0]["total_W"]
     print(motion,diff)
     assert abs(diff)>1e-15
+
+data["grid"]["capacity_J_m3K"] = 1e6
+gates = run(**data,times_s=[0,2e-9,6e-9],power_scale=[[1,1],[0,0]])
+assert gates["status"]=="computed"
+warm,cool = gates["intervals"]
+assert cool["receiver_J"]==[[0.],[0.]]
+for a,b in zip(warm["endpoint"]["centers_nm"],cool["endpoint"]["centers_nm"]):
+    print(a[2],b[2])
+    assert a[2]>b[2]>35
