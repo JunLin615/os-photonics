@@ -657,6 +657,11 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         # Radiation and Joule forms live at the facets and depend only on
         # the launch path. S already includes both paths at this point.
         launch = rotation if exterior_planes_nm is None else phase[:,None]*rotation
+        if "gap_ports" in trial:
+            row["gap_ports"] = {}
+            for name,matrix in trial["gap_ports"].items():
+                transfer = np.array([[complex(*z) for z in r] for r in matrix]) @ launch
+                row["gap_ports"][name] = [list(map(_pair_complex,r)) for r in transfer]
         row.update(status="solved", channels=table["channels"], power_unit="W",
                    reference_planes_nm=table["reference_planes_nm"], S=_rotate(trial["S"], rotation),
                    radiation={k:_rotate(g,launch) for k,g in trial["radiation"].items()},
