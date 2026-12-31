@@ -275,3 +275,32 @@ from [1,3] to [1,2]. Spectral agreement alone cannot qualify the part.
 另加设计工况会继续叠加偏差，仅检查所测图时请用空 scenarios。光线功率
 另给。缺图暂不评分，可从旧档增补并另存。合成 200 nm 例能解释 400 nm
 零反射，但激发泄漏超限。
+
+## Import a local folder / 直接导入本地目录
+
+```sh
+python -I -m os_photonics --python-example coating_manifest > plan.json
+python -I -m os_photonics.lot_files plan.json first.zip --source "synthetic"
+python -I -m os_photonics.lot_files extra.json second.zip --source "synthetic supplement" --previous first.zip
+python -I -m os_photonics.archive replay second.zip --atol 0 --rtol 0
+```
+
+Use new filenames. In a trusted local plan replace any embedded CSV text
+with an object like `{"csv_file":"raw/A.csv"}`. For example set manifest
+to `{"csv_file":"roster.csv"}` or set a1's text to that A.csv object.
+Paths resolve inside the plan's own folder. Keep CSVs and metadata private.
+For the third command prepare extra.json with supplement arguments only,
+for example `{"exposure_files":[{"csv_file":"new.csv"}]}`. Use the same
+archive entry name (default lot) and preserve earlier ZIPs. A failed solve
+records an error without the inputs, so retain originals. A successful
+write may still contain an unresolved or failing lot decision.
+
+Python exposes lot_files.prepare(descriptor, saved=None) for a portable
+study request and lot_files.write(descriptor, destination, source=note,
+previous=None, project=None) for a single archive entry. The file reader
+is separate from the study solver. See tests/lot_files.py.
+
+从可信目录读取时，可将模板中任一 CSV 文本换成仅含 csv_file 的对象，
+路径相对于清单 JSON 所在目录且限其内部。补测用 extra.json 仅给增补参数，
+按同一档案编号另存。文件只在导入时读取。写入成功还需检查验收结论。
+失败条目不含原始输入，务必另保留原始材料，私有数据只放本地。
