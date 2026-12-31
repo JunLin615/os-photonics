@@ -9,7 +9,7 @@ import numpy as np
 from .space_coated import _Flight, _power
 from .space_guide import _complex, _pairs, _real
 from .space_paths import C, _grid
-from .space_registration import map_heat, state_on_grid
+from .space_registration import map_heat, state_on_grid, thermal_step
 
 
 def _stack(wave, sine, h, index):
@@ -104,8 +104,11 @@ class _Delay:
         self.state = self.b*x-self.a*self.state
         return self.q.popleft() if len(self.q) > self.whole else np.zeros_like(x)
 
-    def stored(self):
-        return _power(self.state)+sum(map(_power, self.q))
+    def filter_energy(self):
+        return _power(self.state)
+
+    def queued(self):
+        return sum(map(_power, self.q))
 
 
 def _local_operators(face, row, state):
@@ -158,8 +161,11 @@ class _SpatialDelay:
             y[mask] = f(x[mask])
         return y
 
-    def stored(self):
-        return sum(f.stored() for _, f in self.groups)
+    def filter_energy(self):
+        return sum(f.filter_energy() for _, f in self.groups)
+
+    def queued(self):
+        return sum(f.queued() for _, f in self.groups)
 
 
 class _Face:
@@ -195,8 +201,35 @@ class _Face:
         y = delay(1, np.einsum("...pij,...pj->...pi", self.S, x))*self.phase
         return y[..., 0]@self.axes, y[..., 1]@self.axes, clip
 
-    def stored(self):
-        return sum(f.stored() for bank in self.filters for f in bank)
+
+def _storage(forward, reverse, screens):
+    flights = forward+reverse
+    filters = [f for screen in screens for bank in screen.filters for f in bank]
+    return dict(gap_queue_J=sum(_power(x) for link in flights for x in link.queue.values()),
+                gap_filter_J=sum(_power(link.state) for link in flights),
+                film_queue_J=sum(f.queued() for f in filters),
+                film_filter_J=sum(f.filter_energy() for f in filters))
+
+
+def _schedule(events, steps, faces):
+    if events is None:
+        if any("network" in f for f in faces):
+            raise ValueError("supply events for thermal feedback")
+        events = [dict(stop_tick=steps)]
+    start = 0
+    for event in events:
+        stop = event["stop_tick"]
+        states = event.get("states", [None]*len(faces))
+        if (set(event)-{"states", "stop_tick"} or type(stop) is not int
+                or not start < stop <= steps or len(states) != len(faces)):
+            raise ValueError("need increasing event stops and one state per face")
+        for face, state in zip(faces, states):
+            if state is not None and ("network" in face or not state):
+                raise ValueError("cannot reset thermal feedback or supply an empty state")
+        yield start, stop, states
+        start = stop
+    if start != steps:
+        raise ValueError("events must cover all steps")
 
 
 def _pixels(xy, pitch, pixel):
@@ -227,7 +260,7 @@ def _pixels(xy, pitch, pixel):
 
 
 def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit_J,
-          flight_limit_J, fields=False, heat_windows_s=None):
+          flight_limit_J, fields=False, heat_windows_s=None, events=None):
     """Propagate mutually incoherent pulses to a stationary matched detector."""
     z, pitch, dt, crop, limit = _real(
         [sensor_z_nm, pitch_nm, dt_s, crop_limit_J, flight_limit_J], (5,))
@@ -258,9 +291,13 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
     gates = windows(pixel.get("windows_s"), np.shape(pixel["analyzer_xy"])[:2])
     heat_windows = windows(heat_windows_s, ())
     frames = 0.
-    states = [state_on_grid((ny, nx), pitch, len(f["thickness_nm"]), **f["state"])
-              if "state" in f else {} for f in faces]
-    uncovered = {i:s for i, s in enumerate(states) if set(s) == {"coverage"}}
+    schedule = list(_schedule(events, steps, faces))
+    raw = [f.get("state") for f in faces]
+    for face, state in zip(faces, raw):
+        if "network" in face and (not state or "temperature_K" not in state):
+            raise ValueError("feedback requires an initial temperature grid")
+    active = []
+    event_log = []
     tables = []
     for face in faces:
         table = {row["wavelength_nm"]:row for row in face["table"]}
@@ -286,64 +323,129 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
         if missing:
             result.update(missing_faces=missing)
             flags.add("missing_frequency")
+        if not missing:
+            active.append(SimpleNamespace(wave=wave, gain=gain, drive=drive,
+                                          result=result, history=[], escape=0., clipped=0.,
+                                          rejected=0., rho=np.zeros((ny, nx, 2, 2), complex)))
+    zero = np.zeros((ny, nx, 2), complex)
+    for start, stop, overrides in schedule:
+        raw = [prev if override is None else override for prev, override in zip(raw, overrides)]
+        states = [state_on_grid((ny, nx), pitch, len(f["thickness_nm"]), **r)
+                  if r is not None else {} for f, r in zip(faces, raw)]
+        uncovered = [dict(face=i, **state) for i, state in enumerate(states)
+                     if set(state) == {"coverage"}]
         if uncovered:
             flags.add("unresolved_state_window")
-            result.update(uncovered_faces=[dict(face=i, **s) for i, s in uncovered.items()])
-        if missing or uncovered:
-            continue
-        screens = [_Face(f, table[wave], xy, dt, state)
-                   for f, table, state in zip(faces, tables, states)]
-        if heat_windows is not None:
-            for screen in screens:
-                screen.gated = np.zeros((len(heat_windows), *screen.heat.shape))
-        forward, reverse = [], []
-        last, sag = 0., 0.
-        for face, screen in zip([*faces, dict(z_nm=z)], [*screens, None]):
-            here = float(_real(face["z_nm"], ()))
-            height = screen.sag if screen else 0.
-            if np.min(here+height-last-sag) <= 0:
-                raise ValueError("intersecting film reference screens")
-            args = (here-last)*1e-6, "vacuum", SimpleNamespace(n=1., n_group=1.), freq2, wave, dt
-            forward.append(_Flight(*args))
-            reverse.append(_Flight(*args))
-            last, sag = here, height
-        escape = clipped = rejected = 0.
-        zero = np.zeros_like(drive[0])
-        rho = np.zeros((ny, nx, 2, 2), complex)
-        history = []
-        if fields:
-            result.update(arrival_sqrt_J=[], layer_tick_J=[])
-        for k in range(steps):
-            if fields:
-                result["layer_tick_J"].append([])
-            rejected += forward[0].advance(k, drive[k] if k < ticks else zero)
-            for i, screen in enumerate(screens):
-                left, right, loss = screen.scatter(forward[i].receive(k, zero),
-                                                   reverse[i+1].receive(k, zero))
+            for result in output:
+                result.update(uncovered_faces=uncovered, stopped_tick=start)
+            active.clear()
+            break
+        deposits = [np.zeros((len(f["thickness_nm"]), ny, nx)) for f in faces]
+        for run in active:
+            wave, gain, drive, result = run.wave, run.gain, run.drive, run.result
+            ticks = len(drive)
+            screens = [_Face(f, table[wave], xy, dt, state)
+                       for f, table, state in zip(faces, tables, states)]
+            if start:
+                for old, screen in zip(run.screens, screens):
+                    if old.info["delay_sp_s"] != screen.info["delay_sp_s"]:
+                        raise ValueError("events require fixed film delays, give delay_sp_s")
+                    screen.filters = old.filters
+            if heat_windows is not None:
+                for screen in screens:
+                    screen.gated = np.zeros((len(heat_windows), *screen.heat.shape))
+            forward, reverse = [], []
+            last, sag = 0., 0.
+            for face, screen in zip([*faces, dict(z_nm=z)], [*screens, None]):
+                here = float(_real(face["z_nm"], ()))
+                height = screen.sag if screen else 0.
+                if np.min(here+height-last-sag) <= 0:
+                    raise ValueError("intersecting film reference screens")
+                if not start:
+                    args = (here-last)*1e-6, "vacuum", SimpleNamespace(n=1., n_group=1.), freq2, wave, dt
+                    forward.append(_Flight(*args))
+                    reverse.append(_Flight(*args))
+                last, sag = here, height
+            if start:
+                forward, reverse = run.forward, run.reverse
+            run.forward, run.reverse = forward, reverse
+            escape = clipped = rejected = 0.
+            history, rho = run.history, run.rho
+            if fields and not start:
+                result.update(arrival_sqrt_J=[], layer_tick_J=[])
+            for k in range(start, stop):
                 if fields:
-                    result["layer_tick_J"][-1].append(screen.increment.sum((1, 2)).tolist())
-                if heat_windows is not None:
-                    screen.gated += fraction(heat_windows, k)[:, None, None, None]*screen.increment
-                clipped += loss
-                rejected += forward[i+1].advance(k, right)
-                if i:
-                    rejected += reverse[i].advance(k, left)
-                else:
-                    escape += _power(left)
-            u = forward[-1].receive(k, zero)
-            instant = u[..., :, None]*u[..., None, :].conj()
-            rho += instant
-            if gates is not None and read is not None:
-                frames += gain*fraction(gates, k)*read(instant)
-            if fields:
-                result["arrival_sqrt_J"].append(_pairs(u))
-            history.append(_power(u))
-        flight = sum(s.stored() for s in forward+reverse+screens)
+                    result["layer_tick_J"].append([])
+                rejected += forward[0].advance(k, drive[k] if k < ticks else zero)
+                for i, screen in enumerate(screens):
+                    left, right, loss = screen.scatter(forward[i].receive(k, zero),
+                                                       reverse[i+1].receive(k, zero))
+                    if fields:
+                        result["layer_tick_J"][-1].append(screen.increment.sum((1, 2)).tolist())
+                    if heat_windows is not None:
+                        screen.gated += fraction(heat_windows, k)[:, None, None, None]*screen.increment
+                    clipped += loss
+                    rejected += forward[i+1].advance(k, right)
+                    if i:
+                        rejected += reverse[i].advance(k, left)
+                    else:
+                        escape += _power(left)
+                u = forward[-1].receive(k, zero)
+                instant = u[..., :, None]*u[..., None, :].conj()
+                rho += instant
+                if gates is not None and read is not None:
+                    frames += gain*fraction(gates, k)*read(instant)
+                if fields:
+                    result["arrival_sqrt_J"].append(_pairs(u))
+                history.append(_power(u))
+            storage = _storage(forward, reverse, screens)
+            for i, screen in enumerate(screens):
+                deposits[i] += screen.heat
+            if events is not None:
+                absorbed = sum(s.heat.sum() for s in screens)
+                arrived = sum(history[start:stop])
+                incoming = _power(drive[start:stop])
+                before = sum(run.storage.values()) if start else 0.
+                residual = (incoming+before-sum(storage.values())-escape-clipped
+                            -rejected-absorbed-arrived)
+                result.setdefault("events", []).append(dict(
+                    start_tick=start, stop_tick=stop, source_J=incoming, initial_flight_J=before,
+                    storage=storage, sensor_J=arrived, escape_J=escape, clipped_J=clipped,
+                    rejected_J=rejected, film_J=absorbed, residual_J=residual,
+                    faces=[dict(s.info, layer_cell_J=s.heat.tolist()) for s in screens]))
+                if abs(residual) > 1e-10*(before+incoming):
+                    flags.add("unresolved_gain" if residual < 0 else "unresolved_loss")
+            if start:
+                for old, screen in zip(run.screens, screens):
+                    screen.heat += old.heat
+                    if heat_windows is not None:
+                        screen.gated += old.gated
+            run.screens, run.storage = screens, storage
+            run.escape += escape
+            run.clipped += clipped
+            run.rejected += rejected
+        if events is not None:
+            updates = []
+            for i, face in enumerate(faces):
+                if "network" not in face or not active:
+                    continue
+                update = thermal_step(state=raw[i], layer_cell_J=deposits[i],
+                                      pitch_nm=pitch, duration_s=(stop-start)*dt,
+                                      **face["network"])
+                raw[i] = update["state"]
+                updates.append(dict(face=i, **update))
+            event_log.append(dict(start_tick=start, stop_tick=stop, thermal=updates))
+    for run in active:
+        result, screens, forward = run.result, run.screens, run.forward
+        gain, rho, history = run.gain, run.rho, run.history
+        escape, clipped, rejected = run.escape, run.clipped, run.rejected
+        source = result["source_J"]
+        flight = sum(run.storage.values())
         heat = sum(s.heat.sum() for s in screens)
         residual = source-flight-escape-clipped-rejected-heat-sum(history)
         result.update(segments=[link.info for link in forward],
                       faces=[dict(s.info, layer_cell_J=s.heat.tolist()) for s in screens],
-                      flight_J=flight, escape_J=escape, clipped_J=clipped, rejected_J=rejected,
+                      storage=run.storage, flight_J=flight, escape_J=escape, clipped_J=clipped, rejected_J=rejected,
                       film_J=heat, sensor_J=sum(history), sensor_tick_J=history, residual_J=residual)
         for face, screen, info in zip(faces, screens, result["faces"]):
             grid = face.get("heat_grid")
@@ -370,6 +472,8 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
         flags.add("unresolved_crop")
     out = dict(status="unresolved" if flags else "solved", flags=sorted(flags),
                lines=output, source_J=total)
+    if events is not None:
+        out["events"] = event_log
     if not flags:
         out.update(readout=dict(photo_C=charge.tolist()))
         if gates is not None:
@@ -411,8 +515,24 @@ def registered_example():
     return job
 
 
+def event_example():
+    """Synthetic pulsed exposure with feedback and a prescribed second screen."""
+    job = registered_example()
+    face = job["faces"][0]
+    for row in face["table"]:
+        row["delay_sp_s"] = [1e-15, 1.2e-15]
+    face["network"] = dict(capacity_J_K=[[[1e-14, 1e-14]]]*2,
+                           links=[[0, 1, .005], [0, 2, .01], [1, 3, .01]],
+                           bath_K=300., bath_W_K=[[[.002, .002]]]*2,
+                           sag_nm_K=[[[.1, .1]]]*2)
+    sag = dict(x_edges_nm=[-2250., 2250.], y_edges_nm=[-1350., 1350.], sag_nm=[[6.]])
+    job["events"] = [dict(stop_tick=8), dict(stop_tick=24, states=[None, sag]),
+                     dict(stop_tick=320)]
+    return job
+
+
 if __name__ == "__main__":
-    factory = {"--example":example, "--registered-example":registered_example}
+    factory = {"--example":example, "--event-example":event_example, "--registered-example":registered_example}
     if len(sys.argv) == 2 and sys.argv[1] in factory:
         result = factory[sys.argv[1]]()
     else:

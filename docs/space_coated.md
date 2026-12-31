@@ -210,3 +210,70 @@ heat_grid 可另给相同坐标系的格边，按交叠面积传递逐层焦耳�
 1e−10 时保留热量诊断并抑制联合读数，漏映热已计入总膜热。逐层比较原始、
 保留部分及改在目标格中心沉积后的功率质心，逐格保留焦耳纳米一阶矩。总量非正则质心为空。
 用 tests/space_registration.py 复核平膜解析吸收、分数曝光、形变回返与跨网裁切。
+
+## Thermal feedback during exposure / 曝光内分段热反馈
+
+Use `space_spectrum.solve(**space_spectrum.event_example())` after the same
+standalone installation. Two synthetic pulses heat a two-layer film. The
+second screen moves at tick 8. Neither screen uses measured data.
+
+沿用独立安装，合成双谱脉冲加热双层膜，第二面在第 8 步边界改变矢高。
+
+```sh
+python -BI -m os_photonics.space_spectrum --event-example > events.json
+python -BI -m os_photonics.space_spectrum < events.json > exposure.json
+```
+
+* Supply ordered `events` with exclusive integer `stop_tick` increasing
+  from above zero to steps. Each optional `states` list has one entry per
+  face. At interval start null keeps the preceding state, an object
+  replaces the entire prescribed state using the map conventions above.
+  A partially covered state stops propagation before that interval.
+  The diagnostic `heat_grid` and readout windows are independent of these cuts.
+* For feedback give the face an initial temperature state and a `network`.
+  Do not override it in events. The thermal nodes are the state cells
+  flattened in layer, y, x order, x fastest. Supply `capacity_J_K` per
+  cell in the original three-dimensional shape, optional `links` as
+  [zero-based node, other node, W/K] triples, optional scalar `bath_K`
+  together with per-cell `bath_W_K`, and optional signed per-cell
+  `sag_nm_K`. The displacement increment in each column is the sum of
+  these coefficients times the layer temperature changes.
+* Sum the available lines' heat over each interval, then map by area to
+  the state grid. With capacitance C, conductance Laplacian L, bath
+  conductance G, duration h and absorbed energy E, solve
+  C ΔT + h (L T_end + G (T_end − T_bath)) = E by backward Euler.
+  The next interval samples the updated state. Refine the event times to
+  check thermal lag. Each face has an independent network. For an external
+  step call `space_registration.thermal_step(state=..., layer_cell_J=...,
+  pitch_nm=..., duration_s=..., **network)`. Top-level events report these
+  thermal results including final state, transfer, signed bath loss,
+  storage change and residual in J. Missing frequencies make feedback
+  incomplete and suppress readout.
+* Keep film delays fixed across events. Give explicit `delay_sp_s` when
+  thermal dispersion would change the delay. The phase screen acts on
+  entry and exit at their respective times, and S and Q act between the
+  half delays. Keep nominal normals, apertures and flight times. Use slow
+  changes and shallow displacements. No mechanical work or frequency
+  conversion. Each line's events report the operators used and interval
+  energies. Whole-run faces carry the last operators and accumulated heat.
+  `storage` separates gap and film integer queues and fractional filter
+  energies. Their sum is flight_J. Each interval balances incident plus
+  initial flight against escape, clipping, rejected orders, absorption,
+  detection and final flight. All live lines and event records use RAM.
+
+按时间给 events，每段 stop_tick 为右开整数端点，严格递增至 steps。可选 states
+按面列出每段开始时的完整替代状态，null 沿用上一段。覆盖不足在该段开始前停止。
+诊断热网、像元和热窗独立于分段。反馈面给初始温度状态和 network，禁止另行替代。
+状态格即热节点，按层、行、列展平，列最快，从零编号。capacity_J_K 用原三维形状，
+links 可给两节点编号和热导（W/K），可给统一浴温 bath_K 及逐格 bath_W_K。
+可选 sag_nm_K 按层乘温差后逐列求和，得到轴移增量。
+
+每段把可用谱线的总热量按面积投至状态格，后向欧拉更新各面独立热网。下一段用
+新温度及矢高，需细分检查热滞后。顶层 events 返回逐面更新、传热、对浴放热、
+储能变化及余额。缺频时反馈不完整，抑制读数。温变时宜显式固定 delay_sp_s，
+不支持跨段改变膜延时。入、出按各自时刻施加相位，两半延时之间按当时状态散射和
+计热。保持标称法向、孔径与飞行时间，仅限缓变浅形变，忽略机械功和变频。
+各谱线 events 保留逐段算子与独立能量账，全程 faces 给末段算子和累计热。
+storage 分列间隙和膜内整数队列、分数滤波储能，合计为在途能量。各段初始在途
+加输入，抵偿末在途、逸出、裁切、频谱剔除、吸热与探测。所有谱线状态及事件记录
+需驻内存。见 tests/space_events.py 中的双脉冲 Airy 解、两节点解析对照和分段不变性。
