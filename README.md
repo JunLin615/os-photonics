@@ -48,6 +48,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can a plate be deposited within a flip limit? / 受限翻面路径 | [workflow.example routes](docs/design.md) | tests/film_routes.py |
+| Do several charge rules pass together? / 多门联合概率 | [workflow.example multi_jitter](docs/workflow.md) | tests/film_joint_jitter.py |
+| How does a supported array heat up? / 分层支撑与有限阵列回热 | [workflow.example supported and hot_patch](docs/rcwa.md) | tests/patch_thermal.py with OS Physics |
+| Do mounted leads lose guided power? / 约束引线与多间隙 | [workflow.example mounted](docs/hybrid_facet.md) | tests/hybrid_leads.py with OS Physics |
+| When does a second hot interface respond? / 多热区逐帧更新 | [workflow.example zones](docs/space_guide.md) | tests/space_network.py with OS Optics |
 | Which material sequence costs least? / 可变层序成本界 | [workflow.example recipes](docs/design.md) | tests/film_recipes.py, synthetic costs |
 | What changes at real grating edges? / 有限条阵列 | [workflow.example edges](docs/rcwa.md) | tests/workflow_physical.py, grid accuracy open |
 | How does a returning pulse see a hot switch? / 动态分支回送 | [workflow.example dynamic](docs/space_guide.md) | tests/space_dynamic.py with OS Optics |

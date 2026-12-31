@@ -1126,3 +1126,26 @@ only to direct checks. See tests/stack_channels.py.
 同网格逐点近简并或邻点排序反转的模式按全带连通分量合并，
 group_edges 记录依据，留出模板不判组。仍检查主角余弦。
 可能过度合并或漏掉采样间交叉，混合后的基不能直接推定本征值和时延。
+
+### Registered systems / 已配准系统
+
+Run the installed synthetic workflows with NumPy, SciPy and the indicated peers.
+
+~~~sh
+for name in supported hot_patch mounted zones
+do
+    python -BI -m os_photonics.workflow --example "$name" | python -BI -m os_photonics.workflow
+done
+~~~
+
+Use supported to inspect finite stripe interference and patch heating,
+hot_patch for a steady thermal return, mounted for two radiating gaps
+with constrained leads and zones for retarded interfaces with linked
+thermal masses. tests/workflow_registered.py uses OS Physics 4862671c
+for hot_patch and mounted and OS Optics b13db29e for zones.
+Check the physical status inside results separately from CLI completion.
+
+安装后从任意目录运行。supported 检查分层支撑有限结构干涉，
+hot_patch 和 mounted 分别用 OS Physics 做有限条回热及受约束引线
+热网回读，zones 用 OS Optics 更新分支界面。另查 results 内物理状态、
+热网覆盖、截断与缺频。均为合成演示。
