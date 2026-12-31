@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 def _table(path, headers):
-    raw = Path(path).read_bytes()
+    raw = path if isinstance(path, bytes) else Path(path).read_bytes()
     rows = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
     if sorted(rows.fieldnames or []) != sorted(headers):
         raise ValueError(f"expected headers {headers}")

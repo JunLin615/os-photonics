@@ -8,6 +8,7 @@ import sys
 from copy import deepcopy
 
 from .lot_gain import assess
+from .deposition import import_batch, site_map, design_candidate
 from .detector_csv import transfer_gain
 from .coating_lot import _count, solve as screen
 
@@ -28,8 +29,32 @@ def _digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _deposited(protocol, deposition, names, kind):
+    spec = deposition["spec"]
+    constants = deposition["constants"].encode("utf-8")
+    thickness = deposition["thickness"]
+    design = protocol["design"]
+    if (design["task"] != "design" or "candidates" in design or "site_maps" in protocol
+            or "site_map" in protocol["receiver"]["calibration"] or spec["kind"] != kind
+            or not isinstance(thickness, dict) or not thickness.keys() <= names.keys()):
+        raise ValueError("supply deposition for declared units and a design without candidates or maps")
+    maps, digests = {}, {}
+    candidate = None
+    for unit, text in thickness.items():
+        batch = import_batch(spec, constants, text.encode("utf-8"))
+        if candidate is None:
+            candidate = design_candidate(batch)
+        maps[unit] = {spec["batch"]: site_map(batch)}
+        digests[unit] = batch["provenance"]["thickness_sha256"]
+    raw = dict(constants_sha256=hashlib.sha256(constants).hexdigest(), thickness_sha256=digests,
+               pending=[name for name in names if name not in maps])
+    if candidate is not None:
+        protocol = dict(protocol, design=dict(design, candidates=[candidate]))
+    return protocol, maps, raw
+
+
 def prepare(*, source, kind, manifest, spectra, protocol, min_pass,
-            exposure_files=None, required_holdouts=None, site_maps=None):
+            exposure_files=None, required_holdouts=None, site_maps=None, deposition=None):
     """Bind embedded inputs without dereferencing any CSV identifiers."""
     names, assigned = {}, set()
     for line, row in _rows(manifest, "unit,spectrum"):
@@ -41,6 +66,10 @@ def prepare(*, source, kind, manifest, spectra, protocol, min_pass,
         assigned.add(key)
     if not isinstance(spectra, dict) or not spectra.keys() <= assigned:
         raise ValueError("expected spectra keyed by declared acquisition ids")
+    if deposition is not None:
+        if site_maps is not None:
+            raise ValueError("choose site_maps or raw deposition")
+        protocol, site_maps, deposited = _deposited(protocol, deposition, names, kind)
     maps = {} if site_maps is None else site_maps
     if not isinstance(maps, dict) or not maps.keys() <= names.keys():
         raise ValueError("site maps require declared units")
@@ -81,6 +110,8 @@ def prepare(*, source, kind, manifest, spectra, protocol, min_pass,
         if missing:
             pending[unit] = missing
             continue
+        if deposition is not None and unit not in maps:
+            continue
         record = dict(files=[spectra[key] for key in keys], holdouts=held.get(unit, {}))
         if unit in maps:
             record["site_maps"] = maps[unit]
@@ -89,6 +120,8 @@ def prepare(*, source, kind, manifest, spectra, protocol, min_pass,
                min_pass=min_pass, protocol=protocol, required_holdouts=required_holdouts)
     raw = dict(manifest_sha256=_digest(manifest), pending=pending, exposures=provenance,
                spectra={key: _digest(item["text"]) for key, item in spectra.items()})
+    if deposition is not None:
+        raw["deposition"] = deposited
     return lot, raw
 
 
@@ -159,12 +192,16 @@ def solve(*, response_shapes=None, **arguments):
                 acquisitions=baseline["acquisitions"])
 
 
-def supplement(saved, *, spectra=None, exposure_files=None):
+def supplement(saved, *, spectra=None, exposure_files=None, thickness=None):
     """Return a new study request. Never overwrite an acquisition or the old study."""
     request = deepcopy(saved["input"])
     if request.get("utility") != "coating_manifest":
         raise ValueError("expected a coating_manifest study")
     job = request["arguments"]
+    if thickness is not None:
+        if "deposition" not in job or thickness.keys() & job["deposition"]["thickness"].keys():
+            raise ValueError("add only missing maps to an existing deposition protocol")
+        job["deposition"]["thickness"].update(thickness)
     if spectra is not None:
         if job["spectra"].keys() & spectra.keys():
             raise ValueError("cannot replace archived spectra")
