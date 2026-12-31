@@ -1985,3 +1985,77 @@ follow_exit 控制入射参考面轴向跟随。不能同时叠加自由膨胀�
 安装后运行 python -BI tests/hybrid_leads.py。合成 194 THz 热网接收约
 122.43 nW。独立 330 K 对照以夸大折射率斜率使每端四模降为两模，
 侧向约束下轴向应变为 0.001。弯纤收敛性仍未决。
+
+### Bonded stack and moving gaps / 共用固体与随动间隙
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -BI -c 'import json; from os_photonics.hybrid_shared import example; print(json.dumps(example()))' |
+  python -BI -m os_photonics.hybrid_loop
+```
+
+Use `hybrid_loop.solve(**hybrid_shared.example())` with NumPy, SciPy and
+OS Physics (tested at 01b02deef90787d61f1353d2ce31da213c6e9fa1).
+For one thermal return, use the same lead_mechanics, lead_materials and
+materials with hybrid_heat.return_band on an assemble map made with
+include_leads and keep_weights. In place of independent mounts, give
+`settings.lead_mechanics.shared` with one first-order bench solid,
+stress_free_K, strain_kind, tolerance_m, follow_port and optionally
+zero_shear_below. Both leads are required. Retain both polarizations,
+save_traces, subspaces and retain as above. Follow the moving local
+drive planes with follow_exit. External modal loads are unsupported.
+
+Order groups and laws from left lead through all internal layers to right
+lead. Each solid group fills one rectangular cold core with its own
+tetrahedron IDs. Adjacent groups share conforming face triangles and
+transfer forces through common nodes. Use one spectral photoelastic law
+per guided region. A continuous_orders spacer has null law and either
+a group for a bonded transparent spacer or null group for a clear gap.
+In a clear gap the two bordering faces determine the length. Supply
+constraints or connected mounts for all solid pieces, leaving the gap
+empty in the mesh. Thermal conduction remains the supplied grid model,
+including across clear gaps. Choose that conductivity independently.
+The transparent gap index uses one temperature average, with axial
+motion of its sampling box and fixed transverse footprint for clear gaps.
+Displacement is small, evaluated on cold material nodes. Motion is reduced
+to mean face shifts, without rotation, bending, closure or contact.
+The same sub-half-wave, planar and radiation limits apply as above.
+
+Inspect returned.shared_solid for the Physics input, nodal_K, mechanical
+fields, projected strains, cuts and cold and hot bench planes in nm.
+Each cut reports left_N and right_N from the corresponding elements'
+internal nodal forces (volume times stress times shape gradient).
+These are the forces required on each piece at the joint, before
+subtracting external loads. Their sum joint_load_N includes fixture
+reactions and any other nodal loads or connected parts. These weak
+resultants avoid interpreting a discontinuous element stress as a
+pointwise traction. Optical S uses local z=0 at the hot device entrance,
+with the usual exp(−iωt) and sqrt(W) convention. Add tables[0].bench_origin_nm
+to local plane coordinates for bench z. Sampled volume origins and
+port_receiver.heat grids already carry the bench shift.
+
+Run `python -BI tests/hybrid_shared.py`. The synthetic 194 THz, 9 µW
+case gives 91.27 nN axial compression and gaps near 79.99857 and
+120.00143 nm. At uniform 330 K the independent laterally constrained
+series solution uses C = E(1−ν)/((1+ν)(1−2ν)), free axial strain
+b = αΔT(1+ν)/(1−ν) and stress −Σ L b / Σ(L/C) for fixed ends.
+The test also removes spacer elements, checks hot reciprocity, the
+full power matrix and thermal balance, and retains missing spectral
+and mode coverage. These are discretized synthetic checks.
+
+将 settings.lead_mechanics 改为仅含 shared 的对象，共用一份实验台坐标系
+线性四面体固体。左右两端都要给有限引线，保留双偏振、save_traces、
+subspaces、retain 及引线热光材料。groups 和 laws 依左引线、各内部段、
+右引线排序。每组独占填满该矩形芯段的参考四面体，相邻承力段共用整合
+三角面节点。各导波段给光弹谱，透明间隔的光弹律填 null，承力时给实体
+分组，空隙则在网格留空且分组填 null，两边面均位移决定净距。提供完整
+支承约束，另按热网指定间隙导热。小变形在冷节点采温，截面取平面平均，
+空隙热采样横向范围固定。仍限平面、亚半波、透明均匀间隔，不含弯曲、
+接触闭合及外部模态回送。
+
+returned.shared_solid 保留固体、位移应力、面位置与接头力。cuts 中两侧
+各段所需节点力由应力与形函数梯度体积分得到，合力需计及支反力、外载和
+其他连接。光学参考面相对热态器件入口，换到实验台需加 bench_origin_nm，
+体热源已经计入平移。上例为合成数据，热态轴向压缩力约 91.27 nN，
+两间隔约 79.99857 和 120.00143 nm。另核对 330 K 串联杆解、无承力
+间隙、热态互易和功率守恒、异模数及缺频。未使用实测数据。
