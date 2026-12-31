@@ -98,3 +98,36 @@ power closure or near-field coating response is claimed.
 传播积分。周期副本、混叠和边缘误差仍需核实。运行 tests/angular_sheet.py，
 合成倾斜双面迭代四次达限，但截掉约 65% 场范数。另用斜向平面波核对单层
 Airy 复振幅。
+
+## Hemisphere accounting / 半空间功率账
+
+Pass `radiation={"polar":12,"azimuth":32}` to solve (NumPy). For each
+finite tangential grid treat cells as constant rectangles and the outside
+as zero. Fourier transform peak V/m including rectangular sinc factors
+and cell area in m². At the propagating transverse frequency in cycles/m
+project onto radial p and azimuthal s. Integrate
+
+    n (|Ep|² + μ² |Es|²) / (2 Z0 λ_medium²)
+
+over the outward hemisphere with Gauss quadrature in μ = cos θ and
+uniform azimuth. Each sheet reports both incident equivalent boundary
+powers, both outgoing powers and signed input minus output. Reflected
+and transmitted watts span their respective whole hemispheres. Forward
+gaps start at the drive, reverse gaps are indexed by the receiving screen.
+They compare one emission with the next finite re-emitting boundary.
+Synchronized final incidence is used on each sheet. Check convergence
+before interpretation. Negative differences are retained. Cropping,
+sampling, omitted modes and iteration error can change either difference,
+so neither is a heat source. The accounting residual tests arithmetic
+only. This adjacent-window model omits bypass and edge scattering.
+Vary both angular orders and spatial sampling. Run
+`python -I tests/aperture_radiation.py` for a point limit, subdivision
+and a lossless synthetic pair.
+
+启用 radiation 后，将每块有限切向场视作窗外为零的分片常数矩形，
+按上式以介质波长计算整个发射半空间的传播功率。polar 为方向余弦
+高斯阶数，azimuth 为均匀方位采样数。各屏用末轮同步的两侧入射场，
+列出等效入射、前后发射以及输入减输出。正向间隙从光源开始，反向
+间隙按接收屏编号。反射与透射分别覆盖整个外侧半球。留意迭代状态、
+角度积分、空间采样、裁窗和模式删减。差值保留符号，不能直接作热源。
+总账残差仅核对算术。仍限邻面传递，未计绕过中间面的光及边缘散射。
