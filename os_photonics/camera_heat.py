@@ -117,7 +117,7 @@ def return_pose(case, *, conversion, nodes_m, triangles, displacement_m, mesh_fr
 
 
 def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh_frame,
-                   source, tolerance_m, temperature_K=None, shadow_clearance_m=None, blocker=None):
+                   source, tolerance_m, temperature_K=None, shadow_clearance_m=None, blocker=None, reflectors=None):
     """Sample the vector field at moved cell centers with oriented area from four corners."""
     from copy import deepcopy
     from os_physics import solve as physics
@@ -169,25 +169,41 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
         bands = _bands(blocker["source"],blocker["kind"],blocker["bands"])
         grid_faces = list(samples(blocker,nodes_m,triangles,displacement_m,frame))
         blocker_modes = []
+    if reflectors is not None:
+        if (blocker is not None or shadow_clearance_m is not None or
+                set(reflectors) != {m["id"] for m in cold["modes"]}):
+            raise ValueError("supply one reflector per mode without blocker or shadow")
+        from ._sensor_surface import reflect
+        bands = _bands(conversion["source"],conversion["kind"],conversion["bands"])
+        result["returns"] = {}
     moved = deepcopy(cold)
     modes = []
     for drive,record in zip(case["modes"],moved["modes"]):
-        capture = []
-        _path(**drive["path"],capture=capture.append)
-        visible = None
         extra = {}
-        if shadow_clearance_m is not None:
-            from ._visibility import visibility
-            visible,extra["visibility"] = visibility(drive["path"],nodes_m,triangles,
-                                                      displacement_m,shadow_clearance_m)
-        if blocker is not None:
-            blocker_modes.append(deposit(grid_faces,drive["path"],capture[0],nodes_m,triangles,
-                                         displacement_m,shadow_clearance_m,record))
-        contributions = []
-        for point,area in zip(locations,areas):
-            values = capture[0](*point,visible=visible)
-            flux = cross(values[:3],[h.conjugate() for h in values[3:]])
-            contributions.append(_dot([z.real/2 for z in flux],[_dot(area,axis) for axis in basis]))
+        if reflectors is not None:
+            band = bands.get(record["wavelength_nm"],{})
+            response = reflect(drive["path"],reflectors[record["id"]],surface,areas,
+                               band.get("absorptance",0))
+            result["returns"][record["id"]] = response
+            if response["status"] != "converged":
+                return dict(result,reason="reflection_limit")
+            contributions = [obs["midpoint_W"] for obs in response["sensor_incident"]]
+        else:
+            capture = []
+            _path(**drive["path"],capture=capture.append)
+            visible = None
+            if shadow_clearance_m is not None:
+                from ._visibility import visibility
+                visible,extra["visibility"] = visibility(drive["path"],nodes_m,triangles,
+                                                          displacement_m,shadow_clearance_m)
+            if blocker is not None:
+                blocker_modes.append(deposit(grid_faces,drive["path"],capture[0],nodes_m,triangles,
+                                             displacement_m,shadow_clearance_m,record))
+            contributions = []
+            for point,area in zip(locations,areas):
+                values = capture[0](*point,visible=visible)
+                flux = cross(values[:3],[h.conjugate() for h in values[3:]])
+                contributions.append(_dot([z.real/2 for z in flux],[_dot(area,axis) for axis in basis]))
         data = iter(contributions)
         detector = record["path"]["steps"][-1]["detector"]
         for row in detector["subpixel_W"]:
@@ -204,7 +220,7 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
     return result
 
 
-def steady(case, *, conversion, assembly, max_iterations, tolerance_W, shadow_clearance_m=None, blocker=None):
+def steady(case, *, conversion, assembly, max_iterations, tolerance_W, shadow_clearance_m=None, blocker=None, reflectors=None):
     """Iterate reference-footprint watts through static Physics assembly and sensor motion."""
     from os_physics import solve as physics
     from .aperture_camera import solve
@@ -219,18 +235,19 @@ def steady(case, *, conversion, assembly, max_iterations, tolerance_W, shadow_cl
     result = dict(status="unresolved", history=history, tolerance_W=tolerance_W,
                   reference=reference)
     load = reference["heat"]
-    if load is None and blocker is None:
+    if load is None and blocker is None and reflectors is None:
         return dict(result, reason="incomplete_reference")
     structure = assembly["structure"]
-    if blocker is not None:
+    if blocker is not None or reflectors is not None:
         nodes = structure["nodes_m"]
         initial = return_surface(case, conversion=conversion, nodes_m=nodes,
                                  triangles=assembly["triangles"], mesh_frame=structure["frame"],
                                  displacement_m=[[0.,0.,0.]]*len(nodes), source="cold geometry",
-                                 shadow_clearance_m=shadow_clearance_m, blocker=blocker,
+                                 shadow_clearance_m=shadow_clearance_m, blocker=blocker, reflectors=reflectors,
                                  tolerance_m=assembly["tolerance_m"])
         result["initial"] = initial
-        load = initial.get("joint_heat")
+        load = (initial.get("joint_heat") if blocker is not None else
+                initial.get("material_conversion",{}).get("heat"))
         if load is None:
             return dict(result, reason=initial.get("reason","incomplete_initial"))
     for _ in range(max_iterations):
@@ -239,7 +256,7 @@ def steady(case, *, conversion, assembly, max_iterations, tolerance_W, shadow_cl
                                  triangles=assembly["triangles"], mesh_frame=structure["frame"],
                                  displacement_m=state["structure"]["displacement_m"],
                                  temperature_K=state["temperature_K"],
-                                 shadow_clearance_m=shadow_clearance_m, blocker=blocker,
+                                 shadow_clearance_m=shadow_clearance_m, blocker=blocker, reflectors=reflectors,
                                  source="static assembly displacement",
                                  tolerance_m=assembly["tolerance_m"])
         result.update(input_heat=load, equilibrium=state, optical=optical)
