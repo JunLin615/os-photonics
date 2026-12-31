@@ -766,3 +766,26 @@ aperture or correction for unresolved subcell variation is included.
 相邻两面的公共细分，格内变化需另核。运行 python -BI tests/port_cells.py
 检查正交分割、相位变化及部分重叠，宽度比 1:2 的同起点均匀场
 重叠为 1/√2，超过残差限时中止追踪。
+
+### Anchors and chunks / 独立相位锚和分频续算
+
+Use port_metric.track(...,anchor=dict(source=note,frequency_Hz=f,faces=faces))
+at the first frequency f of a segment. Supply independent complex incident
+and outgoing references in the same convention. Their ordered flux
+orthogonalization defines the power coordinates. The first sample must
+pass the same registration tests as later transitions. The reference
+contains no S data. Keep the original reference and all chunks.
+
+Pass resume=port_metric.checkpoint(report) to track a strictly higher
+chunk instead. This JSON stores the last solved face data, basis maps and
+settings. Use trusted checkpoints and identical registration conditions.
+A failed endpoint cannot resume. Start a new report with a new reference
+after a gap. Keep separate segments separate for interpolation. Without
+a calibrated reference, tracking retains an arbitrary initial basis.
+Neither an overlap test nor a checkpoint certifies phase accuracy.
+
+每段首频可用独立标定的入射和出射复场定相，按通量有序正交化，
+首频也须满足重叠和残差限。分批时保存末频场及变基，以相同条件
+按严格递增频率续算。保留可信断点和原始各段，失配后另起新段并
+独立给锚，禁止跨缺口插值。运行 python -BI tests/port_anchor.py
+核对变网格五频点、JSON 接续、失配和重新定相。合成锚无实测精度含义。
