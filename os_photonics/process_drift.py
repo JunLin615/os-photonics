@@ -336,7 +336,9 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
             observe(query[1])
     n = 4*len(meters)+len(weights)+len(powers)
     if remeasure:
-        queries,lots = remeasure
+        queries,lots,conditional = remeasure
+        if conditional and _feasible(n,constraints,lp=lp) is None:
+            return None
         return _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp)
     if ranges:
         from math import nextafter, inf
@@ -625,7 +627,7 @@ def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp)
     return predictions
 
 
-def remeasure(meters,lots,repeats,standards,region,queries,mixture,lp):
+def remeasure(meters,lots,repeats,standards,region,queries,mixture,lp,windows=None):
     data = {m["id"]:{} for m in meters}
     boxes = region["lots"]
     for lot in lots:
@@ -635,4 +637,15 @@ def remeasure(meters,lots,repeats,standards,region,queries,mixture,lp):
             key = lot["id"],name
             for sample in [reading]+repeats.get(key,[]):
                 data[sample["instrument"]].setdefault(key,[]).append(_measurement(sample,spans[name]))
-    return _joint(meters,data,False,standards,lp=lp,mixture=mixture,remeasure=(queries,boxes))
+    if windows is not None:
+        for query,window in zip(queries,windows,strict=True):
+            if window is None:
+                continue
+            key = query["lot"],query["row"]
+            cell = boxes[key[0]]
+            span = cell["profile_fractions" if mixture else "fractions"][key[1]]
+            optical = {k:_pair(v) for k,v in span.items()} if mixture else _pair(span)
+            strip = (*_pair(window),_number(query["time_s"]),optical)
+            data[query["instrument"]].setdefault(key,[]).append(strip)
+    return _joint(meters,data,False,standards,lp=lp,mixture=mixture,
+                  remeasure=(queries,boxes,windows is not None))

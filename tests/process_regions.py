@@ -94,3 +94,40 @@ with TemporaryDirectory() as work:
     assert b["counts"][0]<=count(78,7)<=b["counts"][1]
     assert c["reason"]=="outside_valid_s"
     assert updated["regions"][2]["predictions"][1]["counts"][1]<a["counts"][1]-3*.425
+
+    # At t=7 and t=10 a common drift imposes c10 = 2*c7 - c4.
+    # Both 290 and 275 are possible in isolation but impossible together.
+    job_queries = [queries[1],dict(query,time_s=10)]
+    def joint(windows):
+        return process_files.remeasure(archive,"test",job_queries,windows=windows,
+                                       lp_limits=dict(max_solves=20))
+    early = joint([[290,290],None])
+    later = joint([None,[275,275]])
+    assert early["joint"]["status"]==later["joint"]["status"]=="possible"
+    l,h = early["predictions"][1]["counts"]
+    print("conditional",l,h)
+    assert l>=580-a["counts"][1]-1e-10 and h<=580-a["counts"][0]+1e-10
+    impossible = joint([[290,290],[275,275]])
+    assert impossible["joint"]["status"]=="excluded" and not impossible["regions"]
+    assert len(impossible["joint"]["excluded_regions"])==4
+    assert all(x["reason"]=="incompatible_windows" for x in impossible["predictions"])
+    assert impossible["lp_usage"]["solves"]==4
+
+    # Independent meter with twice the gain, sharing the optical fraction.
+    # At t=0 neither drift term contributes.
+    study["shared_instruments"].append(dict(study["shared_instruments"][0],id="N",gain_counts=[2000]*2))
+    raw["text"] += "Nopen,N,0,,,1,2000,0\n"
+    raw["replicates"] = "joint"
+    raw["text"] += "Nr,N,0,A,witness,,600,500\n"
+    job.write_text(json.dumps(study))
+    plan = folder/"pair.zip"
+    process_files.write(plan,[("test",job)],source="synthetic")
+    job.write_text(json.dumps(dict(holdout=held)))
+    pair = folder/"pair-held.zip"
+    process_files.write(pair,[("test",job)],source="synthetic",previous=plan)
+    sample = dict(query,time_s=0)
+    checks = [sample,dict(sample,instrument="N")]
+    reply = process_files.remeasure(pair,"test",checks,windows=[[290,290],None])
+    assert reply["predictions"][1]["counts"]==[580,580]
+    bad = process_files.remeasure(pair,"test",checks,windows=[[290,290],[581,581]])
+    assert bad["joint"]["status"]=="excluded"

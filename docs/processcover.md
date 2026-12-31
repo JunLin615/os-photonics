@@ -1514,3 +1514,26 @@ calibration_ranges、export_table 和 export_process_boxes。系统与标定共�
 `python -BI tests/process_same_lot.py` checks synthetic 400 nm counts,
 64 → 3 boxes, and a 521.600 µA Airy fixed point at 2.516 K rise.
 合成 400 nm 计数将 64 盒缩至 3 盒，独立 Airy 热平衡核对温升与电流。
+
+### Joint count windows / 联合计数窗口
+
+To test several expected counts together, pass `windows=[[290,290],None]`
+to `process_files.remeasure` or use JSON null in the CLI. Supply one
+closed interval or null per query, with at least one interval. Include
+reading error in each interval and constrain only valid times. Every
+window enters one shared calibration LP per archived region, including
+repeat power constraints across meters. Each region costs one feasibility
+solve plus two solves per valid query if it survives. Top-level status
+still describes the archive. Inspect `joint.status` for excluded,
+no_region or possible. A surviving outer relaxation gives conditional
+marginals, without certifying every combination of their endpoints.
+The archive and its validation split stay unchanged.
+
+在 remeasure 中用 windows 逐条指定期望读数的闭区间或 null，至少约束
+一条。预先计入读数误差，仅在有效时域内加约束。每组将全部窗口和原
+校准条件一并求解，跨仪表复测共享功率。每组先做一次可行性检验，
+保留组每条域内查询再求两次极值。原归档状态保留，查看 joint.status
+区分排除、无区域与可能。条件边际端点未必能同时达到。
+`python -BI tests/process_regions.py` checks synthetic linear drift
+(290 at 7 s implies 280.133–284.133 at 10 s) and a second meter
+at twice the gain. 合成线性漂移和双倍增益仪表均按解析关系核对。
