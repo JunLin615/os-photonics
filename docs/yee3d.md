@@ -1626,3 +1626,60 @@ times_s 从零起，initial_K 可用标量或 x 最快数组。power_scale 按�
 固定应变值避免重复计入。几何和热网固定，不计移动边界和力学功发热。上述
 合成例使用真实 OS Physics 安装，另以独立热矩阵、顶面位移积分和关断应变
 反馈对照，未做实测验收。
+
+### Moving cubes, equilibrium and timing error / 位移、稳态及时间离散对照
+
+~~~sh
+python -BI -m os_photonics.yee_assembly --steady --example | python -BI -m os_photonics.yee_assembly --steady
+python -BI -m os_photonics.yee_assembly --example | python -BI -m os_photonics.yee_assembly --refine
+python -BI tests/yee_motion.py
+~~~
+
+Set `transport=True` in transient or steady with mechanics. At each
+optical update translate each reference cube by its mean displacement
+from the clipped solid. Assemble excess relative permittivity, conductivity
+and pole strengths on up to eight grid cubes per translated cube, using
+box overlap. The weights preserve the integral and first moment of each
+contribution. Use the same weights to read temperature from the remapped
+locations. Compute heat on the new electromagnetic cells. The reference
+solid, thermal grid, current sources and layers stay fixed.
+
+This volume average smears edges. Neighbor weights add even where
+occupancy exceeds one, as a superposition of material contributions.
+Inspect transport[].contributors (zero-based cell, weight) and occupancy.
+Use small strains and check sensitivity to pitch. No corner distortion,
+contact or moving thermal boundaries are modeled. The moved stencil
+must fit the thermal grid and stay inside case.shape strictly before
+the support, including the Yee edge clearance. Check incomplete_coverage
+and outside_optical_domain. Existing edge and span limits still apply.
+
+Use `yee_assembly.steady(**yee_assembly.steady_example())` with a single
+power_scale vector, initial_K, max_steps and tolerance_K. Explicit
+capacity_J_m3K is ignored. Supply a heat sink. Each iteration applies
+relaxation in (0,1] to the full temperature change. Check the maximum
+absolute **unrelaxed** change. endpoint is the last optical input,
+thermal is its proposed update and proposal reports its registered
+state upon convergence. Exhaustion returns unresolved. A small residual
+does not demonstrate stability or uniqueness.
+
+Use `yee_assembly.refine(**job)` on transient inputs. The fine run splits
+each original interval equally with unchanged scales, recomputing any
+loaded optics. Inspect comparison for maximum absolute temperature
+difference at each common endpoint and fine minus coarse interval
+energies in J. Both runs are retained. Time-step differences estimate
+sensitivity only. Spatial and spectral errors require separate studies.
+
+稳态或瞬态在给定 mechanics 后可加 transport=True。参考立方体按截切固体
+平均位移平移，以重叠体积分摊超额介电张量、电导张量及极点强度，每格至多
+摊到八格，保各贡献的积分和一阶矩。按相同权重回读温度，新电磁格上重算
+热源。参考固体、热网、激励及层界面固定。此近似会模糊界面，相邻贡献
+叠加可能使 occupancy 大于一，不裁切。检查各格贡献、应变及格距敏感性。
+未模拟角点变形、接触或热边界移动。位移后格须被热网覆盖且符合光学格点、
+界面净距和规模限制。
+
+steady 只给一行谱点功率倍率、起始温度、步数和温差限值，忽略显式热容，
+需给散热条件。松弛系数大于零且不超过一，判据始终为全热格未松弛最大温差。
+endpoint 对应末次光学输入，thermal 为建议热解，收敛时 proposal 还给此解
+的配准状态。步数耗尽返回 unresolved，未证明稳定或唯一。refine 接瞬态
+输入，将每段等分两次，保持倍率，逐次重算带载光学。保留两次计算，比较
+共同端点最大绝对温差及逐段细减粗能量差，不能作为连续域误差上界。
