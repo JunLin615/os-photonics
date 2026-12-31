@@ -96,8 +96,9 @@ Each ray uses joint's coherent inputs in √W. Sum statistically independent
 rays in each band at a common detector with R_A_W and T_A_W in A/W.
 Charge sums each contribution times its own duration_s. Optional meters
 entries {band, gain, reading_A} constrain summed current using that same
-multiplicative convention. These constraints clip current and reject gain
-blocks, without propagating current clipping back to charge.
+multiplicative convention. Use reading_C instead for charge. Optional gate_s gives the
+overlap seconds per ray in input order (other bands ignored). Shared ray
+currents propagate restrictions between gates, current and calibration.
 
 Interval propagation (passes sweeps) and joint passivity screen each box.
 Bisect the largest relative gain width breadth first up to blocks terminal
@@ -106,12 +107,52 @@ Each surviving block retains gains, fractions in channel_keys order
 (nm, signed deg, input, output, arm), missing data per ray and band bounds.
 Compatible requires a feasible point with fixed powers and gains.
 Unresolved boxes can contain no solution. The outer hull can bridge gaps.
-No directed rounding, phase recovery, interpolation, coherent cross-ray
+No directed rounding, phase recovery, coherent cross-ray
 terms, continuous spectrum guarantee or measured validation.
 
 按上例生成合成输入，原始功率和相位记录优先。每条观测用正权加和多个已登记的
 谱角分偏振功率通道，落在原读数区间乘共同修正倍率内。仅有混合读数时各基础
 区间填 [0,1]。同束双偏振相干，异束按带非相干累加，反透响应单位 A/W，
-分别按秒积分电荷。可选整机表读数只裁电流和排除增益块，不反推电荷。
+分别按秒积分电荷。整机 reading_A 或 reading_C 联立各束电流和倍率，
+gate_s 按原序给每束在门内的秒数，忽略其他带。
 按相对宽度二分增益，按块保存外界、缺测和未决范围。上限含排除块。
 未决不保证存在解，未覆盖连续谱及舍入认证。独立合成对照见 tests/supplier_band.py。
+
+## Partitioned inverse gates / 分区反推曝光
+
+Set refine=True to bisect the widest gain (relative), fraction or registered
+phase interval (turns) after contraction. phase_rad in each block gives
+unwrapped bounds in channel order or null if unsplit/unavailable. Missing
+phase remains unknown. Gate clipping propagates to individual ray current
+bounds, then to other sums. Optical bounds are screened by box rejection.
+
+Optional patches give one channel (polarization, output, quantity) per
+rectangle wavelength_nm=[low,high], angle_deg=[low,high]. Supply source
+and an absolute error_fraction bound versus bilinear power. Four registered
+corners required. For phase supply error_rad and turns, integer lifts of
+registered phases in low-low, low-high, high-low, high-high order after
+conversion to -iwt. Exact records take precedence. Disjoint requested
+interiors only. Inspect interpolated and no_power/no_phase. These are
+conditional bounds at arbitrary ray coordinates, without extrapolation
+or automatic certification of the supplied errors or quadrature.
+
+    from os_photonics import supplier_band, supplier_blocks
+    job = dict(directory="scan", case=dict(supplier_band.example(),refine=True), depth=2)
+    supplier_blocks.resume(**job, indices=[0,2])
+    supplier_blocks.resume(**job)
+    print(supplier_blocks.read(**job,index=2)["prefix"])
+    print(supplier_blocks.collect(**job))
+
+Each prefix first splits the uncontracted prior (must admit depth splits),
+then spends blocks locally. Keep the ordered request and same installed
+source alongside a trusted hard-link capable directory. Resume checks
+existing parts, collect requires every part, holds one result at a time.
+Digests detect accidental changes only. Use a fresh directory for changes.
+
+refine=True 以倍率相对宽、功率区间宽和已登记相位弧圈数择宽二分。
+门约束回传到逐束电流，光学量用排除子块收紧。patches 逐通道给波长和
+角度上下限、来源及双线性功率绝对误差。相位另给弧度误差及四角在
+-iwt 配准后的整圈数，先变角后变波长。原点优先，缺测不外推，检查
+interpolated 及缺口。仅限给定误差成立时的点值，未认证积分。
+上例按未收缩先验二分两层，每块独立预算，需先验可分、同序请求与同版
+源码、可信硬链接目录。续算核已有块，汇总逐块读取，缺块拒报全局界。
