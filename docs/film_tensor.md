@@ -19,15 +19,15 @@ print(r["S"], r["resolved"], r["radius"], r["layer_range_W"])
 For exp(−iωt), s = Ey and p = Ex tangential, real and imaginary pairs in
 √W for a fixed strip. S rows and columns use front s,p then rear s,p at the
 outer faces. The front angle fixes kx/k0 = incident_n sin θ even for a rear
-drive. Both ports are isotropic, lossless, propagating. The u axis rotates
-from s toward p. The z axis stays normal. Each index accepts a positive
+drive. Both ports are isotropic, lossless, propagating. By default u rotates
+from s toward p and z stays normal. Each index accepts a positive
 number, [n,k] or a sourced linear samples table as in film_accept. A layer's
 index_error bounds independent real additive errors on all three indices.
 Thickness, wavelength and angles take scalars or closed intervals.
 
 采用负时间指数，s、p 分别沿 y、x。复数按实虚对输入，固定光条振幅单位为
 √W。S 行列均按前 s,p 后 s,p，在外表面定相。后向驱动也沿用前介质角度
-确定切向动量，两端须为透明各向同性传播端。u 轴从 s 朝 p 旋转，z 轴垂直。
+确定切向动量，两端须为透明各向同性传播端。默认 u 轴从 s 朝 p 旋转，z 轴垂直。
 折射率支持正数、[n,k] 或有来源的线性 samples 表。index_error 给出三主轴
 独立实部加性误差半宽。厚度、波长和角度可为单值或闭区间。
 
@@ -38,12 +38,32 @@ center values. radius encloses element changes, layer_range_W uses successive
 flux differences for the given coherent drive. These are model bounds ignoring
 roundoff. When resolved is false the S bound uses passivity only. Subdivide
 wide domains. Opaque or very thick transfer products can be ill-conditioned
-or overflow. No tilted z axes or lateral variation.
+or overflow. No lateral variation.
 
 切向 Maxwell 指数传播保留所有内反射。用短段指数扰动界、倍增和边界线性
 方程的 Neumann 界求 S 元素误差圆盘。中心输出含逐层吸收，连续吸收范围
 按相邻面通量差求得。界未计浮点舍入。resolved 为假时 S 仅用无源界，
-宽域需细分。厚层或强吸收可能病态或溢出。不含斜置法轴和横向变化。
+宽域需细分。厚层或强吸收可能病态或溢出。不含横向变化。
+
+## Tilted biaxial axes / 斜置双轴膜
+
+For example, use `dict(rear, axis_deg=23, tilt_deg=[29.99,30.01], roll_deg=-67)`.
+Start with (u,v,z) aligned to (y,x,z). Rotate u toward v by axis_deg, then
+z toward the new u by tilt_deg, finally the tilted u toward v by roll_deg.
+Each rotation holds the third axis fixed. The three principal indices may
+differ and absorb independently. Eliminating the normal electric field requires
+a nonzero lab εzz disk (zero excluded). Narrow the ranges if necessary.
+Transverse momentum enters linearly as well as quadratically. Reciprocity
+compares S(kx) with the transpose at −kx. See tests/film_tilt.py.
+Use tilt_offset_deg and roll_offset_deg in a deposition candidate for
+additional angular shifts.
+
+从 (u,v,z) 对齐 (y,x,z) 开始，先按 axis_deg 将 u 转向 v，再按 tilt_deg
+将 z 转向更新后的 u，最后按 roll_deg 将倾斜后的 u 转向 v。每步保持
+另一主轴不动。三轴可分别有损。消去法向电场时实验室坐标的 εzz 误差
+圆盘须排除零，必要时缩小区间。切向动量同时出现一次项和二次项，
+互易性需反转切向波矢再取转置。工艺候选可用 tilt_offset_deg 和
+roll_offset_deg 叠加倾角和滚转偏差。
 
 ## Independent transfer / 独立工艺转移
 
