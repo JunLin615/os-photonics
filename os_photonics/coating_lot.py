@@ -73,6 +73,10 @@ def solve(*, source, kind, roster, min_pass, protocol, records, required_holdout
         for item in report["sources"][len(shared):]:
             sources.setdefault(item["raw_sha256"], []).append(unit)
 
+    return _count(source, kind, min_pass, units, sources)
+
+
+def _count(source, kind, min_pass, units, sources):
     duplicates = []
     for digest, group in sources.items():
         if len(group) > 1:

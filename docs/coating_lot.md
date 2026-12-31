@@ -57,3 +57,54 @@ site_maps 和按波段编号的 holdouts。在 required_holdouts 列必需接收
 或无模型未决。合成例仅考虑 150 nm，信号下限 60%。A 符合 36% 反射，B
 读零，C 缺失。合格数为 1 至 2，要求至少 2 件时未决。结论仅限该名单和
 所给模型，不推断未来量产良率或置信区间。
+
+## Raw lot files / 逐件原始档案
+
+```sh
+python -I -m os_photonics --python-example coating_manifest | python -I -m os_photonics.coating_manifest
+```
+
+Use `Path(path).read_bytes().decode("utf-8")` for each text, retaining
+BOM and line endings. The manifest has columns `unit,spectrum`. Repeat
+a unit for multiple required spectra, each with a unique acquisition id.
+Key spectra by those ids using coating_record file objects. These are
+labels only, never paths. Omitted files appear in acquisitions.pending.
+A partial unit waits for all spectra before scoring. Duplicate checks
+include its already available spectra. Optional site_maps key by unit.
+Keep common witnesses and detector_files inside protocol.
+
+Each exposure_files entry is one CSV text with columns
+`unit,band,source,kind,saturated,raw_A,tolerance_A`. Supply one row per
+observed unit and detector band. Use false and the two values in amperes
+or true with both numbers blank for a saturation lower limit. Saturation
+requires a detector threshold. Declare mandatory bands in required_holdouts.
+The caller must match instrument, illumination and exposure settings.
+
+```python
+from os_photonics import archive
+from os_photonics.coating_manifest import supplement
+from os_photonics.utilities import guide
+
+job = guide("coating_manifest")["example"]
+request = dict(utility="coating_manifest", arguments=job)
+archive.write("first.zip", [dict(id="lot", request=request)], source="synthetic")
+saved = archive.read("first.zip", "lot")
+a = saved["input"]["arguments"]["spectra"]["a1"]
+c = dict(a, text=a["text"].replace(",36,", ",35,"))
+meter = job["exposure_files"][0].replace("A,pump,meter A", "C,pump,meter C")
+new = supplement(saved, spectra={"c1": c}, exposure_files=[meter])
+archive.write("second.zip", [dict(id="lot", request=new)], source="synthetic")
+print(archive.read("second.zip", "lot")["result"]["pass_count"])
+```
+
+Keep both trusted ZIPs. Saved inputs hold the original CSVs including
+calibration. supplement copies the request, rejects replacement and
+adds measurements without changing the roster or limits. The synthetic
+example moves from [1,2] to [2,2]. See tests/coating_manifest.py.
+
+按件号和不重复的光谱采集编号预列清单，多份光谱重复件号。用字节读取后
+按 UTF-8 解码，保留换行和文件头。只使用内嵌文本。共用见证和标定放入
+protocol，接收电流按件号和波段另交 CSV。未饱和填 false、电流与容差
+（安培），饱和填 true、留空两数。核对独立采集和光束、仪器设置。光谱未齐
+暂不评分，已交部分仍参与查重。可信归档从 input 恢复原文，supplement
+只增补，另存新档。合成例 C 的光谱和接收留出均补齐后确认两件通过。

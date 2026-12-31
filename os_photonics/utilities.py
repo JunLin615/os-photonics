@@ -19,6 +19,7 @@ def _records():
     return {
         "coating_record": ("solve", "coating_batch", _coating_record()),
         "coating_lot": ("solve", "coating_lot", _coating_lot()),
+        "coating_manifest": ("solve", "coating_lot", _coating_manifest()),
         "finite_aperture": ("solve", "finite_aperture", dict(
             source="synthetic square aperture", origin_nm=[0,0], target_origin_nm=[-400,0],
             plane=dict(field=[[[1,0]]], dx_nm=500, dy_nm=500, wavelength_nm=500),
@@ -387,7 +388,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("coating_record","coating_lot","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","fiber_lines","fiber_trace","path_ports","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("coating_record","coating_lot","coating_manifest","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","fiber_lines","fiber_trace","path_ports","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
@@ -673,3 +674,17 @@ def _coating_lot():
     return dict(source="synthetic three-part lot", kind="synthetic",
                 roster=["A", "B", "C"], min_pass=2, protocol=protocol,
                 records={"A": dict(files=[part]), "B": dict(files=[other])})
+
+
+def _coating_manifest():
+    job = _coating_lot()
+    records = job.pop("records")
+    job.pop("roster")
+    job["protocol"]["detector_files"] = {"pump": dict(
+        source="reference", instrument="ideal", kind="synthetic", dark_A=0,
+        saturation_A=.01, text="wavelength_nm,angle_deg,polarization,reference_W,raw_A\n400,0,s,.001,.001\n")}
+    return dict(job, manifest="unit,spectrum\nA,a1\nB,b1\nC,c1\n",
+                spectra={k.lower()+"1": r["files"][0] for k, r in records.items()},
+                required_holdouts=["pump"], exposure_files=[
+                    "unit,band,source,kind,saturated,raw_A,tolerance_A\n"
+                    "A,pump,meter A,synthetic,false,.00064,.00001\n"])

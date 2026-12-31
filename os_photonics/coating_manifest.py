@@ -1,0 +1,124 @@
+"""Resume finite coating lots from a fixed roster and embedded raw acquisitions."""
+import csv
+import hashlib
+import io
+import json
+import math
+import sys
+from copy import deepcopy
+
+from .coating_lot import _count, solve as screen
+
+
+def _rows(text, columns):
+    if not isinstance(text, str):
+        raise ValueError("embed UTF-8 CSV text")
+    reader = csv.DictReader(io.StringIO(text.removeprefix("\ufeff"), newline=""), strict=True)
+    if sorted(reader.fieldnames or []) != sorted(columns.split(",")):
+        raise ValueError("expected columns " + columns)
+    for row in reader:
+        if None in row or None in row.values():
+            raise ValueError(f"ragged CSV at line {reader.line_num}")
+        yield reader.line_num, row
+
+
+def _digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def prepare(*, source, kind, manifest, spectra, protocol, min_pass,
+            exposure_files=None, required_holdouts=None, site_maps=None):
+    """Bind embedded inputs without dereferencing any CSV identifiers."""
+    names, assigned = {}, set()
+    for line, row in _rows(manifest, "unit,spectrum"):
+        unit, key = row["unit"], row["spectrum"]
+        if (not unit.strip() or not key.strip() or unit.strip() != unit or
+                key.strip() != key or key in assigned):
+            raise ValueError(f"invalid unit or repeated spectrum at line {line}")
+        names.setdefault(unit, []).append(key)
+        assigned.add(key)
+    if not isinstance(spectra, dict) or not spectra.keys() <= assigned:
+        raise ValueError("expected spectra keyed by declared acquisition ids")
+    maps = {} if site_maps is None else site_maps
+    if not isinstance(maps, dict) or not maps.keys() <= names.keys():
+        raise ValueError("site maps require declared units")
+    if maps and "site_maps" in protocol:
+        raise ValueError("choose common or per-unit site maps")
+    for item in spectra.values():
+        if ("path" in item or not isinstance(item.get("text"), str)
+                or item.get("kind") != kind):
+            raise ValueError("embed raw spectra of the declared kind")
+    known = {b["id"] for b in protocol["receiver"]["bands"] if "detector" in b
+             or b["id"] in protocol.get("detector_files", {})}
+    held, provenance = {}, []
+    columns = "unit,band,source,kind,saturated,raw_A,tolerance_A"
+    if exposure_files is not None and not isinstance(exposure_files, list):
+        raise ValueError("expected a list of exposure CSV texts")
+    for index, text in enumerate(exposure_files or []):
+        digest = _digest(text)
+        for line, row in _rows(text, columns):
+            unit, band = row["unit"], row["band"]
+            if (unit not in names or band not in known or band in held.get(unit, {})
+                    or row["kind"] != kind or not row["source"].strip()):
+                raise ValueError(f"invalid or repeated exposure at file {index}, line {line}")
+            reading = dict(source=row["source"], kind=kind)
+            if row["saturated"] == "true" and row["raw_A"] == row["tolerance_A"] == "":
+                reading["saturated"] = True
+            elif row["saturated"] == "false":
+                current, error = float(row["raw_A"]), float(row["tolerance_A"])
+                if not math.isfinite(current) or not 0 <= error < math.inf:
+                    raise ValueError("expected finite current and nonnegative tolerance")
+                reading.update(raw_A=current, tolerance_A=error)
+            else:
+                raise ValueError("use true with empty currents or false with both readings")
+            held.setdefault(unit, {})[band] = reading
+            provenance.append(dict(unit=unit, band=band, file=index, line=line, raw_sha256=digest))
+    records, pending = {}, {}
+    for unit, keys in names.items():
+        missing = [key for key in keys if key not in spectra]
+        if missing:
+            pending[unit] = missing
+            continue
+        record = dict(files=[spectra[key] for key in keys], holdouts=held.get(unit, {}))
+        if unit in maps:
+            record["site_maps"] = maps[unit]
+        records[unit] = record
+    lot = dict(source=source, kind=kind, roster=list(names), records=records,
+               min_pass=min_pass, protocol=protocol, required_holdouts=required_holdouts)
+    raw = dict(manifest_sha256=_digest(manifest), pending=pending, exposures=provenance,
+               spectra={key: _digest(item["text"]) for key, item in spectra.items()})
+    return lot, raw
+
+
+def solve(**arguments):
+    lot, raw = prepare(**arguments)
+    units = screen(**lot)["units"]
+    by_id = {u["id"]: u for u in units}
+    sources = {}
+    # Include already supplied evidence from incomplete units in duplicate checks.
+    for _, row in _rows(arguments["manifest"], "unit,spectrum"):
+        digest = raw["spectra"].get(row["spectrum"])
+        if digest:
+            sources.setdefault(digest, []).append(by_id[row["unit"]])
+    return dict(_count(lot["source"], lot["kind"], lot["min_pass"], units, sources),
+                acquisitions=raw)
+
+
+def supplement(saved, *, spectra=None, exposure_files=None):
+    """Return a new study request. Never overwrite an acquisition or the old study."""
+    request = deepcopy(saved["input"])
+    if request.get("utility") != "coating_manifest":
+        raise ValueError("expected a coating_manifest study")
+    job = request["arguments"]
+    if spectra is not None:
+        if job["spectra"].keys() & spectra.keys():
+            raise ValueError("cannot replace archived spectra")
+        job["spectra"].update(spectra)
+    if exposure_files is not None:
+        job["exposure_files"] = (job.get("exposure_files") or []) + exposure_files
+    prepare(**job)
+    return request
+
+
+if __name__ == "__main__":
+    print(json.dumps(solve(**json.load(sys.stdin)), allow_nan=False))
