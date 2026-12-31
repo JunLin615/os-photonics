@@ -17,6 +17,11 @@ def solve(*, film, bench, ports, tolerance_sqrt_W, max_passes, relaxation=1.):
     film = deepcopy(film)
     patches = film["patches"]
     n = sum(len(w.get("modes", [])) for w in bench["windows"])
+    if "comb" in bench:
+        from .space_comb import validate
+        wavelengths = validate(bench)
+    else:
+        wavelengths = [bench["wavelength_nm"]]*n
     used, faces, links = set(), set(), []
     for row in ports:
         name, index, side = row["patch"], row["state"], row["side"]
@@ -26,7 +31,7 @@ def solve(*, film, bench, ports, tolerance_sqrt_W, max_passes, relaxation=1.):
                 or any(type(m) is not int or not 0 <= m < n or m in used for m in (i,j))):
             raise ValueError("need distinct film faces and distinct bench modes")
         state = patches[name]["states"][index]
-        if state["wavelength_nm"] != bench["wavelength_nm"]:
+        if not state["wavelength_nm"] == wavelengths[i] == wavelengths[j]:
             raise ValueError("film and bench must share a wavelength")
         coupling = _complex(row["coupling"], (2,))
         if np.max(abs(coupling)) > 1+1e-12:
@@ -71,7 +76,10 @@ def solve(*, film, bench, ports, tolerance_sqrt_W, max_passes, relaxation=1.):
                 for name,k,face,modes,c in links:
                     field = hot["patches"][name]["fields"][k]["outgoing"]
                     drive[modes] = c*_complex(field, (4,))[face]
-                if "relay" in bench:
+                if "comb" in bench:
+                    from .space_comb import receive
+                    optical = receive(bench, drive, history, elapsed)
+                elif "relay" in bench:
                     from .space_relay import receive
                     optical = receive(bench, drive, history, elapsed)
                 else:

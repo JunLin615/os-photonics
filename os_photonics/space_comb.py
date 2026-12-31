@@ -1,0 +1,175 @@
+"""Delayed multicarrier feedback and finite coherent gates."""
+import json
+import sys
+
+import numpy as np
+from scipy.special import spherical_jn
+
+from . import space_feedback, space_paths
+from .space_field import _window
+from .space_guide import _complex, _pairs, _real
+
+
+def _channel(*, project, source, observation, wavelength_nm, pitch_nm, launch, collect,
+             routing, branches):
+    def basis(modes):
+        return _window([0, 0, 0], np.eye(3), pitch_nm, modes)["basis"]
+
+    basis(launch)
+    output = basis(collect)
+    if np.shape(launch)[1:] != np.shape(collect)[1:]:
+        raise ValueError("need common source and observation grid")
+    n, m = len(launch), len(collect)
+    splitter = _complex(routing, (n+m, m))
+    if np.linalg.norm(splitter, 2) > 1+1e-12:
+        raise ValueError("active routing")
+    taps = []
+    for branch in branches:
+        columns, paths = [], []
+        for mode in launch:
+            row = space_paths.solve(project=project, source=source, observation=observation,
+                    branch=branch, pitch_nm=pitch_nm, wavelength_nm=wavelength_nm, field_sqrt_W=mode)
+            overlap = output.conj().T@_complex(row.pop("field_sqrt_W"), np.shape(mode)[:-1]).ravel()
+            columns.append(overlap)
+            paths.append(dict(row, uncollected_W=row["retained_W"]-float(np.vdot(overlap, overlap).real)))
+        taps.append(dict(matrix=_pairs(splitter@np.stack(columns, axis=1)),
+                         delay_s=row["delay_s"], columns=paths))
+    return dict(wavelength_nm=wavelength_nm, taps=taps, pitch_nm=pitch_nm)
+
+
+def bench(*, channels):
+    """Compile branches per frequency into parallel causal envelopes."""
+    windows, comb = [], []
+    for channel in channels:
+        windows.extend([dict(modes=channel[k]) for k in ("launch", "collect")])
+        comb.append(_channel(**channel))
+    result = dict(windows=windows, comb=comb)
+    validate(result)
+    return result
+
+
+def _groups(bench):
+    start = 0
+    for j, channel in enumerate(bench["comb"]):
+        n, m = (len(w["modes"]) for w in bench["windows"][2*j:2*j+2])
+        yield channel, start, n, m
+        start += n+m
+
+
+def validate(bench):
+    if (set(bench) != {"comb", "windows"} or not bench["comb"]
+            or len(bench["windows"]) != 2*len(bench["comb"])):
+        raise ValueError("need two windows for each carrier")
+    waves = []
+    for channel, start, n, m in _groups(bench):
+        wave = float(_real(channel["wavelength_nm"], ()))
+        if wave in waves or wave <= 0 or not min(n, m) or not channel["taps"]:
+            raise ValueError("need distinct carriers, nonempty modes and taps")
+        bound = 0.
+        for tap in channel["taps"]:
+            if float(_real(tap["delay_s"], ())) <= 0:
+                raise ValueError("need positive branch delay")
+            bound += np.linalg.norm(_complex(tap["matrix"], (n+m, n)), 2)
+        if bound > 1+1e-10:
+            raise ValueError("passivity unresolved by sum of branch norms")
+        waves.extend([wave]*(n+m))
+    return waves
+
+
+def _sample(times, values, t):
+    if t < 0:
+        return np.zeros_like(values[0])
+    k = np.searchsorted(times, t)
+    if k == 0:
+        return values[0]
+    if k == len(times):
+        return values[-1]
+    return values[k-1]+(values[k]-values[k-1])*((t-times[k-1])/(times[k]-times[k-1]))
+
+
+def receive(bench, drive, history, time_s):
+    times = [h["time_s"] for h in history]+[time_s]
+    emitted = [_complex(h["bench"]["emitted"], drive.shape) for h in history]+[drive]
+    out = np.zeros_like(drive)
+    returns = []
+    for channel, start, n, m in _groups(bench):
+        if np.any(drive[start+n:start+n+m]):
+            raise ValueError("collect modes cannot drive return paths")
+        for tap in channel["taps"]:
+            delay = tap["delay_s"]
+            amplitude = drive if not time_s else _sample(times, emitted, time_s-delay)
+            if time_s == delay:
+                amplitude = np.zeros_like(drive)
+            contribution = _complex(tap["matrix"], (n+m, n))@amplitude[start:start+n]
+            out[start:start+n+m] += contribution
+            returns.append(dict(delay_s=delay, wavelength_nm=channel["wavelength_nm"],
+                                received=_pairs(contribution)))
+    return dict(status="solved", received=_pairs(out), emitted=_pairs(drive), branches=returns)
+
+
+def _energy(freq, center, slope, t, half):
+    # On x in [-1,1] each envelope is center+slope*x. Integrate the
+    # Legendre expansion against exp(-i delta_omega half x).
+    delta = freq[:, None]-freq
+    z = delta*half
+    j0, j1, j2 = [spherical_jn(k, abs(z)) for k in range(3)]
+    a = center[:, None]*center.conj()
+    b = center[:, None]*slope.conj()+slope[:, None]*center.conj()
+    c = slope[:, None]*slope.conj()
+    return (2*half*np.exp(-1j*delta*t)*(
+        (a+c/3)*j0-1j*b*j1*np.sign(z)-2*c*j2/3)).real
+
+
+def gates(*, bench, history, windows):
+    """Project onto one coherent receiving mode per gate with a shared clock."""
+    size = len(validate(bench))
+    times = _real([h["time_s"] for h in history], (len(history),))
+    if not len(times) or times[0] <= 0 or np.any(np.diff(times) <= 0):
+        raise ValueError("need increasing transient endpoints")
+    emitted = _complex([h["bench"]["emitted"] for h in history], (len(times), size))
+    result = []
+    for window in windows:
+        lo, hi = _real(window["gate_s"], (2,))
+        if not 0 <= lo < hi <= times[-1]:
+            raise ValueError("gate outside simulated clock")
+        rows = window["analyzers"]
+        count = len(bench["comb"])
+        if len(rows) != count:
+            raise ValueError("one receiving analyzer per channel")
+        cuts = {lo, hi}
+        taps, frequencies = [], []
+        for j, (channel, start, n, m) in enumerate(_groups(bench)):
+            v = _complex(rows[j], (m,))
+            if np.linalg.norm(v) > 1+1e-12:
+                raise ValueError("active analyzer")
+            frequencies.append(2*np.pi*space_paths.C*1e6/channel["wavelength_nm"])
+            for tap in channel["taps"]:
+                delay = tap["delay_s"]
+                cuts.update(s for s in [delay, *(times+delay)] if lo < s < hi)
+                proj = v.conj()@_complex(tap["matrix"], (n+m, n))[n:]
+                taps.append((j, delay, emitted[:, start:start+n]@proj))
+        cuts = sorted(cuts)
+        energy = np.zeros((count, count))
+        for a, b in zip(cuts, cuts[1:]):
+            endpoints = np.zeros((2, count), complex)
+            for j, delay, values in taps:
+                if a >= delay:
+                    endpoints[:, j] += [_sample(times, values, t-delay) for t in (a, b)]
+            energy += _energy(np.asarray(frequencies), endpoints.mean(axis=0),
+                              (endpoints[1]-endpoints[0])/2, (a+b)/2, (b-a)/2)
+        result.append(dict(gate_s=[lo, hi], energy_J=energy.sum(),
+                           carrier_J=np.diag(energy).tolist(), pair_J=energy.tolist(),
+                           beat_J=energy.sum()-np.trace(energy), intervals=len(cuts)-1))
+    return result
+
+
+def solve(*, windows, **job):
+    result = space_feedback.solve(**job)
+    if result["status"] == "converged":
+        result["gates"] = gates(bench=job["bench"], history=result["history"], windows=windows)
+    return result
+
+
+if __name__ == "__main__":
+    action = bench if sys.argv[1:] == ["--bench"] else solve
+    print(json.dumps(action(**json.load(sys.stdin)), allow_nan=False))
