@@ -16,9 +16,18 @@ def _status(parts):
     return "excluded" if "excluded" in parts else "possible" if "possible" in parts else "feasible"
 
 
-def _acquire(raw, lots, meters):
+def _acquire(raw, lots, meters, standards):
     from .coating_manifest import _rows, _digest
 
+    raw = dict(raw)
+    transfer = None
+    if "standards" in raw:
+        transfer = raw.pop("standards")
+        if (not isinstance(transfer,dict) or set(transfer)!={"source","text"}
+                or not _named(transfer["source"]) or not standards
+                or any("readings" in s for s in standards)):
+            raise ValueError("supply a sourced standards CSV and a roster without readings")
+        standards = [dict(s,readings=[]) for s in standards]
     repeats = {}
     if "replicates" in raw:
         if raw["replicates"]!="joint":
@@ -69,7 +78,20 @@ def _acquire(raw, lots, meters):
     evidence = evidence if split else evidence["all"]
     if repeats is not None:
         evidence["extra_readings"] = [dict(lot=k,row=r,count=len(v)) for (k,r),v in repeats.items()]
-    return lots, meters, evidence, repeats or {}
+    if transfer is not None:
+        by_standard = {s["id"]:s for s in standards}
+        ids = {}
+        columns = "acquisition,instrument,time_s,standard,counts,error_counts"
+        for line,item in _rows(transfer["text"],columns):
+            key, instrument, name = item["acquisition"],item["instrument"],item["standard"]
+            if not _named(key) or key in seen or instrument not in by_meter or name not in by_standard:
+                raise ValueError(f"invalid standard acquisition at line {line}")
+            seen.add(key)
+            ids[key] = line
+            data = {k:float(item[k]) for k in ("time_s","counts","error_counts")}
+            by_standard[name]["readings"].append(dict(data,instrument=instrument))
+        evidence["standards"] = dict(source=transfer["source"],sha256=_digest(transfer["text"]),lines=ids)
+    return lots, meters, evidence, repeats or {}, standards
 
 
 
@@ -80,7 +102,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         raise ValueError("supply a processcover template with instruments on individual lots")
     repeats = {}
     if raw_csv is not None:
-        lots, shared_instruments, evidence, repeats = _acquire(raw_csv,lots,shared_instruments)
+        lots, shared_instruments, evidence, repeats, transfer_standards = _acquire(
+            raw_csv,lots,shared_instruments,transfer_standards)
     if forecast_counts is not None and (not shared_instruments or not forecast_counts):
         raise ValueError("count forecasts require shared instruments and nonempty queries")
     readings = set()
