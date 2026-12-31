@@ -633,12 +633,45 @@ comparison exists. Inspect finite.beam for coherent total powers,
 including the interface background, and finite.collection for
 scattered light. Check port status separately. Multiple objectives
 use support.collections. Pass device directly to voxelheat to export
-absorption in the original patch coordinates. Keep cubepolar for
-plane-wave probes.
+absorption in the original patch coordinates. See below for portable replay.
 
 有限片必须非空。省略平面波角度、jones 与辐照度。光从玻璃沿原片
 负 z 方向入射。焦点与偏振用界面坐标 x′=x、y′=−y，默认偏振 x′。
 面积按上述参考尺度换算为瓦，无平面波投影面积及周期比较。
 finite.beam 含背景相干总功率，finite.collection 仅给散射，端口
 状态另查。多路接收用 support.collections。直接把 device 交给
-voxelheat 可按原片坐标导出吸收。cubepolar 仍用于平面波。
+voxelheat 可按原片坐标导出吸收。便携读出见下。
+
+### Focused spectral replay / 聚焦多谱线复算
+
+Starting with the device above / 沿用上例的 device
+
+```python
+from os_photonics.cubepolar import build, read_focus
+case = {k:v for k,v in device.items() if k not in ("wavelength_nm","operation")}
+case["support"] = {k:v for k,v in device["support"].items() if k != "polarization"}
+packet = build(case, wavelengths_nm=[532,550])
+exposures = [dict(weight=p,wavelength_nm=w,ensemble=[[1,[.6,0],[0,.8]]])
+             for p,w in [(.3,532),(.5,550),(.2,561)]]
+result = read_focus(packet, exposures)
+print(result["flux"], result["channels"][0])
+```
+
+The isolated cubepolar.py reader accepts {"exposures":[...]} on stdin.
+Use unit Jones draws in the transported x′,y′ basis. One pupil power
+and one setup per objective apply at all wavelengths. Draws and dwells
+mix incoherently. Only within each draw do the empty interface,
+scattered mode and phase-stepped reference interfere. signal_W includes
+the interface, scattered_collected_W excludes it. Check flux and each
+channel's coverage separately. Missing contributions stay unknown.
+Use collection, collections with receive, or neither for flux alone.
+Each line stores four probes' reduced forms, fifth-draw discrepancies
+and solver diagnostics. These check polarization reuse within the
+same discretization. Repeat with finer cells before inferring accuracy.
+
+独立脚本从标准输入读 exposures。每个波长沿用相同的聚焦功率及各自的
+接收设置，偏振取输运后的 x′、y′ 单位 Jones 向量。空界面、散射模与
+参考仅在同一偏振样本内相干，样本间、曝光间按功率混合。signal_W
+含空界面，scattered_collected_W 仅算散射。逐项检查总通量及各路覆盖，
+缺测不重新归一。可不设接收机，若设置则每路需给 receive。四组偏振
+生成模型，第五组检查复用偏差，不能代替网格加密。
