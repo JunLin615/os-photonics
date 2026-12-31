@@ -163,3 +163,39 @@ operation 默认 compare。选 finite 仅求有限片，周期级次截止时仍
 对应同一格点，空片返回 null。保留几何预算，求解限制由下游检查。
 另存来源和辐照度。示例的外场用单位入射电场、点偶极近似，与完整
 立方体离散不同。需另验收敛，勿用体素小力矩差值作符号结论。
+
+## Spectra and multiple receivers / 光谱与多接收面
+
+Run `python -I examples/patch_spectrum.py` after installation. The
+synthetic two-layer array has one missing layer in one tile. At 532 nm
+it absorbs about 0.241 pW, versus a 0.269 pW periodic reference. Forward
+and backward scattered mode powers are about 4.21 and 3.31 aW. A 620 nm
+request outside the 500–600 nm table fails independently. These are
+coarse-grid samples. No interpolation between receiver readings is assumed.
+
+Use strings in indices or background_n for keys in a materials object.
+Values follow [materials](materials.md). Each referenced key is evaluated
+once per request at wavelength_nm. Check indices_at_wavelength for the
+evaluated [n,k] pairs. The host must be transparent. Exported models
+contain the evaluated values only. Retain the original request for
+material provenance and rebuild when changing wavelength.
+
+Supply receivers as 1–16 [cubereceiver](cubereceiver.md) settings in
+compare or finite. Omit device and irradiance_W_m2, which come from the
+patch. These ideal scattered-light apertures reuse the same finite solve.
+They are independent views and may overlap. Do not sum overlapping powers.
+The phase convention is common to all receivers. Only the scattered field
+enters each receiver apart from its optional local reference. mode_goal
+requires a separate cubereceiver call. The top-level status covers the
+patch. Check each receivers[i].status separately before using its outputs.
+
+安装后运行上述脚本，可复算缺层的双层阵列。用 materials 字典给像素
+或透明背景命名，每次请求按真空波长求值，输出 indices_at_wavelength。
+导出模型只含本波长数值，换波长需从原请求重建。620 nm 超出材料表，
+保留失败，后续请求继续。532 nm 有限吸收约 0.241 pW，周期参考
+约 0.269 pW。仅为粗网格合成结果。
+
+compare 与 finite 可带 1 至 16 个 receivers 设置，共用有限求解、
+照明和相位原点。设备与辐照度由阵列提供。只收散射光，可另加本振。
+各接收面独立，重叠视场不能直接相加。另查每个接收面的 status。
+mode_goal 需单独调用 cubereceiver。

@@ -1,6 +1,8 @@
 'use strict'
 const crossed = require('./crossed.cjs')
 const cubewave = require('./cubewave.cjs')
+const {indexAt} = require('./materials.cjs')
+const receiver = require('./cubereceiver.cjs').fromSolution
 const positive = v => Number.isFinite(v) && v>0
 const check = (ok,msg) => { if (!ok) throw new RangeError(msg) }
 const abs2 = ([x,y]) => x*x+y*y
@@ -11,11 +13,32 @@ module.exports = function patch({
   task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[],
   background_n=1, angle_deg=0, azimuth_deg=0, jones=[[1,0],[0,0]],
   irradiance_W_m2, harmonics=1, subdivision=1, nodes=5, polar_nodes=8, rtol=1e-5,
-  export_models=false, operation="compare", ...unknown
+  export_models=false, operation="compare", materials={}, receivers, ...unknown
 }) {
   check(!Object.keys(unknown).length,'Unknown patch option: '+Object.keys(unknown).join(', '))
   check(typeof source==='string' && source.trim() && typeof export_models==='boolean',
     'Provide a source and optional boolean export_models')
+  check(materials && typeof materials==='object' && !Array.isArray(materials),
+    'Expected a dictionary of named materials')
+  const evaluated=new Map()
+  function resolve(value) {
+    if (typeof value!=='string') return value
+    check(value.trim() && Object.hasOwn(materials,value),'Unknown material: '+value)
+    if (!evaluated.has(value)) evaluated.set(value,indexAt(materials[value],wavelength_nm))
+    return evaluated.get(value)
+  }
+  const host=resolve(background_n)
+  check(positive(host) || (Array.isArray(host) && host.length===2 && host[1]===0),
+    'Expected a transparent background')
+  background_n=Array.isArray(host)?host[0]:host
+  if (receivers!==undefined) {
+    const keys=['axis','x_axis','distance_m','size_m','reference_W','analyzer',
+      'reference_phase_rad','reference_phase_halfwidth_rad','wavefront','nodes','rtol']
+    check(operation!=='build' && Array.isArray(receivers) && receivers.length>0 &&
+      receivers.length<=16 && receivers.every(r=>r && typeof r==='object' &&
+        !Array.isArray(r) && Object.keys(r).every(k=>keys.includes(k))),
+      'Supply 1..16 receiver settings without device or irradiance when solving')
+  }
   check([wavelength_nm,pixel_nm,background_n,irradiance_W_m2].every(positive),
     'Expected positive wavelength, pitch, index and irradiance')
   check(Array.isArray(periods) && periods.length===2 &&
@@ -49,7 +72,7 @@ module.exports = function patch({
       'Use positive integer depth_pixels within lattice range')
     const start=depth
     depth+=d
-    return {start,d,indices,active:[],omitted:new Set()}
+    return {start,d,indices:indices.map(row=>row.map(resolve)),active:[],omitted:new Set()}
   })
   check(Array.isArray(missing),'Expected missing array')
   for (const entry of missing) {
@@ -91,6 +114,7 @@ module.exports = function patch({
   const result={source,operation,period_nm,period_y_nm,front_nm:0,back_nm:depth*pixel_nm,missing,
     cell_W,footprint_W:cell_W*count,cubes,pitch_nm,incident,
     warnings:['cube_refinement_required','finite_cross_sections_only']}
+  if (evaluated.size) result.indices_at_wavelength=Object.fromEntries(evaluated)
   if (periodic) {
     const orders=periodic.orders.map(o=>{
       const amplitude=o.jones.map(([a,b])=>add(mul(a,jones[0]),mul(b,jones[1])))
@@ -160,6 +184,10 @@ module.exports = function patch({
   const mean=edge=>{
     const list=tiles.filter(t=>t.edge===edge)
     return list.length?list.reduce((v,t)=>v+t.absorption_W,0)/list.length:null
+  }
+  if (receivers) {
+    result.receivers=receivers.map(r=>receiver({...r,device:finite,irradiance_W_m2},solved))
+    if (result.receivers.some(r=>r.status!=='computed')) result.warnings.push('receiver_unresolved')
   }
   const {moments,...summary}=solved
   const absorption_W=scale*solved.absorption_nm2

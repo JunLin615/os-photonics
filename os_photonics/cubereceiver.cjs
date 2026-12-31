@@ -34,10 +34,12 @@ function ports(mode,unmatched,reference_W,angle,halfwidth) {
     phase_interval:{halfwidth_rad:halfwidth,plus_W:plus.range,minus_W:minus.range}}
 }
 
-module.exports=function cubereceiver({
+module.exports=request=>cubereceiver(request)
+module.exports.fromSolution=cubereceiver
+function cubereceiver({
   device,axis,x_axis:X,distance_m:D,size_m,irradiance_W_m2:I,reference_W=0,
   mode_goal=false,analyzer=[[1,0],[0,0]],reference_phase_rad=0,reference_phase_halfwidth_rad=0,wavefront='spherical',nodes=10,rtol=1e-5
-}) {
+},solved) {
   check(device?.task==='cubewave','require a cubewave device')
   check(unit(axis)&&unit(X)&&Math.abs(dot(axis,X))<1e-12,'require orthonormal receiver axes')
   check(positive(D)&&positive(I)&&Array.isArray(size_m)&&size_m.length===2&&size_m.every(positive),
@@ -53,14 +55,16 @@ module.exports=function cubereceiver({
   check(typeof mode_goal==='boolean'&&(!mode_goal||device.spatial_check===true),
     'mode_goal requires spatial_check on the device')
   let apply
-  const source=cube(device,mode_goal?fn=>{apply=fn}:undefined)
+  // array_patch reuses its finite solve for all receiver planes.
+  check(!solved || !mode_goal,'Mode goal requires a fresh solve')
+  const source=solved??cube(device,mode_goal?fn=>{apply=fn}:undefined)
   if(source.status!=='computed') return {status:'source_unresolved',source}
   const Y=axis.map((_,i)=>axis[(i+1)%3]*X[(i+2)%3]-axis[(i+2)%3]*X[(i+1)%3])
   const [W,H]=size_m,area=W*H,d=device.pitch_nm
   const k=2*Math.PI*(device.background_n??1)/device.wavelength_nm
   const carrier=device.basis==='incident'?(device.direction??[0,0,1]):[0,0,0]
   const leaves=source.moments.flatMap(m=>m.children??[m])
-  const radius=Math.max(...source.moments.map(m=>Math.hypot(...m.center_nm.map(x=>Math.abs(x)+d/2))))
+  const radius=Math.max(0,...source.moments.map(m=>Math.hypot(...m.center_nm.map(x=>Math.abs(x)+d/2))))
   const distance_nm=D*1e9
   const far_zone_terms=[radius/distance_nm,1/(k*distance_nm),k*radius**2/(2*distance_nm)]
   check(distance_nm>radius&&k*distance_nm<1e10&&positive(area),'invalid far-zone geometry or phase range')
