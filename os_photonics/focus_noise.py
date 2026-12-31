@@ -126,3 +126,65 @@ def add_rin(total,pieces,gates,local,detuning_Hz,arms,mixer,density):
         return dict(status="noise_unresolved")
     return dict(total,shared_rin=shared,covariance=[[x+y for x,y in zip(a,b)]
                 for a,b in zip(total["covariance"],shared)])
+
+
+def spectral_rin(total,pieces,gates,local,detuning_Hz,arms,mixer,*,
+                 source,kind,frequency_Hz,psd_Hz_inv,minus_delay_s,nodes):
+    """One-sided piecewise-linear band PSD with an excess minus-arm RIN delay."""
+    import numpy as np
+    if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured","fitted")
+            or type(nodes)!=int or nodes<1 or len(frequency_Hz)!=len(psd_Hz_inv) or len(frequency_Hz)<2
+            or any(type(x) not in (float,int) or not isfinite(x)
+                   for x in [*frequency_Hz,*psd_Hz_inv,minus_delay_s])
+            or min(frequency_Hz)<0 or min(psd_Hz_inv)<0
+            or any(a>=b for a,b in zip(frequency_Hz,frequency_Hz[1:]))):
+        raise ValueError("require sourced increasing nonnegative Hz, one-sided PSD, finite delay and positive nodes")
+    if total["status"]!="computed":
+        return total
+    windows = [(g["start_s"],g["end_s"]) for g in gates]
+    edges = sorted({t for window in windows for t in window})
+    size = len(total["labels"])
+    w = -2j*pi*detuning_Hz
+    # Each time segment ends at a gate edge or field change. Integrate the
+    # response to a Fourier component of the stationary fractional source.
+    terms = [[] for _ in total["covariance"]]
+    for left,right,signal in pieces:
+        if left>=edges[-1]:
+            break
+        right = min(right,edges[-1])
+        for t in [e for e in edges if left<e<right]+[right]:
+            dc = (abs(signal)**2+abs(local)**2)/2
+            beat = signal.conjugate()*local*exp(w*t)/2
+            for sign,spec,delay in zip((1,-1),arms,(0.,minus_delay_s)):
+                rate = 2*pi*spec["bandwidth_Hz"]
+                gain = spec["responsivity_A_W"]
+                light = [(sign*dc,0),(beat,w),(beat.conjugate(),-w)]
+                for i,(a,b) in enumerate(windows):
+                    if t>b:
+                        continue
+                    for j,kernel in enumerate(_kernels(rate,a,b,t,mixer)):
+                        terms[i*size+j].extend((c*gain*power,z+f,t-delay,t-left)
+                                               for c,z in kernel for power,f in light if power)
+            left = t
+
+    def integrate(order):
+        roots,weights = np.polynomial.legendre.leggauss(order)
+        matrix = np.zeros((len(terms),len(terms)))
+        for i,(a,b) in enumerate(zip(frequency_Hz,frequency_Hz[1:])):
+            for root,weight in zip(roots,weights):
+                u = (1+float(root))/2
+                omega = 2j*pi*(a+(b-a)*u)
+                density = (1-u)*psd_Hz_inv[i]+u*psd_Hz_inv[i+1]
+                response = []
+                for row in terms:
+                    parts = [c*exp(omega*t)*_integral(z+omega,width) for c,z,t,width in row]
+                    response.append(complex(fsum(x.real for x in parts),fsum(x.imag for x in parts)))
+                matrix += weight*(b-a)/2*density*np.outer(response,np.conj(response)).real
+        return matrix
+
+    coarse,fine = integrate(nodes),integrate(2*nodes)
+    covariance = total["covariance"]+fine
+    if not np.isfinite(covariance).all() or not np.isfinite(coarse).all():
+        return dict(status="noise_unresolved")
+    return dict(total,shared_rin=fine.tolist(),covariance=covariance.tolist(),
+                rin_quadrature_change=(fine-coarse).tolist(),rin_band_Hz=[frequency_Hz[0],frequency_Hz[-1]])

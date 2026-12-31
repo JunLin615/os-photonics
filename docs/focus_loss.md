@@ -763,3 +763,31 @@ for the nonvoxelized part of the stack.
 区域。热格按 x 最快编号。每种材料给有来源的温变导热率 CSV，瞬态另给密度和
 温变比热 CSV。运行 python -BI tests/focus_material_grid.py，合成 45 格、0.1 ns
 算例最大温升约 0.818 K，独立焓积分为 1.728×10⁻¹⁶ J。未体元化的光学层仍均温。
+
+### Delayed colored intensity noise / 共源时延与有色强度噪声
+
+With NumPy, replace shared_rin_Hz_inv in the two-arm electronics by
+
+```python
+shared_rin_spectrum = dict(source="test", kind="synthetic",
+    frequency_Hz=[0,4e5,1.7e6], psd_Hz_inv=[1e-13,4e-13,0],
+    minus_delay_s=.21e-6, nodes=16)
+```
+
+Supply a one-sided fractional power PSD, linear between increasing knots.
+kind describes the input spectrum (synthetic, measured or fitted).
+Only the supplied band contributes. A positive delay samples the stationary
+fluctuation at t−delay on the minus arm. This changes neither the prescribed
+optical beat nor the filter start time. Each Fourier component multiplies
+the optical current before filtering. The signed arm responses combine
+before taking the real outer product with the conjugate. Time integration
+uses exponential kernels. Each frequency interval uses nodes and 2×nodes
+Gauss points. shared_rin and covariance use the latter. Inspect
+rin_quadrature_change (fine minus coarse, same mixed units) and rin_band_Hz.
+Oscillatory delays can require more nodes and wider spectral coverage.
+
+双臂共源单边相对功率谱按频率线性插值，只算给定频段。负端延迟只作用于
+随机起伏，确定性拍频和初始时刻保持输入值。须另核谱外贡献与频率求积变化。
+安装后运行 python -BI tests/focus_spectrum.py，以时域脉冲和独立频率积分
+复算双门协方差，合成首门 X、Y 标准差为 3.244、4.939 nA。无本振且匹配
+双臂时，零延迟抵消，0.21 µs 延迟仍有噪声。

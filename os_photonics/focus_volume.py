@@ -355,7 +355,7 @@ def _filter(pieces,gates,local,detuning_Hz,*,bandwidth_Hz,responsivity_A_W,
 
 
 def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None,cross_gate_noise=False,
-          shared_rin_Hz_inv=None):
+          shared_rin_Hz_inv=None,shared_rin_spectrum=None):
     """Retain each physical diode state before differencing the filtered currents."""
     from .focus_noise import covariance,combine,add_rin
     if shared_rin_Hz_inv is not None and (
@@ -363,8 +363,15 @@ def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None,cross_gate_noise=Fals
             or any("noise" not in s for s in arms)):
         raise ValueError("shared RIN needs a nonnegative one-sided PSD and both arm noise settings")
 
+    if shared_rin_spectrum is not None and (
+            shared_rin_Hz_inv is not None or any("noise" not in s for s in arms)):
+        raise ValueError("use one shared RIN model and both arm noise settings")
+
     def difference(rows,plus,minus):
         total = combine(plus,minus)
+        if shared_rin_spectrum is not None:
+            from .focus_noise import spectral_rin
+            return spectral_rin(total,pieces,rows,local,detuning_Hz,arms,mixer,**shared_rin_spectrum)
         if shared_rin_Hz_inv is None:
             return total
         return add_rin(total,pieces,rows,local,detuning_Hz,arms,mixer,shared_rin_Hz_inv)
