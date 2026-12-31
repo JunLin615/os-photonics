@@ -805,3 +805,33 @@ use build(returned["request"],focus_lines=returned["focus_lines"]).
 留空位，无接收机则各行均用空数组。每路允许孔径、检偏、相位原点和
 参考复幅变化，相移采样须一致。表外谱线须显式给功率以统计未覆盖输入。
 稳态反馈保留逐线设置。详见 tests/chromatic_focus.py。
+
+### Independent detector holdout / 双端口独立留出
+
+```python
+from os_photonics.cubepolar import check_focus
+shots = dict(green=dict(wavelength_nm=532,ensemble=[[1,[.6,0],[0,.8]]]))
+holdout = dict(kind="synthetic",source="illustrative saturated reading",rows=[
+    dict(exposure="green",wavelength_nm=532,channel=0,step=0,phase_rad=0,
+         plus_W=[1e-6,None],minus_W=[0,2e-5])])
+print(check_focus(packet,shots,holdout))
+```
+
+Pass {"exposures": shots, "holdout": holdout} to the isolated reader.
+Each named shot specifies one independent dwell, without a weight.
+Use externally calibrated power intervals at the two detector outputs
+in W. Provide kind synthetic or measured and the data source. Use
+zero-based receiver and step numbers and exact phase in radians.
+A null upper endpoint means a lower limit from saturation. If either
+prediction falls outside its interval, the result is inconsistent.
+Missing steps, unavailable channels and compatible censored readings
+alone cannot confirm consistency. Measurements without a prediction
+remain in unmatched. The caller ensures independent acquisition,
+registration and calibration. No fitting or uncertainty propagation
+from the forward model is performed.
+
+独立脚本按预声明的曝光、端口、相移序号与弧度值核对两臂标定后瓦数
+区间。曝光无需权重，序号从零开始。上界空值表示饱和下限。任一臂
+越界即不一致。缺测、缺预测或只满足饱和下限仍未决。无预测的观测
+保留在 unmatched。采集独立性、配准与标定由调用者保证，未拟合或传播
+正向模型的不确定度。详见 tests/focus_holdout.py。
