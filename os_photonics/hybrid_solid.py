@@ -107,7 +107,28 @@ def _swept_faces(layers,solid,result,tolerance,snap,edges):
         yield faces.tolist()
 
 
-def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, track_clad=False):
+def finite_columns(layer, host):
+    """Represent an explicit finite host inside a common infinite exterior."""
+    nx,ny,_ = layer["shape"]
+    px,py = layer.get("padding",[0,0])
+    mask = np.asarray(layer.get("core_mask",np.ones((ny,nx),bool)))
+    if (mask.shape!=(ny,nx) or mask.dtype.kind!="b" or not mask.any()
+            or "column_index" in layer or "column_epsilon" in layer):
+        raise ValueError("use a fresh lattice with a nonempty core mask")
+    mask = np.pad(mask,((py,py),(px,px)))
+    if mask.all():
+        raise ValueError("finite cladding needs a hole or padding")
+    if (not isinstance(host,list) or len(host)!=2
+            or any(type(x) not in (int,float) or not math.isfinite(x) for x in host)
+            or host[0]<=0 or host[1]<0):
+        raise ValueError("give a passive finite host [n,k]")
+    core = layer["guide"]["n_core"]
+    if not isinstance(core,dict):
+        core = [core,layer.get("k_core",0)]
+    return [core if occupied else host for occupied in mask.ravel()]
+
+
+def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, track_clad=False, finite_clad=None):
     """Build a single axial partition of registered guides sharing deformed joints."""
     from copy import deepcopy
     if np is None:
@@ -116,6 +137,12 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, tr
         raise ValueError("supply at least one guide")
     if type(sweep)!=bool:
         raise ValueError("sweep must be boolean")
+    if finite_clad is not None:
+        if len(finite_clad)!=len(layers):
+            raise ValueError("one finite host per section")
+        for layer,host in zip(layers,finite_clad):
+            finite_columns(layer,host)
+        track_clad = True
     if track_clad and not sweep:
         raise ValueError("cladding tracking requires sweep")
     if len(layers)==1 and not sweep:
@@ -189,6 +216,10 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, tr
             for j,(lo,hi) in enumerate(zip(outer,outer[1:])):
                 host[~full[j] & (lo<=a) & (hi>=b)] = j
             cladding.append(host.ravel().tolist())
+            if finite_clad is not None:
+                for k,h in enumerate(cladding[-1]):
+                    if h>=0:
+                        slab["column_index"][k] = finite_clad[h]
         owners.append(padded)
         sections.append(slab)
     profile = dict(layers=sections,planes_nm=edges.tolist(),column_sections=owners,
@@ -542,7 +573,7 @@ def thermal_box(target, reference, moved):
     return dict(target,origin_m=origin.tolist(),spacing_m=spacing.tolist())
 
 
-def slices(*, band, mechanics, counts, materials=None):
+def slices(*, band, mechanics, counts, materials=None, finite_clad=None, section_k_W_mK=None):
     """Resolve bending and twist along the bench axis by clipping the same solid anew."""
     from copy import deepcopy
     model = deepcopy(band)
@@ -582,6 +613,10 @@ def slices(*, band, mechanics, counts, materials=None):
     result = dict(band=model,mechanics=projection)
     if materials is not None:
         result["materials"] = repeat(materials)
+    if finite_clad is not None:
+        result["finite_clad"] = repeat(finite_clad)
+    if section_k_W_mK is not None:
+        result["section_k_W_mK"] = repeat(section_k_W_mK)
     return result
 
 
