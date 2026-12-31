@@ -85,7 +85,47 @@ def _units(base, alt, settings):
         yield candidates
 
 
-def assess(report, protocol, *, source, drift_A):
+def _references(files, endpoint, references):
+    from .detector_csv import calibrate
+
+    def read(spec):
+        options = dict(spec)
+        return calibrate(options.pop("text").encode("utf-8"), **options)["response_table"]
+
+    def key(row):
+        return row["wavelength_nm"], row["angle_deg"], row["polarization"]
+
+    if not isinstance(references, dict) or not references or not references.keys() <= files.keys():
+        raise ValueError("supply independent references for known detector bands")
+    pairs = {band: (read(spec), read(endpoint[band])) for band, spec in files.items()}
+    original = {table["raw_sha256"] for pair in pairs.values() for table in pair}
+    edges, gaps, matches, inputs = [], [], [], {}
+    for band, spec in references.items():
+        if any(files[band][k] != spec[k] for k in ("instrument", "kind", "dark_A", "saturation_A")):
+            raise ValueError("match reference meter, kind, baseline dark and saturation")
+        held = read(spec)
+        if held["raw_sha256"] in original:
+            raise ValueError("cannot reuse a response file as an independent reference")
+        inputs[band] = dict(source=spec["source"], raw_sha256=held["raw_sha256"])
+        gaps.extend(dict(band=band, **r) for r in held["rejected"])
+        tables = [{key(r): r["responsivity_A_per_W"] for r in t["rows"]} for t in pairs[band]]
+        for r in held["rows"]:
+            a, b = [t.get(key(r)) for t in tables]
+            if any(q is None or isinstance(q, list) for q in (a,b)):
+                gaps.append(dict(band=band, reason="need_fixed_endpoints", **r))
+                continue
+            matches.append(dict(band=band, line=r["line"], endpoints_A_per_W=[a,b]))
+            p, dp = Q(r["reference_W"]), Q(r.get("abs_error_W", 0))
+            signal = Q(r["raw_A"]) - Q(spec["dark_A"])
+            tol = Q(r.get("abs_error_A", 0))
+            slope = Q(b)-Q(a)
+            # For this exposure some reference power must agree with raw amperes.
+            edges.extend([(slope*(p-dp), 1, signal+tol-Q(a)*(p-dp), False),
+                          (-slope*(p+dp), -1, Q(a)*(p+dp)-signal+tol, False)])
+    return edges, dict(inputs=inputs, gaps=gaps, matches=matches)
+
+
+def assess(report, protocol, endpoint, *, source, drift_A, references=None):
     if (not isinstance(source, str) or not source.strip() or not isinstance(drift_A, list)
             or len(drift_A) != 2 or not all(type(x) in (float, int) and isfinite(x) for x in drift_A)
             or drift_A[0] > drift_A[1] or len(report.get("shapes", {})) != 2):
@@ -99,6 +139,8 @@ def assess(report, protocol, *, source, drift_A):
     base, alt = report["shapes"].values()
     groups = list(_units(base, alt, settings))
     constraints = {edge for group in groups for _, edges in group for edge in edges}
+    refs, evidence = ([], {}) if references is None else _references(files, endpoint, references)
+    constraints.update(refs)
     worst, best = len(groups)+1, -1
     outcomes = [set() for _ in groups]
     cells = 0
@@ -106,6 +148,8 @@ def assess(report, protocol, *, source, drift_A):
         cells += 1
         accepted = {e for e in constraints for a, b, c, strict in [e]
                     if a*x+b*y < c or (not strict and a*x+b*y == c)}
+        if not accepted.issuperset(refs):
+            continue
         definite = possible = 0
         for states, group in zip(outcomes, groups):
             grades = [grade if accepted.issuperset(edges) else -1 for grade, edges in group]
@@ -116,6 +160,15 @@ def assess(report, protocol, *, source, drift_A):
             worst, minimum_at = definite, dict(blend=str(x), drift_A=str(y))
         if possible > best:
             best, maximum_at = possible, dict(blend=str(x), drift_A=str(y))
+    if best < 0 or evidence.get("gaps"):
+        for unit in report["units"]:
+            unit["status"] = "unresolved"
+        evidence["status"] = "inconsistent" if best < 0 else "unresolved"
+        report.update(pass_count=[0, len(groups)], status="unresolved",
+                      continuous=dict(source=source, drift_A=drift_A, samples=cells, references=evidence))
+        return report
+    if evidence:
+        evidence["status"] = "compatible"
     for unit, states in zip(report["units"], outcomes):
         unit["status"] = next(iter(states)) if len(states) == 1 else "unresolved"
     need = report["min_pass"]
@@ -123,4 +176,6 @@ def assess(report, protocol, *, source, drift_A):
                   status="pass" if worst >= need else "fail" if best < need else "unresolved",
                   continuous=dict(source=source, drift_A=drift_A, samples=cells,
                                   minimum_at=minimum_at, maximum_at=maximum_at))
+    if evidence:
+        report["continuous"]["references"] = evidence
     return report

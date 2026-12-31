@@ -184,7 +184,7 @@ def _shapes(*, response_shapes=None, continuous=None, **arguments):
     combined = _combined("shapes", results)
     if continuous is not None:
         from .lot_blend import assess as blend
-        return blend(combined, protocol, **continuous)
+        return blend(combined, protocol, next(iter(response_shapes.values())), **continuous)
     return combined
 
 
@@ -238,12 +238,20 @@ def solve(*, verification=None, **arguments):
     return result
 
 
-def supplement(saved, *, spectra=None, exposure_files=None, thickness=None, verification=None):
+def supplement(saved, *, spectra=None, exposure_files=None, thickness=None, verification=None,
+               blend_references=None):
     """Return a new study request. Never overwrite an acquisition or the old study."""
     request = deepcopy(saved["input"])
     if request.get("utility") != "coating_manifest":
         raise ValueError("expected a coating_manifest study")
     job = request["arguments"]
+    if blend_references is not None:
+        if "continuous" not in job or not isinstance(blend_references, dict) or not blend_references:
+            raise ValueError("add reference files to a continuous calibration")
+        existing = job["continuous"].setdefault("references", {})
+        if existing.keys() & blend_references.keys():
+            raise ValueError("cannot replace a calibration reference")
+        existing.update(blend_references)
     if thickness is not None:
         if "deposition" not in job or thickness.keys() & job["deposition"]["thickness"].keys():
             raise ValueError("add only missing maps to an existing deposition protocol")
