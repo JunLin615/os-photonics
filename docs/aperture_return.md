@@ -29,3 +29,20 @@ V/m 判定，超限保留未决。反射场翻转行序、v 轴和对应分量�
 完整坐标系。仅为局部指定屏，忽略边缘电流、方向依赖和非局域耦合，
 不保证全空间功率守恒。tests/aperture_return.py 对照离散双面几何级数
 与倾斜透明极限。
+
+## Two-sided polarization / 双向偏振
+
+A screen may replace r and t with one jones object. Supply four
+aperture_path Jones grids named t_front, r_back, r_front and t_back.
+Each is [row,column,output component,input component,real or imaginary].
+Use the original u,v axes for every block, including back incidence.
+Outgoing forward field equals t_front F + r_back B. The other side
+receives r_front F + t_back B. The reverse chart conversion follows
+this sum. Tests include cross-polarized transmission and unequal
+reflection from opposite sides. The test checks algebra only. Provide
+your own frequency-specific physically consistent data.
+
+可逐面改用 jones 对象，四组矩阵分别描述两侧入射的透射与反射。
+所有矩阵均用原面 u,v 基，按行、列、输出分量、输入分量、实虚排列。
+反向场在相加后才换坐标。交叉偏振和正反不同反射的测试只核对代数，
+实际使用须另行提供对应频率的物理数据。
