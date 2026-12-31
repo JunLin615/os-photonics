@@ -677,7 +677,7 @@ def _intersection(equations):
     return [r[-1] for r in matrix]
 
 
-def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000):
+def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None):
     """Intersect mixed-illumination standards with a convex family of whole detectors."""
     from fractions import Fraction
     from itertools import combinations
@@ -685,7 +685,7 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
             or not anchors or type(max_systems)!=int or max_systems<1):
         raise ValueError("require attributed standards, anchor maps and positive system budget")
     raw = dict(source=source,kind=kind,anchors=anchors,powers_csv=powers_csv,
-               currents_csv=currents_csv,max_systems=max_systems)
+               currents_csv=currents_csv,max_systems=max_systems,drift=drift)
     def unresolved(reason,**kw):
         return dict(status="unresolved",reason=reason,raw=raw,**kw)
     def exact(value):
@@ -733,8 +733,30 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
             raise ValueError("require unique registered mask cells and nonnegative absorbed power")
         mask[key] = w
     n = len(maps)
-    planes = [([Fraction(-int(i==j)) for j in range(n)],Fraction(0)) for i in range(n)]
+    if not powers:
+        raise ValueError("require at least one exposure")
+    ends = 1 if drift is None else 2
+    size = n*ends
+    planes = [([Fraction(-int(i==j)) for j in range(size)],Fraction(0)) for i in range(size)]
+    simplex = [([Fraction(int(i//n==j)) for i in range(size)],Fraction(1)) for j in range(ends)]
     cols = "exposure positive_A positive_A_error negative_A negative_A_error".split()
+    def time(value):
+        t = exact(value)
+        if not 0<=t<=1:
+            raise ValueError("exposure and readout times must be within the drift interval")
+        return t
+    if drift is not None:
+        if set(drift)!={"max_change","at"} or len(drift["max_change"])!=n:
+            raise ValueError("require one weight drift cap per anchor and a readout time")
+        at = time(drift["at"])
+        for j,value in enumerate(drift["max_change"]):
+            limit = exact(value)
+            if not 0<=limit<=1:
+                raise ValueError("weight drift cap must lie between zero and one")
+            unit = [Fraction(int(i==j)) for i in range(n)]
+            neg = [-x for x in unit]
+            planes.extend([(unit+neg,limit),(neg+unit,limit)])
+        cols.append("time")
     for row in _csv_rows(currents_csv,cols):
         if row["exposure"] not in powers:
             raise ValueError("unknown or duplicate exposure")
@@ -746,16 +768,18 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
             if mid+rad>limits[i]:
                 return unresolved("possible_reference_overload",exposure=row["exposure"])
             values = [dark[i]+sum(w*f[key][1+i] for key,w in mask.items()) for dark,f in maps]
+            if drift is not None:
+                t = time(row["time"])
+                values = [scale*v for scale in (1-t,t) for v in values]
             planes.extend([(values,mid+rad),([-v for v in values],rad-mid)])
-    if powers or len(planes)==n:
+    if powers:
         raise ValueError("pair each mask with one exposure reading")
-    count = math.comb(len(planes),n-1)
+    count = math.comb(len(planes),size-ends)
     if count>max_systems:
         return unresolved("system_budget",systems=count)
     vertices = set()
-    simplex = ([Fraction(1)]*n,Fraction(1))
-    for active in combinations(planes,n-1):
-        x = _intersection([simplex,*active])
+    for active in combinations(planes,size-ends):
+        x = _intersection([*simplex,*active])
         if x is not None and all(dot(a,x)<=b for a,b in planes):
             vertices.add(tuple(x))
     if not vertices:
@@ -775,7 +799,11 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
                                collection=[float(a/gain),float(b/gain)] if gain else [0,0])
         return out
     ordered = sorted(vertices)
-    return dict(status="computed",raw=raw,systems=count,weights=[list(map(str,x)) for x in ordered],
+    evidence = {}
+    if drift is not None:
+        evidence["trajectories"] = [dict(start=list(map(str,x[:n])),end=list(map(str,x[n:]))) for x in ordered]
+        ordered = [[(1-at)*a+at*b for a,b in zip(x[:n],x[n:])] for x in ordered]
+    return dict(status="computed",raw=raw,systems=count,**evidence,weights=[list(map(str,x)) for x in ordered],
                 batch=dict(joint=[mix(x) for x in ordered]))
 
 

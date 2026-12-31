@@ -818,3 +818,26 @@ do not establish spatial convergence or validate uniform collection.
 和后行波，细格前后吸收约 7.10965、6.83139 × 10⁻²³ W，主盘格距变化
 6.50188 × 10⁻²⁶ W。维数限 47 拦截 48，归档复算变化一致，零容差未决。
 仅为合成对照，未验证格内响应均匀性或真实仪器。
+
+### Drift and additional standards / 跨格漂移与补采
+
+Optionally pass `drift={"max_change":[0.4,0.4],"at":0.75}` to masks
+(two anchors here) and add time to currents_csv. Normalize all exposure
+times and the target readout time at to the same physical interval [0,1].
+A start and end weight vector each sum to one, with absolute changes
+limited in anchor order by max_change. Interpolate weights linearly in
+time, so every exposure constrains the same joint trajectory. For n
+anchors and m exposures enumerate 2n−2 planes from 4n+4m plus the two
+normalizations, subject to max_systems. trajectories records the endpoint
+weights of each feasible vertex. weights and batch give their projections
+at the requested time in matching order. Save each query independently.
+Add new standards by appending to both CSVs and rerunning with the same
+time scale. Use separate holdouts. This gives feasible sets under a
+linear drift assumption, without a probability distribution.
+
+可选 drift 指定各锚权重首尾变化上限和读出时刻。曝光电流表增加 time 列，
+所有时间用同一物理区间归一化。补采后沿用原时间尺度，重新求可行轨迹，
+不得用留出反调标定。tests/order_masks.py 合成首尾收集权重 0.2 和 0.6，
+仅首笔时 0.75 时刻可行范围为 [0.05,0.50]，补末笔后锁定 0.50。
+总电流窗口半宽 10⁻²¹ A 由未决转通过，10⁻²² A 仍因求积变化未决。
+漂移限 0.39 时两次数据矛盾。未验证非线性漂移或实测标准。
