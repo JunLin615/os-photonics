@@ -43,6 +43,41 @@ def _drift(text, names, count):
     return offsets
 
 
+def _witnesses(protocol, deposition):
+    """Pair independent witness film tables and absolute maps with one process case."""
+    receiver = protocol["receiver"]
+    calibration = receiver["calibration"]
+    specimens = deepcopy(calibration["specimens"])
+    by_id = {s["id"]: s for s in specimens if not s.get("use_product")}
+    files = deposition["witnesses"]
+    if not isinstance(files, dict) or not files or not files.keys() <= by_id.keys():
+        raise ValueError("name mapped witness specimens only")
+    evidence = {}
+    for name, item in files.items():
+        if set(item) != {"source", "constants", "thickness", "site"}:
+            raise ValueError("provide witness source, constants, thickness and site")
+        mapping = by_id[name]["layers"]
+        front = deposition["spec"]["layers"]
+        if any(type(m["index"]) is not int or not 0 <= m["index"] < len(front)
+               or m["scale"] != 1 or "witness_n" in m or "witness_thickness_nm" in m
+               for m in mapping):
+            raise ValueError("absolute witness records require unmodified front layers with unit scale")
+        spec = deposition["spec"]
+        settings = dict(source=item["source"], kind=spec["kind"], batch=spec["batch"],
+                        instrument=spec["instrument"], conditions={},
+                        layers=[dict(front[m["index"]], thickness_nm=0) for m in mapping])
+        batch = import_batch(settings, item["constants"].encode(), item["thickness"].encode())
+        sites = {p["id"]: p for p in site_map(batch)["points"]}
+        if item["site"] not in sites:
+            raise ValueError("unknown witness site")
+        values = sites[item["site"]]["delta_nm"]
+        for m, layer, d in zip(mapping, batch["layers"], values):
+            m.update(witness_n=layer["n"], witness_thickness_nm=d)
+        evidence[name] = dict(batch["provenance"], site=item["site"], thickness_nm=values,
+                              indices=[m["index"] for m in mapping])
+    return dict(protocol, receiver=dict(receiver, calibration=dict(calibration, specimens=specimens))), evidence
+
+
 def _deposited(protocol, deposition, names, kind):
     spec = deposition["spec"]
     constants = deposition["constants"].encode("utf-8")
@@ -76,6 +111,8 @@ def _deposited(protocol, deposition, names, kind):
                pending=[name for name in names if name not in maps])
     if shifts is not None:
         raw.update(drift_sha256=_digest(deposition["drift"]), drift_nm=shifts, drift_source=spec["source"])
+    if "witnesses" in deposition:
+        protocol, raw["witnesses"] = _witnesses(protocol, deposition)
     if candidate is not None:
         protocol = dict(protocol, design=dict(design, candidates=[candidate]))
     return protocol, maps, raw
@@ -252,12 +289,14 @@ def _materials(*, material_tables=None, **arguments):
     results = {"baseline": baseline}
     for name, table in material_tables.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(table, dict)
-                or set(table)-{"source","constants","drift"} or not ({"constants","drift"} & table.keys())
+                or set(table)-{"source","constants","drift","witnesses"} or not ({"constants","drift","witnesses"} & table.keys())
                 or not isinstance(table.get("source"), str)
                 or not table["source"].strip() or not isinstance(table.get("constants", ""), str)):
             raise ValueError("name each process source and embed constants or thickness drift")
         spec = dict(deposition["spec"], source=table["source"])
         alternative = dict(deposition, spec=spec, constants=table.get("constants", deposition["constants"]))
+        if "witnesses" in table:
+            alternative["witnesses"] = table["witnesses"]
         if "drift" in table:
             alternative["drift"] = table["drift"]
         results[name] = _shapes(**dict(arguments, deposition=alternative))
