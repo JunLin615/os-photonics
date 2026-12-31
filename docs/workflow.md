@@ -228,3 +228,81 @@ Each last-ray replay touched one page. These peaks cover traced Python
 allocations only. Node, native buffers and total RSS need separate measurement.
 上例按 64 条分页，光线数增至 16 倍后，末条复算仍仅读一页。峰值为 Python
 跟踪到的分配，未计 Node、原生缓冲及进程总驻留内存。
+
+## Remote receiver tiles / 远端接收面分块
+
+Use NumPy and SciPy for the open solver. This installed synthetic example
+solves one frequency, saves six tiles in a temporary directory and streams
+the same records into two signed flux integrals and one complex port.
+The receiver step names a prior writer by id. The template can name another
+writer. The workflow controls all paths, counts live payload bytes against
+spool_bytes and releases maps after the last consumer. No fields survive
+workflow exit. For a persistent run use a **new** private directory.
+
+~~~sh
+python -BI -m os_photonics.workflow --example receiver | python -BI -m os_photonics.workflow
+~~~
+
+~~~python
+from os_photonics import receiver_store as rs, workflow
+args = workflow.example("receiver")["steps"][0]["arguments"]
+rs.prepare("maps", **args)
+print(rs.resume("maps", limit=2)["remaining"])
+print(rs.resume("maps")["complete"])
+print(rs.detect("maps", plane=0, first=[-3,-4], shape=[10,11]))
+print(rs.project("maps", template="maps", plane=0, template_plane=0, channel="reference"))
+print(rs.replay("maps"))
+~~~
+
+~~~sh
+echo '{}' | python -BI -m os_photonics.receiver_store inspect maps
+echo '{"plane":0,"first":[-3,-4],"shape":[10,11]}' | python -BI -m os_photonics.receiver_store stream maps
+~~~
+
+All receiver_store commands take keyword arguments on stdin, including an empty object
+for defaults. For project give template as a directory path. Use inspect
+to recover the complete job and solve summary. The installed reader needs
+only the standard library for inspect, stream, detect and project.
+Plane numbers start at zero. Each [remote window](yee3d.md) has an axis,
+integer index, absolute first pair and shape along cyclic transverse axes.
+One solve covers all planes per nonempty batch. Both the solver working
+set and a tile must fit RAM. Stream yields **whole** intersecting tiles.
+Check the final complete line and exit code. Only accessed tiles are
+verified. Detect and project clip to the requested sample rectangle.
+
+The one-sided spectral integral uses 2 Re(Eu Hv* − Ev Hu*) times cell
+area, signed toward the positive axis, in J/Hz. Scattered fields subtract
+the vacuum reference from the signal. The cross terms are interference.
+Overlapping windows count shared samples independently. Project uses
+the reciprocal overlap of yee_remote.receive with the selected recorded
+template, reading two tiles at a time even with different layouts.
+Match coordinate origin, source timing and phase conventions yourself.
+Pitch, wavelength, axis, index and overlap coverage are checked. Nearly
+zero signed template flux makes normalization ill-conditioned. These
+finite-window overlaps need not partition energy. Check both solve statuses,
+material range, receiver extent, quadrature and grid error separately.
+
+Use a single writer, trusted records and a filesystem supporting hard links.
+Each file contains a SHA-256 line and JSON. A process interruption can leave
+uncommitted .writing- files. Resume ignores them and checks every committed
+tile against the job and position. Keep the original installation for resume.
+It requires matching study.engine metadata and exact repeatability of the
+material summary. Replay compares all tiles under the current installation.
+max_bytes covers committed file content including digests, excluding abandoned
+files and filesystem overhead. On budget failure resume with a larger budget.
+Retain inputs until prepare succeeds. No protection against malicious changes,
+storage failure or power loss is assumed. See tests/receiver_store.py.
+
+安装后可将一个频率的真空参考场和含器件总场分块保存。工作流示例用临时目录，
+按最后一次引用释放，永久保存另用新目录。每批有新块时重解一次材料，保留求解工作区和单块内存。
+平面从零编号，起点为横向循环轴上的绝对格号。流读返回相交的完整块，
+须核对末行和退出码。探测时按所选范围裁切，正轴有向谱能量以 J/Hz 计，
+分列总场、参考、散射与干涉。重复窗口各自计数。可跨不同分块的档案做复端口投影，
+两块同时驻留，调用方核对原点、时间和相位，近零净通量归一病态，不能按通道直接相加。
+检查两端状态与适用域，读完不表示收敛。任一命令用标准输入传参数对象。
+只读与投影可用最小安装，完整复算另需计算依赖。
+
+只用可信单写目录和支持硬链接的文件系统。准备完成后可跨进程续算，
+保留原安装环境，重算材料摘要须逐值相同。中断遗留的临时文件不计入预算，
+预算只计已提交文件内容，超限可提高后续算。选读只检验涉及的块，
+续算会检查全部已存块，完整复算另核所有场值。摘要不能认证来源，断电或介质失效另需备份。

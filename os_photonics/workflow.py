@@ -11,6 +11,7 @@ _OPERATIONS = {
     "film_feedback": ("solve", "screen", "conduction"),
     "space_field": ("solve", "register"),
     "film_array": ("design", "solve", "screen"),
+    "receiver_store": ("write", "detect", "project"),
     "yee_current": ("solve",),
     "port_receiver": ("feedback", "solve"),
     "film_tensor": ("solve", "transfer", "current_range"),
@@ -89,11 +90,24 @@ def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
         raise ValueError("select_spool requires a disk budget")
     projections = {}
     last = {}
+    store_last = {}
     names = []
     for i, step in enumerate(steps):
         name = step["id"]
         if not isinstance(name,str) or not name.strip() or name in last or step["call"] not in catalog():
             raise ValueError("require distinct step names and listed operations")
+        if step["call"] == "receiver_store.write":
+            if spool_bytes is None:
+                raise ValueError("receiver maps require spool_bytes")
+            store_last[name] = i
+        elif step["call"] in ("receiver_store.detect", "receiver_store.project"):
+            if step.get("receiver") not in store_last:
+                raise ValueError("expected a prior receiver_store.write step")
+            store_last[step["receiver"]] = i
+            if step["call"] == "receiver_store.project":
+                if step.get("template") not in store_last:
+                    raise ValueError("expected a prior receiver template")
+                store_last[step["template"]] = i
         for path in _references(step["arguments"]):
             ref = path[0]
             projections[path] = i
@@ -111,6 +125,7 @@ def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
         last[ref] = len(names)
 
     with TemporaryDirectory() if spool_bytes is not None else nullcontext() as directory:
+        stores = {}
         saved = {}
         size = peak = 0
 
@@ -165,7 +180,25 @@ def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
                 del args
                 continue
             try:
-                value = _invoke(step["call"], args)
+                if step["call"] == "receiver_store.write":
+                    from . import receiver_store
+                    dest = Path(directory)/f"receiver-{i}"
+                    value = receiver_store.write(dest, max_bytes=spool_bytes-size, **args)
+                    if not value["complete"]:
+                        return dict(status="no_fields", step=name, executed=names[:i],
+                                    summary=value["summary"])
+                    stores[name] = dest, value["bytes"]
+                    size += value["bytes"]
+                    peak = max(peak, size)
+                elif step["call"] == "receiver_store.project":
+                    from . import receiver_store
+                    value = receiver_store.project(stores[step["receiver"]][0],
+                                                   stores[step["template"]][0], **args)
+                elif step["call"] == "receiver_store.detect":
+                    from . import receiver_store
+                    value = receiver_store.detect(stores[step["receiver"]][0], **args)
+                else:
+                    value = _invoke(step["call"], args)
             except ModuleNotFoundError as exc:
                 if (exc.name or "").split(".")[0] not in {
                         "numpy", "scipy", "os_optics", "os_physics"}:
@@ -173,6 +206,12 @@ def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
                 return dict(status="missing_dependency", dependency=exc.name,
                             step=name, executed=names[:i])
             del args
+            for label in list(stores):
+                if store_last[label] == i:
+                    from shutil import rmtree
+                    dest, used = stores.pop(label)
+                    rmtree(dest)
+                    size -= used
             if select_spool:
                 # Check even unselected leaves without materializing a second full result.
                 for _ in json.JSONEncoder(allow_nan=False).iterencode(value):
@@ -329,6 +368,22 @@ def example(operation):
             dict(id="read", call="yee_current.solve", arguments=job)],
             outputs=outputs,
             select_spool=True, spool_bytes=1000000)
+    if operation == "receiver":
+        from . import yee_current
+        case = yee_current.example()
+        remote = {k:v for k,v in case.items()
+                  if k not in ("planes","modes","incident","absorber","wavelengths_nm")}
+        remote["wavelength_nm"] = 550
+        plane = dict(axis="z", index=36, first=[-12,-10], shape=[29,25])
+        return dict(spool_bytes=2000000, select_spool=True, steps=[
+            dict(id="map", call="receiver_store.write",
+                 arguments=dict(remote=remote, planes=[plane], tile_shape=[10,13])),
+            dict(id="wide", call="receiver_store.detect", receiver="map", arguments=dict(plane=0)),
+            dict(id="core", call="receiver_store.detect", receiver="map",
+                 arguments=dict(plane=0, first=[-3,-4], shape=[10,11])),
+            dict(id="port", call="receiver_store.project", receiver="map", template="map",
+                 arguments=dict(plane=0, template_plane=0, channel="reference"))],
+            outputs=[{"$result":[name]} for name in ("wide","core","port")])
     if operation == "coating":
         from . import solve as kernel
         design, batch = [page["example"] for page in kernel([
