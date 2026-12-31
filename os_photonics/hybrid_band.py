@@ -23,6 +23,47 @@ def _align(reference, current, groups):
     return transform, scores
 
 
+def _assign(reference,current,signature):
+    """Assign reference labels to local eigenspaces, excluding within-block permutations."""
+    from scipy.optimize import linear_sum_assignment
+    transform = np.zeros((len(current),len(current)))
+    order = []
+    scores = []
+    margins = []
+    start = 0
+    for groups in signature:
+        n = sum(groups)
+        if not n:
+            continue
+        a = np.column_stack(reference[start:start+n])
+        b = np.column_stack(current[start:start+n])
+        unit = a/np.linalg.norm(a,axis=0)
+        blocks = []
+        costs = np.empty((n,n))
+        j = 0
+        for width in groups:
+            block = slice(j,j+width)
+            blocks.append(block)
+            q = np.linalg.qr(b[:,block])[0]
+            costs[block] = -np.sum((q.T @ unit)**2,axis=0)
+            j += width
+        indices,labels = linear_sum_assignment(costs)
+        optimum = costs[indices,labels].sum()
+        order.extend((start+np.argsort(labels)).tolist())
+        for block in blocks:
+            selected = labels[block]
+            if len(blocks)>1:
+                for label in selected:
+                    other = costs.copy()
+                    other[block,label] = np.inf
+                    margins.append(float(other[linear_sum_assignment(other)].sum()-optimum))
+            rotation,cosine = _align(a[:,selected].T,b[:,block].T,[len(selected)])
+            transform[start+block.start:start+block.stop,start+selected] = rotation
+            scores.extend(cosine)
+        start += n
+    return transform,scores,order,min(margins,default=None)
+
+
 def _rotate(matrix, transform):
     values = np.array([[complex(*z) for z in row] for row in matrix])
     return [list(map(_pair_complex, row)) for row in transform.T @ values @ transform]
@@ -68,7 +109,7 @@ def _materials(parameters, waves):
             yield local,evidence,issue
 
 
-def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50):
+def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -77,6 +118,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50):
             or set(parameters) - {"left","right","scale_nm","terms","polarization","layers"}
             or not isinstance(frequencies_Hz, list) or not frequencies_Hz):
         raise ValueError("require source, facet parameters, frequencies, positive ohms and overlap in (0,1]")
+    if assignment_gap is not None and not _positive(assignment_gap):
+        raise ValueError("positive assignment_gap required")
     frequencies = sorted(map(_hz, frequencies_Hz), key=Fraction, reverse=True)
     waves = [float(299792458000000000/Fraction(f)) for f in frequencies]
     if len(set(waves)) != len(waves):
@@ -85,6 +128,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50):
     reference = None
     table = dict(source=source, model="hybrid_band", parameters=parameters, power_unit="W",
                  reference_ohm=str(Fraction(str(reference_ohm))))
+    if assignment_gap is not None:
+        table["assignment_gap"] = assignment_gap
     for hz, wave, (local,evidence,issue) in zip(frequencies, waves, list(_materials(parameters,waves))):
         row = dict(frequency_Hz=hz, wavelength_nm=wave, S=None)
         samples.append(row)
@@ -118,6 +163,14 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50):
             table.update(channels=[f"{s}{i}" for s in ("left","right") for i in range(sides.count(s))],
                          reference_planes_nm=[report["reference_planes_nm"][int(s=="right")] for s in sides])
             rotation, scores = np.eye(len(current)), [1.0]*len(sum(groups, []))
+        elif (reference is not None and assignment_gap is not None
+              and list(map(sum,signature))==list(map(sum,groups))):
+            rotation,scores,order,gap = _assign(reference,current,signature)
+            row.update(assignment_margin=gap,native_ports=trial["ports"],native_order=order)
+            if gap is not None and gap<assignment_gap:
+                row.update(status="ambiguous_assignment")
+                continue
+            row["ports"] = [trial["ports"][i] for i in order]
         elif reference is None or signature != groups:
             row.update(status="missing_reference" if reference is None else "changed_subspace")
             continue

@@ -464,3 +464,24 @@ Touchstone alone lacks the volume matrices. Use trusted JSON.
 完整 JSON 与单文件标准库读取器即可独立复算热源。每段需保存体积分矩阵，
 Touchstone 仅含导模。按谱线相干、跨频非相干，窗外吸收单列。旋转网格
 原点为台架坐标，局部轴绕 z 旋转，x 最快。缺谱时不返回完整 grids。
+
+### Crossing labels / 交叉支标号
+
+Pass positive assignment_gap to hybrid_band.solve with SciPy to allow
+reordered modes and split or joined eigenspaces of equal total dimension
+on each side. The highest-frequency real H traces anchor all samples.
+Each label scores the squared norm projected into a local Hermite H
+subspace after Euclidean normalization. Maximize their sum with each
+subspace taking exactly its multiplicity. assignment_margin is the cost
+of the best different assignment minus the optimum (null if unique by
+construction). Permutations inside the same subspace do not count.
+A margin below the requested gap returns ambiguous_assignment without S.
+Check min_overlap separately. Rotate only within each repeated eigenvalue,
+including radiation and cell absorption. native_order maps reference
+labels to local slots before within-block rotation. No mode creation,
+continuous branch identification or interpolation follows from this check.
+
+指定正 assignment_gap 后按左右端分别匹配到最高频磁场基，允许简并拆合及
+次序交换。比较最优与次优分配的总投影平方差，同一简并块内置换不计。
+低于给定间隔时不导出该频点。不同本征值不混合，同时检查最小子空间重叠。
+tests/hybrid_crossing.py 注入已知置换与拆分检验端口及热源，并非真实交叉实测。

@@ -46,7 +46,7 @@ unless marked public. No device qualification follows from a match.
 | Mode conversion / 模式转换 | partial 部分 | open_facet.solve | tests/open_facet.py | Scalar weak guidance, even-even radiation projection / 弱导双偶扇区，非矢量端口 |
 | Vector junction / 矢量端面 | partial 部分 | hybrid_facet.solve | tests/hybrid_facet.py | Centered, one symmetry. Radiation unresolved under refinement / 居中单扇区，辐射未收敛 |
 | Offset junction / 错位端面 | partial 部分 | hybrid_facet.solve | tests/hybrid_offset.py | Full parity, port count unstable / 错位全扇区，通道数未决 |
-| Degenerate facets / 简并端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive, hybrid_band.solve | tests/hybrid_drive.py, tests/hybrid_band.py | Sampled aligned ports and receiver / 跨频简并对齐，未处理任意支交叉 |
+| Degenerate facets / 简并端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive, hybrid_band.solve | tests/hybrid_drive.py, tests/hybrid_band.py, tests/hybrid_crossing.py | Optional branch assignment / 允许重排和简并拆合，端口数变化仍未决 |
 | Open cascade / 开放级联 | partial 部分 | hybrid_facet.solve layers | tests/hybrid_cascade.py | Projected continuum and decay, long path returns unresolved / 长距离回返待核 |
 | Absorbing junction / 吸收端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive, hybrid_heat.grid, hybrid_heat.band | tests/hybrid_spectrum.py, tests/hybrid_absorption.py, tests/hybrid_heat.py, examples/hybrid_heat.py, tests/hybrid_clad.py, examples/hybrid_clad.py | Finite cladding thermal window / 芯包层导热，窗外热量未映射 |
 | Bends / 弯曲导波 | partial 部分 | hybrid_bend.solve, hybrid_bend.sections | tests/hybrid_bend.py | Open sampled S-bends / 阶梯分段，平面轨迹见下行 |
