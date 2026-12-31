@@ -634,3 +634,66 @@ stress quadrature, optical geometry and bath flux. 5 × 4 × 9 格例中曲率
 约 −0.1104 m⁻¹，首层厚度 40.000013 nm，有限散热约 0.979 nW，未接入
 15.463 nW。No whole-support thermal balance or sub-grid accuracy is implied.
 不代表全片热平衡或亚格精度。保留原 1 nW 限额停算、求积和格距失败。
+
+## Finite patterned body / 有限支撑体和埋界面
+
+After noneditable installation run `python -BI tests/patch_body.py` with
+NumPy and [OS Physics](https://github.com/JunLin615/os-physics/tree/ae64bb6c37002a2db4ed9701c142424a7f87e5e2).
+Reproduce or modify the synthetic case with
+
+```python
+from os_photonics import patch_body
+job = patch_body.example()
+s = patch_body.solve(**job)
+print(s["status"], s.get("ledger"))
+```
+
+The same job as JSON on stdin runs with `python -BI -m os_photonics.patch_body`.
+List increasing x,y,z cell boundaries in case.axes_nm, relative to origin_m
+in the bench frame. Each occupied site has zero-based ijk and material
+indices. Omitted sites are vacuum. Use bonded faces and clamp sufficient
+vertices (clamp_nodes, three fixed translations each) for each connected
+solid. Up to 512 occupied sites, ±12 pitches, 128 occupied Yee cells,
+640 edges, 8192 pieces. Both the patterned upper structure and the last
+support end at the given faces. No periodic or semi-infinite continuation.
+
+Each line uses one passive index per material and the patch_beam electric
+drives in vacuum above the structure. Use vacuum wavelengths in nm, peak
+P/ε₀ Cartesian phasors in V/m, exp(−iωt) with common time zero, coherent
+within each line and independent across lines. Drive ijk locates a vertex
+in pitch units, with a positive half pitch along axis to reach its edge.
+The Green calculation uses half-pitch coordinates relative to the first
+cell center. Positive z points into the plate. The optical-only
+`patch_body.scatter` takes boxes and one index per box instead of sites
+and laws. Replay it with the source, pitch_nm, boxes, lines, nodes and
+rtol from optical. Degree n and 2n quadratures compare induced, direct,
+total and interference powers in both vacuum hemispheres, edge fields
+and work. This checks integration at one pitch only.
+
+Grid heating uses the actual piece overlaps. Read site_coverage and
+the mapped and omitted watts by material, site, depth index and line.
+max_omitted_W checks both quadratures. A site with no thermal coverage
+stops feedback. A partially covered site uses the covered volume mean
+throughout that site. Specify the fixed thermal grid's conductivities
+and external boundaries separately, including gaps and surrounding media.
+The six linear tetrahedra of each site receive its mean ΔT from reference_K.
+The next index adds (dn_per_K + i dk_per_K) ΔT and dn_per_Pa times
+the mean tensile normal stress (one third of the trace).
+Every horizontal face follows the exact area mean of its two displaced
+triangles, including internal and rear faces. This staircase projection
+ignores transverse motion and intraface tilt. Check ignored_xy_nm and
+max_face_deviation_nm. Use only for small strains and rotations.
+Convergence concerns the unrelaxed site temperature residual on this
+fixed conductive grid. It does not establish stability or pitch accuracy.
+
+合成例按 axes_nm 的 x、y、z 格边和 sites 指定有限图案及支撑，
+相对台架 origin_m，编号从零起，缺格为真空。clamp_nodes 固定节点三向，
+各连通体须充分约束。光源沿用 patch_beam 真空侧电边峰值相量，
+真空波长 nm，P/ε₀ 单位 V/m，同线相干、异线非相干，正 z 向板内。
+两侧真空辐射、材料及深度热量分列。热窗外功率不重新分配，粗细积分均查
+max_omitted_W。全失覆盖停算，部分覆盖仅以覆盖部分均温代表该块。
+固定热网的导热率和边界须另给。每块六个四面体共享温差，折射率按温差及
+正应力均值更新，埋层及背面按两三角形的面平均位移重建台阶，限小变形。
+另查忽略的横移与面内高差。例中映射 123.65 pW，漏热 13.32 pW，
+10 pW 限额停算。12→24 点两线变化 0.001984 / 0.006134，超过 0.001。
+32→64 点通过仍未验证格距。原无限支撑、热窗外功率和 20 nm 差值另保留。
