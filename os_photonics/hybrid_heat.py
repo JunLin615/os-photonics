@@ -275,12 +275,12 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, **receiver):
                 grid=dict(target,generation_W_m3=(heat/volume).tolist()) if status=="mapped" else None)
 
 
-def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None):
+def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None):
     """Compute a fresh band from temperatures on the original geometry."""
-    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold)
+    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics)
 
 
-def _return(cold,mapping,temperature_K,materials,expansion_per_K,current):
+def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechanics=None):
     """Re-evaluate internal cores at volume-mean temperatures, holding leads fixed."""
     from .hybrid_band import solve
     from copy import deepcopy
@@ -332,15 +332,23 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current):
             layer["length_nm"] *= z
     from fractions import Fraction
     from .touchstone import _decimal
-    hot = solve(source=table["source"]+" (thermal return)",parameters=params,min_overlap=cold["min_overlap"],
+    request = dict(source=table["source"]+" (thermal return)",parameters=params,min_overlap=cold["min_overlap"],
                 frequencies_Hz=[_decimal(r["frequency_Hz"]) for r in cold["samples"]],
                 reference_ohm=float(Fraction(table["reference_ohm"])),
                 assignment_gap=table.get("assignment_gap"))
-    return dict(status=hot["status"],mean_K=means,materials=materials,expansion_per_K=expansion_per_K,report=hot)
+    if mechanics is None:
+        outcome = dict(report=solve(**request))
+    else:
+        from .hybrid_solid import thermal_return
+        if expansion_per_K is not None:
+            raise ValueError("choose either constrained mechanics or free expansion")
+        outcome = thermal_return(band=request,grid=mapping["grid"],temperature_K=temperature_K,**mechanics)
+    return dict(status=outcome["report"]["status"],mean_K=means,materials=materials,
+                expansion_per_K=expansion_per_K,**outcome)
 
 
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
-           expansion_per_K=None, follow_exit=False, **receiver):
+           expansion_per_K=None, follow_exit=False, mechanics=None, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -354,6 +362,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     temperatures = [m["reference_K"] for m in materials]
     report = cold
     history = []
+    previous_grid = None
     for step in range(max_steps):
         mapping = assemble(report=report,target=target,heat_fraction=heat_fraction,
                            keep_weights=True,**receiver)
@@ -361,24 +370,35 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         result = solve(dict(kind="thermal",grid=dict(mapping["grid"],**thermal)))
         # Update the sampling weights with the geometry but always start from cold dimensions.
-        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report)
+        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics)
         means = update["mean_K"]
         residual = max(abs(x-y) for x,y in zip(means,temperatures))
+        if mechanics is not None:
+            # Different gradients at unchanged mean can still change deformation.
+            grid_delta = (None if previous_grid is None else
+                          max(abs(x-y) for x,y in zip(previous_grid,result["temperature_K"])))
+            previous_grid = result["temperature_K"]
+            if grid_delta is not None:
+                residual = max(residual,grid_delta)
         history.append(dict(input_K=temperatures,returned_K=means,residual_K=residual,
                             heat_W=math.fsum(mapping["covered_heat_W"]),
                             environment_W=math.fsum(result["environment_W"]),
                             outside_W=math.fsum(s["outside_W"] for s in mapping["sections"])))
+        if mechanics is not None:
+            history[-1].update(grid_delta_K=grid_delta,mechanical_residual_N=update["mechanical"]["residual_N"],
+                               spans_nm=[s["spans_nm"] for s in update["report"]["mechanics"]["sections"]])
         planes = update["report"]["tables"][0].get("reference_planes_nm")
         if planes is not None and planes != receiver["reference_planes_nm"]:
             if not follow_exit:
                 return dict(status="moved_exit",history=history,mapping=mapping,thermal=result,
                             report=report,returned=update)
             receiver["reference_planes_nm"] = planes
-        if residual <= tolerance_K:
+        settled = residual <= tolerance_K and (mechanics is None or grid_delta is not None)
+        if settled:
             check = assemble(report=update["report"],target=target,heat_fraction=heat_fraction,**receiver)
             if check["status"]!="mapped":
                 return dict(status="incomplete",history=history,mapping=check,report=update["report"])
-        if residual <= tolerance_K or step+1==max_steps:
-            return dict(status="converged" if residual <= tolerance_K else "unresolved",
+        if settled or step+1==max_steps:
+            return dict(status="converged" if settled else "unresolved",
                         history=history,mapping=mapping,thermal=result,report=report,returned=update)
         temperatures,report = means,update["report"]
