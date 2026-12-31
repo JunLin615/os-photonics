@@ -229,6 +229,20 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
     if blocker is not None:
         result["blocker"],result["joint_heat"] = combine(
             blocker,grid_faces,blocker_modes,bands,result["material_conversion"]["heat"])
+    if reflectors is not None and any("radiation" in r for r in result["returns"].values()):
+        rows = result["returns"].values()
+        if not all("radiation" in r for r in rows):
+            raise ValueError("request radiation for every mode")
+        conversion_report = result["material_conversion"]
+        heat = result["joint_heat"] if blocker is not None else conversion_report["heat"]
+        budget = {k: fsum(r["radiation"][k] for r in rows)
+                  for k in ("drive_W","forward_W","reverse_W","difference_W")}
+        result["energy"] = dict(budget,status="partial")
+        if heat is not None:
+            absorbed = conversion_report["covered_absorbed_W"] + result.get("blocker",{}).get("covered_absorbed_W",0)
+            result["energy"].update(status="computed",absorbed_W=absorbed,heat_W=heat["total_W"],
+                                    nonthermal_W=absorbed-heat["total_W"],
+                                    unassigned_W=budget["difference_W"]-absorbed)
     json.dumps(result,allow_nan=False)
     return result
 

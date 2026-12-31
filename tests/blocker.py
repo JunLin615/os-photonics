@@ -81,7 +81,7 @@ for a,b in zip(direct["blocker"]["modes"][0]["signed_W"],state["initial"]["block
     assert isclose(a,b,rel_tol=1e-12)
 mirror.update(screens=[screen])
 black = steady(**joint)
-mirror.update(blocker_r=[.4,.1])
+mirror.update(blocker_r=[.4,.1],radiation=dict(polar=24,azimuth=48))
 bright = steady(**joint)
 assert black["status"]==bright["status"]=="converged"
 for key in ("material_conversion","blocker"):
@@ -94,3 +94,8 @@ assert isclose(result["joint_heat"]["total_W"],
 assert isclose(sum(bright["equilibrium"]["sink_W"]),bright["input_heat"]["total_W"],abs_tol=1e-18)
 mirror.update(max_sweeps=1)
 assert steady(**joint)["reason"]=="reflection_limit"
+energy = result["energy"]
+print(energy)
+assert isclose(energy["heat_W"],result["joint_heat"]["total_W"])
+assert isclose(energy["drive_W"],sum(energy[k] for k in (
+    "forward_W","reverse_W","heat_W","nonthermal_W","unassigned_W")))
