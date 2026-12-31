@@ -345,7 +345,8 @@ def solve(*, components, links=None, incident=None, frequencies_Hz=None):
     solved = sum(r["status"] == "solved" for r in samples)
     status = ("uncovered" if not samples else "unresolved" if not solved else
               "partial" if missing or solved < len(samples) else "solved")
-    return dict(status=status, tables=tables, samples=samples, uncovered=missing, solved=solved, paths=paths)
+    return dict(status=status, tables=tables, samples=samples, uncovered=missing, solved=solved, paths=paths,
+                phase="exp(-iwt)", basis="orthogonal_power_waves", power_unit=unit)
 
 
 def main():
