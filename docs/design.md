@@ -192,3 +192,18 @@ A 为全膜吸收占入射功率比例，强吸收或粗盒可能未决。运行
 `python -BI tests/film_loss.py`，合成单层 590–610 nm、26–30°、±1%
 厚度，标称 s 和 p 吸收率在 [0.08,0.4] 内，分别用 64 和 32 盒。
 另核对偏厚工艺、独立散射样本与失败点。无实测数据。
+
+### Individual layer tolerances / 逐层独立误差
+
+In film_accept.check or each film_seed band, set layer_errors_nm to one
+[min,max] pair per layer in entrance order. Actual thickness is the supplied
+product thickness times the shared scale plus that layer's additive error.
+The full box must meet bounds_nm. Each error can split independently.
+Failures include signed errors for replay and unresolved boxes keep their
+ranges. Use bands on products with matching layer counts. No yield distribution
+is assumed. See python -BI tests/film_layers.py for synthetic corner checks.
+
+按入射顺序每层给出加性误差区间，先乘共同倍率再加误差。全域必须满足制造
+限制。单点失败保留实际各层误差，预算不足保留各轴区间。层数不同的设计
+分开验收。合成双层例在 599–601 nm、19–21°、共同 ±0.1% 下另加
+[−1,2]、[−2,1] nm，独立散射法复核角点和失败点。区间不代表良率。
