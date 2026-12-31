@@ -11,12 +11,14 @@ from os_photonics.utilities import guide
 
 def rows():
     utilities = ("coating_record", "field_csv", "screen_power", "touchstone",
-                 "slab_path", "vector_path", "port_receiver", "cubepolar")
+                 "slab_path", "vector_path", "port_receiver", "cubepolar",
+                 "fiber_path", "path_ports", "fiber_trace", "field_relay",
+                 "field_coupler", "finite_aperture")
     for key in utilities:
         yield dict(id=key, request=dict(utility=key, arguments=guide(key)["example"]),
-                   paths=[["status"]])
+                   paths=[["output_z_nm"]] if key == "finite_aperture" else [["status"]])
     examples = solve({"task": "examples"})
-    for key in ("array_patch", "coating_batch", "screens"):
+    for key in ("array_patch", "coating_batch", "supplier_receiver", "screens"):
         yield dict(id=key, request=examples[key],
                    paths=[["z_nm"]] if key == "screens" else [["status"]])
 
