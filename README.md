@@ -877,3 +877,21 @@ digests against each trusted manifest.
 按块行号的左闭右开区间分档，路径内容、键顺序及复用设置需相同。
 可混读 archive/1 与 /2，所选窗口不能重复覆盖或缺块。仅校验选中记录、
 相关路径和登记信息，仍需可信清单。
+
+### External illumination and screen files / 外置光场与屏幕
+
+Use `aperture_tiles.external` with open text files as in
+`python -I tests/external_field.py`. Supply the path with plane metadata
+only, source_shape=[rows,columns], strip_columns, tile_shape, illumination
+and optionally screens={0:first_file,1:second_file}. Keys count gaps from
+zero. Each file supplies one JSON object per line, in row order. A scalar
+source strip might be `{"first":[0,0],"field":[[1,0],[0,1]]}`. Use ex
+and ey together with field_unit_v_m in the metadata for vector sources.
+A screen file supplies mask or jones in place of field. Supply exactly
+strip_columns samples except at the right edge. No row nesting within a
+strip. Keep each input open through iteration and close the iterator on
+early exit. The temporary screened input and intermediate planes need disk.
+
+输入文件和逐面屏幕均可单次顺序读取。每行记录从零开始的行列位置及一条
+复数对或琼斯矩阵，右端允许短条。外置屏幕与同面的内置屏幕互斥。源文件、
+路径和暂存文件须妥善保管，外置迭代器不会把原始数据自动写入复算档。

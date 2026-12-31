@@ -4,7 +4,7 @@ import sys
 from contextlib import contextmanager
 from tempfile import TemporaryFile
 
-from .finite_aperture import _sources
+from .finite_aperture import _sources, _pair as _complex_pair
 from .aperture_path import _screen
 
 from . import archive
@@ -122,15 +122,86 @@ class _Strips:
             yield from _sources(plane,self.subcells,[0,0],first)
 
 
+def external(*, path, tile_shape, strip_columns, source_shape, illumination, screens=None):
+    """Propagate row-major JSONL strips supplied by caller-owned iterables."""
+    if not _pair(source_shape,1) or not path["steps"]:
+        raise ValueError("supply a source shape and at least one gap")
+    if set(path["plane"]) & {"field","ex","ey"}:
+        raise ValueError("supply plane metadata only")
+    feeds = {} if screens is None else screens
+    if any(type(i) is not int or not 0<=i<len(path["steps"]) for i in feeds):
+        raise ValueError("screen keys are zero-based gap indices")
+    streams = {i:iter(lines) for i,lines in feeds.items()}
+    with _spool(path,strip_columns,(source_shape,iter(illumination),streams)) as (last,emitters):
+        for args in _windows(last,tile_shape):
+            yield _tile(**args,emitters=emitters)
+
+
+def _read(lines,first,width,names):
+    line = next(lines,None)
+    if line is None:
+        raise ValueError("missing strip")
+    row = json.loads(line)
+    if not isinstance(row,dict) or row.pop("first",None)!=first or set(row) not in names:
+        raise ValueError("unexpected strip registration or components")
+    if any(not isinstance(a,list) or len(a)!=width for a in row.values()):
+        raise ValueError("wrong strip width")
+    return {k:[a] for k,a in row.items()}
+
+
+def _end(lines):
+    if lines is not None and next(lines,None) is not None:
+        raise ValueError("extra strip")
+
+
+def _screens(step,full,feed):
+    screens = {k:step[k] for k in ("mask","jones") if k in step}
+    if screens and feed is not None:
+        raise ValueError("supply inline or external screen once")
+    for grid in screens.values():
+        if len(grid)!=full[0] or any(len(row)!=full[1] for row in grid):
+            raise ValueError("screen must match emitting grid")
+    kind = None
+
+    def read(j,i,width):
+        nonlocal kind
+        if feed is None:
+            return {k:[grid[j][i:i+width]] for k,grid in screens.items()}
+        row = _read(feed,[j,i],width,[{"mask"},{"jones"}] if kind is None else [kind])
+        kind = set(row)
+        return row
+    return {k:v for k,v in step.items() if k not in screens},read
+
+
 @contextmanager
-def _spool(path,columns):
+def _spool(path,columns,external_data=None):
     if type(columns) is not int or columns<1 or set(path)!={"source","plane","steps","frame"}:
         raise ValueError("require a path and positive strip_columns")
     current = pending = None
     try:
         plane,frame = path["plane"],path["frame"]
         step = path["steps"][0]
-        for following in path["steps"][1:]:
+        streams = {}
+        if external_data is not None:
+            full,source,streams = external_data
+            step,read = _screens(step,full,streams.get(0))
+            subcells = step.get("subcells",1)
+            if type(subcells) is not int or subcells<1:
+                raise ValueError("positive subcell count required")
+            current = _Strips(subcells)
+            names = {"ex","ey"} if "field_unit_v_m" in plane else {"field"}
+            for j in range(full[0]):
+                for i in range(0,full[1],columns):
+                    width = min(columns,full[1]-i)
+                    fields = _read(source,[j,i],width,[names])
+                    if not all(_complex_pair(z) for grid in fields.values() for z in grid[0]):
+                        raise ValueError("expected complex field pairs")
+                    part = _screen(dict(plane,**fields),read(j,i,width))
+                    current.append([j,i],part)
+            _end(source)
+            _end(streams.get(0))
+            plane = part
+        for index,following in enumerate(path["steps"][1:],1):
             full = step["shape"]
             if not _pair(full,1):
                 raise ValueError("invalid intermediate shape")
@@ -138,24 +209,22 @@ def _spool(path,columns):
             if type(subcells) is not int or subcells<1:
                 raise ValueError("positive subcell count required")
             pending = _Strips(subcells)
-            screens = {k:following[k] for k in ("mask","jones") if k in following}
-            for grid in screens.values():
-                if len(grid)!=full[0] or any(len(row)!=full[1] for row in grid):
-                    raise ValueError("screen must match intermediate grid")
+            next_step,read = _screens(following,full,streams.get(index))
             for j in range(full[0]):
                 for i in range(0,full[1],columns):
                     width = min(columns,full[1]-i)
                     tile = _path(source=path["source"],plane=plane,frame=frame,steps=[step],
                                  window=([j,i],[1,width]),emitters=current,intermediate=True)
-                    screen = {k:[grid[j][i:i+width]] for k,grid in screens.items()}
+                    screen = read(j,i,width)
                     part = _screen(tile["steps"][0]["plane"],screen)
                     pending.append([j,i],part)
+            _end(streams.get(index))
             if current is not None:
                 current.file.close()
             current,pending = pending,None
             # Only pitch, wavelength, medium and field type are read from this strip.
             plane,frame = part,step["frame"]
-            step = {k:v for k,v in following.items() if k not in screens}
+            step = next_step
         yield dict(source=path["source"],plane=plane,frame=frame,steps=[step]),current
     finally:
         for cache in (current,pending):
