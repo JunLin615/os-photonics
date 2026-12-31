@@ -67,8 +67,27 @@ def _environment(np,media,positions,k0,rho,tm):
     return np.linalg.solve(system,np.eye(len(system),m)),adm,q
 
 
+def _volume(np,spec,positions):
+    """Uniform midpoint cells, x fastest, in one finite spacer window."""
+    gap = spec["gap"]
+    shape = spec["shape_xyz"]
+    origin = spec["corner_nm"]
+    pitch = spec["pitch_nm"]
+    if (set(spec)!={"gap","shape_xyz","corner_nm","pitch_nm","source","heat_fraction"}
+            or type(gap)!=int or not 0<=gap<len(positions)-1
+            or not isinstance(spec["source"],str) or not spec["source"].strip()
+            or not _number(spec["heat_fraction"]) or not 0<=spec["heat_fraction"]<=1
+            or any(len(v)!=3 for v in (shape,origin,pitch))
+            or not all(type(v)==int and v>0 for v in shape)
+            or not all(map(_number,origin)) or not all(_number(v) and v>0 for v in pitch)
+            or origin[2]<positions[gap] or origin[2]+shape[2]*pitch[2]>positions[gap+1]):
+        raise ValueError("supply sourced positive cells within one gap")
+    indices = np.indices(shape[::-1]).reshape(3,-1)[::-1].T
+    return origin+(indices+.5)*pitch
+
+
 def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights,
-             directions,limit,apertures,iteration,cells,blocks,depth,panels,usage,cap,beams,splits):
+             directions,limit,apertures,iteration,cells,blocks,depth,panels,usage,cap,beams,splits,volume):
     drive = np.zeros(len(layer),complex)
     for wave in waves:
         side = 0 if wave["side"]=="front" else -1
@@ -192,6 +211,24 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     gaps = np.zeros((3,m-1))
     outputs = {k:np.zeros(3) for k in radiation}
     pupils = {k:np.zeros(3) for k in apertures}
+    if volume is not None:
+        spec,points = volume
+        g = spec["gap"]
+        fields = np.zeros((2,len(points),3),complex)
+
+        def accumulate(index,solution):
+            # Remove incoming traces before propagating the two outgoing
+            # waves from opposite interfaces. The TM normal signs differ.
+            forward = solution[:,g]-solution[:,2*m-1+g]
+            backward = solution[:,g+1]-solution[:,m+g]
+            kz = k0*q[g+1]
+            a = forward*np.exp(1j*kz*(points[:,2:3]-positions[g]))
+            b = backward*np.exp(1j*kz*(positions[g+1]-points[:,2:3]))
+            phase = w*np.exp(1j*k0*rho*(points[:,:2]@directions.T))
+            fields[index,:,:2] += (phase*(a+b))@d
+            if tm:
+                fields[index,:,2] += (rho/q[g+1])*np.sum(phase*(b-a),axis=1)
+
     def gap_power(e,h):
         left = (h[:,:m-1]-2*h[:,2*m-1:])*adm[1:-1]
         right = (2*h[:,m:2*m-1]-h[:,1:m])*adm[1:-1]
@@ -213,6 +250,9 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
         if beams:
             incoming,bare = background(rho,d,q,response,adm)
             total = bare+scattered
+            if volume is not None:
+                accumulate(0,bare)
+                accumulate(1,scattered)
             if lossy:
                 gaps[0] += scale*gap_power(bare,bare)
                 gaps[1] += scale*(gap_power(bare,scattered)+gap_power(scattered,bare))
@@ -232,6 +272,13 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
                 collected[side] += power
                 if beams:
                     pupils[side] += parts
+    if volume is not None:
+        scale = .5*k0*1e-18*(media[g+1]**2).imag*np.prod(np.asarray(spec["pitch_nm"],float))/376.730313
+        bg,sc = fields
+        powers = dict(background=abs(bg)**2,scattered=abs(sc)**2,
+                      cross=2*(bg.conj()*sc).real,total=abs(bg+sc)**2)
+        diagnostics["gap_window"] = dict(spec=spec,**{
+            key+"_W":(scale*val.sum(axis=1)).tolist() for key,val in powers.items()})
     if beams:
         diagnostics["incident_W"] = incident
         for j,name in enumerate(("background","cross","total")):
@@ -257,13 +304,15 @@ class _Exhausted(Exception):
 
 def solve(*,frame,wavelength_nm,n,sheets,waves=None,beams=None,radial_nodes,azimuth_nodes,evanescent_limit,
           max_unknowns=None,media_n=None,collection_na=None,iteration=None, gap_k=None, contour_depth=None,
-          tail_panels=1,max_angular_samples=None,guided_splits=None):
+          tail_panels=1,max_angular_samples=None,guided_splits=None,gap_window=None):
     """Compute edge currents, radiation into each half space and registered heat."""
     try:
         import numpy as np
     except ImportError:
         return dict(status="missing_dependency",package="numpy")
     axes = np.array(_basis(frame))
+    if gap_window is not None and (not beams or gap_k is None):
+        raise ValueError("local gap loss requires beams and lossy spacers")
     if bool(waves)==bool(beams):
         raise ValueError("choose plane waves or finite beams")
     if (not sheets or not all(_number(x) and x>0 for x in (wavelength_nm,n,evanescent_limit))
@@ -350,17 +399,26 @@ def solve(*,frame,wavelength_nm,n,sheets,waves=None,beams=None,radial_nodes,azim
     extra = {}
     if layered:
         positions = np.array([s["offset_nm"][2] for s in sheets])
+        volume = None if gap_window is None else (gap_window,_volume(np,gap_window,positions))
         try:
             answer = _layered(
                 np,media,positions,k/n,layer,axis,basis,waves or [],operator,roots,weights,
                 directions,evanescent_limit,pupils,iteration,cells,blocks,contour_depth,
-                tail_panels,usage,max_angular_samples,beams,guided_splits)
+                tail_panels,usage,max_angular_samples,beams,guided_splits,volume)
         except _Exhausted:
             return exhausted()
         if isinstance(answer,dict):
             return dict(answer,**usage)
         drive,current,radiation,collected,residual,diagnostics = answer
         extra = dict(**diagnostics,media_n=indices,collection_na=pupils,collected_W=collected)
+        if volume is not None:
+            spec,points = volume
+            window = extra["gap_window"]
+            watts = np.asarray(window["total_W"])*spec["heat_fraction"]
+            window["heat"] = dict(frame="bench",source=spec["source"],
+                points_m=((frame["origin_nm"]+points@axes)*1e-9).tolist(),
+                cell_edges_m=(axes*np.asarray(spec["pitch_nm"])[:,None]*1e-9).tolist(),
+                power_W=watts.tolist(),total_W=float(watts.sum()))
         if gap_k is not None:
             extra["gap_k"] = list(gap_k)
     else:
@@ -468,6 +526,9 @@ def extend(*,request,max_total_samples,max_extensions,tolerance_W,consecutive=2)
             for key in ("outgoing_W","collected_W"):
                 yield from data[key].values()
             yield from data.get("gap_scattered_loss_W",[])
+            if "gap_window" in data:
+                for key in ("background_W","scattered_W","cross_W","total_W"):
+                    yield from data["gap_window"][key]
             yield data.get("guided_W",0.)
             for channel in data.get("guided_channels",[]):
                 yield from channel["azimuth_W"]
@@ -536,6 +597,10 @@ def refine(*,request,factor,quadrature,tolerance_W):
                         change = (sum(abs(v-prior[k]) for k,v in values.items()) if isinstance(values,dict)
                                   else sum(abs(v-u) for v,u in zip(values,prior)))
                         changes[name][kind+"_"+key] = change
+            if "gap_window" in result:
+                for k in ("background_W","scattered_W","cross_W","total_W"):
+                    changes[name]["window_"+k] = sum(abs(a-b) for a,b in zip(
+                        result["gap_window"][k],previous["gap_window"][k]))
             if "guided_channels" in result:
                 changes[name]["guided_l1_W"] = sum(abs(a["power_W"]-b["power_W"])
                     for a,b in zip(result["guided_channels"],previous["guided_channels"]))
@@ -550,6 +615,8 @@ def refine(*,request,factor,quadrature,tolerance_W):
     ok = all(abs(value)<=tolerance_W for item in changes.values()
              for key,value in item.items() if key!="sheet_l1_W")
     if not ok:
+        if "gap_window" in result:
+            result["gap_window"]["heat"] = None
         for sheet in result["sheets"]:
             sheet["heat"] = None
     return dict(status="within_tolerance" if ok else "unresolved",fine=result,changes=changes,
