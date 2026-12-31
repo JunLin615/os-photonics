@@ -1,4 +1,5 @@
 """Positive tensor gain priors and observation strips for named instruments."""
+from bisect import bisect_right
 from functools import lru_cache
 from math import comb, fsum, nextafter, inf
 
@@ -28,12 +29,29 @@ def register(specs):
             continue
         ref = spec["reference"]
         key = ref["id"]
-        x,y = ref["offset"]
-        if (not isinstance(key,str) or not key.strip() or not all(map(_number,(x,y))) or x>y
-                or any(a+x<=0 or not _number(b+y) for a,b in meters[name]["bounds"])):
+        if ("offset" in ref)==("offset_knots" in ref):
+            raise ValueError("register exactly one constant or time-varying reference")
+        times = []
+        if "offset_knots" in ref:
+            knots = ref["offset_knots"]
+            times = [t for t,x,y in knots]
+            if (len(times)<2 or not all(map(_number,times)) or times[0]<0 or
+                    any(a>=b for a,b in zip(times,times[1:]))):
+                raise ValueError("strictly increasing nonnegative reference times required")
+            offsets = [[x,y] for t,x,y in knots]
+        else:
+            offsets = [list(ref["offset"])]
+        if (not isinstance(key,str) or not key.strip() or
+                any(not all(map(_number,(x,y))) or x>y or
+                    any(a+x<=0 or not _number(b+y) for a,b in meters[name]["bounds"])
+                    for x,y in offsets)):
             raise ValueError("require named reference with ordered offsets and positive effective gain")
-        group = groups.setdefault(key,dict(bounds=[[x,y]],strips=[]))
-        if group["bounds"][0]!=[x,y]:
+        if key not in groups:
+            groups[key] = dict(bounds=offsets.copy(),strips=[])
+            if times:
+                groups[key]["times_s"] = times
+        group = groups[key]
+        if group.get("times_s",[])!=times or group["bounds"][:len(offsets)]!=offsets:
             raise ValueError("shared reference offset priors disagree")
         meter = meters[name]
         meter.update(reference=key,start=len(group["bounds"]))
@@ -65,7 +83,16 @@ def setting(state,row):
     # Group vector = shared additive correction followed by local control nets.
     group = state["groups"][meter["reference"]]
     i = meter["start"]
-    return group,(1.,)+(0.,)*(i-1)+w+(0.,)*(len(group["bounds"])-i-len(w))
+    shared = [1.]
+    if "times_s" in group:
+        times = group["times_s"]
+        if not times[0]<=t<=times[-1]:
+            raise ValueError("outside time-varying reference domain")
+        j = min(len(times)-2,bisect_right(times,t)-1)
+        f = (t-times[j])/(times[j+1]-times[j])
+        shared = [0.]*len(times)
+        shared[j:j+2] = [1-f,f]
+    return group,tuple(shared)+(0.,)*(i-len(shared))+w+(0.,)*(len(group["bounds"])-i-len(w))
 
 
 def _range(weights,bounds):
