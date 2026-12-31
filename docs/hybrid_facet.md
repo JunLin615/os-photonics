@@ -1602,3 +1602,33 @@ S interpolation does not supply missing window forms.
 计入未选出的导模。同频复振幅相干，跨频按瓦数相加，不计算拍频。
 tests/guide_band_windows.py 用显式双引线与完整基组核对两线跨截止接收。
 右引线芯消光系数从 0 改为 0.012，右窗从 113.194 变为 103.069 µW。
+
+### Radiation cones and decay / 辐射角窗和倏逝分账
+
+    cone = dict(id="cone", side="right", theta_rad=[0, .45],
+                phi_rad=[0, 6.283185307179586], orders=[32, 96])
+
+Include this object in windows for either solve. The selected exterior
+must be homogeneous. Angles are from the outward normal and from bench x
+toward y. Use increasing intervals within the outward hemisphere and up
+to one azimuth turn. Orders in 1..256 select Gauss nodes in cos(theta)
+and azimuth. The prescribed outgoing H at the last physical interface
+(including a finite lead) is Fourier transformed analytically using
+Hermite eigenphases. Translating a bare reference does not propagate
+this trace a second time. For transverse wavevector q, u=cos(theta)
+and index n, the power density in d²q weights radial H by 1/(nu)
+for s and azimuthal H by u/n for p. The Jacobian cancels grazing
+singularity. This continuous reconstruction does not update junction
+matching. Compare its total against the projected flux separately.
+
+Rectangular windows now split residual into continuum, evanescent and
+continuum_decay_cross. These are projected modes, distinct from the
+continuous cone. Interference with all guided fields stays separate.
+Neither window adds a receiving load.
+
+均匀外侧角窗按朝外法线极角和台架 x 向 y 的方位角给出，单位 rad。
+从最后实体截面磁场作连续傅里叶重建，有限引线算入，裸参考面平移不改变角功率。
+矩形窗另分离散传播余场、衰减场及两者干涉，不把任何观测功率重复计入收支。
+运行 tests/guide_angles.py（另需 SciPy）核对解析高斯谱及象限。
+合成全半球连续积分 0.876647 W，投影为 0.860954 W，差异未决，
+不得把连续重建当作自洽边界或收敛证据。
