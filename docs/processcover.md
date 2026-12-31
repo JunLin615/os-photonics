@@ -1930,3 +1930,33 @@ plan_counts 同样可给 max_product_splits，先细分候选计数界再评分�
 记录工作量与排除的归档坐标。区域编号仅在本计划内有效。原状态和接收机
 报告仍对应归档总体，全部排除时无可供判定的区域，不选点。选项共用细分
 额度，顺序可能影响评分。合成热态接收机对照检查独立计算读数仍在回填窗口内。
+
+### Freeze adaptive feasibility checks / 冻结自适应可行性检验
+
+To filter the posterior itself, set `max_product_splits=8` in
+process_lots.solve or the initial descriptor with process_regions,
+profile_mix and profile_times_s. The protocol digest binds this setting.
+Every model and stage (training, joint, before followup, recheck) gets a
+separate allowance, shared across its process groups. This keeps later
+acquisitions from consuming the original training allowance. lp_limits
+still covers the entire run.
+
+Outer feasibility checks split inconsistent products with unit
+homogenizing coordinate. They discard a group only after all branches
+are excluded. See product_usage.splits and relaxed_checks in each shared
+report. A remaining relaxed solution only keeps a possibility. The inner
+witness test, marginal calibration and profile ranges, and blind count
+projection algorithm stay unchanged. The separate remeasure and plan_counts
+budgets still control post-acquisition count extrema.
+
+在初始工艺描述中配合 process_regions、profile_mix、profile_times_s
+指定 max_product_splits，可让后验本身按跨时乘积细分。协议摘要冻结此值。
+各模型的训练、联合、补测前、回填阶段分别分配额度，各阶段内工艺组共享。
+后续采集不会占用先前训练的额度，lp_limits 仍覆盖整次求解。可行性检查
+固定齐次坐标为 1，全部分支排除才丢弃该组。各共享报告的 product_usage
+记录二分次数及额度耗尽时尚有偏差的检查次数 relaxed_checks。松弛解仅保留
+可能性。内证判据、标定和混合权重边界、盲测投影算法不变。复测计数极值
+和选点另给额度。tests/process_timed_profiles.py excludes the conflicting
+400 reading in one split during assessment. tests/process_recheck.py
+carries this protocol through the heated receiver. 合成验证一次细分排除
+矛盾读数 400，另验冻结协议贯通回填与温变接收机。

@@ -34,7 +34,7 @@ row = job["rows"][0]
 row.update(profile="p",samples=[dict(weight=1,polarization="s",angle_deg=0)])
 job["rows"].append(dict(row,profile="r",id="anchor",device="ref"))
 sample = dict(wavelength_nm=400,angle_deg=0)
-study.update(process_regions=True,calibration_ranges=True,systems=[dict(id="part",same_lot="C",
+study.update(process_regions=True,max_product_splits=1,calibration_ranges=True,systems=[dict(id="part",same_lot="C",
     source="synthetic",export_table=True,export_process_boxes=True,stacks=job["stacks"],
     resolution_nm=1,layer_radius_nm=[2],rows=[dict(id="T",device="coating",quantity="T",
         limits_W=[0,.001],samples=[dict(sample,polarization="s",power_W=.001)])])],
@@ -59,6 +59,9 @@ with TemporaryDirectory() as work:
     process_files.write(done,[("test",jobfile)],source="synthetic",previous=plan)
     record = archive.read(done,"test")
     result = record["result"]
+    for stage in ("shared_training","shared_joint","shared_recheck"):
+        info = result["models"][0][stage]["product_usage"]
+        assert info["splits"]<=info["limit"]==1
     first = process_lots.posterior(result)
     after = process_lots.posterior(result,stage="recheck")
     before = first["systems"][0]["models"][0]["boxes"]

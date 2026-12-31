@@ -479,7 +479,7 @@ def _correlate(n,constraints,powers,weights,optical,products):
     return n
 
 
-def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=None,remeasure=None):
+def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=None,remeasure=None,product_usage=None):
     """Normalize all count inequalities by positive gains, retaining one
     unknown power per common sample. Scale dark coefficients from minima."""
     constraints = []
@@ -585,7 +585,13 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
                         bands[name].append(nextafter(x,sign*inf) if sign*x<sign*opt else x)
             out["outer_profile_weights"] = mixture.report(values)
         return out
-    point = _feasible(n,constraints,lp=lp)
+    if product_usage and products:
+        # No gain scaling in this feasibility problem. Fix the homogenizing
+        # coordinate to unity and give all surviving leaves equal priority.
+        fixed = constraints+[({n:1},1),({n:-1},-1)]
+        point = _product_bound(n,fixed,{},products,product_usage,lp)
+    else:
+        point = _feasible(n,constraints,lp=lp)
     if point is None:
         return None
     calibration = []
@@ -618,16 +624,20 @@ def _coupled(data):
     return False
 
 
-def assess(meters, records, limit, repeats=None, standards=(), calibration_ranges=False, *, lp=None, mixture=None, regions=False):
+def assess(meters, records, limit, repeats=None, standards=(), calibration_ranges=False, *, lp=None, mixture=None, regions=False, max_product_splits=None):
     """Search the Cartesian product by pruning entire groups of lot boxes."""
     def report(status, witness=None, budget=False):
         out = dict(status=status, visited=visited, budget=budget, witness=witness)
+        if usage:
+            out["product_usage"] = dict(limit=usage["limit"],splits=usage["splits"],
+                                        relaxed_checks=usage["relaxed_extrema"])
         if regions:
             out["regions"] = retained
         if calibration_ranges and status!="excluded":
             out.update(project(all_groups,False,ranges=True))
         return out
 
+    usage = dict(limit=max_product_splits,splits=0,relaxed_extrema=0) if max_product_splits else None
     retained = []
     repeats = repeats or {}
     visited = 0
@@ -676,7 +686,7 @@ def assess(meters, records, limit, repeats=None, standards=(), calibration_range
                     for obs in [v]+repeats.get(key,[]):
                         data[obs["instrument"]].setdefault(key,[]).append(_measurement(obs,span))
         if lp or mixture or standards or ranges or _coupled(data):
-            return _joint(meters,data,inner,standards,ranges=ranges,lp=lp,mixture=mixture)
+            return _joint(meters,data,inner,standards,ranges=ranges,lp=lp,mixture=mixture,product_usage=usage)
         projections = []
         for m in meters:
             rows = data[m["id"]].values()

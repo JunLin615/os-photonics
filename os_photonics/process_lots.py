@@ -105,7 +105,7 @@ def _acquire(raw, lots, meters, standards):
 def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None,
           forecast_counts=None, forecast_steps=32, transfer_standards=(),
           count_options=None, count_budget=None, plan_only=False, protocol_sha256=None, calibration_ranges=False,
-          lp_limits=None, process_regions=False, recheck=None):
+          lp_limits=None, process_regions=False, recheck=None, max_product_splits=None):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
@@ -113,6 +113,9 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         raise ValueError("calibration_ranges requires a boolean and shared instruments when enabled")
     if type(process_regions)!=bool or (process_regions and (not calibration_ranges or raw_csv is None)):
         raise ValueError("process_regions requires calibration_ranges and raw_csv")
+    if max_product_splits is not None and (type(max_product_splits) is not int or max_product_splits<1
+            or not process_regions or "profile_mix" not in raw_csv or "profile_times_s" not in raw_csv):
+        raise ValueError("max_product_splits requires a positive integer and timed process_regions")
     lp = LPBudget(lp_limits) if lp_limits is not None else None
     if lp and not shared_instruments:
         raise ValueError("lp_limits requires shared instruments")
@@ -132,6 +135,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             protocol["calibration_ranges"] = True
         if process_regions:
             protocol["process_regions"] = True
+        if max_product_splits is not None:
+            protocol["max_product_splits"] = max_product_splits
         if lp:
             protocol["lp_limits"] = lp_limits
         digest = _digest(json.dumps(protocol,sort_keys=True,separators=(",",":"),allow_nan=False))
@@ -291,7 +296,7 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         extra = {}
         if shared_instruments is not None:
             fit_records = [r for r in records if r[0]["role"]=="fit"]
-            settings = dict(lp=lp,mixture=mixture,regions=process_regions)
+            settings = dict(lp=lp,mixture=mixture,regions=process_regions,max_product_splits=max_product_splits)
             fit = assess(shared_instruments, fit_records, max_groups, repeats,
                          transfer_standards,calibration_ranges,**settings)
             status = fit["status"]
