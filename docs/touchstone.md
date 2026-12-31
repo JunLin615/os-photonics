@@ -748,3 +748,21 @@ impedance_ohm 缩放。以最低频功率坐标为起点，逐频分面、分方
 安装后运行 python -BI tests/port_transport.py，合成三频更换非正交基、
 相位和点序，核对 S 与原生出射系数。正交偏振替换中断，错位拒绝。
 跟踪可能混模和累积漂移，不能代替独立相位标定。
+
+### Changing port grids / 异网格端口
+
+Pass cell_grids=True to port_metric.track. Replace uv_m and area_m2 on
+every face by edges_m=[u_edges,v_edges] with strictly increasing metre
+coordinates. Fields are constant per rectangle with u varying fastest.
+The returned uv_m then denotes the lower corner. Each face must keep
+its exact outer domain. Flux normalization uses native areas. For each
+adjacent frequency pair the registration compares both bases on the
+union of edge coordinates weighted by the square root of intersection
+area. Memory must fit that refined pair. No interpolation beyond the
+aperture or correction for unresolved subcell variation is included.
+
+局部矩形网格按 u 快变给定常值复场。每面边界保持一致，原格核算通量，
+相邻频率两套格线求并后按交叠面积配准。输出 uv_m 指左下角。需容纳
+相邻两面的公共细分，格内变化需另核。运行 python -BI tests/port_cells.py
+检查正交分割、相位变化及部分重叠，宽度比 1:2 的同起点均匀场
+重叠为 1/√2，超过残差限时中止追踪。
