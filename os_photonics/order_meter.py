@@ -70,6 +70,89 @@ def read(bank, *, lines, axis, half_angle_deg):
     return dict(lines=results, deficit_W=sums["covered_W"]-sums["R_W"]-sums["T_W"], **sums)
 
 
+
+def instrument(report, *, channels):
+    """Challenge a frozen process shortlist with incoherent calibrated current windows."""
+    if not channels:
+        raise ValueError("supply named channels")
+
+    def interval(bounds):
+        low,high = map(_number,bounds)
+        if not 0<=low<=high:
+            raise ValueError("expected ordered nonnegative interval")
+        return low,high
+
+    def response(bank,channel):
+        receiver = channel["receiver"]
+        lower,upper = interval(channel["required_A"])
+        dark = interval(channel["dark_A"])
+        if (not isinstance(channel["source"],str) or not channel["source"].strip()
+                or channel["kind"] not in ("synthetic","fitted","measured")):
+            raise ValueError("attribute each receiver calibration")
+        gains = {}
+        for row in channel["response"]:
+            w = _number(row["wavelength_nm"])
+            if w<=0 or w in gains:
+                raise ValueError("use unique positive calibration wavelengths")
+            gains[w] = interval(row["A_per_W"])
+
+        def collect(nodes):
+            meter = read(dict(bank,nodes=nodes),**receiver)
+            terms = [dark]
+            missing = []
+            for line,out in zip(receiver["lines"],meter["lines"]):
+                if line["power_W"]==0 or out["status"]!="covered":
+                    continue
+                w = line["wavelength_nm"]
+                watts = math.fsum(o["power_W"] for o in out["orders"] if o["accepted"])
+                if w not in gains:
+                    missing.append(w)
+                else:
+                    terms.append([watts*x for x in gains[w]])
+            bounds = [math.fsum(values) for values in zip(*terms)]
+            if missing or meter["missing_W"] or meter["unresolved_W"]:
+                status = "unresolved"
+            elif lower<=bounds[0] and bounds[1]<=upper:
+                status = "pass"
+            elif bounds[0]>upper or bounds[1]<lower:
+                status = "fail"
+            else:
+                status = "unresolved"
+            return dict(status=status,covered_current_A=bounds,meter=meter,
+                        missing_calibration_nm=missing)
+
+        fine = collect(bank["nodes"])
+        coarse = collect([dict(n,orders=n["coarse"]) for n in bank["nodes"]])
+        return dict(status=fine["status"] if fine["status"]==coarse["status"] else "unresolved",
+                    fine=fine,coarse=coarse)
+
+    def combine(states):
+        if "fail" in states:
+            return "fail"
+        return "pass" if states and all(s=="pass" for s in states) else "unresolved"
+
+    designs = {}
+    for name in report["shortlist"]:
+        scenarios = {}
+        comparisons = report["validation"][name]
+        if [r["record"] for r in comparisons]!=report["holdouts"]:
+            raise ValueError("incomplete validation record")
+        for key in report["scenarios"]:
+            row = report["records"][name][key]
+            if row["status"]!="pass":
+                raise ValueError("inconsistent shortlist")
+            checks = {k:response(row["bank"],c) for k,c in channels.items()}
+            scenarios[key] = dict(status=combine([v["status"] for v in checks.values()]),
+                                  channels=checks)
+        validation = combine([v["comparison"]["status"] for v in comparisons])
+        system = combine([r["status"] for r in scenarios.values()])
+        designs[name] = dict(validation=validation,system=system,scenarios=scenarios,
+                             status=combine([validation,system]))
+    return dict(channels=channels,designs=designs,holdouts=report["holdouts"],
+                accepted=[name for name,row in designs.items() if row["status"]=="pass"])
+
+
 if __name__=="__main__":
     with open(sys.argv[1], encoding="utf8") as f:
-        json.dump(read(json.load(f), **json.load(sys.stdin)),sys.stdout,allow_nan=False)
+        operation = instrument if sys.argv[2:]==["--instrument"] else read
+        json.dump(operation(json.load(f), **json.load(sys.stdin)),sys.stdout,allow_nan=False)

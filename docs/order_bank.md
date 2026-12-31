@@ -445,3 +445,23 @@ difference take precedence as unresolved.
 两侧吸收体共同参与散射。即使电极收集率为零，该体元仍影响邻居。
 逐格按吸收瓦数换算安培，双端按正、负顺序给出暗电流和线性上限。
 超限不模拟饱和曲线。示例为合成标定，未计噪声、标定误差和连续积分误差。
+
+### Use the frozen shortlist / 从制造筛选到仪器读数
+
+Save the complete order_process.solve report, then call
+`order_meter.instrument(report, channels=...)` or pass that file and
+`--instrument` to order_meter.py with a channels object on stdin.
+See python -BI tests/order_instrument.py for the standalone -IS check.
+Each named channel gives an order_meter.read receiver, source and kind,
+dark_A and required_A intervals, and response rows with exact wavelength_nm
+and nonnegative A_per_W bounds. Lines add incoherently. Require every
+manufacturing scenario and channel, both harmonic levels and all supplied
+holdouts to pass. Missing holdouts leave validation unresolved. A bound
+straddling a limit is unresolved. covered_current_A includes dark current
+and only calibrated, resolved lines. Inspect omissions before use.
+
+离线程序保留原入选名单，分列留出验证、各工况和系统结论。标定缺波长、
+入射缺工况、截断结论不一致均未决。半宽合成光栅在 550 nm 的标称读数为
+333.25–417.56 µA，刻蚀偏差后为 336.64–421.80 µA。窄条也满足电流范围，
+却未通过 620 nm 独立数值留出。程序不证明留出独立性，未检工况、
+制造连续域、实测标定和成本需另查。仅使用可信完整文件。
