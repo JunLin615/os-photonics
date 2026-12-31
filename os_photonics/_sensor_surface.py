@@ -7,7 +7,7 @@ from .finite_aperture import _pair
 from ._visibility import _cross
 
 
-def reflect(path, spec, surface, areas, absorption):
+def reflect(path, spec, surface, areas, absorption, mesh):
     if (set(spec) != {"source","r","screens","max_sweeps","tolerance_V_m"}
             or not _pair(spec["r"]) or not isinstance(spec["source"],str)
             or not spec["source"].strip()):
@@ -33,7 +33,7 @@ def reflect(path, spec, surface, areas, absorption):
                       r=spec["r"],t=[0,0],subcells=steps[-1].get("subcells",1))
         facets.append(dict(screen=screen,detector=None))
     report = solve(source=spec["source"],plane=plane,frame=frame,screens=spec["screens"],
-                   probes=[],sensor=facets,max_sweeps=spec["max_sweeps"],
+                   probes=[],sensor=facets,sensor_mesh=mesh,max_sweeps=spec["max_sweeps"],
                    tolerance_V_m=spec["tolerance_V_m"])
     report["specification"] = spec
     return report

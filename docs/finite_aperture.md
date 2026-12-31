@@ -753,3 +753,20 @@ Any remaining power is unassigned. No inference from DN or mirror phase.
 构造等面积矩形。给定最后发射面，前级不参与回返。仅对有效区分片，
 不解析片内剪切或弯曲。逐片中心通量乘面积，按独立吸收率和热化率回填
 原材料坐标。未分配功率不计热。检查反射迭代及子格加密，合成算例不是实测标定。
+
+For self-shadowing, also set positive shadow_clearance_m. The moved
+triangles are opaque along every sampled path, including returns to
+upstream screens. The clearance excludes segment endpoints and gates
+both centre heights for mutually front-facing cells. These cells exchange
+reflected fields by midpoint propagation inside each sweep. sensor_links
+indexes geometric candidates from zero before masking, visibility counts
+include repeats. No edge currents, back illumination, blocker heating
+or near-contact singular correction. Use aperture_patches.solve with
+sensor_mesh (nodes_m, triangles, displacement_m, clearance_m in bench
+coordinates) directly for opaque scalar midpoint cells without probes.
+See `python -I tests/sensor_links.py`.
+
+另给正的 shadow_clearance_m 可启用随动三角网格遮挡。所有传播段扣除
+端部余量，双方中心均超出该法向余量的相向分片按中心点传播反射场。
+sensor_links 是遮挡前的候选，计数含多轮。仅限不透明面，不联算挡体
+发热、边缘电流或近接奇异修正。直接调用需在台架坐标给出完整遮挡网格。

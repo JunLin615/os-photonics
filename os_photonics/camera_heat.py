@@ -170,12 +170,15 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
         grid_faces = list(samples(blocker,nodes_m,triangles,displacement_m,frame))
         blocker_modes = []
     if reflectors is not None:
-        if (blocker is not None or shadow_clearance_m is not None or
+        if (blocker is not None or
                 set(reflectors) != {m["id"] for m in cold["modes"]}):
-            raise ValueError("supply one reflector per mode without blocker or shadow")
+            raise ValueError("supply one reflector per mode without blocker heat")
         from ._sensor_surface import reflect
         bands = _bands(conversion["source"],conversion["kind"],conversion["bands"])
         result["returns"] = {}
+        mesh = None if shadow_clearance_m is None else dict(
+            nodes_m=nodes_m,triangles=triangles,displacement_m=displacement_m,
+            clearance_m=shadow_clearance_m)
     moved = deepcopy(cold)
     modes = []
     for drive,record in zip(case["modes"],moved["modes"]):
@@ -183,7 +186,7 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
         if reflectors is not None:
             band = bands.get(record["wavelength_nm"],{})
             response = reflect(drive["path"],reflectors[record["id"]],surface,areas,
-                               band.get("absorptance",0))
+                               band.get("absorptance",0),mesh)
             result["returns"][record["id"]] = response
             if response["status"] != "converged":
                 return dict(result,reason="reflection_limit")

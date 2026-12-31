@@ -107,7 +107,7 @@ def _sources(plane,subcells,origin_nm,first=(0,0)):
                     yield u, v, *weights
 
 def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
-               subcells, input_z_nm, detector, frame=None, capture=None, first=(0,0), emitters=None):
+               subcells, input_z_nm, detector, frame=None, capture=None, first=(0,0), emitters=None, visibility=None):
     """Integrate constant source pixels into point samples in the forward half space."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the aperture and illumination")
@@ -151,7 +151,7 @@ def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_n
         minimum = min(minimum, z)
         return x, y, z
 
-    def sample(x, y, normal_offset=0, *, visible=None):
+    def sample(x, y, normal_offset=0, *, visible=visibility):
         z = gap_nm
         if frame is not None:
             x, y, z = position(x, y, normal_offset)
