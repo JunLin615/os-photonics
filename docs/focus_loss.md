@@ -411,7 +411,7 @@ Physics state, receiver_J uses endpoint quadrature. Check time refinement.
 
 Run `python -BI tests/focus_columns.py` with NumPy and OS Physics
 cd0d09e. In grid feedback set `local_columns=true`, omit cells, pitch_nm,
-near_nm, na_edges and receivers. Each xy midpoint (x fastest) gets its own
+near_nm and na_edges. Each xy midpoint (x fastest) gets its own
 planar solve split at every thermal z boundary and film interface. Both
 indices follow the local cell temperature. material_rise_K remains a
 diagnostic average. Optional linear tetrahedra must cover all sampled
@@ -429,9 +429,27 @@ refinement independently of angular status. Assume small slopes and
 slow lateral variation, no lateral diffraction between columns, no
 horizontal motion or optic-axis rotation. The thermal mesh stays fixed.
 
-三维稳态或分段请求增加 local_columns=true，省略体元、自定探针和远场端口。
+三维稳态或分段请求增加 local_columns=true，省略体元、自定探针和环带。
 按热网格和膜界面共同切片，逐格温度更新横向与轴向折射率。四面体竖向位移
 改变局部厚度，入瞳相位原点固定。每列的零点在移动前表面，保留整列复算输入。
 按当前厚度与投影面积分热到参考格，整平面功率不可跨列相加。仅限小斜率缓变，
 不含横向衍射、横移和光轴转动，空间加密需另检。合成三列前表面位移
 43.98、41.72、39.64 pm，窗内发热 12.125 µW，关光后位移回落。
+
+Front receivers in local_columns use a **finite window**. Supply the
+usual front receiver modes with offsets relative to bench z=0. A unit
+watt homogeneous mode (e,h) sampled at each moving front height gives
+the symmetric overlap with the transmitted field (E,H). In physical
+peak phasors sum the projected cell areas times
+`(E × h* + e* × H).z / 4` before squaring. column_sqrt_W preserves
+the complex contributions. Tangential fields are continuous in the
+local planar approximation. No surface slope term, sidewall radiation
+or field outside the thermal footprint is included. This truncated
+overlap is a diagnostic and has no independent power bound. Check
+window size and midpoint sampling before interpreting it as coupling.
+
+局部列的前端接收模式以固定 z=0 为基准，在实际前表面高度计算单位功率
+模式，与信号切向复场按投影面积相干求和。有限窗外场、斜率项和侧壁辐射
+未计，须检查扩窗和加密。运行 tests/focus_column_modes.py，均匀介质匹配
+模式与直接积分通量换算一致（590.602 µW），反对称模式抵消。合成弯曲膜
+tests/focus_columns.py 相对关闭力学的独立热迭代接收变化 −187.01 pW。
