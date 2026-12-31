@@ -64,6 +64,11 @@ def validate_calendar(schedule,lots):
     if type(schedule.get("audit_training",False))!=bool or schedule.get("audit_training") and parallel is None:
         raise ValueError("audit_training requires parallel scheduling and a boolean")
     named = _named(schedule)
+    if "handover_s" in schedule and (not named or not _number(schedule["handover_s"])
+                                     or schedule["handover_s"]<=0):
+        raise ValueError("register positive handover seconds and named shifts")
+    if "flexible" in schedule and (parallel is None or type(schedule["flexible"])!=bool):
+        raise ValueError("flexible reservations require parallel scheduling and a boolean")
 
     def validate_task(task):
         _skills(task.get("skills",[]))
@@ -152,8 +157,79 @@ def _assign(staff,tasks):
     return [dict(operator=p,task=tasks[i][1]) for p,i in sorted(owners.items())]
 
 
-def _staffed(schedule,work):
+def _handover(schedule,work,locked):
+    """One lead per task per shift. A replacement joins before the boundary."""
+    delay = schedule.get("handover_s",0)
+    shifts = schedule["shifts"]
+    occupied = list(locked)
+    tasks = []
+    for (a,b),job,task in work:
+        if a==b or any(entry["task"]==job for entry in locked):
+            continue
+        clock = a
+        for shift in shifts:
+            l,h = shift["slot_s"]
+            start,end = max(l,a),min(h,b)
+            if start>=end:
+                continue
+            if start!=clock:
+                return None
+            clock = end
+            staff = shift["staff"]
+            people = [p for p in sorted(staff) if task.get("operator",p)==p
+                      and _skills(task.get("skills",[]))<=set(staff[p])]
+            if not people:
+                return None
+            tasks.append((start,end,job,people,start>a))
+        if clock!=b:
+            return None
+
+    def free(entry):
+        a,b = entry["slot_s"]
+        return all(other["operator"]!=entry["operator"] or
+                   other["slot_s"][0]>=b or other["slot_s"][1]<=a for other in occupied)
+
+    def visit(index):
+        if index==len(tasks):
+            return True
+        a,b,job,people,continuing = tasks[index]
+        for p in people:
+            entry = dict(operator=p,task=job,slot_s=[a,b])
+            if not free(entry):
+                continue
+            overlap = continuing and occupied[-1]["operator"]!=p
+            if overlap:
+                first = a-delay
+                if (first<tasks[index-1][0] or first>=a or p not in tasks[index-1][3]):
+                    continue
+                join = dict(operator=p,task=job,slot_s=[first,a],handover=True)
+                if not free(join):
+                    continue
+                occupied.append(join)
+            occupied.append(entry)
+            if visit(index+1):
+                return True
+            occupied.pop()
+            if overlap:
+                occupied.pop()
+        return False
+
+    if visit(0):
+        cuts = sorted({t for entry in occupied for t in entry["slot_s"]})
+        result = []
+        for a,b in zip(cuts,cuts[1:]):
+            assignments = [{k:v for k,v in entry.items() if k!="slot_s"}
+                           for entry in occupied if entry["slot_s"][0]<=a<entry["slot_s"][1]]
+            if assignments:
+                result.append(dict(slot_s=[a,b],assignments=assignments))
+        return result
+
+
+def _staffed(schedule,work,locked=()):
+    if "handover_s" in schedule:
+        return _handover(schedule,work,locked)
     events = {t for (a,b),_,_ in work for t in (a,b)}
+    events.update(t for entry in locked for t in entry["slot_s"])
     shifts = schedule.get("shifts",[])
     events.update(t for s in shifts for t in s["slot_s"])
     result = []
@@ -167,6 +243,10 @@ def _staffed(schedule,work):
         if len(jobs)>capacity:
             return None
         if shift and "staff" in shift:
+            for entry in locked:
+                if entry["slot_s"][0]<=t<entry["slot_s"][1]:
+                    jobs = [(slot,job,dict(task,operator=entry["operator"]) if job==entry["task"] else task)
+                            for slot,job,task in jobs]
             assignments = _assign(shift["staff"],jobs)
             if assignments is None:
                 return None
@@ -174,7 +254,7 @@ def _staffed(schedule,work):
     return result
 
 
-def _plan(schedule,owners,quotes,slots,keys):
+def _plan(schedule,owners,quotes,slots,keys,locked=()):
     ready,changes,work = {},[],[]
     for k in sorted(keys,key=lambda k:slots[k][0]):
         lot,q = quotes[k]
@@ -196,7 +276,7 @@ def _plan(schedule,owners,quotes,slots,keys):
         if start<end:
             return None
         ready[name] = finish,meter
-    staff = _staffed(schedule,work)
+    staff = _staffed(schedule,work,locked)
     if staff is not None:
         plan = {}
         if owners:
