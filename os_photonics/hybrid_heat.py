@@ -231,7 +231,7 @@ def _map(section, target):
     return heat, core*(math.prod(source["spacing_m"])/math.prod(target["spacing_m"])), complete
 
 
-def assemble(*, report, heat_fraction, target, keep_weights=False, **receiver):
+def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=False, **receiver):
     """Conservatively transfer sampled sections to one bench grid, including S-bends."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -266,6 +266,11 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, **receiver):
         if keep_weights and complete:
             weights = fraction / math.fsum(fraction)
             summaries[-1]["core_weights"] = [[int(i),float(weights[i])] for i in np.flatnonzero(weights)]
+            if clad_weights and "clad" in section["regions"]:
+                complement = dict(section,regions=["core" if r=="clad" else "clad" for r in section["regions"]])
+                _,clad,_ = _map(complement,target)
+                weights = clad / math.fsum(clad)
+                summaries[-1]["clad_weights"] = [[int(i),float(weights[i])] for i in np.flatnonzero(weights)]
     status = "partial" if missing or data["status"]!="computed" else "mapped"
     volume = math.prod(target["spacing_m"])
     return dict(status=status,sections=summaries,uncovered_sections=missing,
@@ -273,6 +278,30 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, **receiver):
                 uncovered_incident_W=data["receiver"]["uncovered_incident_power"],
                 covered_heat_W=heat.tolist(),core_fraction=core.tolist(),
                 grid=dict(target,generation_W_m3=(heat/volume).tolist()) if status=="mapped" else None)
+
+
+def _update_index(layer,key,loss,law,weights,temperature_K,t):
+    core = layer["guide"][key]
+    if isinstance(core,dict):
+        if core.get("model")!="temperature" or law!={"reference_K":core["temperature_K"]}:
+            raise ValueError("thermal table requires its original reference_K only")
+        planes = core["thermal_index"]["planes"]
+        lo,hi = planes[0]["temperature_K"],planes[-1]["temperature_K"]
+        if any(not lo<=temperature_K[i]<=hi for i,_ in weights):
+            raise ValueError("temperature outside material domain")
+        layer["guide"] = dict(layer["guide"],**{key:dict(core,temperature_K=t)})
+        return
+    if (not isinstance(law,dict) or set(law)!={"reference_K","valid_K","dn_dK","dk_dK"}
+            or not isinstance(law["valid_K"],list) or len(law["valid_K"])!=2
+            or any(type(v) not in (int,float) or not math.isfinite(v)
+                   for v in [*law["valid_K"],law["reference_K"],law["dn_dK"],law["dk_dK"]])):
+        raise ValueError("require bounded real index and extinction slopes")
+    lo,hi = law["valid_K"]
+    if not 0<lo<=law["reference_K"]<=hi or any(not lo<=temperature_K[i]<=hi for i,_ in weights):
+        raise ValueError("temperature outside material domain")
+    delta = t-law["reference_K"]
+    layer["guide"] = dict(layer["guide"],**{key:core+delta*law["dn_dK"]})
+    layer[loss] = layer.get(loss,0)+delta*law["dk_dK"]
 
 
 def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None):
@@ -292,33 +321,22 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
             or any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in temperature_K)
             or not isinstance(materials,list) or len(materials)!=len(layers)):
         raise ValueError("require complete thermal mapping, positive grid temperatures and one law per layer")
+    clad_means = [None]*len(layers)
     means = []
     for layer,section,law in zip(layers,mapping["sections"],materials):
         if not section.get("core_weights"):
             raise ValueError("assemble with keep_weights=True")
         t = math.fsum(temperature_K[i]*w for i,w in section["core_weights"])
         means.append(t)
-        core = layer["guide"]["n_core"]
-        if isinstance(core,dict):
-            if core.get("model")!="temperature" or law!={"reference_K":core["temperature_K"]}:
-                raise ValueError("thermal table requires its original reference_K only")
-            planes = core["thermal_index"]["planes"]
-            lo,hi = planes[0]["temperature_K"],planes[-1]["temperature_K"]
-            if any(not lo<=temperature_K[i]<=hi for i,_ in section["core_weights"]):
-                raise ValueError("temperature outside material domain")
-            layer["guide"] = dict(layer["guide"],n_core=dict(core,temperature_K=t))
-            continue
-        if (not isinstance(law,dict) or set(law)!={"reference_K","valid_K","dn_dK","dk_dK"}
-                or not isinstance(law["valid_K"],list) or len(law["valid_K"])!=2
-                or any(type(v) not in (int,float) or not math.isfinite(v)
-                       for v in [*law["valid_K"],law["reference_K"],law["dn_dK"],law["dk_dK"]])):
-            raise ValueError("require bounded real index and extinction slopes")
-        lo,hi = law["valid_K"]
-        if not 0<lo<=law["reference_K"]<=hi or any(not lo<=temperature_K[i]<=hi for i,_ in section["core_weights"]):
-            raise ValueError("temperature outside material domain")
-        delta = t-law["reference_K"]
-        layer["guide"] = dict(layer["guide"],n_core=layer["guide"]["n_core"]+delta*law["dn_dK"])
-        layer["k_core"] = layer.get("k_core",0)+delta*law["dk_dK"]
+        law = dict(law)
+        if "clad" in law:
+            weights = section.get("clad_weights")
+            if not weights:
+                raise ValueError("cladding feedback needs padding and keep_weights=True, clad_weights=True")
+            tc = math.fsum(temperature_K[i]*w for i,w in weights)
+            clad_means[section["index"]] = tc
+            _update_index(layer,"n_clad","k_clad",law.pop("clad"),weights,temperature_K,tc)
+        _update_index(layer,"n_core","k_core",law,section["core_weights"],temperature_K,t)
     if expansion_per_K is not None:
         if (not isinstance(expansion_per_K,list) or len(expansion_per_K)!=len(layers)
                 or any(not isinstance(row,list) or len(row)!=3 or
@@ -343,6 +361,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
         if expansion_per_K is not None:
             raise ValueError("choose either constrained mechanics or free expansion")
         outcome = thermal_return(band=request,grid=mapping["grid"],temperature_K=temperature_K,**mechanics)
+    if any(t is not None for t in clad_means):
+        outcome["clad_mean_K"] = clad_means
     return dict(status=outcome["report"]["status"],mean_K=means,materials=materials,
                 expansion_per_K=expansion_per_K,**outcome)
 
@@ -360,12 +380,14 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     if type(follow_exit) is not bool:
         raise ValueError("follow_exit must be boolean")
     temperatures = [m["reference_K"] for m in materials]
+    clad = [m["clad"]["reference_K"] if "clad" in m else None for m in materials]
+    use_clad = any(t is not None for t in clad)
     report = cold
     history = []
     previous_grid = None
     for step in range(max_steps):
         mapping = assemble(report=report,target=target,heat_fraction=heat_fraction,
-                           keep_weights=True,**receiver)
+                           keep_weights=True,clad_weights=use_clad,**receiver)
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         result = solve(dict(kind="thermal",grid=dict(mapping["grid"],**thermal)))
@@ -373,6 +395,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics)
         means = update["mean_K"]
         residual = max(abs(x-y) for x,y in zip(means,temperatures))
+        if use_clad:
+            residual = max(residual,max(abs(x-y) for x,y in zip(clad,update["clad_mean_K"]) if x is not None))
         if mechanics is not None:
             # Different gradients at unchanged mean can still change deformation.
             grid_delta = (None if previous_grid is None else
@@ -384,6 +408,9 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
                             heat_W=math.fsum(mapping["covered_heat_W"]),
                             environment_W=math.fsum(result["environment_W"]),
                             outside_W=math.fsum(s["outside_W"] for s in mapping["sections"])))
+        if use_clad:
+            history[-1].update(input_clad_K=clad,returned_clad_K=update["clad_mean_K"])
+            clad = update["clad_mean_K"]
         if mechanics is not None:
             history[-1].update(grid_delta_K=grid_delta,mechanical_residual_N=update["mechanical"]["residual_N"],
                                spans_nm=[s["spans_nm"] for s in update["report"]["mechanics"]["sections"]])
