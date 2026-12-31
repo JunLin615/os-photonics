@@ -1,6 +1,7 @@
 """Mixed Whitney/P1 modes and reciprocal power projection on PEC sections."""
 from collections import Counter
 from itertools import combinations
+import hashlib
 import json
 import math
 import sys
@@ -10,7 +11,7 @@ from .pupil_overlap import _orient, _pairs
 from .yee3d import C, MU
 
 
-def modes(*, mesh, boundary, frequency_Hz, n, count, min_neff=0.):
+def modes(*, mesh, boundary, frequency_Hz, n, count, min_neff=0., evanescent_count=0):
     """Solve for forward unit-W modes, fields at the three corners of each face."""
     import numpy as np
     from scipy.linalg import eig, solve
@@ -19,6 +20,8 @@ def modes(*, mesh, boundary, frequency_Hz, n, count, min_neff=0.):
     lower = guide._real(min_neff)
     if type(count) is not int or count < 1 or lower < 0 or not set(s["regions"]) <= n.keys():
         raise ValueError("supply positive count, nonnegative min_neff and all indices")
+    if type(evanescent_count) is not int or evanescent_count < 0:
+        raise ValueError("expected a nonnegative evanescent_count")
     k = 2*math.pi*f*1.e-9/C
     xy = np.asarray(s["vertices_nm"])
     mult = Counter(e for t in s["triangles"] for e in combinations(sorted(t), 2))
@@ -64,20 +67,29 @@ def modes(*, mesh, boundary, frequency_Hz, n, count, min_neff=0.):
     real = abs(values.imag) <= 1.e-10*(1+abs(values.real))
     eligible = np.flatnonzero(real & (values.real > lower**2))
     keep = eligible[np.argsort(values.real[eligible])[::-1]][:count]
-    b = np.sqrt(values.real[keep])
+    propagating = len(keep)
+    decaying = np.flatnonzero(real & (values.real < 0))
+    tail = decaying[np.argsort(values.real[decaying])[::-1]][:evanescent_count]
+    keep = np.concatenate([keep,tail])
+    b = np.sqrt(values.real[keep].astype(complex))
     t = np.zeros((len(edges),len(b)),complex)
     t[free] = vec[:,keep]
     # Integrated E_i* x H_j = t_i^H op t_j / (Z b_j k_SI²).
     metric = op[sub]/(2*MU*C*(k*1.e9)**2)
+    # Normalize evanescent modes by the magnitude of the reactive flux.
+    # TE and TM may have opposite signs at the same decay constant.
+    signed = []
     for j in range(len(b)):
         v = t[free,j]
         for i in range(j):
             if abs(b[i]-b[j]) < 1.e-10:
                 u = t[free,i]
-                v -= u*(u.conj() @ metric @ v)/b[i]
-        power = (v.conj() @ metric @ v).real/b[j]
+                v -= u*(u.conj() @ metric @ v)/(signed[i]*abs(b[i]))
+        norm = (v.conj() @ metric @ v).real/abs(b[j])
+        signed.append(float(np.sign(norm)))
+        power = norm if j < propagating else abs(norm)
         if not power > 0:
-            raise ArithmeticError("unresolved propagating flux, refine mesh or raise min_neff")
+            raise ArithmeticError("unresolved modal flux, refine mesh or change retained modes")
         t[free,j] = v*np.exp(-1j*np.angle(v[np.argmax(abs(v))]))/math.sqrt(power)
     q = np.zeros((len(xy),len(b)),complex)
     q[nodes] = D @ t[free]/b
@@ -89,10 +101,17 @@ def modes(*, mesh, boundary, frequency_Hz, n, count, min_neff=0.):
         h = (b*et + g.T @ q[tri])/(MU*C)
         H[e,:,0], H[e,:,1] = -h[:,1], h[:,0]
         H[e,:,2] = -1j*(curl @ t[ids])/(MU*C)
-    return dict(**s, frequency_Hz=f, n=n, min_neff=lower, neff=b.tolist(),
+    extra = {}
+    if evanescent_count:
+        extra["evanescent"] = dict(
+            alpha_nm_inv=(k*b[propagating:].imag).tolist(),
+            flux_imag_W=signed[propagating:], eligible=len(decaying),
+            E_V_m=guide._pack(E[...,propagating:]), H_A_m=guide._pack(H[...,propagating:]))
+    b = b[:propagating].real
+    return dict(**s, **extra, frequency_Hz=f, n=n, min_neff=lower, neff=b.tolist(),
                 beta_rad_nm=(k*b).tolist(), eligible=len(eligible),
                 nonreal_neff_squared=guide._pack(values[~real]), omitted=len(eligible)-len(b),
-                E_V_m=guide._pack(E), H_A_m=guide._pack(H),
+                E_V_m=guide._pack(E[...,:propagating]), H_A_m=guide._pack(H[...,:propagating]),
                 status="computed" if len(b) else "no_retained_mode")
 
 
@@ -118,7 +137,7 @@ def synthesize(*, basis, forward_sqrt_W, backward_sqrt_W, dz_nm=0.):
 
 def _pieces(record,shape):
     import numpy as np
-    fields = np.stack(_arrays(record,shape),axis=2)
+    fields = np.stack(_arrays(record,shape),axis=2) if shape is not None else _traces(record)
     parts = []
     for ids, v in zip(record["triangles"],fields):
         xy = [tuple(record["vertices_nm"][i]) for i in ids]
@@ -147,17 +166,168 @@ def project(*, field, basis):
             area = abs(_orient(*tri))/2
             common += area
             m = (area*1.e-18/48)*(1+np.eye(3))
-            def interpolate(piece):
-                xy,_,a = piece
-                return a[0]+np.subtract(tri,xy[0]) @ np.linalg.solve(
-                    np.subtract(xy[1:],xy[0]), a[1:]-a[0])
-            e,h = interpolate(src[i]).reshape(3,2,3).transpose(1,2,0)
-            E,H = interpolate(dst[j]).conj().reshape(3,2,3,n).transpose(1,2,0,3)
+            e,h = _at(src[i],tri).reshape(3,2,3).transpose(1,2,0)
+            E,H = _at(dst[j],tri).conj().reshape(3,2,3,n).transpose(1,2,0,3)
             u += e[0] @ m @ H[1]-e[1] @ m @ H[0]
             v += h[1] @ m @ E[0]-h[0] @ m @ E[1]
     return dict(common_nm2=common, forward_sqrt_W=guide._pack(u+v),
                 backward_sqrt_W=guide._pack(u-v),
                 retained_net_W=float(np.vdot(u+v,u+v).real-np.vdot(u-v,u-v).real))
+
+
+def _traces(basis):
+    import numpy as np
+    groups = []
+    for record, size in ((basis,len(basis["neff"])),
+                         (basis.get("evanescent",{}),len(_alpha(basis)))):
+        if size:
+            fields = _arrays(dict(record, triangles=basis["triangles"]), (size,))
+            groups.append(np.stack(fields,axis=2))
+    if not groups:
+        raise ValueError("no retained traces")
+    return np.concatenate(groups,axis=-1)
+
+
+def _alpha(basis):
+    return basis.get("evanescent",{}).get("alpha_nm_inv",[])
+
+
+def _flux(e,h,area):
+    """Unconjugated Lorentz pairing, affine triangle corner samples."""
+    import numpy as np
+    m = area*(1.e-18/24)*(1+np.eye(3))
+    return e[:,0].T @ m @ h[:,1] - e[:,1].T @ m @ h[:,0]
+
+
+def _self(basis):
+    import numpy as np
+    parts = _pieces(basis,None)
+    d = np.array([1.]*len(basis["neff"])+
+                 [-1j*s for s in basis.get("evanescent",{}).get("flux_imag_W",[])])
+    gram = np.zeros((len(d),len(d)),complex)
+    area = math.fsum(_orient(*xy)/2 for xy,_,_ in parts)
+    for xy,_,v in parts:
+        a = _orient(*xy)/2
+        e,h = v.reshape(3,2,3,-1).transpose(1,0,2,3)
+        gram += _flux(e,h,a)
+    return parts,area,d,float(np.max(abs(gram-np.diag(d))))
+
+
+def _at(piece,tri):
+    import numpy as np
+    xy,_,a = piece
+    return a[0]+np.subtract(tri,xy[0]) @ np.linalg.solve(
+        np.subtract(xy[1:],xy[0]), a[1:]-a[0])
+
+
+def _common(src,dst):
+    for i,j,poly in _pairs(src,dst):
+        for p,q in zip(poly[1:],poly[2:]):
+            tri = [poly[0],p,q]
+            yield (abs(_orient(*tri))/2,
+                   _at(src[i],tri).reshape(3,2,3,-1),
+                   _at(dst[j],tri).reshape(3,2,3,-1))
+
+
+def _jumps(src,dst,a,b,x,y):
+    """Independent strong residuals on the aperture for unit column drives."""
+    import numpy as np
+    norms = np.zeros((2,a.shape[1]))
+    for area,v,w in _common(src,dst):
+        # Tangential E sums and H differences. Both H flip on a narrowing step.
+        de = v[:,0,:2]@(a+x)-w[:,0,:2]@(b+y)
+        dh = v[:,1,:2]@(a-x)-w[:,1,:2]@(y-b)
+        for row,field in zip(norms,(de,dh)):
+            mid = (field+np.roll(field,1,axis=0))/2
+            row += (area*1.e-18/3)*np.sum(abs(mid)**2,axis=(0,1))
+    return np.sqrt(norms).tolist()
+
+
+def _identity(record):
+    raw = json.dumps(record,sort_keys=True,allow_nan=False,separators=(",",":")).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def junction(*, left, right):
+    """Match nested PEC apertures. Inputs are modes records, left is at negative z."""
+    import numpy as np
+    if left["frequency_Hz"] != right["frequency_Hz"]:
+        raise ValueError("different frequencies")
+    sides = [left,right]
+    size = [len(s["neff"]) for s in sides]
+    if not sum(size):
+        raise ValueError("need at least one propagating input")
+    data = [_self(s) for s in sides]
+    small = int(data[0][1] > data[1][1] and
+                not math.isclose(data[0][1],data[1][1],rel_tol=1.e-10))
+    src,area,d,_ = data[small]
+    dst,_,g,_ = data[1-small]
+    coupling = np.zeros((len(d),len(g)),complex)
+    common = 0.
+    for area_piece,v,w in _common(src,dst):
+        common += area_piece
+        coupling += _flux(v[:,0],w[:,1],area_piece)
+    if not math.isclose(common,area,rel_tol=1.e-10):
+        raise ValueError("expected nested apertures")
+    # Test H continuity against narrow E and E continuity (zero outside
+    # aperture) against broad H. Reverse port order for a narrowing step.
+    a,b = np.split(np.eye(sum(size)),[size[0]])
+    if small:
+        a,b = b,a
+    a = np.pad(a,((0,len(d)-len(a)),(0,0)))
+    b = np.pad(b,((0,len(g)-len(b)),(0,0)))
+    lhs = np.block([[np.diag(d),coupling],[-coupling.T,np.diag(g)]])
+    rhs = np.vstack((d[:,None]*a+coupling@b,coupling.T@a-g[:,None]*b))
+    x = np.linalg.solve(lhs,rhs)
+    out = np.split(x,[len(d)])
+    jump_e,jump_h = _jumps(src,dst,a,b,*out)
+    if small:
+        out.reverse()
+    scattering = np.vstack([o[:n] for o,n in zip(out,size)])
+    return dict(frequency_Hz=left["frequency_Hz"], common_nm2=common,
+                area_nm2=[t[1] for t in data], narrow_side=["left","right"][small],
+                basis_sha256=[_identity(s) for s in sides],
+                common_E_jump_L2_V=jump_e, common_H_jump_L2_A=jump_h,
+                channel_counts=size, S=guide._pack(scattering),
+                outgoing_left=guide._pack(out[0]), outgoing_right=guide._pack(out[1]),
+                flux_gram_error=[t[3] for t in data],
+                condition=float(np.linalg.cond(lhs)),
+                match_error=float(np.max(abs(lhs@x-rhs))),
+                reciprocity_error=float(np.max(abs(scattering-scattering.T))),
+                unitarity_error=float(np.max(abs(scattering.conj().T@scattering
+                                                  -np.eye(sum(size))))))
+
+
+def trace(*, basis, side, scattering, incident_sqrt_W, distance_nm=0.):
+    """Return the coherent field on one side at nonnegative distance from the step."""
+    import numpy as np
+    distance = guide._real(distance_nm)
+    if side not in ("left","right") or distance < 0 or (
+            basis["frequency_Hz"] != scattering["frequency_Hz"]):
+        raise ValueError("expected matching frequency, side and nonnegative distance")
+    nl,nr = scattering["channel_counts"]
+    sign = -1 if side == "left" else 1
+    if _identity(basis) != scattering["basis_sha256"][0 if sign == -1 else 1]:
+        raise ValueError("different modal basis")
+    drive = guide._complex(incident_sqrt_W,(nl+nr,))
+    phase = np.exp(1j*distance*np.asarray(basis["beta_rad_nm"]))
+    alpha = np.array(_alpha(basis))
+    decay = np.exp(-distance*alpha)
+    u = np.r_[phase.conj()*(drive[:nl] if sign == -1 else drive[nl:]),
+              np.zeros(len(alpha))]
+    v = (guide._complex(scattering["outgoing_"+side],(len(u),nl+nr))@drive)*np.r_[phase,decay]
+    E,H = _traces(basis).transpose(2,0,1,3,4)
+    plus,minus = u+v,sign*(v-u)
+    e,h = E@plus,H@minus
+    e[:,:,2],h[:,:,2] = E[:,:,2]@minus,H[:,:,2]@plus
+    return dict(vertices_nm=basis["vertices_nm"], triangles=basis["triangles"],
+                frequency_Hz=basis["frequency_Hz"], z_nm=basis["z_nm"]+sign*distance,
+                E_V_m=guide._pack(e), H_A_m=guide._pack(h))
+
+
+def step(*, left, right):
+    """Solve both raw section specifications and return the junction coefficients."""
+    return junction(left=modes(**left), right=modes(**right))
 
 
 def example():
@@ -166,5 +336,8 @@ def example():
 
 
 if __name__ == "__main__":
-    result = example() if sys.argv[1:] == ["--example"] else modes(**json.load(sys.stdin))
+    if sys.argv[1:] == ["--junction"]:
+        result = step(**json.load(sys.stdin))
+    else:
+        result = example() if sys.argv[1:] == ["--example"] else modes(**json.load(sys.stdin))
     print(json.dumps(result,allow_nan=False))
