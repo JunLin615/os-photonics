@@ -330,7 +330,7 @@ function solve(input,cache) {
   else Object.assign(illumination,{rs,rp});
   const focus=input.glass_pupil?require("./glasspupil.cjs").focus(input,jones,k,m):null;
   function drive([x,y,z]) {
-    if (!(sphere||z>pitch_nm/2)) throw Error("cubes must lie wholly above the interface");
+    if (!(sphere||z>=pitch_nm/2)) throw Error("cubes cannot penetrate the interface");
     if(focus) return focus.drive([x,y,z]);
     if(lower) {
       // Equal incident irradiance: field in the denser medium is

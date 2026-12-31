@@ -14,8 +14,8 @@ for (const input of [pair,sphere]) {
 Use [voxeliter](voxeliter.md) cubic cells, or its partial-volume sphere
 grid with center_nm. All lengths including vacuum wavelength are in nm.
 Transparent background_n defaults to 1. The half-space z≤0 has real
-substrate_n from one to four times the host index. Cubes and spheres
-must lie strictly above it. Use passive absolute indices n or [n,κ].
+substrate_n from one to four times the host index. Cube faces can touch the interface. Spheres
+require positive clearance. Use passive absolute indices n or [n,κ].
 Default incidence from above along −z, polarization "x" (default),
 "y" or a complex Jones pair, unit field referenced to z=0, exp(−iωt). Cross sections refer to
 incident irradiance. Multiply by irradiance in W/m² and 10⁻¹⁸ for W.
@@ -24,8 +24,8 @@ moments follow voxeliter. Shift the incident phase when comparing with
 [interfacebody](interfacebody.md), which uses the center as origin.
 
 采用 voxeliter 的整立方体列表或含 center_nm 的部分体积球网格。长度与真空波长均用
-nm。上方折射率默认 1，下方透明半空间占 z≤0，折射率为上方的 1 至 4 倍。两种几何
-均须整个物体在界面以上。材料用被动绝对折射率 n 或 [n,κ]。默认入射沿 −z，偏振 x、
+nm。上方折射率默认 1，下方透明半空间占 z≤0，折射率为上方的 1 至 4 倍。立方体可贴面，
+球体须留正间隙。材料用被动绝对折射率 n 或 [n,κ]。默认入射沿 −z，偏振 x、
 y 或复 Jones 矢量，界面原点处入射前向场为单位幅值。截面乘入射辐照度和 10⁻¹⁸ 得 W。散射通道
 不含镜面背景。与 interfacebody 对照复场时注意该模块以粒子中心为相位参考点。
 

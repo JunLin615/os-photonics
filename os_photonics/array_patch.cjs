@@ -36,8 +36,8 @@ module.exports = function patch({
     const keys=['n','gap_nm','panels','azimuth_nodes','feedback_steps','feedback_rtol',
       'quadrature_rtol','rtol','max_iterations','restart','collection']
     check(support && typeof support==='object' && Object.keys(support).every(k=>keys.includes(k)) &&
-      positive(support.gap_nm) && [nodes,polar_nodes,rtol,receivers,iterative].every(v=>v===undefined),
-      'Use a positive gap_nm and subvoxel settings under support alone')
+      (support.gap_nm===0 || positive(support.gap_nm)) && [nodes,polar_nodes,rtol,receivers,iterative].every(v=>v===undefined),
+      'Use a nonnegative gap_nm and subvoxel settings under support alone')
     const glass=resolve(support.n)
     const n=Array.isArray(glass) && glass.length===2 && glass[1]===0?glass[0]:glass
     check(positive(n) && n>=background_n && n<=4*background_n,
@@ -150,7 +150,7 @@ module.exports = function patch({
   const pitch_nm=pixel_nm/subdivision
   const geometry=stack.map(({indices,d,offset:[x,y]})=>({indices,thickness_nm:d*pixel_nm,
     ...(x?{shift_x_nm:x*pitch_nm}:{}),...(y?{shift_y_nm:y*pitch_nm}:{})}))
-  if (supported) geometry.push({indices:[[background_n]],thickness_nm:support.gap_nm})
+  if (supported && support.gap_nm>0) geometry.push({indices:[[background_n]],thickness_nm:support.gap_nm})
   const unit={task:'crossed',wavelength_nm,period_nm,period_y_nm,harmonics,
     ...(layers===undefined && !supported?geometry[0]:{layers:geometry}),angle_deg,azimuth_deg,
     incident_n:background_n,substrate_n:support?.n??background_n}
@@ -174,6 +174,7 @@ module.exports = function patch({
   const result={source,operation,period_nm,period_y_nm,front_nm:0,back_nm:depth*pixel_nm,missing,
     cell_W,footprint_W:cell_W*count,cubes,pitch_nm,incident,
     warnings:['cube_refinement_required','finite_cross_sections_only']}
+  if (support?.gap_nm===0) result.warnings.push('contact_site_sampling_requires_mesh_check')
   if (supported) result.interface_z_nm=result.back_nm+support.gap_nm
   result.finite_solver=supported?'subvoxel':useDipoles?'voxeliter':'cubewave'
   if (useDipoles || supported) result.warnings.push('point_dipoles_require_small_kd')
@@ -228,7 +229,7 @@ module.exports = function patch({
   const origin_nm=[(pitch_nm-nx*period_nm)/2,(pitch_nm-ny*period_y_nm)/2,pitch_nm/2]
   const lattice={wavelength_nm,background_n,pitch_nm,cells,origin_nm,direction,polarization}
   const finite=supported?
-    require('./patch_support.cjs')(lattice,support,result.interface_z_nm,angle_deg,azimuth_deg,jones):
+    require('./patch_support.cjs')(lattice,support,result.interface_z_nm,angle_deg,azimuth_deg,jones,depth*subdivision):
     useDipoles?{task:'voxeliter',...lattice,...iterative}:
     {task:'cubewave',...lattice,nodes:nodes===undefined?5:nodes,
       polar_nodes:polar_nodes===undefined?8:polar_nodes,rtol:rtol===undefined?1e-5:rtol}

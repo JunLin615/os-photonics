@@ -294,11 +294,10 @@ if p["status"] == "computed":
 ```
 
 Use support with transparent n (including material names, 1–4 times
-the host) and positive gap_nm between the nominal exit and half-space.
-The periodic model appends this host gap and uses glass as substrate.
+the host) and nonnegative gap_nm between the nominal exit and half-space.
+The periodic model appends a positive host gap when present and uses glass as substrate.
 Its transmitted phase plane is interface_z_nm. At most 11 pattern layers
-in compare leave one layer for the gap. A vanishing gap or direct contact
-is unsupported. The finite solve switches to [subvoxel](subvoxel.md),
+in compare leave one layer for the gap. For gap_nm=0 all 12 layers are available. The finite solve switches to [subvoxel](subvoxel.md),
 with point dipoles and reflected interaction. Its height, lateral span
 and feedback restrictions apply to the occupied sites, up to 64.
 Use support controls panels, azimuth_nodes, feedback_steps, feedback_rtol,
@@ -316,10 +315,10 @@ work_W uses the incident plus specular background. Scattered powers
 exclude the glass background. Inspect the collection status separately.
 Empty patches have zero scattered power and omit the collection report.
 
-设 support.n 为透明基底折射率，gap_nm 为末层与基底间的正间隙。
-周期模型追加背景间隙，透射参考面移至界面。有限片采用 subvoxel
-点偶极与界面反馈，最多 64 格，另受高度和横向跨度限制。不能模拟
-直接接触。出射收集用 support.collection，另查其状态。有限模型、
+设 support.n 为透明基底折射率，gap_nm 为末层与基底间的非负间隙。
+正间隙时周期模型追加背景层，透射参考面移至界面。有限片采用 subvoxel
+点偶极与界面反馈，最多 64 格，另受高度和横向跨度限制。零间隙时
+周期模型可用满 12 层。出射收集用 support.collection，另查其状态。有限模型、
 入射参数与收集使用上式坐标系，入射相位已按界面位置换算。sites
 坐标仍属原阵列。work_W 含镜面背景场对散射体做功，散射不含背景。
 
@@ -426,3 +425,37 @@ rows 保留误差和源、收集、端口诊断。只在原角度及有效离散
 改变结构、参考、辐照度或材料须重算。合成例 532 与 600 nm 可用，620 nm
 材料越界保留错误，570 nm 未采样返回域外。两端口只接收模式匹配部分，
 各波长独立曝光。未验证格距及点偶极近似误差。
+
+## Direct contact / 直接贴合
+
+Set support.gap_nm=0. For a synthetic check use the suspended example
+above with pixel_nm=30, operation="finite", support={"n":1.5,"gap_nm":0,
+"panels":6,"feedback_steps":24}. Keep the physical cube fixed.
+
+| subdivision | absorption_W | scattering_W |
+| --- | --- | --- |
+| 1 | 1.42708e-14 | 3.44571e-16 |
+| 2 | 1.47756e-14 | 3.45515e-16 |
+| 3 | 1.50596e-14 | 3.48813e-16 |
+
+The periodic model ends directly on glass. The finite model indexes
+z′ from the last nominal row, with the nearest possible center half
+a pitch above glass. Missing cells remain empty. The reflected Green
+tensor is finite at these points. It samples the center and omits
+variation within each voxel, which can be large near the interface.
+No interfacial film, chemical modification or penetration is modeled.
+A computed status does not establish mesh convergence. Check the
+[height and lateral limits](subvoxel.md) at each subdivision.
+
+设 support.gap_nm=0，周期模型末层直接接基底。有限模型从标称末排起算
+z′ 格号，最近格心在半个格距处，缺片仍为空。反射格林张量在格心有限，
+点采样忽略贴面体素内可能很大的场变化。无界面膜、化学改性或嵌入。
+上表按悬空例改为 30 nm 立方体，固定尺寸加密，吸收仍在变化。每阶另查
+高度、横跨限制和网格收敛性。
+
+For the glass-side spectrum example changing only gap_nm to zero leaves
+600 nm unresolved at the default feedback tolerance. With
+support.feedback_rtol=1e-11 both modeled wavelengths pass the same
+polarization holdout. The 620 nm gap in material data remains.
+上方光谱例仅把间隙改零，默认反馈容差下 600 nm 留出未过。
+设 support.feedback_rtol=1e-11 后两点均通过原判据，620 nm 仍缺材料数据。
