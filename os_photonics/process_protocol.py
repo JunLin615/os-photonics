@@ -86,7 +86,7 @@ def profiles(job,file,*,system=False):
     return dict(job,rows=expanded),dict(evidence,rows=used)
 
 
-def queries(options,budget,meters,lots,rows):
+def queries(options,budget,meters,lots,rows,*,post=False):
     if (not meters or not 1<=len(options)<=12 or type(budget)!=int or budget<0):
         raise ValueError("provide shared meters, 1..12 options and nonnegative integer budget")
     ids = set()
@@ -97,7 +97,7 @@ def queries(options,budget,meters,lots,rows):
                 or type(opt["cost"])!=int or opt["cost"]<=0
                 or opt["row"] not in rows
                 or opt["instrument"] not in {m["id"] for m in meters}
-                or opt["lot"] not in {lot["id"] for lot in lots if lot["role"]=="holdout"}
+                or opt["lot"] not in {lot["id"] for lot in lots if post or lot["role"]=="holdout"}
                 or any(type(opt[k]) not in (float,int) or not isfinite(opt[k]) for k in ("time_s","error_counts"))
                 or opt["error_counts"]<0):
             raise ValueError("invalid count option")
@@ -106,9 +106,10 @@ def queries(options,budget,meters,lots,rows):
     return result
 
 
-def choose(options,budget,retained):
-    """Exact maximum coverage over options, using closed blind count intervals."""
-    pairs = list(combinations([m["id"] for m in retained],2))
+def choose(options,budget,retained,*,pairs=None):
+    """Exact maximum coverage over options, using closed count intervals."""
+    if pairs is None:
+        pairs = list(combinations([m["id"] for m in retained],2))
     coverage,entries = [],[]
     for i,opt in enumerate(options):
         predictions = {m["id"]:m["option_counts"][i] for m in retained}

@@ -117,11 +117,14 @@ def receiver(filename, name, system, *, conditioning=None):
 
 def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None):
     """Predict new or repeated counts on archived lots without the optics backend."""
+    return _remeasure(archive.read(filename,name),queries,stage,lp_limits,windows)
+
+
+def _remeasure(saved,queries,stage,lp_limits,windows):
     from .process_drift import LPBudget, remeasure as project, count_queries, add_recheck, ProfileMix
     from .process_lots import _acquire, posterior
     from .process_protocol import followup
 
-    saved = archive.read(filename,name)
     args = saved["input"].get("arguments",{})
     if saved["input"].get("utility")!="process_lots" or not args.get("process_regions"):
         raise ValueError("use a completed process_regions archive")
@@ -168,6 +171,81 @@ def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None)
                 predictions=combined,**(dict(lp_usage=lp.used) if lp else {}))
 
 
+def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits=None,max_pairs=65536):
+    """Cover opposing system decisions with count options, after validation."""
+    from itertools import combinations_with_replacement,product
+    from . import process_protocol as protocol, process_table as pt
+    from .process_lots import posterior
+
+    if not receivers or type(max_pairs) is not int or max_pairs<1:
+        raise ValueError("give receivers and a positive max_pairs")
+    saved = archive.read(filename,name)
+    args = saved["input"].get("arguments",{})
+    if saved["input"].get("utility")!="process_lots" or not args.get("process_regions"):
+        raise ValueError("use a completed process_regions archive")
+    rows = {r["id"] for r in args["job"]["rows"] if r["role"]!="target"}
+    queries = protocol.queries(options,budget,args["shared_instruments"],args["lots"],rows,post=True)
+    view = posterior(saved["result"],stage=stage)
+    tables = {s["id"]:s["table"]["data"] for s in view["systems"] if "same_lot" in s}
+    digest = pt._digest(args)
+    scores = {}
+    reports = []
+    for request in receivers:
+        bundle = request["bundle"]
+        data = bundle["data"]
+        base = data["base"]
+        system = base["id"]
+        if (set(request)!={"bundle","rows"} or data["study_sha256"]!=digest or system not in tables
+                or data["format"] not in ("process-films-2","process-films-3")
+                or "illumination_vertices" in data.get("thermal",{})):
+            raise ValueError("use enclosed same_lot receivers from this archive with fixed heating")
+        expected = tables[system]
+        if "thermal" in data or data["format"]=="process-films-3":
+            expected = dict(expected,domain=[],models=[dict(m,ranges=[[] for _ in m["process_boxes"]])
+                                                      for m in expected["models"]])
+        if base!=expected:
+            raise ValueError("receiver and archive conditioning differ")
+        report = pt.replay(**request)
+        reports.append(dict(bundle_sha256=bundle["sha256"],rows=request["rows"],result=report))
+        links = base["conditioning"]["cell_regions"]
+        grades = {}
+        for cell in report["cells"]:
+            model = cell["model"]
+            for ref in links[model][cell["index"]]:
+                key = model,ref["profile"],ref["region"]
+                grades.setdefault(key,set()).add(cell["decision"])
+        for key,values in grades.items():
+            scores.setdefault(key,[]).append(next(iter(values)) if len(values)==1 else "unresolved")
+
+    # A counterexample in any required configuration excludes a region.
+    # Unresolved regions can represent either decision, including a self pair.
+    groups = {"pass":[],"fail":[],"unresolved":[]}
+    regions = []
+    for case in view.get("process_regions",[]):
+        for i,_ in enumerate(case["regions"]):
+            key = case["model"],case["profile"],i
+            values = scores[key]
+            if len(values)!=len(receivers):
+                raise ValueError("incomplete process region links")
+            grade = "fail" if "fail" in values else "pass" if set(values)=={"pass"} else "unresolved"
+            token = str(len(regions))
+            groups[grade].append(token)
+            regions.append(dict(id=token,model=key[0],profile=key[1],region=i,
+                                decisions=values,decision=grade))
+    yes,no,unknown = groups["pass"],groups["fail"],groups["unresolved"]
+    p,f,u = len(yes),len(no),len(unknown)
+    if p*f+(p+f)*u+u*(u+1)//2>max_pairs:
+        raise ValueError("system decision pairs exceed max_pairs")
+    pairs = (list(product(yes,no))+list(product(yes+no,unknown))
+             +list(combinations_with_replacement(unknown,2)))
+    counts = _remeasure(saved,queries,stage,lp_limits,None)
+    cases = [dict(id=r["id"],option_counts=c["predictions"])
+             for r,c in zip(regions,counts["regions"],strict=True)]
+    plan = protocol.choose(options,budget,cases,pairs=pairs)
+    return dict(plan=plan,regions=regions,receivers=reports,conditioning=view["conditioning"],
+                status=view["status"],**(dict(lp_usage=counts["lp_usage"]) if lp_limits else {}))
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command",required=True)
@@ -193,10 +271,15 @@ if __name__=="__main__":
     predict.add_argument("filename")
     predict.add_argument("name")
     predict.add_argument("--stage",choices=("joint","before_followup","recheck"),default="joint")
+    design = commands.add_parser("plan-counts")
+    design.add_argument("filename")
+    design.add_argument("name")
     args = parser.parse_args()
     try:
         if args.command=="estimate":
             print(json.dumps(estimate(args.descriptor,name=args.name,previous=args.previous,max_bytes=args.max_bytes)))
+        elif args.command=="plan-counts":
+            print(json.dumps(plan_counts(args.filename,args.name,**json.load(sys.stdin)),allow_nan=False))
         elif args.command=="remeasure":
             print(json.dumps(remeasure(args.filename,args.name,stage=args.stage,**json.load(sys.stdin)),
                              allow_nan=False))
