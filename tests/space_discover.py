@@ -73,3 +73,42 @@ taps = bench["comb"][0]["taps"]
 np.testing.assert_allclose([t["delay_s"] for t in taps], times[::-1])
 for tap, z in zip(taps, (.6*(v.conj()*target).sum(axis=1))[::-1]):
     np.testing.assert_allclose(np.array(tap["matrix"][1][0])@[1,1j], z, atol=1e-12)
+
+# Independent Fourier sum after a single pixel is shaded. A small dump
+# intercepts one side even though the nominal ray misses its disk.
+pitch = .0004
+nodes = x*pitch
+light = np.zeros((1, 5, 2), complex)
+light[..., 0] = 1/np.sqrt(5)
+masks = dict(limits, pixel_masks=True)
+narrow = dict(route, pitch_nm=400)
+for y in (0., pitch):
+    shade = b.beam_dump("X", position=(.02, y, 0), axis=(1, 0, 0), radius_mm=.00015)
+    project = scene(shade)
+    result = sp.discover(**narrow, **masks, field_sqrt_W=sp._pairs(light), project=project)
+    assert result["branches"] == [[["X", "dump", "M"]]]
+    row = result["arrivals"][0]["path"][0]
+    assert row["masked_pixels"] == 1
+    np.testing.assert_allclose([row["clipped_W"], result["coherent_W"]], [.2, .8])
+    reference = np.zeros(5, complex)
+    for order in x:
+        freq = order/(5*pitch)
+        z = np.sqrt((1/.0006)**2-freq**2)
+        reference += (np.exp(2j*np.pi*(.02/.0006+.04*z+nodes*freq))
+                      * np.sum(np.exp(-2j*np.pi*freq*nodes[nodes != y]))/5/np.sqrt(5))
+    out = np.array(result["field_sqrt_W"])@[1, 1j]
+    np.testing.assert_allclose(out[0, :, 0], reference, atol=1e-12)
+    modes = sp._pairs(light[None])
+    channel = dict(narrow, project=project, discovery=masks, launch=modes, collect=modes,
+                   routing=sp._pairs(np.array([[0.], [1.]])))
+    tap = space_comb.bench(channels=[channel])["comb"][0]["taps"][0]
+    np.testing.assert_allclose(np.array(tap["matrix"][1][0])@[1,1j],
+                               reference.sum()/np.sqrt(5), atol=1e-12)
+    print("shadow", y, row["clipped_W"], result["coherent_W"], max(abs(out[0, :, 0]-reference)))
+
+stop = b.aperture_stop("S", position=(.02, 0, 0), axis=(1, 0, 0), radius_mm=.00015)
+packet = sp.discover(**narrow, **masks, field_sqrt_W=sp._pairs(light), project=scene(stop))
+np.testing.assert_allclose(packet["coherent_W"], .2)
+packet = sp.discover(**narrow, **masks, field_sqrt_W=sp._pairs(light), project=scene(dump))
+assert not packet["branches"] and packet["terminals"][0]["reason"] == "opaque_mask"
+np.testing.assert_allclose(packet["terminals"][0]["masks"][0]["clipped_W"], 1.)
