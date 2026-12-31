@@ -1,7 +1,8 @@
 """Standalone standard-library reader for process-box power responses."""
+from cmath import exp
 from hashlib import sha256
 import json
-from math import fsum, isfinite, prod, cos, sin, radians, sqrt
+from math import fsum, isfinite, prod, cos, sin, radians, sqrt, pi, isclose
 from itertools import product
 import sys
 
@@ -228,12 +229,57 @@ def _ports_passive(sides):
             raise ValueError("cannot guarantee joint passivity within Jones error bounds")
 
 
+def _register(sides, references):
+    """Align both incident domains by conserved k_parallel / k0, retaining local keys."""
+    if not any(references.values()):
+        _ports_passive(sides)
+        return
+    if len(sides)!=2 or any(set(pair)!={"R","T"} for pair in sides.values()):
+        raise ValueError("reference planes require both R,T pairs")
+    aligned = {}
+    phases = {}
+    local = {}
+    for side,pair in sides.items():
+        r,t = (pair[q][0] for q in "RT")
+        refs = references[side,"R"]
+        if refs!=references[side,"T"] or r.keys()!=t.keys() or refs.keys()!=r.keys():
+            raise ValueError("give consistent references for R and T at every angle")
+        keys = local[side] = {}
+        for key,ref in refs.items():
+            wave,angle = key
+            if set(ref)!={"n","tangent_n","distance_nm"}:
+                raise ValueError("give exterior n, tangent_n and distance_nm")
+            n,h,d = (_power(ref[k]) for k in ("n","tangent_n","distance_nm"))
+            if not h<n or not isclose(h,n*sin(radians(angle)),rel_tol=1e-12,abs_tol=1e-14):
+                raise ValueError("require a propagating mode with matching tangential index")
+            mode = wave,h
+            if mode in keys:
+                raise ValueError("duplicate tangential mode")
+            keys[mode] = key
+            phases[side,mode] = exp(2j*pi*d*sqrt((n-h)*(n+h))/wave)
+        aligned[side] = {q:({mode:lookup[key] for mode,key in keys.items()},planes)
+                         for q,(lookup,planes) in pair.items()}
+    _ports_passive(aligned)
+    # Shift incident and outgoing planes outward. Unitary diagonal factors
+    # preserve the block error norms and passivity checked at the faces.
+    for side,pair in sides.items():
+        other = next(name for name in sides if name!=side)
+        for q,(lookup,_) in pair.items():
+            for mode,key in local[side].items():
+                phase = phases[side,mode]*phases[side if q=="R" else other,mode]
+                matrix,error = lookup[key]
+                lookup[key] = tuple(tuple(z*phase for z in row) for row in matrix),error
+    return local
+
+
 def _converters(data):
     known = {row["id"] for row in data["domain"]}
     result = {}
     groups = {}
     calibrations = {}
     devices = {}
+    references = {}
+    reflected = {}
     for channel in data["converters"]:
         name = channel["id"]
         if (set(channel)-{"device","calibration"}!={"id","kind","source","quantity","side","planes","samples"}
@@ -245,9 +291,10 @@ def _converters(data):
             raise ValueError("name distinct sourced Jones channels with side and phase planes")
         cal = calibrations[name] = _calibration(channel)
         lookup = result[name] = {}
+        refs = {}
         for item in channel["samples"]:
             key = _power(item["wavelength_nm"]),_power(item["angle_deg"])
-            if (set(item)-{"error_norm"}!={"wavelength_nm","angle_deg","matrix"} or key in lookup
+            if (set(item)-{"error_norm","reference"}!={"wavelength_nm","angle_deg","matrix"} or key in lookup
                     or not key[0] or key[1]>=90):
                 raise ValueError("give unique positive wavelengths and incidence in [0,90)")
             matrix = tuple(tuple(map(_scalar,r)) for r in item["matrix"])
@@ -256,6 +303,10 @@ def _converters(data):
             error = _power(item.get("error_norm",0))
             if len(matrix)!=2 or any(len(r)!=2 for r in matrix) or sqrt(_singular(matrix)[1])+error>1+1e-14:
                 raise ValueError("expected a passive 2 by 2 Jones matrix")
+            if "reference" in item:
+                if "device" not in channel or not isinstance(item["reference"],dict):
+                    raise ValueError("references require a paired device")
+                refs[key] = item["reference"]
             lookup[key] = matrix,error
         if "device" in channel:
             device = channel["device"]
@@ -266,17 +317,28 @@ def _converters(data):
             pair = groups.setdefault(device,{}).setdefault(channel["side"],{})
             if channel["quantity"] in pair:
                 raise ValueError("duplicate port for a paired converter")
+            references.setdefault(device,{})[channel["side"],channel["quantity"]] = refs
             pair[channel["quantity"]] = lookup,channel["planes"]
-    for sides in groups.values():
-        _ports_passive(sides)
+            if channel["quantity"]=="R":
+                reflected[device,channel["side"]] = name
+    domains = {device:_register(sides,references[device]) for device,sides in groups.items()}
     if not result:
         raise ValueError("supply converter channels")
     partners = {}
+    transmission = {}
     for a in data["converters"]:
-        if "device" in a and len(groups[a["device"]])==2:
-            other = next(pair for side,pair in groups[a["device"]].items() if side!=a["side"])
-            partners[a["id"]] = other["R" if a["quantity"]=="T" else "T"][0]
-    return result,partners,calibrations
+        if "device" not in a:
+            continue
+        device,side = a["device"],a["side"]
+        if a["quantity"]=="T":
+            transmission[reflected[device,side]] = a["id"]
+        if len(groups[device])==2:
+            other = next(s for s in groups[device] if s!=side)
+            values = groups[device][other]["R" if a["quantity"]=="T" else "T"][0]
+            keys = domains[device]
+            partners[a["id"]] = values if keys is None else {
+                key:values[keys[other][mode]] for mode,key in keys[side].items()}
+    return result,partners,calibrations,transmission
 
 
 def attach(*, table, converters=(), observations=()):
@@ -318,8 +380,24 @@ def attach(*, table, converters=(), observations=()):
     return dict(data=data,sha256=_digest(data))
 
 
-def _paths(row,domain,ports,converters,partners,calibrations):
-    """Compile routes on a common process box, retaining missing branches."""
+def _modes(path):
+    """Two fully coherent states realize any complex first-order coherence."""
+    if "coherence" not in path:
+        yield 1,path
+        return
+    launch = dict(path)
+    mu = _scalar(launch.pop("coherence"))
+    if abs(mu)>1 or "counter_jones" not in path:
+        raise ValueError("use two inputs with complex coherence of modulus at most one")
+    phase = mu/abs(mu) if mu else 1
+    for sign in (1,-1):
+        weight = (1+sign*abs(mu))/2
+        if weight:
+            fields = [sign*phase*_scalar(pair) for pair in path["counter_jones"]]
+            yield weight,dict(launch,counter_jones=[[z.real,z.imag] for z in fields])
+
+
+def _paths(row,domain,ports,converters,partners,calibrations,transmission):
     current = "limits_A" in row
     fields = {"limits_A","uncovered_A"} if current else {"limits_W","uncovered_W"}
     if ports:
@@ -328,109 +406,144 @@ def _paths(row,domain,ports,converters,partners,calibrations):
         raise ValueError("give finite acquisition time")
     if set(row)-{"id","paths","time_s"}-fields or not row["paths"]:
         raise ValueError("supply named paths and matching receiver limits")
+    def compile_path(path):
+        return _coherent(path,row,domain,ports,converters,partners,calibrations)
     for path in row["paths"]:
-        fields = {"power_W","steps"}
-        if current:
-            fields.add("port")
-            if not ports:
-                fields.add("responsivity_A_W")
-        if "jones" in path:
-            fields.add("jones")
-            if "counter_jones" in path:
-                fields.add("counter_jones")
-        if set(path)!=fields or not path["steps"]:
-            raise ValueError("give launch watts, steps and detector settings for currents")
-        weight = _power(path["power_W"])
-        if current:
-            if path["port"] not in ("+","-"):
-                raise ValueError("use + or - detector terminal")
-            if not ports:
-                weight = _power(weight*_power(path["responsivity_A_W"]))
-                if path["port"]=="-":
-                    weight = -weight
-        route = []
-        error = 0
-        matrix = _turn(0)
-        labels = ("s","p")
-        if "jones" in path:
-            x,y = map(_scalar,path["jones"])
-            u,v = map(_scalar,path.get("counter_jones",[[0,0],[0,0]]))
-            if abs(abs(x)**2+abs(y)**2+abs(u)**2+abs(v)**2-1)>1e-14:
-                raise ValueError("launch Jones vector must have unit norm")
-            labels = ("jones",)
-            matrix = ((x,0),(y,0))
-        for j,step in enumerate(path["steps"]):
-            if (set(step)-{"channel","ray","turn_deg"} or step["channel"] not in domain and step["channel"] not in converters):
-                raise ValueError("use a known channel and a ray without power")
-            ray = step["ray"]
-            wave = ray["wavelength_nm"]
-            turn = step.get("turn_deg",0)
-            if (type(wave) not in (int,float) or not isfinite(wave) or wave<=0
-                    or ray.get("polarization") not in labels
-                    or type(ray.get("angle_deg")) not in (int,float) or not isfinite(ray["angle_deg"])
-                    or type(turn) not in (float,int) or not isfinite(turn)
-                    or "power_W" in ray or "weight" in ray):
-                raise ValueError("require a matching s, p or jones launch label and finite basis turn")
-            if j==0:
-                launch = wave,ray["polarization"]
-                if "counter_jones" in path and (turn!=0 or step["channel"] not in partners):
-                    raise ValueError("launch both vectors in local bases on a two-sided converter")
-            if (wave,ray["polarization"])!=launch:
-                raise ValueError("keep wavelength and launch label, use turn_deg to change basis")
-            if j==0 and launch[1]=="p":
-                matrix = _turn(90)
-            matrix = _compose(_turn(turn % 180),matrix)
-            if step["channel"] in converters:
-                if set(ray)!={"wavelength_nm","angle_deg","polarization"}:
-                    raise ValueError("give exact converter wavelength, incidence and launch label")
-                _check_time(calibrations[step["channel"]],row)
-                value = converters[step["channel"]].get((wave,ray["angle_deg"]))
-                if value is None:
-                    route = None
-                else:
-                    nominal,radius = value
-                    # Telescoping products of contractions bound the net field error.
-                    error += radius
-                    matrix = _compose(nominal,matrix)
-                    if j==0 and "counter_jones" in path:
-                        other,second = partners[step["channel"]][wave,ray["angle_deg"]]
-                        error = radius*sqrt(abs(x)**2+abs(y)**2)+second*sqrt(abs(u)**2+abs(v)**2)
-                        matrix = tuple((z+c*u+d*v,0) for (z,_),(c,d) in zip(matrix,other))
+        modes = []
+        for probability,launch in _modes(path):
+            request = dict(launch)
+            absorb = request.pop("absorb",False)
+            if type(absorb) is not bool:
+                raise ValueError("use a boolean absorb")
+            route,weight = compile_path(request)
+            if absorb:
+                prefix,last = request["steps"][:-1],request["steps"][-1]
+                if last["channel"] not in transmission:
+                    raise ValueError("terminate absorption at a paired R channel")
+                t = dict(last,channel=transmission[last["channel"]])
+                passed,_ = compile_path(dict(request,steps=prefix+[t]))
+                incoming = compile_path(dict(request,steps=prefix))[0] if prefix else []
+                route = (None if None in (incoming,route,passed) else
+                         dict(incoming=incoming,reflected=route,passed=passed))
+            modes.append((probability,route))
+        # Keep the user's path index and count the incident watts only once.
+        yield (None if any(r is None for _,r in modes) else
+               modes[0][1] if len(modes)==1 else dict(modes=modes)),weight
+
+
+def _coherent(path,row,domain,ports,converters,partners,calibrations):
+    """Compile one coherent path, retaining missing branches."""
+    current = "limits_A" in row
+    fields = {"power_W","steps"}
+    if current:
+        fields.add("port")
+        if not ports:
+            fields.add("responsivity_A_W")
+    if "jones" in path:
+        fields.add("jones")
+        if "counter_jones" in path:
+            fields.add("counter_jones")
+    if set(path)!=fields or not path["steps"]:
+        raise ValueError("give launch watts, steps and detector settings for currents")
+    weight = _power(path["power_W"])
+    if current:
+        if path["port"] not in ("+","-"):
+            raise ValueError("use + or - detector terminal")
+        if not ports:
+            weight = _power(weight*_power(path["responsivity_A_W"]))
+            if path["port"]=="-":
+                weight = -weight
+    route = []
+    error = 0
+    matrix = _turn(0)
+    labels = ("s","p")
+    if "jones" in path:
+        x,y = map(_scalar,path["jones"])
+        u,v = map(_scalar,path.get("counter_jones",[[0,0],[0,0]]))
+        if abs(abs(x)**2+abs(y)**2+abs(u)**2+abs(v)**2-1)>1e-14:
+            raise ValueError("launch Jones vector must have unit norm")
+        labels = ("jones",)
+        matrix = ((x,0),(y,0))
+    for j,step in enumerate(path["steps"]):
+        if (set(step)-{"channel","ray","turn_deg"} or step["channel"] not in domain and step["channel"] not in converters):
+            raise ValueError("use a known channel and a ray without power")
+        ray = step["ray"]
+        wave = ray["wavelength_nm"]
+        turn = step.get("turn_deg",0)
+        if (type(wave) not in (int,float) or not isfinite(wave) or wave<=0
+                or ray.get("polarization") not in labels
+                or type(ray.get("angle_deg")) not in (int,float) or not isfinite(ray["angle_deg"])
+                or type(turn) not in (float,int) or not isfinite(turn)
+                or "power_W" in ray or "weight" in ray):
+            raise ValueError("require a matching s, p or jones launch label and finite basis turn")
+        if j==0:
+            launch = wave,ray["polarization"]
+            if "counter_jones" in path and (turn!=0 or step["channel"] not in partners):
+                raise ValueError("launch both vectors in local bases on a two-sided converter")
+        if (wave,ray["polarization"])!=launch:
+            raise ValueError("keep wavelength and launch label, use turn_deg to change basis")
+        if j==0 and launch[1]=="p":
+            matrix = _turn(90)
+        matrix = _compose(_turn(turn % 180),matrix)
+        if step["channel"] in converters:
+            if set(ray)!={"wavelength_nm","angle_deg","polarization"}:
+                raise ValueError("give exact converter wavelength, incidence and launch label")
+            _check_time(calibrations[step["channel"]],row)
+            value = converters[step["channel"]].get((wave,ray["angle_deg"]))
+            if value is None:
+                route = None
+            else:
+                nominal,radius = value
+                # Telescoping products of contractions bound the net field error.
+                error += radius
+                matrix = _compose(nominal,matrix)
+                if j==0 and "counter_jones" in path:
+                    other,second = partners[step["channel"]][wave,ray["angle_deg"]]
+                    error = radius*sqrt(abs(x)**2+abs(y)**2)+second*sqrt(abs(u)**2+abs(v)**2)
+                    matrix = tuple((z+c*u+d*v,0) for (z,_),(c,d) in zip(matrix,other))
+            continue
+        offset,channel = domain[step["channel"]]
+        if j+1<len(path["steps"]) and channel["quantity"] not in ("R","T"):
+            raise ValueError("absorption must terminate a path")
+        if route is None:
+            continue
+        active = {0} if not route else {i for i,index in enumerate(route[-1][1]) if index is not None}
+        indices = [None,None]
+        for i,label in enumerate("sp"):
+            if not error and not any(matrix[i][k] for k in active):
                 continue
-            offset,channel = domain[step["channel"]]
-            if j+1<len(path["steps"]) and channel["quantity"] not in ("R","T"):
-                raise ValueError("absorption must terminate a path")
-            if route is None:
-                continue
-            active = {0} if not route else {i for i,index in enumerate(route[-1][1]) if index is not None}
-            indices = [None,None]
-            for i,label in enumerate("sp"):
-                if not error and not any(matrix[i][k] for k in active):
-                    continue
-                target = dict(ray,polarization=label)
-                if target not in channel["samples"]:
-                    route = None
-                    break
-                indices[i] = offset+channel["samples"].index(target)
-            if route is not None:
-                route.append((matrix,indices,error))
-                error = 0
-                matrix = _turn(0)
-        if route is not None and (not route or error or matrix!=_turn(0)):
-            route.append((matrix,None,error))
-        if ports:
-            samples = ports[path["port"]]["samples"]
-            if wave not in samples:
-                raise ValueError("missing detector calibration at path wavelength")
-            a,b = samples[wave]
-            weight = path["port"],weight*a,weight*b
-        yield route,weight
+            target = dict(ray,polarization=label)
+            if target not in channel["samples"]:
+                route = None
+                break
+            indices[i] = offset+channel["samples"].index(target)
+        if route is not None:
+            route.append((matrix,indices,error))
+            error = 0
+            matrix = _turn(0)
+    if route is not None and (not route or error or matrix!=_turn(0)):
+        route.append((matrix,None,error))
+    if ports:
+        samples = ports[path["port"]]["samples"]
+        if wave not in samples:
+            raise ValueError("missing detector calibration at path wavelength")
+        a,b = samples[wave]
+        weight = path["port"],weight*a,weight*b
+    return route,weight
 
 
 def _bounds(route,ranges):
     """Unknown phase bounds from |Re(E1 E2*)| <= sqrt(P1 P2)."""
     if route is None:
         return 0,1
+    if isinstance(route,dict):
+        if "modes" in route:
+            parts = [(w,_bounds(r,ranges)) for w,r in route["modes"]]
+            return tuple(fsum(w*span[i] for w,span in parts) for i in (0,1))
+        a,b = _bounds(route["incoming"],ranges)
+        r,s = _bounds(route["reflected"],ranges)
+        t,u = _bounds(route["passed"],ranges)
+        return max(0,a-s-u),max(0,b-r-t)
     a,b = (1,1),(0,0)
     total = (1,1)
     for matrix,indices,error in route:
@@ -460,7 +573,7 @@ def _score(table, rows, grades):
     data = table["data"]
     if data["format"] not in ("process-power-1","process-jones-1") or _digest(data)!=table["sha256"]:
         raise ValueError("unrecognized or changed process table")
-    converters,partners,calibrations = _converters(data) if data["format"]=="process-jones-1" else ({},{},{})
+    channels_in = _converters(data) if data["format"]=="process-jones-1" else ({},{},{},{})
     domain = {}
     start = 0
     for channel in data["domain"]:
@@ -486,7 +599,7 @@ def _score(table, rows, grades):
         ports = _ports(row)
         terms,unknown = [],[]
         if "paths" in row:
-            for i,(route,weight) in enumerate(_paths(row,domain,ports,converters,partners,calibrations)):
+            for i,(route,weight) in enumerate(_paths(row,domain,ports,*channels_in)):
                 if route is None:
                     unknown.append(i)
                 terms.append((route,weight))
