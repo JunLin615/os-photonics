@@ -201,6 +201,7 @@ module.exports = {
     "description": "Continuous witness and product ranges / 见证片与成品连续可行域",
     "guide": "docs/feasible.md"
   },
+  "stack_modes": {"group":"Modes and ports / 模式与端口","description":"Guided poles and residues of transparent multilayers / 透明多层导模与留数","guide":"docs/stack_modes.md"},
   "processcover": {"group":"Design and data / 设计和数据","description":"Joint continuous lot and probe bounds / 批次连续工艺与补测联合范围","guide":"docs/processcover.md"},
   "marginbound": {
     "group": "Design and data / 设计和数据",

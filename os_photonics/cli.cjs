@@ -57,6 +57,7 @@ const kernels = {
   deposition: () => require("./deposition.cjs"),
   rectopen: () => require("./rectopen.cjs"),
   dimer: () => require("./dimer.cjs"),
+  stack_modes: () => require("./stack_modes.cjs").solve,
   processcover: () => require("./processcover.cjs"),
   marginbound: () => require("./marginbound.cjs"),
   crystalheat: () => require("./crystalheat.cjs"),

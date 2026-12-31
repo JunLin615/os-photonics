@@ -746,7 +746,7 @@ def focus_far(packet, wavelength_nm, jones, directions, power_W=None):
 
 
 def focus_guided(packet, wavelength_nm, jones, sectors, panels=64, power_W=None):
-    """Mode-resolved outgoing sector powers in a transparent symmetric plate."""
+    """Mode-resolved outgoing sector powers in a transparent stack with matched claddings."""
     from cmath import exp
     from math import pi, radians
     if (packet.get("kind")!="focused_patch" or not _wavelength(wavelength_nm)
