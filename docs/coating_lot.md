@@ -626,3 +626,29 @@ attained endpoint. Run `python -I tests/lot_endpoints.py` after installation.
 不同波长仍独立。仅在有标定依据时使用，不能凭此推断误差分布。合成两件例
 独立时合格数 [0,2]，共用后 [0,1]，加入等权参考曝光后 [1,1]。可导出
 极值点逐件电流，未涉及实测或自由逐件权重拟合。
+
+### Paired witness deposition / 配对见证片沉积
+
+```python
+job["deposition"]["witnesses"] = dict(glass=dict(
+    source="synthetic witness", site="W", constants=nk_csv, thickness=map_csv))
+```
+
+In a raw deposition job name any mapped front witness by specimen id.
+Use the product CSV formats but number the witness layers consecutively
+from zero in mapping order. Supply its own passive index table and
+absolute thickness map, unit scale, matching material ids and a selected
+site. The witness retains its own substrate and rear optics. The selected
+values become witness_n and witness_thickness_nm in the calibration mapping.
+See acquisitions.deposition.witnesses for hashes and indices.
+A material_tables entry may replace the entire witnesses dictionary along
+with product constants and drift. Omission inherits the baseline dictionary.
+Unlisted witnesses follow the original candidate scale rule.
+
+按见证编号配对另一份 n,k 表与绝对厚度图，格式同成品，按见证映射顺序
+从零编号，仅限正面、比例一、材料编号对应。另选测点，基底背面沿用
+见证片设置。工艺方案可一并替换成品常数、偏移与整份见证字典，省略
+字典沿用基准。未指定的见证仍用成品标称层与比例。安装后运行
+`python -I tests/lot_witness.py`。合成例见证膜 n=2.5，600 nm 处半波与
+四分之一波的反射率分别为 4% 和约 37.565%，与解析式核对。成品 n=2，
+留出和整机电流不随见证变化。只检验预列组合，未推断工艺概率。

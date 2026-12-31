@@ -298,10 +298,15 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
       const spec = mappings.get(row.specimen);
       check(spec,"missing specimen mapping");
       if (spec.use_product) return weightedPower(sites[index].get(spec.site),row)
-      const layers = spec.layers.map(({index,scale})=>{
+      const layers = spec.layers.map(({index,scale,witness_n,witness_thickness_nm})=>{
         const layer = stack.layers[index];
         check(layer,"unknown candidate layer");
-        return {...layer,thickness_nm:layer.thickness_nm*scale};
+        if (witness_thickness_nm!==undefined) {
+          check(scale===1 && Number.isFinite(witness_thickness_nm) && witness_thickness_nm>=0,
+            "absolute witness thickness requires unit scale and nonnegative nm")
+        }
+        return {...layer,n:witness_n===undefined ? layer.n : witness_n,
+          thickness_nm:witness_thickness_nm ?? layer.thickness_nm*scale};
       });
       // A mapped specimen owns its rear optics. Its front deposition
       // subset does not imply that it shares the product substrate.
