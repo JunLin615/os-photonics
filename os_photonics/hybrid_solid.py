@@ -107,7 +107,7 @@ def _swept_faces(layers,solid,result,tolerance,snap,edges):
         yield faces.tolist()
 
 
-def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False):
+def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, track_clad=False):
     """Build a single axial partition of registered guides sharing deformed joints."""
     from copy import deepcopy
     if np is None:
@@ -116,6 +116,8 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False):
         raise ValueError("supply at least one guide")
     if type(sweep)!=bool:
         raise ValueError("sweep must be boolean")
+    if track_clad and not sweep:
+        raise ValueError("cladding tracking requires sweep")
     if len(layers)==1 and not sweep:
         return relief(layer=layers[0],solid=solid,result=result,tolerance_m=tolerance_m,snap_nm=snap_nm)
     first = layers[0]
@@ -145,6 +147,24 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False):
 
     heights = np.asarray([profiles[0]["entrance_nm"]]+[p["exit_nm"] for p in profiles])
     edges = np.unique(heights[:,mask])
+    if track_clad:
+        # Sample the extended lattice at the same pitch, including padded cells.
+        full = np.pad(mask,((py,py),(px,px)))
+        spans = np.asarray(first["guide"]["core_nm"])/[nx,ny]*[nx+2*px,ny+2*py]
+        expanded = []
+        z = 0.
+        for layer in layers:
+            wide = dict(layer,shape=[nx+2*px,ny+2*py,layer["shape"][2]],
+                        guide=dict(layer["guide"],core_nm=spans.tolist()))
+            wide.pop("padding",None)
+            wide.pop("core_mask",None)
+            expanded.append(relief(layer=wide,solid=solid,result=result,tolerance_m=tolerance_m,
+                                   origin_nm=z,snap_nm=snap_nm))
+            z += layer["length_nm"]
+        outer = np.asarray([expanded[0]["entrance_nm"]]+[p["exit_nm"] for p in expanded])
+        cuts = outer[:,~full]
+        edges = np.union1d(edges,cuts[(cuts>edges[0]) & (cuts<edges[-1])])
+        cladding = []
     sections,owners = [],[]
     for a,b in zip(edges,edges[1:]):
         ids = np.full((ny,nx),-1)
@@ -159,12 +179,19 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False):
         if sweep or ids[active].max()!=segment:
             slab["column_index"] = [index(layers[k],"core") if k>=0 else index(first,"clad")
                                     for k in padded]
+        if track_clad:
+            host = np.full(full.shape,-1)
+            for j,(lo,hi) in enumerate(zip(outer,outer[1:])):
+                host[~full & (lo<=a) & (hi>=b)] = j
+            cladding.append(host.ravel().tolist())
         owners.append(padded)
         sections.append(slab)
     profile = dict(layers=sections,planes_nm=edges.tolist(),column_sections=owners,
                 entrance_nm=heights[0].tolist(),exit_nm=heights[-1].tolist(),
                 joints_nm=heights[1:-1].tolist(),
                 ignored_transverse_nm=max(p["ignored_transverse_nm"] for p in profiles))
+    if track_clad:
+        profile["clad_sections"] = cladding
     if sweep:
         profile.pop("ignored_transverse_nm")
         meshes = list(_swept_faces(layers,solid,result,tolerance_m,snap_nm,edges))
@@ -404,17 +431,24 @@ def _joint_laws(params,profile,body,result,projection):
         active.append(ids)
         # project uses column_index presence to request local column strains.
         layer["column_index"] = [None]*((nx+2*px)*(ny+2*py))
-    if any("clad" in law for law in projection["laws"]):
-        raise ValueError("joint photoelasticity requires core-only laws")
     evidence = project(band=dict(parameters=original),solid=body,result=result,
                        clip=True,**projection)
-    laws = []
-    for row,ids in zip(evidence["sections"],active):
-        laws.append({int(k):dict(row["photoelastic"],strain=e)
+    laws,hosts = [],[]
+    for row,ids,layer in zip(evidence["sections"],active,original["layers"]):
+        law = dict(row["photoelastic"])
+        host = dict(law.pop("clad",{}))
+        strains = host.pop("strains",[])
+        holes = np.setdiff1d(np.arange(len(layer["column_index"])),ids)
+        hosts.append({int(k):dict(host,strain=e) for k,e in zip(holes,strains)})
+        laws.append({int(k):dict(law,strain=e)
                      for k,e in zip(ids,row["column_strain"])})
-    for slab,owners in zip(profile["layers"],profile["column_sections"]):
+    for i,(slab,owners) in enumerate(zip(profile["layers"],profile["column_sections"])):
         slab["photoelastic"] = dict(core_laws=[laws[owner][k] for k,owner in enumerate(owners)
                                                 if owner>=0])
+        if "clad_sections" in profile:
+            slab["photoelastic"]["clad_laws"] = [
+                hosts[h].get(k) if h>=0 else None
+                for k,h in enumerate(profile["clad_sections"][i]) if owners[k]<0]
     return evidence
 
 
@@ -455,7 +489,8 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_no
                                 {"tolerance_m","groups","laws","strain_kind"}))):
             raise ValueError("use both sectors and tolerance_m, optionally groups, laws and strain_kind with relief_sweep")
         profile = relief_stack(layers=params["layers"],solid=body,result=result,
-                         tolerance_m=tol,snap_nm=relief_snap_nm,sweep=relief_sweep)
+                         tolerance_m=tol,snap_nm=relief_snap_nm,sweep=relief_sweep,
+                         track_clad=any("clad" in law for law in projection.get("laws",[])))
         if profile["planes_nm"][0]!=0:
             raise ValueError("relief requires first occupied entrance at bench z=0 after snapping")
         if strain:

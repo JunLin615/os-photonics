@@ -56,6 +56,9 @@ def resolve(parameters, wave, evidence):
             strains = item.pop("column_strain",None)
             law = dict(law)
             core_laws = law.pop("core_laws",None)
+            clad_laws = law.pop("clad_laws",None)
+            if clad_laws is not None and core_laws is None:
+                raise ValueError("clad_laws requires core_laws")
             if core_laws is not None and (law or strains is not None):
                 raise ValueError("core_laws supplies complete occupied column laws")
             clad = law.pop("clad",None)
@@ -76,6 +79,14 @@ def resolve(parameters, wave, evidence):
                     else:
                         local = law if strains is None else dict(law,strain=strains[j])
                     j += 1
+                elif clad_laws is not None:
+                    if m>=len(clad_laws):
+                        raise ValueError("one law or null per cladding column")
+                    local = clad_laws[m]
+                    m += 1
+                    if local is None:
+                        tensors.append(None)
+                        continue
                 elif clad is None:
                     tensors.append(None)
                     continue
@@ -92,6 +103,8 @@ def resolve(parameters, wave, evidence):
                 tensors.append(tensor["epsilon_lossless"])
             if core_laws is not None and j!=len(core_laws):
                 raise ValueError("one law per occupied column")
+            if clad_laws is not None and m!=len(clad_laws):
+                raise ValueError("one law or null per cladding column")
             if clad is not None and m!=len(other):
                 raise ValueError("one strain per cladding column")
             if strains is not None and len(strains)!=j:

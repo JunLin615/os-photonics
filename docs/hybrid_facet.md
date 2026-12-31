@@ -1307,3 +1307,26 @@ cuts_nm（nm），切点需严格递增且在段内。兼容共面横移及可�
 细分，独立核对原体积及端面伸长与分段体平均轴向应变。
 Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_slices.py`
 with OS Physics 51155b9 for the volume and net extension checks.
+
+### Strained cladding across joints / 跨接缝包层光弹
+
+With relief_sweep, add a clad table (source and samples in the same
+format as the core) to any entry in mechanics.laws. Cover every
+hole and padded column of that section with the assigned solid group.
+The solver clips strain over each reference column, samples joint
+heights at cladding column centres and adds their snapped cuts inside
+the occupied axial span. relief.clad_sections lists original section
+indices in padded x-fast order. A −1 marks no tracked host, including
+a vacated core column. A section without a clad law retains its scalar
+cladding. Only strain varies here. The background index is shared and
+no transverse cladding thermo-optic update is included. Check convergence
+of the centre and axial approximations separately.
+
+在 relief_sweep 的 mechanics.laws 各段中可独立添加 clad 表，来源和采样
+格式同芯层。实体组需覆盖该段孔洞和填充柱。按参考柱裁剪应变，按包层
+柱心的取整端高在芯层总轴向范围内分段。relief.clad_sections 按含填充
+的 x 快序列原段号，−1 代表没有跟踪的宿主，含芯层让出的空位。未给表
+的段保留标量包层。各段背景折射率相同，此处只反馈包层应变，不含包层
+横温热光更新。柱心近似和轴向离散仍需单独检查。
+Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_clad.py`
+with OS Physics 51155b9 for synthetic volume, tensor and heat checks.
