@@ -63,3 +63,9 @@ Independent checks include Berreman angular integration on either side
 of critical incidence, local flux divergence and transparent empty
 fields from array_patch. 合成案例分别核对临界角两侧、局部能流散度和透明极限。
 没有实测标定。
+
+For TM with U = Z0 H, use the outgoing ratio J/U = w / host_n²,
+w the front longitudinal wave number divided by k₀. Transmission
+amplitude in electric units is U / host_n. Recompute older immersed
+front results from before #2221 was fixed, even for a closed ledger.
+前端浸没时，旧版即使功率闭合也可能有虚假反射，需重算。
