@@ -21,6 +21,11 @@ def _records():
             source="synthetic absorbing splitter", coating_id="FOLD", kind="BEAMSPLITTER",
             stack=dict(layers=[dict(n=[2,.02], thickness_nm=80)], substrate_n=1),
             wavelength_nm=[520,532,544], aoi_deg=[40,45,50], power_atol=.005)),
+        "order_bank": ("solve", "order_bank", dict(source="synthetic L cell",solver="crossed",
+            geometry=dict(period_nm=500,period_y_nm=435,layers=[dict(thickness_nm=80,
+                indices=[["a","b","a"],["a","b","b"],["a","a","a"]])]),
+            nodes=[dict(wavelength_nm=600,angle_deg=19,azimuth_deg=31,materials=dict(a=1,b=1.4))],
+            harmonics=[1,2],tolerance=.04)),
         "rcwa": ("solve", "rcwa", dict(source="synthetic ternary cell", wavelength_nm=600,
             period_nm=900, angle_deg=12, polarization="p", harmonics=[5, 9], tolerance=.003,
             layers=[dict(thickness_nm=150, segments=[[150,1],[300,[1.4,.02]],[450,1.2]])],
@@ -431,6 +436,7 @@ def guide(name=None):
     catalog["coating_manifest"]["requires_node"] = True
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
+    catalog["order_bank"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["rcwa"]["requires_python_packages"] = ["numpy"]
     catalog["open_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_facet"]["requires_python_packages"] = ["numpy"]
