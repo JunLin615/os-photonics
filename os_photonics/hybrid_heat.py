@@ -570,8 +570,12 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
         request["exterior_planes_nm"] = planes
     if lead_mechanics is not None:
         if any(x is not None for x in (mechanics,expansion_per_K,lead_expansion_per_K)) or not lead_K:
-            raise ValueError("use separate lead solids, fixed device geometry and thermally mapped leads")
-        from .hybrid_leads import constrained
+            raise ValueError("use mapped leads and a single mechanical model without free expansion")
+        if isinstance(lead_mechanics,dict) and set(lead_mechanics)=={"shared"}:
+            from .hybrid_shared import constrained
+            lead_mechanics = lead_mechanics["shared"]
+        else:
+            from .hybrid_leads import constrained
         outcome = constrained(request,cold,mapping["grid"],temperature_K,lead_mechanics)
     elif mechanics is None:
         outcome = dict(report=solve(**request))
@@ -769,6 +773,7 @@ def register_contacts(grid,report,patches):
             location,patch = _column_contact(layers,profile,i,patch)
         else:
             location = 1e-9*math.fsum(layer["length_nm"] for layer in layers[:i])
+        location += 1e-9*report["tables"][0].get("bench_origin_nm",0.)
         if "pressure_law" in patch:
             patch = _loaded_contact(patch,location)
         face = math.floor((location-z)/dz+.5)
