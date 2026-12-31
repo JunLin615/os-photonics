@@ -24,3 +24,14 @@ A match does not verify commit identity, hardware or numerical accuracy.
 环境核对列出源码、运行时、指定包版本和数值线程设置的逐项差异。缺包记空，
 旧档未记录时也返回非零。仍可另行复算。请另存依赖包、原始数据、系统库与
 编译条件。仅打开可信档案，核对相同不能证明实际提交、数值精度或设备性能。
+
+Set "native" to true in project JSON to record Python compiler, extension
+ABI, detected libc and SHA-256 of installed extension and shared-library
+files listed by the selected distributions. This reads local binaries on
+capture and comparison without importing the modules. Null means no file
+list or unreadable digest. An empty list means no matching names. It does
+not inventory dynamically loaded system libraries or recover build flags.
+
+项目配置加 native=true 可选记 Python 编译器、扩展 ABI、libc 及包清单中
+原生扩展和共享库的文件名与内容摘要。只读本地文件，可能较慢。空值表示
+无清单或无法读取，空列表表示未匹配。实际装载库与构建参数仍须另存。
