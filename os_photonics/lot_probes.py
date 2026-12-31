@@ -1,10 +1,11 @@
 """Compare planned and observed spectra of a finished part."""
+from itertools import combinations
 import json
 import math
 import sys
 
 from . import session
-from .spectra import read_spectrum, rectangular_band
+from .spectra import read_spectrum, rectangular_band, sampled_band
 
 
 def _result(saved):
@@ -50,7 +51,7 @@ def _plan(result, unit, probes, site, band):
     reports = []
     with session() as run:
         for probe in probes:
-            if (not isinstance(probe, dict) or set(probe) != fields or probe["quantity"] not in ("R", "T")
+            if (not isinstance(probe, dict) or set(probe) - {"band"} != fields or probe["quantity"] not in ("R", "T")
                     or probe["polarization"] not in ("s", "p", "unpolarized")
                     or any(type(probe[k]) not in (int, float) or not math.isfinite(probe[k])
                            for k in ("wavelength_nm", "angle_deg", "abs_error"))
@@ -60,8 +61,10 @@ def _plan(result, unit, probes, site, band):
             ray = {k: probe[k] for k in ("angle_deg", "wavelength_nm", "polarization")}
             states = ("s", "p") if ray["polarization"] == "unpolarized" else [ray["polarization"]]
             samples = [dict(ray, polarization=p, weight=1/len(states)) for p in states]
-            if band is not None:
-                samples = rectangular_band([dict(samples=samples)], **band)[0]["samples"]
+            profile = probe.get("band", band)
+            if profile is not None:
+                expand = sampled_band if "offsets" in profile else rectangular_band
+                samples = expand([dict(samples=samples)], **profile)[0]["samples"]
             predicted = []
             for index, model in enumerate(models):
                 try:
@@ -85,8 +88,50 @@ def _plan(result, unit, probes, site, band):
             reports.append(dict(probe=probe, status=status, min_margin=margin,
                                 closest_pair=pair, predictions=predicted))
     return dict(unit=unit, site=site, band=band, unavailable=unavailable, probes=reports,
+                joint=_joint(reports, len(models), unavailable),
                 models=[dict(material=m["material"], product=m["product"]) for m in models],
                 separated=[i for i, row in enumerate(reports) if row["status"] == "separated"])
+
+
+def _joint(reports, count, unavailable):
+    """Greedy pair cover for bounded independent power errors."""
+    remaining = set(combinations(range(count), 2))
+    covers = []
+    for report in reports:
+        values = {p["index"]: p["fraction"] for p in report["predictions"] if "fraction" in p}
+        limit = 2*report["probe"]["abs_error"]
+        covers.append({(i, j) for i, j in remaining if i in values and j in values
+                       and abs(values[i] - values[j]) > limit})
+    selected = []
+    while remaining:
+        index = max(range(len(covers)), key=lambda k: len(covers[k] & remaining))
+        if not covers[index] & remaining:
+            break
+        selected.append(index)
+        remaining -= covers[index]
+    status = "separated" if not remaining else "overlap"
+    if unavailable or count < 2 or any(
+            "fraction" not in reports[k]["predictions"][i]
+            for pair in remaining for i in pair for k in range(len(reports))):
+        status = "unresolved"
+    return dict(status=status, selected=selected, remaining_pairs=list(map(list, sorted(remaining))))
+
+
+def joint_checks(reports):
+    """Intersect grades by unit across sites and independent CSV acquisitions."""
+    grouped = {}
+    for k, report in enumerate(reports):
+        grouped.setdefault(report["unit"], []).append(k)
+    results = []
+    for unit, indices in grouped.items():
+        models = []
+        for i, model in enumerate(reports[indices[0]]["models"]):
+            grades = [reports[k]["models"][i]["agreement"] for k in indices]
+            grade = next(g for g in ("incompatible", "unresolved", "compatible") if g in grades)
+            models.append(dict(model, agreement=grade))
+        results.append(dict(unit=unit, verification_indices=indices, models=models,
+                            unavailable=reports[indices[0]]["unavailable"]))
+    return results
 
 
 def compare(*, saved, unit, spectrum, site=None, band=None):

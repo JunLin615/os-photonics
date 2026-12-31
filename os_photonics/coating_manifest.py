@@ -222,10 +222,12 @@ def solve(*, verification=None, **arguments):
     """Keep supplementary validation separate from original acceptance."""
     result = _materials(**arguments)
     if verification is not None:
-        from .lot_probes import _compare
+        from .lot_probes import _compare, joint_checks
         if not isinstance(verification, list) or not verification:
             raise ValueError("expected a nonempty list of independent spectra")
         result["verification"] = [_compare(result, **item) for item in verification]
+        if len(verification) > 1:
+            result["joint_verification"] = joint_checks(result["verification"])
     return result
 
 

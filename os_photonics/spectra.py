@@ -189,3 +189,37 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def sampled_band(rows, *, source, offsets, coordinate="nm"):
+    """Convolve independent power observations with discrete joint slit weights."""
+    if not isinstance(source, str) or not source.strip() or coordinate not in ("nm", "cm^-1"):
+        raise ValueError("specify profile provenance and nm or cm^-1")
+    if not isinstance(offsets, list) or not offsets:
+        raise ValueError("supply spectral offset, angular offset and relative power triples")
+    for triple in offsets:
+        if (not isinstance(triple, (list, tuple)) or len(triple) != 3 or
+                not all(type(v) in (float, int) and math.isfinite(v) for v in triple)
+                or triple[2] < 0):
+            raise ValueError("expected finite offsets and nonnegative power")
+    total = math.fsum(t[2] for t in offsets)
+    if not total:
+        raise ValueError("empty response")
+    result = []
+    for row in rows:
+        if "instrument_band" in row or not row["samples"]:
+            raise ValueError("expected unbroadened observations")
+        expanded = []
+        for s in row["samples"]:
+            center = s["wavelength_nm"] if coordinate == "nm" else 1e7/s["wavelength_nm"]
+            for delta, tilt, power in offsets:
+                if not power:
+                    continue
+                x, a = center + delta, s["angle_deg"] + tilt
+                if not (0 < x < math.inf and abs(a) < 90):
+                    raise ValueError("profile extends outside physical range")
+                expanded.append(dict(s, angle_deg=a, wavelength_nm=x if coordinate == "nm" else 1e7/x,
+                                     weight=s["weight"]*(power/total)))
+        band = dict(source=source, coordinate=coordinate, offsets=offsets, nominal_samples=row["samples"])
+        result.append(dict(row, samples=expanded, instrument_band=band))
+    return result
