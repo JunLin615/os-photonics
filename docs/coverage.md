@@ -58,6 +58,7 @@ unless marked public. No device qualification follows from a match.
 | Guide materials / 导波材料 | partial 部分 | hybrid_band.solve, hybrid_heat.return_band | tests/hybrid_materials.py | Temperature spectra / 芯区温变表，外部导模需无损 |
 | Guide expansion / 波导热膨胀 | partial 部分 | hybrid_heat.return_band, hybrid_heat.steady | tests/hybrid_expansion.py, examples/guide_equilibrium.py | Free expansion / 给定自由膨胀，未求约束应力 |
 | Guide mechanics / 波导应变光学 | partial 部分 | hybrid_mechanics.solve, hybrid_heat.assemble | tests/hybrid_mechanics.py | Prescribed faces and transverse photoelastic block / 给定位移和光弹表，待接空间场及纵横耦合 |
+| Solid guide / 导波固体联算 | partial 部分 | hybrid_solid.project, hybrid_solid.return_band | examples/guide_solid.py | Linear fitted tetrahedra / 线性贴体四面体，待补非匹配网格和迭代 |
 | Fiber fields / 纤内复场 | implemented 已实现 | fiber_trace.solve, fiber_lines.solve, examples/read_fiber.py | tests/fiber_lines.py, tests/read_fiber.py, tests/tilted_fiber.py | Fixed guided subset, prescribed traces / 给定端面场，限指定导模 |
 | Ports / 多端口 | implemented 已实现 | path_ports.solve, touchstone.solve, touchstone.export_snp, port_receiver.solve | tests/path_ports.py, tests/touchstone_fixture.py | Exact frequencies, W or W/m / 缺频不插值，瓦和瓦每米分开 |
 | Exchange / 热学交换 | partial 部分 | voxelheat, volumegrid, feedback.steady, pupilheat | examples/joint.py, examples/receiver_exchange.py, examples/volume_heat.py, tests/voxelheat.cjs | OS Physics required for coupled runs. Bench m, integrated W / 核对坐标、功率、质心及覆盖，见 #7 |
