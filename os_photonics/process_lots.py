@@ -109,7 +109,7 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
     repeats = {}
-    spectra = acquired = None
+    spectra = acquired = variants = None
     if type(plan_only)!=bool or (plan_only and (raw_csv is None or "holdout" in raw_csv)):
         raise ValueError("plan_only requires raw training data without a holdout file")
     if plan_only or protocol_sha256 is not None:
@@ -129,6 +129,14 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         follow = raw_csv.pop("followup",None)
         if follow is not None and (plan_only or protocol_sha256 is None):
             raise ValueError("followup requires the blind protocol_sha256")
+        if "profile_set" in raw_csv:
+            from .process_protocol import profiles
+            files = raw_csv.pop("profile_set")
+            if (not isinstance(files,dict) or not files or not all(map(_named,files))
+                    or "profiles" in raw_csv):
+                raise ValueError("use a named profile_set instead of profiles")
+            variants = {k:profiles(job,file) for k,file in files.items()}
+            job = next(iter(variants.values()))[0]
         if "profiles" in raw_csv:
             from .process_protocol import profiles
             job,spectra = profiles(job,raw_csv.pop("profiles"))
@@ -183,7 +191,9 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     if shared_instruments or transfer_standards:
         check_windows(shared_instruments or [],lots,repeats,transfer_standards)
     cases = []
-    for model in models:
+    scenarios = ([(model,k,case) for model in models for k,(case,_) in variants.items()]
+                 if variants else [(model,None,job) for model in models])
+    for model,profile_id,case in scenarios:
         if set(model["indices"])!=keys:
             raise ValueError("override the same materials for all alternatives")
         stacks = deepcopy(job["stacks"])
@@ -195,7 +205,7 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                         layer["n"] = model["indices"][label]
         for lot in lots:
             rows = []
-            for row in job["rows"]:
+            for row in case["rows"]:
                 if row["role"]=="target":
                     rows.append(row)
                     continue
@@ -214,7 +224,7 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             cases.append(dict(job,stacks=stacks,rows=rows,instruments=lot.get("instruments",[])))
     results = iter(kernel(cases))
     reports = []
-    for model in models:
+    for model,profile_id,case in scenarios:
         training, held, records = [], [], []
         for lot in lots:
             r = next(results)["result"]
@@ -245,8 +255,14 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 from .process_drift import forecast
                 extra["blind_counts"] = forecast(shared_instruments,fit_records,repeats,
                     held,forecast_counts,forecast_steps,transfer_standards)
+        if variants:
+            extra["profile_id"] = profile_id
         reports.append(dict(id=model["id"],source=model["source"],training=training,status=status,**extra,
                             holdouts=held if status!="excluded" else []))
+    if variants:
+        from .process_protocol import merge_profiles
+        reports = merge_profiles(reports,models,plan_only)
+        evidence["profile_set"] = {k:meta for k,(_,meta) in variants.items()}
     retained = [m for m in reports if m["status"]!="excluded"]
     # A single material alternative must transfer across *all* reserve lots.
     if plan_only:
