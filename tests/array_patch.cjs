@@ -162,3 +162,31 @@ assert.equal(half.finite.sites[0].center_nm[0],-11.25)
 assert.throws(()=>patch({...stacked,overrides:[{at:[0,0,0],shift_pixels:[2,0]}]}),/overlap/)
 assert.throws(()=>patch({...stacked,overrides:[{at:[0,0,0],shift_pixels:[.5,0]}]}),/align/)
 assert.throws(()=>patch({...stacked,missing:[[0,0]],overrides:[{at:[0,0,0],indices:[[1,1]]}]}))
+
+// Transparent half space. For an index-matched support the transformed
+// moments, including complex phase, must agree with free-space dipoles.
+const suspended={...sample,pixel_nm:20,periods:[2,1],angle_deg:-20,azimuth_deg:36,
+  jones:[[.8,0],[0,.6]],indices:[[n,1],[1,1]],depth_pixels:2}
+const space=patch({...suspended,iterative:{}})
+const matched=patch({...suspended,support:{n:1,gap_nm:60}})
+close(matched.periodic.A,space.periodic.A,1e-8)
+assert.equal(matched.status,'computed')
+close(matched.finite.absorption_W,space.finite.absorption_W,1e-24)
+const freeMoments=require('../os_photonics/voxeliter.cjs')(space.finite_model).moments
+const glassMoments=require('../os_photonics/subvoxel.cjs')(matched.finite_model).moments
+glassMoments.forEach(({moment_nm3},i)=>{
+  assert.deepEqual(matched.finite.sites[i].center_nm,space.finite.sites[i].center_nm)
+  moment_nm3.forEach((z,j)=>z.forEach((v,k)=>close(v,(j?-1:1)*freeMoments[i].moment_nm3[j][k],1e-8)))
+})
+const supported=patch({...spec,support:{n:1.5,gap_nm:60,collection:{na:1.4}}})
+const gapFilm=require('../os_photonics/film.cjs')({wavelength_nm:532,angle_deg:0,
+  polarization:'p',layers:[{n,thickness_nm:45},{n:1,thickness_nm:60}],substrate_n:1.5})
+close(supported.periodic.A,gapFilm.A,1e-8)
+assert.equal(supported.status,'computed')
+assert.equal(supported.finite.collection.status,'computed')
+assert(supported.finite.supercritical_nm2>0)
+close(supported.finite.work_W,supported.finite.scattering_W+supported.finite.absorption_W,1e-18)
+assert.equal(supported.interface_z_nm,105)
+assert.equal(supported.finite_model.origin_nm[2],82.5)
+assert.throws(()=>patch({...spec,support:{n:1.5,gap_nm:0}}))
+assert.throws(()=>patch({...spec,support:{n:1.5,gap_nm:2},iterative:{}}))
