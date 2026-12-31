@@ -308,3 +308,50 @@ moving the current from 372.106 to 369.660 µA. A shared ±0.01 nm
 manufacturing error gives an outer interval of 369.292–370.029 µA
 (rounded) and leaves the narrow window unresolved. A 0.5 K model
 domain fails inclusion. 合成双片串联与独立 Airy 迭代对照，非实测。
+
+### Physical thermal columns / 分层热柱
+
+In process_feedback.solve replace response_K_W by a columns mapping.
+For example, for two layers on device X, use
+
+    columns = {"X": dict(area_m2=1e-10, conductivity_W_mK=[1.,2.],
+        contacts_K_W=[2000], front_K_W=None, rear_K_W=10000)}
+
+Give one independent column per exported device. Use front-to-rear
+order including the finite substrate, one positive thermal conductivity
+per layer and one nonnegative contact resistance per internal interface.
+Each exterior resistance to the common bath is zero for an isothermal
+face or None for insulation. Provide at least one sink. Keep source
+for provenance. Assume constant cross section, full-area lateral
+uniformity and insulated edges. At each iteration, include process
+and thermal thickness changes in each layer resistance d/(k area).
+The default profile="arbitrary" allows any nonnegative distribution
+in depth within each layer. Use profile="uniform" only for a uniform
+volumetric heating model. Both feed layer **means** into the optics.
+
+For two sinks and total resistance L, the Green function between
+resistance coordinates x and y is min(x,y) times (L−max(x,y)) / L.
+Average over receiver depth. For distinct layers the numerator is
+linear in source depth. Within the same layer of resistance r with
+external resistances a,b, its maximum occurs at normalized depth
+(b+r/2)/(a+b+r), minimum at a face. The uniform-source average is
+ab+(a+b)r/3+r²/12. Bound nonnegative numerator terms and denominator
+separately. For an insulated rear the Green function reduces to
+min(x,y) measured from the sink. Two scans accumulate weighted sources
+without assembling a dense thermal matrix.
+
+在 solve 中改用上方 columns，逐器件给出独立等截面热柱，侧面绝热、
+横向均匀。按正背顺序含基板给正热导率和各层间非负接触热阻。
+两端到同一热浴的热阻为零表示恒温，None 表示绝热，至少一端散热。
+保留 source 标注来源。每步把制程和热膨胀后的厚度范围带入热阻。
+默认涵盖任意非负层内深度分布，只有均匀体热源才用 uniform。
+用电阻坐标下的格林函数积分求层平均温升，异层源取两端范围，
+同层源计入二次函数内部极值，双向扫描累加。光学反馈使用各层
+平均温度，不含层内折射率梯度或横向热扩散。
+
+Run tests/process_columns.py with NumPy and tests/process_feedback.py.
+Independent 120-cell finite volumes check four boundary pairs, uniform
+heating (within 0.0002 K) and five source placements. In the synthetic
+optical cascade, active film mean rises span 0.845–0.877 K and
+1.208–1.257 K (rounded), including the ±0.01 nm process offset.
+合成对照含四组边界、均匀体热源和五组不同热源位置。
