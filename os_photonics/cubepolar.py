@@ -768,10 +768,66 @@ def focus_near(packet, wavelength_nm, jones):
             keys = ("incident","returning",*keys)
         if "support_layer" in a:
             row["support_layer"] = a["support_layer"]
+            if "total_h" in a:
+                keys = (*keys,"total_h","empty_h","scattered_h")
         for key in ("empty","total",*keys):
             row[key]=[_pair(x*complex(*u)+y*complex(*v)) for u,v in zip(a[key],b[key])]
+        if "total_h" in row:
+            e = [complex(*z) for z in row["total"]]
+            h = [complex(*z).conjugate() for z in row["total_h"]]
+            row["poynting_W_m2"] = [near[0]["reference_W_m2"]*(e[i]*h[j]-e[j]*h[i]).real
+                                     for i,j in ((1,2),(2,0),(0,1))]
         result.append(row)
     return dict(status="computed",reference_W_m2=near[0]["reference_W_m2"],rows=result)
+
+
+
+def focus_layer_heat(packet, wavelength_nm, jones, loss, widths_nm, source):
+    """First-order nonmagnetic support loss in disjoint probe-centered boxes.
+
+    loss holds [Im(epsilon_xy), Im(epsilon_z)] per layer, relative to vacuum.
+    The front origin and x',y',z' axes are those of focus_near. Use midpoint
+    quadrature, unit conversion to heat and the original saved pupil watts.
+    """
+    from math import pi, prod
+
+    near = focus_near(packet, wavelength_nm, jones)
+    if near["status"]!="computed":
+        return near
+    line, = [r for r in packet["rows"] if r["wavelength_nm"]==wavelength_nm]
+    layers = line.get("support_layers",[])
+    if (not isinstance(source,str) or not source.strip() or not layers or len(loss)!=len(layers)
+            or any(len(pair)!=2 or any(not isfinite(v) or v<0 for v in pair) for pair in loss)):
+        raise ValueError("supply sourced passive transverse and axial permittivity loss per layer")
+    probes = [r for r in near["rows"] if "support_layer" in r]
+    if not probes or len(probes)!=len(widths_nm):
+        raise ValueError("supply one box width vector per interior probe")
+    host = packet["patch"].get("background_n",1)
+    scale = near["reference_W_m2"]*2*pi/(wavelength_nm*1e-9*host)
+    cells = []
+    for row,width in zip(probes,widths_nm):
+        if len(width)!=3 or any(not isfinite(w) or w<=0 for w in width):
+            raise ValueError("expected three positive box dimensions in nm")
+        point = row["point_nm"]
+        i = row["support_layer"]
+        start = fsum(l["thickness_nm"] for l in layers[:i])
+        if -point[2]-width[2]/2<start or -point[2]+width[2]/2>start+layers[i]["thickness_nm"]:
+            raise ValueError("box crosses layer boundary")
+        for other in cells:
+            if all(2*abs(a-b)<c+d for a,b,c,d in zip(point,other["point_nm"],width,other["width_nm"])):
+                raise ValueError("overlapping heat boxes")
+        x,y,z = (abs(complex(*e))**2 for e in row["total"])
+        a,b = loss[i]
+        density = scale*(a*(x+y)+b*z)
+        watts = density*prod(width)*1e-27
+        if not isfinite(density+watts):
+            raise ValueError("nonfinite support heat")
+        cells.append(dict(point_nm=point,width_nm=width,support_layer=i,density_W_m3=density,
+                          power_W=watts,poynting_W_m2=row.get("poynting_W_m2")))
+    return dict(status="computed",model="first_order_midpoint",source=source,loss=loss,
+                frame="subvoxel",wavelength_nm=wavelength_nm,jones=jones,cells=cells,
+                points_m=[[v*1e-9 for v in c["point_nm"]] for c in cells],
+                power_W=[c["power_W"] for c in cells],total_W=fsum(c["power_W"] for c in cells))
 
 
 def _focus_line(case, w, objectives):

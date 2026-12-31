@@ -130,7 +130,7 @@ function focus(input,jones,k,m) {
       const X=k*(x-origin_xy_nm[0]),Y=k*(y-origin_xy_nm[1]),Z=k*z;
       if(!(Math.hypot(X,Y)*na/(input.background_n??1)<32&&Math.abs(Z)*m<=24))
         throw Error("excessive glass probe phase span");
-      function component(up) {
+      function component(up,magnetic=false) {
         let field=[[0,0],[0,0],[0,0]];
         for(const {waves,V,q,density,ts,tp,bs,bp,wr,wi} of rows) {
           const local=inside?stack.at([wr,wi],[V,0],q).inside(distance,true):null;
@@ -142,7 +142,11 @@ function focus(input,jones,k,m) {
             const P=local?mul(f,p):scale(mul(f,up?p:mul(rp,p)),1/m);
             const D=local?mul(P,local.t):scale(P,V);
             const normal=local?scale(mul(P,local.normal),q):scale(P,up?-q:q);
-            const values=[add(scale(D,a),scale(S,-b)),add(scale(D,b),scale(S,a)),normal];
+            let values=[add(scale(D,a),scale(S,-b)),add(scale(D,b),scale(S,a)),normal];
+            if(magnetic) {
+              const R=mul(f,mul(local.current,s)),T=mul(local.h,P);
+              values=[add(scale(R,-a),scale(T,-b)),add(scale(R,-b),scale(T,a)),scale(S,q)];
+            }
             field=field.map((v,i)=>add(v,values[i]));
           }
         }
@@ -151,7 +155,7 @@ function focus(input,jones,k,m) {
       if(inside) {
         let end=0;
         const support_layer=input.support_layers.findIndex(l=>(end+=l.thickness_nm)>distance);
-        return {empty:component(true),support_layer};
+        return {empty:component(true),empty_h:component(true,true),support_layer};
       }
       const incident=component(true),returning=component(false);
       return {incident,returning,empty:incident.map((v,i)=>add(v,returning[i]))};
