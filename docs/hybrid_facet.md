@@ -245,3 +245,19 @@ Memory grows with slice count and the square of transverse matrix size.
 轴长，首端口 1 W 入射，四段右端导模 0.97355 W、右端辐射 0.02644 W。
 两段到四段复矩阵元素最大变化 0.01905。需分别核对分段和横向投影，不能视为
 已收敛弯曲损耗。另核对镜像对称、直段相位和无导模极限。
+
+## Line heating / 多频转热
+
+For layers with shape, hybrid_band.solve also rotates the cell and
+outside quadratic forms. Save its full JSON. Call hybrid_heat.band with
+the port_receiver.solve keywords plus index and heat_fraction for a
+single layer. Frequencies are mutually incoherent. Within a line all
+complex incident channels interfere. Each receiver line retains drive
+and deposition data. covered sums only available heat cells. The top
+level grid is null on missing frequencies. Always check outside_W (optical
+watts outside the thermal window) and quadrature_delta_W before transfer.
+Use the original report because the Touchstone file contains only S.
+
+tests/hybrid_spectrum.py 从保存的双频报告重算双向相干入射与非相干频间和。
+2.5 µW 输入，所选段吸收 46.918 nW，窗外 12.447 nW，窗内八成转热
+27.577 nW。另加缺测线后 1.25 µW 未覆盖，保留已算部分，整批网格为空。
