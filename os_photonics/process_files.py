@@ -252,12 +252,15 @@ def _cohort(region,required,usage):
     return "possible"
 
 
-def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits=None,max_pairs=65536,max_joins=None):
+def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits=None,max_pairs=65536,max_joins=None,
+                per_system=False):
     """Cover opposing system decisions with count options, after validation."""
     from itertools import combinations_with_replacement,product
     from . import process_protocol as protocol, process_table as pt
     from .process_lots import posterior
 
+    if type(per_system) is not bool:
+        raise ValueError("per_system must be boolean")
     if not receivers or type(max_pairs) is not int or max_pairs<1:
         raise ValueError("give receivers and a positive max_pairs")
     saved = archive.read(filename,name)
@@ -281,6 +284,7 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
     cohorts = {}
     scores = {}
     reports = []
+    configurations = {}
     for request in receivers:
         bundle = request["bundle"]
         data = bundle["data"]
@@ -289,6 +293,7 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
         if (set(request)!={"bundle","rows"} or data["study_sha256"]!=digest or system not in tables
                 or data["format"] not in ("process-films-2","process-films-3")):
             raise ValueError("use enclosed same_lot receivers from this archive")
+        configurations.setdefault(system,[]).append(len(reports))
         expected = tables[system]
         if "thermal" in data or data["format"]=="process-films-3":
             expected = dict(expected,domain=[],models=[dict(m,ranges=[[] for _ in m["process_boxes"]])
@@ -325,7 +330,11 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
 
     # A counterexample in any required configuration excludes a region.
     # Unresolved regions can represent either decision, including a self pair.
-    groups = {"pass":[],"fail":[],"unresolved":[]}
+    def aggregate(values):
+        return "fail" if "fail" in values else "pass" if set(values)=={"pass"} else "unresolved"
+
+    groups = {system:{"pass":[],"fail":[],"unresolved":[]}
+              for system in (configurations if per_system else [None])}
     regions = []
     for case in view.get("process_regions",[]):
         for i,_ in enumerate(case["regions"]):
@@ -333,7 +342,7 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
             values = scores[key]
             if len(values)!=len(receivers):
                 raise ValueError("incomplete process region links")
-            grade = "fail" if "fail" in values else "pass" if set(values)=={"pass"} else "unresolved"
+            grade = aggregate(values)
             context = {}
             if max_joins and grade=="unresolved":
                 status = _cohort(case["regions"][i],cohorts[key],usage)
@@ -341,19 +350,41 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
                 if status=="excluded":
                     grade = "fail"
             token = str(len(regions))
-            groups[grade].append(token)
+            if per_system:
+                decisions = context["by_system"] = {}
+                for system,indices in configurations.items():
+                    individual = aggregate([values[j] for j in indices])
+                    if max_joins and individual=="unresolved":
+                        lot = tables[system]["same_lot"]
+                        # Same system, so a shared index is required across
+                        # configurations. Each linked cell already hits this region.
+                        if not cohorts[key][lot][system]:
+                            individual = "fail"
+                    decisions[system] = individual
+                    groups[system][individual].append(token)
+            else:
+                groups[None][grade].append(token)
             regions.append(dict(id=token,model=key[0],profile=key[1],region=i,
                                 decisions=values,decision=grade,**context))
-    yes,no,unknown = groups["pass"],groups["fail"],groups["unresolved"]
-    p,f,u = len(yes),len(no),len(unknown)
-    if p*f+(p+f)*u+u*(u+1)//2>max_pairs:
-        raise ValueError("system decision pairs exceed max_pairs")
-    pairs = (list(product(yes,no))+list(product(yes+no,unknown))
-             +list(combinations_with_replacement(unknown,2)))
+    pairs = []
+    for system,classes in groups.items():
+        yes,no,unknown = classes["pass"],classes["fail"],classes["unresolved"]
+        p,f,u = len(yes),len(no),len(unknown)
+        if len(pairs)+p*f+(p+f)*u+u*(u+1)//2>max_pairs:
+            raise ValueError("system decision pairs exceed max_pairs")
+        conflicts = (list(product(yes,no))+list(product(yes+no,unknown))
+                     +list(combinations_with_replacement(unknown,2)))
+        pairs.extend((a,b,system) if per_system else (a,b) for a,b in conflicts)
     counts = _remeasure(saved,queries,stage,lp_limits,None)
     cases = [dict(id=r["id"],option_counts=c["predictions"])
              for r,c in zip(regions,counts["regions"],strict=True)]
     plan = protocol.choose(options,budget,cases,pairs=pairs)
+    if per_system:
+        from collections import Counter
+        total = Counter(pair[2] for pair in pairs)
+        left = Counter(pair[2] for pair in plan["remaining"])
+        plan["by_system"] = {system:dict(pairs=total[system],separated=total[system]-left[system])
+                             for system in configurations}
     if plan["selected"] and (stage=="joint" and "recheck" not in args
                              or stage=="recheck" and "rounds" in args.get("recheck",{})):
         selected = [opt for opt in options if opt["id"] in plan["selected"]]

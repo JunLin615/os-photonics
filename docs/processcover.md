@@ -1821,3 +1821,33 @@ plan_counts 可选 max_joins。对单项判定未能解决的区域，同一系�
 leaves it unresolved. Equal 75 nm thresholds retain the common boundary.
 合成无损双成品总厚 150 nm，各需 78 nm 时查 81 种组合排除，限额 1 时
 未决，各需 75 nm 时保留共同边界。
+
+### Sort finished products under one budget / 共用预算分选多种成品
+
+Call `process_files.plan_counts(done,"test",receivers,options,3,per_system=True)`
+or add `"per_system":true` to plan-counts input to decide which products
+can be used separately. A region keeps its combined decision and adds
+by_system. Every configuration of the same system ID must pass together.
+With max_joins, an empty intersection of nonfailing cells across these
+configurations excludes that system. Incompatibility between distinct
+systems can exclude the kit without excluding either product individually.
+
+Each conflicting region pair counts once **per system** toward max_pairs
+and the score. One reading incurs its cost once even if it resolves several
+products. plan.by_system reports pair and separation totals. Each remaining
+entry is [region ID, region ID, system ID]. This optimizes equal weight
+per conflict, with no assumed yield distribution or product cost.
+Ticket return and repeat rounds are unchanged.
+
+按成品分别决定用途时可开启 per_system。保留整套判定，增加各系统判定。
+同一系统编号的所有工况都要满足，启用 max_joins 时无共同未失败盒即可排除
+该成品。整套无法共存时仍可分别分选。每个系统各自的冲突区域对分别计分
+并占用 max_pairs，共用读数仅扣费一次。plan.by_system 报各系统冲突和
+已分离对数，remaining 每项依次为两个区域编号、系统编号。冲突等权，
+未假设良率或成品价值，仍可按原有票据流程回填。
+
+`tests/process_decision_counts.py` uses two synthetic systems with opposite
+0.47 mA limits. Both candidate materials fail the kit. A single cost-2
+reading separates both product decisions, while budget 1 leaves both open.
+合成算例两种材料均使整套失败，两个成品按相反的 0.47 mA 门限分选。
+一次费用 2 的复测可同时区分两个成品的判定，预算 1 时保留两项。

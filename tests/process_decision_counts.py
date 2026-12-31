@@ -36,6 +36,7 @@ study.update(process_regions=True,calibration_ranges=True,systems=[dict(id="part
 header = "acquisition,instrument,time_s,lot,row,power,counts,error_counts\n"
 study["raw_csv"] = dict(source="synthetic",text=header+"open,M,0,,,1,1000,0\na,M,0,A,witness,,250,200\n")
 held = dict(source="synthetic",text=header+"c,M,1,C,witness,,250,200\n")
+study["systems"].append(dict(study["systems"][0],id="other"))
 with TemporaryDirectory() as work:
     folder = Path(work)
     jobfile = folder/"job.json"
@@ -70,6 +71,20 @@ with TemporaryDirectory() as work:
     for r in out["regions"]:
         lo,hi = result["options"][2]["predictions"][r["id"]]["counts"]
         assert lo<=1000*airy(float(r["model"]))<=hi
+    # Both candidate materials fail the kit, but opposite parts are usable.
+    other = process_film.bind(study=inputs,system_id="other",conditioning="joint",enclose=True,
+                              films=[dict(device="coating",samples=[sample])])
+    kit = requests+[dict(bundle=other,rows=[dict(row,limits_A=[0,.00047])])]
+    joint = process_files.plan_counts(done,"test",kit,options,3)
+    assert all(r["decision"]=="fail" for r in joint["regions"]) and not joint["plan"]["selected"]
+    split = process_files.plan_counts(done,"test",kit,options,3,per_system=True,max_pairs=2)
+    print(split["regions"],split["plan"]["by_system"])
+    assert [r["by_system"] for r in split["regions"]]==[
+        dict(part="pass",other="fail"),dict(part="fail",other="pass")]
+    assert split["plan"]["selected"]==["fit"] and split["plan"]["separated"]==2
+    assert split["plan"]["by_system"]=={k:dict(pairs=1,separated=1) for k in ("part","other")}
+    short = process_files.plan_counts(done,"test",kit,options,1,per_system=True)
+    assert short["plan"]["remaining"]==[["0","1","part"],["1","0","other"]]
     requests[1]["rows"] = [relaxed]
     assert process_files.plan_counts(done,"test",**payload)["plan"]["selected"]==[]
     # An unresolved receiver keeps the self-pair even with a precise meter.
