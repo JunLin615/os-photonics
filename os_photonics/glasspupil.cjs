@@ -17,9 +17,12 @@ function prepare(input) {
   const reference=p.power_W/(l*1e-9/g)**2;
   if(!(reference>0&&Number.isFinite(reference))) throw Error("unresolved pupil power");
   const receive=input.collection?.receive;
-  if(input.heat!==undefined||receive?.irradiance_W_m2!==undefined)
+  if(input.heat!==undefined||receive?.irradiance_W_m2!==undefined||
+     input.collections?.some(c=>c?.receive?.irradiance_W_m2!==undefined))
     throw Error("glass pupil supplies the heat and port irradiance scale");
   return {...input,incident_side:"substrate",heat:{source:p.source,irradiance_W_m2:reference},
+    ...(input.collections?{collections:input.collections.map(c=>c?.receive?
+      {...c,receive:{...c.receive,irradiance_W_m2:reference}}:c)}:{}),
     ...(receive?{collection:{...input.collection,receive:{...receive,irradiance_W_m2:reference}}}:{})};
 }
 

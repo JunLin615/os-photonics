@@ -935,12 +935,40 @@ objects in place of collection. The returned collections are in
 request order. They reuse the same dipoles, interface feedback and
 far-field spectrum evaluator. Inspect status on each collection and
 its optional receive port. Use one irradiance across all receive
-ports and heat. Use separate solves for basis and focused input.
+ports and heat. Use separate solves for basis.
 Overlap is allowed, so never assume that reported powers partition
 the scattered light. See [array patch](array_patch.md) for a two-sided
 example with a periodic comparison.
 
 单平面波可将 collection 改为含 1 至 16 项的 collections，复用偶极、
 界面反馈与远场谱求值器，结果与请求同序。逐项检查收集及可选接收
-端口的状态。各端口与热源共用辐照度。基矢检验和聚焦输入另算。
+端口的状态。各端口与热源共用辐照度。基矢检验另算。
 孔径可能重叠，功率不一定可加。
+
+### Focused receiver bank / 聚焦照明的多路接收
+
+With the earlier glass_pupil example q, use
+
+```python
+from os_photonics import solve
+first = q.pop("collection")
+q["collections"] = [first, dict(side="upper",na=1),
+                    dict(first,side="upper",na=.98)]
+r = solve(q)["result"]
+if r["status"] == "computed" and r["beam"]["status"] == "computed":
+    for c,p in zip(r["collections"],r["beam"]["receivers"]):
+        print(c["status"], c["collected_nm2"], None if p is None else p["status"])
+```
+
+For focused input omit heat and every receive.irradiance_W_m2.
+The input pupil supplies the common normalization. collections reports
+scattered light. Each corresponding beam.receivers entry contains the
+coherent total mode including the empty interface, or null when no
+receive was requested. A failed source or flux check invalidates
+the total-field ports. The ports can overlap, so their powers do
+not in general sum to the outgoing flux.
+
+聚焦输入由照明孔径统一归一化，省略 heat 和各端口的辐照度。
+collections 仅含散射光，beam.receivers 同序给出含空界面背景的相干
+总模式，未指定 receive 处为 null。光源或通量检查未过时总场端口
+不可用。端口可能重叠，功率不一定能相加。

@@ -59,3 +59,27 @@ const dark=solve({...example,collection:{...collection,na:.7,inner_na:0}});
 check(dark.beam.receive.empty_W===0&&dark.beam.receive.signal_W===dark.collection.receive.signal_W);
 const mixed=solve(example).beam.receive;
 check(mixed.scattered_W>0&&mixed.change_W<0);
+
+// Two total-field ports share one focused field. A power-only pupil
+// keeps its position without silently inventing a reference amplitude.
+{
+  const assert=require('node:assert/strict')
+  const collections=[collection,{na:1,side:'upper'},{...collection,na:.98,side:'upper'}]
+  const multi=solve({...example,collection:undefined,collections})
+  assert.equal(multi.beam.status,'computed')
+  collections.forEach((c,i)=>{
+    const single=solve({...example,collection:c})
+    assert.deepEqual(multi.collections[i],single.collection)
+    assert.deepEqual(multi.beam.receivers[i],single.beam.receive??null)
+    if(c.receive) {
+      const p=multi.beam.receivers[i]
+      assert.equal(p.status,'computed')
+      assert(Math.abs(p.signal_W-p.empty_W-p.interference_W-p.scattered_W)<1e-17)
+    }
+  })
+  const failed=solve({...example,collection:undefined,collections,feedback_steps:0})
+  assert.equal(failed.beam.receivers[0].status,'source_unresolved')
+  assert.equal(failed.beam.receivers[1],null)
+  assert.throws(()=>solve({...example,collection:undefined,
+    collections:[{...collection,receive:{...collection.receive,irradiance_W_m2:1}}]}))
+}
