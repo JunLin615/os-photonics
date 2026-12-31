@@ -869,3 +869,24 @@ single fixed fabrication offset through time.
 tests/order_standards.py 中合成双触点电流扣暗后为 6 和 2 × 10⁻²⁰ A，
 标称吸收 2 × 10⁻¹⁹ W，唯一倍率 0.4，平分和全正锚各占一半。
 倍率下限 0.41 时矛盾。未计逐格照明误差，未用实测。
+
+### Collection within detector cells / 格内收集
+
+Use fine = order_process.octants(archive) on the original two-pitch
+arrays output, or feed {} to the octants CLI with the archive path.
+Keep the original for provenance. The compact result omits fields and
+old decisions. Use it with reference, masks and replay. Its detector
+lines provide the new coordinates with inherited nominal calibration.
+Supply replacement maps for all eight subcells per parent, using the
+same physical locations across wavelengths. The parent solve divides its
+watts equally among octants. The refined solve uses actual saved octant
+powers. The mesh power comparison now sums absolute changes at subcell
+resolution and can detect redistribution even at fixed total absorption.
+Previously accepted windows may therefore become unresolved.
+
+原两档 arrays 归档经 octants 后，可按新坐标分别标定、拟合和复算。
+保留原档备查，导出件省去旧判定及场值。粗格功率均分，细格使用实算
+吸收。tests/order_octants.py 将玻璃前驻波中距界面 80 和 60 nm 的
+半格分别接到正负端，粗格差分零，细格 5.88565 × 10⁻²⁴ A，对照
+弱吸收解析 5.88561 × 10⁻²⁴ A。格内变化限为解析差值一半时未决。
+这检验合成收集图，不是实测，也不证明进一步细化已收敛。
