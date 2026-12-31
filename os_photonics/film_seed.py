@@ -7,7 +7,7 @@ from . import solve as kernel
 from .finite_aperture import _number
 
 
-def solve(*, source, stack, materials, recipes, targets, scenarios, tick_nm=None, receiver=None):
+def solve(*, source, stack, materials, recipes, targets, scenarios, tick_nm=None, receiver=None, bands=None):
     """Generate stacks, compare all process cases and optionally score a separate receiver."""
     if ("layers" in stack or not materials or not recipes or
             (tick_nm is not None and (not _number(tick_nm) or tick_nm<=0))):
@@ -52,6 +52,12 @@ def solve(*, source, stack, materials, recipes, targets, scenarios, tick_nm=None
                          scenarios=scenarios,export_cases=True))
     result = dict(status="evaluated" if design["result"]["products"] else "no_products",
                   source=source,tick_nm=tick_nm,details=details,design=design)
+    if bands is not None:
+        from .film_accept import check
+        if not bands or len({b["id"] for b in bands})!=len(bands):
+            raise ValueError("supply uniquely named continuous bands")
+        result["continuous"] = [dict(id=p["id"],checks=[check(p["stack"],**b) for b in bands])
+                                for p in design["result"]["products"]]
     if receiver is not None:
         if "candidates" in receiver or "task" in receiver:
             raise ValueError("receiver uses exported products")

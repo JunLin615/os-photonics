@@ -98,3 +98,47 @@ a half-wave spacer. Its two stop samples do not certify the full band.
 生成厚度。设计波长处要求透明传播，可按工艺步距就近取整，正中取偶。
 保留材料色散，分别查看理想厚度、工艺筛选、拟合、独立留出和整机判据。
 上述四类合成案例使用独立导纳递推生成参考谱。窄带腔只核两侧离散阻带点。
+
+### Continuous spectral acceptance / 连续波段验收
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.film_seed import solve
+job = guide("film_seed")["example"]
+job["bands"] = [dict(id="stop", range_nm=[570,630], angle_deg=0,
+                     polarization="s", quantity="R", limits=[.98,1])]
+print(solve(**job)["continuous"])
+```
+
+This optional check runs on every exported process case. Use the product
+id to pair with design and receiver results. It does not alter their ranks.
+Call `os_photonics.film_accept.check(stack, **band)` separately for a
+single front stack. Require transparent propagating media, constant
+entrance index and constant or piecewise linear tabulated layers and
+semi-infinite substrate. Each band tests inclusive R or T limits at every
+vacuum wavelength for one external angle and polarization. Specify
+max_intervals per band (default 1024) at least covering all knot segments.
+A fail gives one violating midpoint with its numerical cushion. A pass
+encloses the full range. Unresolved returns remaining suspect intervals
+in nm. No claim about intermediate process conditions or angles.
+
+The independent transfer calculation starts with unit transmitted power.
+Interface matrices in a flux basis have norm exp(|η|) with η half the
+log admittance ratio. Propagation is unitary. Split at all table knots
+and include the internal p admittance minimum. Bound the change from the
+center by telescoping the matrix product, using the product of maximum
+norms times the sum of phase and η deviations. For reflected amplitude b
+in this normalization T = 1/(1+|b|²). Floating cushions use ordinary
+arithmetic without directed rounding.
+
+按每个导出工艺成品编号独立核算，不改变原排名。使用透明传播区、常数入射
+介质及常数或线性表格的前膜和半无限基底。每个波段在固定外角和偏振下、
+逐真空波长检验 R 或 T 闭区间。按材料折点分段，包含 p 导纳内部极小值。
+功率归一化传输矩阵从出口反推，最大矩阵范数连乘再乘相位和半对数导纳比
+偏差之和，包住整个子段的变化。浮点裕量未定向舍入。失败给出越限点，
+未决保留可疑子段，默认每波段最多 1024 段。未覆盖连续工艺或角度。
+
+Run `python -BI tests/film_accept.py` after installation. 合成增透、高反、
+分光和窄带腔对照独立散射样点。标称腔在 555–580、620–645 nm 反射
+下界分别约 0.9880、0.9544，若跨越中间区间，600 nm 透射峰导致反射
+要求失败。单段预算第一阻带未决。没有实测验证。
