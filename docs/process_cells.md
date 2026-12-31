@@ -197,7 +197,7 @@ scale never multiplies substrate thickness. The exported stack and
 all heat vectors include the substrate at zero-based substrate_index.
 The exterior rear port is now in the exit medium. The stack coherence
 describes internal round trips, independent of launch coherence.
-For partial round-trip coherence use the power table.
+For partial round-trip coherence use the power table or the explicit joint law below.
 With alpha_power_m_inv ≥ 0 the substrate is a matched attenuating
 path with real propagating index. Multiply each traversal amplitude
 by exp(−α d n/(2 q)), q = sqrt(n²−h²), h the transverse index, d
@@ -212,7 +212,7 @@ solve 和 bind 可处理有限厚相干基板，参数见上。背膜由基板�
 排列。工艺误差依次编号正背膜，基板厚度仅用独立指定的有符号轴系数，
 不乘镀膜比例。导出膜系和层热向量均在从零起的 substrate_index
 处插入基板，背端口在出口介质。往返相干度与双侧入射的相干度分开。
-部分相干往返仍用功率表。可用 alpha_power_m_inv 指定沿折射光线的
+部分相干往返用功率表或下述联合相位分布。可用 alpha_power_m_inv 指定沿折射光线的
 匹配功率衰减，保持界面导纳，双向体损耗相加，膜内保留干涉。
 基板须为实折射率且全盒可传播，热态允许改变折射率和厚度，固定衰减系数。
 
@@ -227,6 +227,43 @@ with independent characteristic matrices over two process cells.
 For the synthetic 120 µm plate, a 1 mW two-sided launch gives rear
 coating loads of 65.788 and 64.105 µW at their centers.
 合成双侧照明和独立特征矩阵对照，非实测。
+
+### Shared phase states / 共享单程相位
+
+For a plate named part with coherence=.4 use e.g.
+
+~~~python
+from math import pi
+states = [dict(weight=7,one_way_rad=dict(part=0)),
+          dict(weight=3,one_way_rad=dict(part=pi/2))]
+bundle = process_film.bind(study=study,system_id="fresh",films=films,
+                           enclose=True,phase_states=states)
+~~~
+
+Each positive-weight state sets an additional one-way phase in radians
+for every selected partial plate. Normalize weights together. Keep
+each realization fixed across both directions, all samples, all returns
+and all visits. Supply joint states across devices to describe correlation.
+Require the weighted first round-trip moment E exp(2iφ) to match the
+declared coherence within 1e−12. Higher moments and bilateral interference
+depend on the supplied law. The original process power calculation uses a
+wrapped Cauchy model with different higher moments. Keep its material and
+process domain, discard those powers and supply path rows for replay.
+The process-films-3 bundle stores separate states. Count them in both
+cold and thermal budgets. Average powers before detector limits, contrast
+and thermal feedback, assuming phase mixing fast relative to thermal and
+detector response. No continuous phase quadrature error bound is implied.
+
+显式给每个部分相干基板的单程附加相位，各片可相关。正反传播、多次
+过片及各采样点共用同一状态。往返一阶矩必须与 coherence 一致，
+高阶矩由离散分布确定。原功率表的圆周柯西模型仅用于原研究，整机
+按新分布重算。各状态先算功率再加权，共用温度，适用于快速相位混合。
+未包含连续分布离散化误差。
+
+Run python -BI tests/process_phase_states.py. Independent two-face
+scattering with repeated transmission gives 228.397 and 228.365 µW
+at two process centers. Bilateral heating gives 0.17830–0.17885 K
+in the spacer. 合成两面独立散射复算，另核离线热态回读。
 
 ### Follow optical paths offline / 沿整机路径离线累计层热
 

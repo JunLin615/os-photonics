@@ -582,7 +582,14 @@ def _bounds(route,ranges):
     return total
 
 
-def _score(table, rows, grades, process=None):
+def _phase_paths(row,domain,ports,states):
+    compiled = [_paths(row,domain,ports,*channels) for _,channels in states]
+    for paths in zip(*compiled,strict=True):
+        modes = [(w,path[0]) for (w,_),path in zip(states,paths)]
+        yield (None if any(r is None for _,r in modes) else dict(modes=modes)),paths[0][1]
+
+
+def _score(table, rows, grades, process=None, states=None):
     data = table["data"]
     if data["format"] not in ("process-power-1","process-jones-1") or _digest(data)!=table["sha256"]:
         raise ValueError("unrecognized or changed process table")
@@ -612,7 +619,8 @@ def _score(table, rows, grades, process=None):
         ports = _ports(row)
         terms,unknown = [],[]
         if "paths" in row:
-            for i,(route,weight) in enumerate(_paths(row,domain,ports,*channels_in)):
+            routes = _phase_paths(row,domain,ports,states) if states else _paths(row,domain,ports,*channels_in)
+            for i,(route,weight) in enumerate(routes):
                 if route is None:
                     unknown.append(i)
                 terms.append((route,weight))
@@ -752,10 +760,29 @@ def _context(data):
     return fields
 
 
+def _states(data,cell):
+    if data["format"]!="process-films-3":
+        return [(1,cell["films"])]
+    total = fsum(s["weight"] for s in data["phase_states"])
+    return [(s["weight"]/total,f) for s,f in zip(data["phase_states"],cell["states"],strict=True)]
+
+
+def _phase_receiver(part,states,rows):
+    channels = []
+    if any("paths" not in row for row in rows):
+        raise ValueError("use path rows with a phase ensemble")
+    for weight,films in states:
+        converters = [c for f in films for c in f["converters"]]
+        errors = {c["id"]:[e[j] for e in f["process_radii"]] for f in films
+                  for j,c in enumerate(f["converters"])}
+        channels.append((weight,_converters(dict(part,converters=converters),errors)))
+    return _score(dict(data=part,sha256=_digest(part)),rows,[],states=channels)
+
+
 def replay(*, bundle, rows, calibration_budget=False):
     """Read each film at its own process midpoint against only that cell's powers."""
     data = bundle["data"]
-    enclosed = data["format"]=="process-films-2"
+    enclosed = data["format"] in ("process-films-2","process-films-3")
     if not (enclosed or data["format"]=="process-films-1") or bundle["sha256"]!=_digest(data):
         raise ValueError("expected intact process film bundle")
     base = data["base"]
@@ -771,8 +798,15 @@ def replay(*, bundle, rows, calibration_budget=False):
                 raise ValueError("missing or mismatched film cell")
             fixed = all(a==b for a,b in box)
             exact &= fixed
-            converters = [c for film in cell["films"] for c in film["converters"]]
             part = dict(base,models=[dict(ranges=[model["ranges"][i]])])
+            if data["format"]=="process-films-3":
+                if calibration_budget:
+                    raise ValueError("use midpoint bundles for calibration diagnostics")
+                result = _phase_receiver(part,_states(data,cell),rows)
+                entries.append(dict(model=cell["model"],index=i,point=cell["point"],
+                                    channels=result["channels"],decision=result["decision"]))
+                continue
+            converters = [c for film in cell["films"] for c in film["converters"]]
             table = attach(table=dict(data=part,sha256=_digest(part)),converters=converters)
             if enclosed:
                 if calibration_budget:
@@ -858,7 +892,7 @@ def _probe_weights(front,rear,mu):
 def reheat(*,bundle,illuminations):
     """Sum mutually incoherent launches on an exported layer absorption basis."""
     data = bundle["data"]
-    if data["format"]!="process-films-2" or bundle["sha256"]!=_digest(data) or not illuminations:
+    if data["format"] not in ("process-films-2","process-films-3") or bundle["sha256"]!=_digest(data) or not illuminations:
         raise ValueError("give intact continuous bundle and illuminations")
     requests = []
     for item in illuminations:
@@ -868,13 +902,14 @@ def reheat(*,bundle,illuminations):
         requests.append((item["device"],i,*_heat_weights(item["launch"])))
     cells = []
     for cell in data["cells"]:
-        films = {f["converters"][0]["device"]:f for f in cell["films"]}
         groups = {}
-        for device,i,power,weights in requests:
-            film = films.get(device,{})
-            if i>=len(film.get("heat_basis",())):
-                raise ValueError("missing heat_basis for selected device or sample")
-            _add_load(groups,device,film,i,power,weights,0,1)
+        for probability,state in _states(data,cell):
+            films = {f["converters"][0]["device"]:f for f in state}
+            for device,i,power,weights in requests:
+                film = films.get(device,{})
+                if i>=len(film.get("heat_basis",())):
+                    raise ValueError("missing heat_basis for selected device or sample")
+                _add_load(groups,device,film,i,probability*power,weights,0,1)
         cells.append(dict(model=cell["model"],index=cell["index"],loads=groups))
     base = data["base"]
     return dict(id=base["id"],transfer=base["transfer"],kind="simulated",cells=cells,
@@ -935,7 +970,22 @@ def _launches(paths,transmission):
             yield dict(launch,steps=steps),shared
 
 
-def _trace_cell(cell,paths):
+def _trace_cell(cell,paths,data):
+    if data["format"]!="process-films-3":
+        return _trace_state(cell,paths)
+    states = _states(data,cell)
+    traces = [_trace_state(dict(cell,films=f),paths) for _,f in states]
+    def mean(values):
+        if isinstance(values[0],dict):
+            return {k:mean([v[k] for v in values]) for k in values[0]}
+        if isinstance(values[0],list):
+            return [mean(group) for group in zip(*values,strict=True)]
+        return fsum(w*v for (w,_),v in zip(states,values))
+    return dict(model=cell["model"],index=cell["index"],
+                loads=mean([t["loads"] for t in traces]),outputs=mean([t["outputs"] for t in traces]))
+
+
+def _trace_state(cell,paths):
     channels,errors,lookup = [],{},{}
     for film in cell["films"]:
         for j,c in enumerate(film["converters"]):
@@ -976,11 +1026,11 @@ def _trace_cell(cell,paths):
 def trace(*,bundle,paths):
     """Trace selected outputs and count shared incident visits once."""
     data = bundle["data"]
-    if data["format"]!="process-films-2" or bundle["sha256"]!=_digest(data) or not paths:
+    if data["format"] not in ("process-films-2","process-films-3") or bundle["sha256"]!=_digest(data) or not paths:
         raise ValueError("give intact continuous bundle and Jones paths")
     base = data["base"]
     return dict(id=base["id"],transfer=base["transfer"],kind="simulated",
-                cells=[_trace_cell(cell,paths) for cell in data["cells"]],
+                cells=[_trace_cell(cell,paths,data) for cell in data["cells"]],
                 **_context(data))
 
 
