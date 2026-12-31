@@ -30,14 +30,15 @@ unless marked public. No device qualification follows from a match.
 | Oriented stops / 倾斜光阑 | partial 部分 | aperture_path.solve, aperture_sampling.solve | tests/aperture_path.py, tests/aperture_masks.py, tests/aperture_sampling.py | Scalar and Jones masks, finite one-way propagation / 任意取向单向续算，反射另见下行 |
 | Multiple reflections / 多面反散射 | partial 部分 | aperture_return.solve | tests/aperture_return.py, tests/aperture_coating.py | Two-sided Jones and filmports / 双向倾斜面，局部单角膜响应，待补全空间功率 |
 | Registered camera / 图像面验收 | implemented 已实现 | aperture_camera.solve, aperture_camera.assess, camera_csv.parse | examples/image_project.py, tests/image_project.py, tests/read_image.py, tests/camera_csv.py, tests/camera_shared.py | Declared DN holdouts, true sensor data needed / 合成留出，实机需独立标定 |
-| Sensor heat / 探测面热源 | partial 部分 | camera_heat.convert, camera_heat.return_pose, camera_heat.return_surface, camera_heat.steady | examples/sensor_equilibrium.py, tests/camera_heat.py, tests/camera_subpixels.py, examples/image_heat.py, examples/camera_pose.py | Subpixel motion and heat / 亚像元形变与热源，待补遮挡和读数更新 |
+| Sensor heat / 探测面热源 | partial 部分 | camera_heat.convert, camera_heat.return_pose, camera_heat.return_surface, camera_heat.steady | examples/sensor_equilibrium.py, tests/camera_heat.py, tests/camera_subpixels.py, examples/image_heat.py, examples/camera_pose.py | Subpixel motion and heat / 亚像元形变与热源，待补自遮挡 |
+| Deformed readout / 形变读数 | partial 部分 | camera_readout.extract, camera_readout.solve | tests/camera_readout.py, examples/deformed_readout.py | Fixed DN/W / 待接温度和应变标定 |
 | Two arms / 双臂接收 | implemented 已实现 | aperture_fringe.solve, aperture_fringe.read | tests/aperture_fringe.py | Matched planes and frequency / 同频同面，逐像元交叉项 |
 | Relay / 跨网格复场 | partial 部分 | field_relay.solve, field_coupler.solve, field_csv.solve, screen_power.solve | tests/registered_field.py, tests/relay_modes.py | Ideal magnification, retained flux, periodic extension opt-in / 理想倍率，裁切改变通量，扩窗需明确允许重复 |
 | Grating / 周期全波 | implemented 已实现 | crossed, conical, ordertable, convergence | tests/convergence.cjs, tests/crossed.cjs | Check orders per refinement / 逐级次核对加密 |
 | Patch / 有限全波 | partial 部分 | array_patch, subvoxel, cubepolar.build, cubepolar.read_spectrum, cubepolar.read_beam, cubepolar.read_bank | tests/support_spectrum.py, tests/patch_bank.py, tests/array_patch.cjs | Zero gap for cubic dipoles, separate grid and feedback errors / 方块贴合限偶极近似，见 #1990 |
 | Focused patch / 聚焦有限阵列 | partial 部分 | cubepolar.build, cubepolar.read_focus, cubepolar.check_focus, voxelheat, volumegrid | tests/patch_focus.py, tests/patch_focus_heat.py, tests/chromatic_focus.py, tests/focus_holdout.py | Total, empty, interference per receiver / 多谱线逐体元、逐接收机，待补通道独立相移 |
 | Focus far field / 聚焦远场 | partial 部分 | cubepolar.focus_far | tests/focus_far.py | Complex pupil and saved dipoles / 非均匀复入瞳，需保存偶极矩 |
-| Focus near field / 聚焦复近场 | partial 部分 | cubepolar.focus_near | tests/focus_near.py | Exterior above glass / 上方外部点，待补玻璃内场 |
+| Focus near field / 聚焦复近场 | partial 部分 | cubepolar.focus_near | tests/focus_near.py, tests/focus_glass.py | Both sides of a lossless half-space / 双侧复场，待补有限厚度背反 |
 | Focus feedback / 聚焦热平衡 | partial 部分 | cubepolar.return_focus, cubepolar.steady_focus | tests/focus_temperature.py, examples/focus_feedback.py | Temperature tables and translations / 联算需 Physics，体元平移，待补基底形变 |
 | Torque / 力矩 | partial 部分 | voxel, mie | benchmarks/graded_spin.py | #1110 sign unresolved, exclude from design / 旧判据 0/24，另有 2/10，不能用于设计 |
 | Modes / 开放导模 | partial 部分 | fiberport, fiber_lines.solve, fiber_trace.solve, fiber_path.solve, slab_path.solve, vector_path.solve | tests/fiber_path.py, tests/fiber_trace.py, tests/aperture_fiber.py, tests/vector_path.py | Straight fibers HE11, TE01, TM01. PEC is confined / 直纤固定轴，PEC 非开放导模 |
@@ -48,9 +49,10 @@ unless marked public. No device qualification follows from a match.
 | Degenerate facets / 简并端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive, hybrid_band.solve | tests/hybrid_drive.py, tests/hybrid_band.py | Sampled aligned ports and receiver / 跨频简并对齐，未处理任意支交叉 |
 | Open cascade / 开放级联 | partial 部分 | hybrid_facet.solve layers | tests/hybrid_cascade.py | Projected continuum and decay, long path returns unresolved / 长距离回返待核 |
 | Absorbing junction / 吸收端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive, hybrid_heat.grid, hybrid_heat.band | tests/hybrid_spectrum.py, tests/hybrid_absorption.py, tests/hybrid_heat.py, examples/hybrid_heat.py, tests/hybrid_clad.py, examples/hybrid_clad.py | Finite cladding thermal window / 芯包层导热，窗外热量未映射 |
-| Bends / 弯曲导波 | partial 部分 | hybrid_bend.solve, hybrid_bend.sections | tests/hybrid_bend.py | Open sampled S-bends / 阶梯分段，待接任意曲线及法向截面 |
+| Bends / 弯曲导波 | partial 部分 | hybrid_bend.solve, hybrid_bend.sections | tests/hybrid_bend.py | Open sampled S-bends / 阶梯分段，平面轨迹见下行 |
 | Bend heat / 弯曲热源 | partial 部分 | hybrid_heat.assemble | tests/hybrid_assemble.py, examples/bend_heat.py | Common bench grid / 错位分段共同热网格，混合材料需另给 |
-| Curved sections / 法向截面 | missing 缺失 | hybrid_bend.sections | tests/hybrid_bend.py | Adjacent stair model only / 固定投影宽度，缺沿曲线法向等宽及任意旋转 |
+| Curved sections / 法向截面 | partial 部分 | hybrid_bend.normal_sections | tests/hybrid_normal.py | Planar cubic Hermite / 平面曲线法向等宽，仍需分段加密 |
+| Twisted guides / 扭转波导 | missing 缺失 | hybrid_bend.normal_sections | tests/hybrid_normal.py | Adjacent planar solver only / 缺三维旋转截面及扭转 |
 | Fiber fields / 纤内复场 | implemented 已实现 | fiber_trace.solve, fiber_lines.solve, examples/read_fiber.py | tests/fiber_lines.py, tests/read_fiber.py, tests/tilted_fiber.py | Fixed guided subset, prescribed traces / 给定端面场，限指定导模 |
 | Ports / 多端口 | implemented 已实现 | path_ports.solve, touchstone.solve, touchstone.export_snp, port_receiver.solve | tests/path_ports.py, tests/touchstone_fixture.py | Exact frequencies, W or W/m / 缺频不插值，瓦和瓦每米分开 |
 | Exchange / 热学交换 | partial 部分 | voxelheat, volumegrid, feedback.steady, pupilheat | examples/joint.py, examples/receiver_exchange.py, examples/volume_heat.py, tests/voxelheat.cjs | OS Physics required for coupled runs. Bench m, integrated W / 核对坐标、功率、质心及覆盖，见 #7 |
