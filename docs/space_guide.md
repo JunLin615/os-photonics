@@ -1197,7 +1197,7 @@ power even for arbitrary coherent launch phases. If the check fails,
 unresolved_overlap reports packet indices and the squared bound, without
 extrapolating a gate. unresolved_clock marks unrepresentable time intervals.
 This sampled translation model excludes Doppler, continuous interception,
-motion work, rotations and light outside the retained branches. Check frame
+motion work and light outside the retained branches. Check frame
 and branch refinement independently. No real instrument data are supplied.
 
 沿用 space_network 的单位、复振幅、热区、接线及门定义。每条路径用 motion
@@ -1212,5 +1212,94 @@ flight_check_J 对照未到时段积分和收发能差。拍频仅进门读出�
 预算逐帧计编译、逐时段计传播和界面，不含寻路、重叠检查及存储。
 缩程追及可能造成跨帧相干叠加，按同时到达各项的矩阵与权重核无源性，
 上界超限保留 unresolved_overlap，时钟精度不足保留 unresolved_clock。
-两者均仅给已算部分。合成例不含连续截获、多普勒、运动做功、转动及
+两者均仅给已算部分。合成例不含连续截获、多普勒、运动做功及
 未追分支，需独立细化帧和分支。
+
+A space_motion frame can also specify pivot_mm and rotation_rad, both
+the same shape as offset_mm. Apply the world rotation vector about each
+original pivot before adding the total translation. Move a parent device
+to rotate an attached observation. Directions and polarization bases follow
+the native pose. Flight times still use the frozen emission geometry.
+For a checkpoint after k complete frames, pass stop_at=k and then pass the
+returned checkpoint as resume with the same job. This saves thermal integrals,
+active fields and their overlap metrics, pending arrivals, and history.
+max_products remains cumulative. Gate windows can change on restart.
+
+space_motion 每帧可另给与 offset_mm 同形的 pivot_mm 和 rotation_rad，
+先绕原支点按世界坐标旋转向量转动，再加总平移。附属观测面随所属器件转动。
+方向和偏振基随姿态更新，传播时延仍按发射帧冻结。以 stop_at=k 跑完前 k 帧，
+将返回的 checkpoint 作为 resume 传给同一作业，保留热积分、活动复场及
+重叠度量、待到达队列和历史。预算累计，读出门可重设。
+
+### Interception at successive optical surfaces / 逐面截获
+
+Use NumPy, SciPy and OS Optics as for space_motion. Run this synthetic
+plate example with a direct branch and two internal reflections.
+
+```sh
+python -BI -m os_photonics.space_transit --example | python -BI -m os_photonics.space_transit
+python -BI tests/space_transit.py
+```
+
+```python
+from os_photonics import space_transit
+job = space_transit.example()
+first = space_transit.solve(**job, stop_at=1)
+final = space_transit.solve(**job, resume=first["checkpoint"])
+```
+
+Use a native project, source ID, independent observation ID, wavelength_nm,
+pitch_nm, optional vector synthesis and explicit planar R/T branches as in
+space_paths. Supply increasing pulses with time_s and field_sqrt_W on the
+source transverse grid, complex pairs in √W with exp(−iωt). These are isolated
+envelope samples. Each body has a list of members (instance or observation
+IDs), one world pivot_mm and one offset_mm and rotation_rad vector per knot
+in times_s, starting at zero. Interpolate offsets linearly and orientations
+by shortest constant angular velocity. Subdivide half turns and longer arcs.
+Emission uses the source pose at launch. Each plane uses its own hit time,
+even on later visits. Propagation uses group speed in the current medium.
+At the hit, the native field calculation uses the instantaneous pose, static
+Fresnel factors, finite pupil, transported axes and optical path phase.
+
+For a plane with normal n and constant signed offset from the moving pivot,
+the chief's signed distance is its relative position dotted with n minus
+that offset. Over each remaining frame interval of duration Δt the change
+in its derivative is bounded by Δt (2|v||ω| + r|ω|²), with relative velocity v,
+angular velocity ω and larger endpoint distance r to the pivot. A positive
+slope_margin_mm_s after subtracting this bound allows a bracketed single
+root. Otherwise unresolved_crossing requests finer knots or a different
+geometry. The test uses floating point, without interval rounding.
+clock_error_s checks the independently propagated delay. arrival_s is
+the chief hit, origin_reference_s includes the frozen tilted detector's
+phase-reference offset. Compare pulses only within a branch. Ties or reversed
+arrival order give unresolved_overtaking. Distinct branch delays can interleave.
+
+stop_at selects a positive knot index. A paused JSON checkpoint retains
+completed arrivals, future launches and fields at the last crossed face,
+including direction, transverse axes, medium and path. Resume skips previously
+searched frame intervals. Use trusted JSON and the same job and solver files
+for both checkpoint interfaces. Digests check accidental edits. At the last
+knot in_flight leaves unfinished paths explicit. No extrapolation, moving
+occluder discovery, motion work, Doppler or heat is inferred. Refine knots,
+spatial grid and branch lists independently. Sample powers cannot be added
+as a gate energy or a complete power budget.
+
+安装与 space_motion 相同。合成平板例给出直通及两次内反射路径。按
+space_paths 给原生项目、源、独立观测面、真空波长、格距、可选矢量合成和
+显式平面透反支路。pulses 按 time_s 递增，源横格复场为 √W 实虚对，
+采用 exp(−iωt)。每个刚体给成员 ID、世界支点及从零开始各时刻的平移和
+旋转向量。平移线性插值，姿态沿最短弧匀角速转动，半圈及更大角度须细分。
+源按发射时刻放置，每次遇面按当前介质群速截获，按当时姿态算静态菲涅耳、
+有限孔径、偏振和光程相位。
+
+以光线相对支点位置投影到转动法向，减去平面相对支点的法向高度。
+用上式限定每段导数变化，单调余量不足则 unresolved_crossing，不假定
+唯一交点。此为浮点计算，无严格舍入界。clock_error_s 核传播时延，
+arrival_s 为主光线到达，origin_reference_s 另含冻结斜面原点参考修正。
+同支到达同刻或逆序标为 unresolved_overtaking，异程支路可交错。
+
+stop_at 为正节点索引，断点保存已到结果、待发样本和上次截获处的介质、
+方向、横轴、复场与路径，续算跳过已搜时段。两种断点均使用可信 JSON、
+相同任务与求解器文件，摘要用于检查误改。末时刻仍在途则保留 in_flight。
+不外推，不自动查移动遮挡，不计运动做功、多普勒及热反馈。需分别细化时刻、
+空间格与分支。离散复场样本功率不能直接相加充当门能量或全功率账。
