@@ -176,3 +176,34 @@ Keep the original source and the model assumptions alongside the output.
 仅峰值矢量电场可计算瓦数。纵向分量按正向传播重建，忽略外部 ez。
 不能输入含反向波的总场或用功率图代替复场。output 中 z 从导入面起算，
 output_z_nm 包含原面偏移。SHA-256 对传入的 UTF-8 文本计算。
+
+## Uniform stacks at finite angles / 非近轴均匀膜层
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.screen_power import solve
+case = guide("screen_power")["example"]
+case["steps"][0]["stack"] = dict(layers=[dict(n=[2,.1], thickness_nm=80)], exit_n=1.5)
+print(solve(**case)["planes"])
+```
+
+Replace a screen with stack to apply [pupil](pupil.md) at each populated
+incident angle. The input must be a nonzero propagating vector field
+on at most 64×64 samples. Use isotropic layers in entrance order.
+exit_n defaults to the current transparent host. Supply a positive number
+or the transparent Sellmeier model of waves to change the host for this
+gap and subsequent steps. The total layer depth advances z before the gap.
+A saved step includes reflection at the entrance in laboratory axes.
+The reflected field travels toward −z and cannot be reimported directly
+as a forward wave. Check diagnostics.planes[i].stack for R, T, A, layer
+losses and angular coverage. With field_unit_v_m this includes powers.
+No returns between steps are computed. Combine strongly coupled layers
+into a single stack. A later film_map still uses the local normal model.
+A zero, grazing or evanescent incident field can prevent a stack solve.
+
+均匀膜用 stack 替代薄屏，对各入射角分别求解偏振响应。正向非零传播矢量场
+每轴至多 64 点。exit_n 缺省沿用当前透明宿主，可改为正数或透明 Sellmeier
+模型，作用于本步间距和后续各面。轴向位置先加膜厚再加间距。保存面内
+reflection 为入口处沿负 z 传播的反射场，不可直接作为正向入射。逐层吸收及
+功率见该步 stack 诊断。各步间无反馈，强耦合层应合并。后续 film_map
+仍为近轴局部模型。零场、掠入射和倏逝入射可能无法计算。

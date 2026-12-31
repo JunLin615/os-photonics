@@ -81,16 +81,39 @@ module.exports = function screens(input) {
   const {diagnostics:incident,vector_flux:start}=waves({...geometry,...current,z_nm:0,vector_flux:flux});
   if (start) incident.forward_W=start.forward_w;
   const planes=[], saved=[];
-  let z=0;
+  let z=0, host=incident.host?.phase_index ?? n ?? 1;
   for (const [i,step] of steps.entries()) {
-    keys(step,['mask','jones','film_map','gap_nm','save','detector']);
-    const {jones,film_map,gap_nm,save=false}=step;
-    if (typeof save!=='boolean' || [step.mask,jones,film_map].filter(v=>v!==undefined).length>1)
+    keys(step,['mask','jones','film_map','stack','gap_nm','save','detector']);
+    const {jones,film_map,stack,gap_nm,save=false}=step;
+    if (typeof save!=='boolean' || [step.mask,jones,film_map,stack].filter(v=>v!==undefined).length>1)
       throw Error('expected boolean save and at most one screen per step');
     const film=film_map===undefined ? null :
-      coating(film_map,wavelength_nm,incident.host?.phase_index ?? n ?? 1);
+      coating(film_map,wavelength_nm,host);
     const mask=film ? film.mask : step.mask;
     let next=current.field ? {field:current.field} : {ex:current.ex,ey:current.ey};
+    let uniform, reflection;
+    if (stack!==undefined) {
+      keys(stack,['layers','exit_n']);
+      const {layers,exit_n=geometry.n}=stack;
+      if (next.field || !Array.isArray(layers)) throw Error('stack needs vector fields and layers');
+      const substrate_n=waves.transparentHost(exit_n,wavelength_nm)?.phase_index ??
+        (exit_n===undefined ? 1 : exit_n);
+      if (!Number.isFinite(substrate_n)||substrate_n<=0) throw Error('transparent exit required');
+      const {transmitted,reflected,input_power_w,...response}=require('./pupil.cjs')({
+        ...next,wavelength_nm,dx_nm,dy_nm,incident_n:host,substrate_n,layers});
+      const depth_nm=layers.reduce((sum,l)=>sum+l.thickness_nm,0);
+      uniform={...response,incident_n:host,exit_n:substrate_n,depth_nm};
+      if (flux) {
+        const power=input_power_w*field_unit_v_m**2;
+        Object.assign(uniform,{input_W:power,reflected_W:power*response.R,
+          transmitted_W:power*response.T,layer_absorbed_W:response.layer_A.map(a=>power*a)});
+      }
+      if (save) reflection={z_nm:z,...reflected};
+      next={ex:transmitted.ex,ey:transmitted.ey};
+      geometry.n=exit_n;
+      host=substrate_n;
+      z+=depth_nm;
+    }
     if (mask!==undefined || jones!==undefined) {
       const grids=Object.values(next);
       const pixels=grids[0].map((row,y)=>row.map((_,x)=>grids.map(g=>g[y][x])));
@@ -100,6 +123,7 @@ module.exports = function screens(input) {
     if (step.detector!==undefined&&!flux) throw Error('detector needs field_unit_v_m');
     const {diagnostics,vector_flux,...fields}=waves({...geometry,...next,z_nm:gap_nm,
       vector_flux:flux && {...flux,detector:step.detector}});
+    if (uniform) diagnostics.stack=uniform;
     if (vector_flux) {
       const {forward_w,detector,closure_w}=vector_flux;
       diagnostics.forward_W=forward_w;
@@ -109,7 +133,7 @@ module.exports = function screens(input) {
     z+=gap_nm+(film ? film.report.depth_nm : 0);
     if (!Number.isFinite(z)) throw Error('axial distance overflow');
     planes.push({step:i,z_nm:z,...diagnostics,...(film ? {film_map:film.report} : {})});
-    if (save) saved.push({step:i,z_nm:z,...fields});
+    if (save) saved.push({step:i,z_nm:z,...fields,...(reflection?{reflection}:{})});
     current=fields;
   }
   return {...current,z_nm:z,saved,diagnostics:{incident,planes}};

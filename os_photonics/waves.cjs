@@ -435,3 +435,4 @@ module.exports.bins=input=>{
 }
 module.exports.axial=axial
 module.exports.interval=interval
+module.exports.transparentHost=transparentHost
