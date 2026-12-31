@@ -18,8 +18,45 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
                   nodes=nodes, heat=heat, block_x=block_x, disk=disk)
 
 
+def _overlaps(request, xyz, substrate):
+    """Sparse optical-voxel fractions per thermal cell, one row per material."""
+    import numpy as np
+    from scipy.sparse import csr_matrix
+
+    if (set(substrate)!={"shape","origin_m","spacing_m","frame"} or substrate["frame"]!="bench"
+            or len(substrate["shape"])!=3
+            or any(type(n)!=int or n<1 for n in substrate["shape"])):
+        raise ValueError("require a bench-frame Cartesian substrate")
+    shape = substrate["shape"]
+    h = np.asarray(substrate["spacing_m"],float)
+    origin = np.asarray(substrate["origin_m"],float)
+    if (h.shape!=(3,) or origin.shape!=(3,) or not np.isfinite(origin).all()
+            or not np.isfinite(h).all() or not (h>0).all()):
+        raise ValueError("require a finite substrate origin and positive spacing")
+    dx = request["pitch_nm"]*1e-9
+    # Work in optical cell units relative to the optical origin.
+    base = (origin-request["heat"]["origin_m"])/dx
+    cuts = [a+np.arange(n+1)*(b/dx) for a,b,n in zip(base,h,shape)]
+    ids,values,ptr = [],[],[0]
+    for voxel in xyz:
+        axes = []
+        for x,edges in zip(voxel,cuts):
+            lo = max(0,edges.searchsorted(x,side="right")-1)
+            hi = min(len(edges)-1,edges.searchsorted(x+1))
+            axes.append([(i,min(x+1,edges[i+1])-max(x,edges[i])) for i in range(lo,hi)])
+        for terms in product(*axes):
+            index,fractions = zip(*terms)
+            ids.append(np.ravel_multi_index(index,shape,order="F"))
+            values.append(math.prod(fractions))
+        ptr.append(len(ids))
+    weights = csr_matrix((values,ids,ptr),shape=(len(xyz),math.prod(shape)))
+    if not np.allclose(weights.sum(axis=1),1.,rtol=0,atol=1e-12):
+        raise ValueError("substrate must cover every optical material voxel")
+    return weights,dx**3/math.prod(h)
+
+
 def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
-          pulses, integrator="backward_euler"):
+          pulses, integrator="backward_euler", substrate=None):
     """Rebuild the optical material at each isolated pulse's initial temperature."""
     try:
         import numpy as np
@@ -33,9 +70,12 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
     xyz = np.asarray([cell["ijk"] for cell in cells])
     shape = xyz.max(axis=0)-xyz.min(axis=0)+1
     sites = np.ravel_multi_index((xyz-xyz.min(axis=0)).T,shape,order="F")
+    if substrate is not None:
+        weights,ratio = _overlaps(request,xyz,substrate)
+        shape = substrate["shape"]
     if (not {"k_W_mK","capacity_J_m3K"}<=set(thermal)
             or set(thermal)-{"k_W_mK","capacity_J_m3K","faces","contacts"}):
-        raise ValueError("supply thermal properties on the optical material bounding box")
+        raise ValueError("supply thermal properties on the chosen grid")
     low,high = valid_K
     state = np.asarray(initial_K,float)
     def real(x):
@@ -60,8 +100,9 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
                   sampled_peak_K=float(state.max()),heat_J=0.)
     for pulse in pulses:
         hot = []
-        for cell,site,law in zip(cells,sites,slopes):
-            rise = float(state[site])-reference_K
+        material = state[sites] if substrate is None else weights @ state
+        for cell,temperature,law in zip(cells,material,slopes):
+            rise = float(temperature)-reference_K
             hot.append(dict(cell,epsilon_r=cell["epsilon_r"]+rise*law["epsilon_r_K_inv"],
                             sigma_S_m=cell["sigma_S_m"]+rise*law["sigma_S_m_K"]))
         drives = [dict(d,J_A_m2=[j*pulse["current_scale"] for j in d["J_A_m2"]])
@@ -70,7 +111,13 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
         transfer = optical["heat"]
         log = transfer["generation_history"]
         grid = dict(transfer["grid"],**thermal)
-        run = dict(pulse,initial_K=state.tolist(),optical=optical)
+        if substrate is not None:
+            grid = dict(substrate,**thermal)
+            optical_log = log["optical"]
+            densities = np.asarray(optical_log["generation_W_m3"])[:,sites]
+            mapped = (weights.T @ densities.T).T*ratio
+            log = dict(optical=dict(optical_log,generation_W_m3=mapped.tolist()))
+        run = dict(pulse,initial_K=state.tolist(),material_K=material.tolist(),optical=optical)
         runs.append(run)
         result["heat_J"] += transfer["heat_J"]
         for name,times in (("heating",log["optical"]["times_s"]),("cooling",pulse["cooling_s"])):

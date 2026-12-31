@@ -327,3 +327,24 @@ A single 10 ns bin preserves first-pulse energy to 1e−12 relative yet
 predicts 302.816 K versus 322.536 K at the resolved record end.
 合成三脉冲与单格解析递推对照，并核对两格材料映射。首脉冲用 10 ns 平均
 热源仍保留区间能量，但严重低估采样峰温。此结果不代表实测材料。
+
+### Separate substrate grid / 独立基底网格
+
+Pass substrate=dict(frame="bench", origin_m=[112.5e-9,75e-9,100e-9],
+shape=[2,2,2], spacing_m=[50e-9,50e-9,100e-9]) to train for the
+single voxel in tests/yee_train.py. This optional axis-aligned grid
+uses its lower corner in the same frame as heat.origin_m. Give initial_K
+and thermal fields, faces and contacts on the substrate. All optical
+material voxels must be covered (fraction error at most 1e−12).
+Assume uniform dissipation in each optical voxel and uniform temperature
+in each thermal cell. Use the same sparse overlap fractions for returning
+material_K in optical cell order and for splitting joules before dividing
+by receiving volumes and durations. The optical record keeps its native
+heat grid. Read received cell_J in heating.generation_history.optical.
+
+可为 train 指定同一 bench 系下独立的轴对齐基底网格，原点为下角点。
+初温、热参数、边界和接触均按基底网格提供，必须覆盖每个光学材料格。
+光学格内均匀发热，热格内温度均匀。用同一稀疏交叠比例分配热量并回传
+各材料均温。光学记录保留原网格，接收端另列逐格焦耳。上述错位合成例
+热量按 1:3:1:3 分配（相对总能误差小于 1e−12），含接触热阻，第二脉冲
+前均温从 301.75 K 升至 304.913 K，绝热总储能与两次输入相符。

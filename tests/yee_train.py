@@ -62,3 +62,30 @@ assert pair["status"]=="computed"
 for run in pair["pulses"]:
     for c,i in zip(run["optical"]["cells"],[1,2]):
         assert isclose(c["epsilon_r"],2+.01*(run["initial_K"][i]-300))
+
+# Shifted grid, 1/4 and 3/4 overlap in x, half in y, extended in z.
+substrate = dict(shape=[2,2,2],frame="bench",origin_m=[112.5e-9,75e-9,100e-9],
+                 spacing_m=[50e-9,50e-9,100e-9])
+# z=150..200 nm lies entirely in the lower thermal layer.
+weights = [.125,.375,.125,.375,0.,0.,0.,0.]
+extended = dict(request,substrate=substrate,initial_K=list(range(300,308)),
+                thermal=dict(k_W_mK=1.,capacity_J_m3K=1e6,contacts=[[0,4,1e-8]]),
+                pulses=[pulse,pulse])
+out = train(**extended)
+assert out["status"]=="computed"
+for row in out["pulses"]:
+    energy = row["optical"]["heat"]["heat_J"]
+    received = row["heating"]["generation_history"]["optical"]["cell_J"]
+    average = sum(w*t for w,t in zip(weights,row["initial_K"]))
+    print(average,energy,received)
+    assert abs(row["material_K"][0]-average)<1e-10
+    assert all(abs(x/energy-w)<1e-12 for x,w in zip(received,weights))
+    assert isclose(sum(received),energy,rel_tol=1e-12)
+assert isclose(sum(out["temperature_K"])-sum(extended["initial_K"]),
+               out["heat_J"]/(2*capacity),rel_tol=1e-10)
+try:
+    train(**dict(extended,substrate=dict(substrate,shape=[1,2,2])))
+except ValueError as exc:
+    assert "cover" in str(exc)
+else:
+    raise AssertionError("truncated substrate accepted")
