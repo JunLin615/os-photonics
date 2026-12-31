@@ -57,3 +57,29 @@ for near fields, absorption and solver diagnostics.
 独立留出坐标另作数值求解。行差二范数对应单位偏振输入的最大振幅误差。
 全部射线均有留出值才给预测减直接计算的功率差。仅检验同离散下的采样插值，
 连续域、网格收敛与实测另验。近场、吸收和诊断需保留原解。
+
+## Exposure and mesh check / 混合曝光与网格对照
+
+Optional refined_subdivision in reduce requests a larger integer subdivision
+at held points only, preserving the physical dimensions and origin. The
+portable table then includes both direct rows, their norm difference and
+the subdivision. Existing tables remain readable.
+
+Use patch_table.expose(table, groups) or operation expose. Each group has
+a positive weight (all sum to one) and rays as in receive. Average the
+detected signals of mutually incoherent groups, each with its own coherent
+angular sum and the configured reference. This assumes a common reference
+amplitude and phase schedule for each channel across groups. The returned
+signal and balanced frame differences are prediction minus held
+(interpolation), held minus refined (mesh) and prediction minus refined
+(combined). A missing group suppresses its total and dependent differences.
+See tests/patch_exposure.py for independent direct drives. A subdivision
+change includes changes of the numerical field solve. It cannot establish
+convergence or a physical error bound.
+
+reduce 可选 refined_subdivision，只对留出坐标以更大整数细分重算，
+保持物理尺寸与原点。expose 的 groups 各含正权重 weight 与 rays，
+权重合计为一。组内按场叠加，组间按功率与平衡帧加权，同一通道各组
+共用参考振幅与相移程序。分列预测减留出、留出减加密、预测减加密。
+缺组时输出缺失权重，不补零或重归一化。网格差也包含数值求解变化，
+不能据此断言收敛。旧表仍可读，未加密时网格对照缺失。

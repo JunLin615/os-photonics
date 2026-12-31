@@ -8,7 +8,7 @@ _OPERATIONS = {
     "port_receiver": ("feedback", "solve"),
     "film_tensor": ("solve", "transfer"),
     "film_instrument": ("propagate", "read", "calibrate", "compare"),
-    "patch_table": ("reduce", "read", "receive"),
+    "patch_table": ("reduce", "read", "receive", "expose"),
     "space_guide": ("frames", "heat", "solve"),
     "space_bend": ("solve", "path"),
     "space_grid": ("project", "partition"),
