@@ -18,6 +18,13 @@ def _records():
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
         "coating_record": ("solve", "coating_batch", _coating_record()),
+        "field_coupler": ("solve", "field_relay", dict(
+            source="synthetic phase-locked arms", wavelength_nm=500, shape=[1,2],
+            target_origin_nm=[-50,0], dx_nm=100, dy_nm=200, steps=[dict(gap_nm=125)],
+            arms=[dict(dx_nm=200, dy_nm=200, origin_nm=[0,0], phase_rad=0,
+                       ex=[[[1,0]]], ey=[[[0,0]]], field_unit_v_m=2),
+                  dict(dx_nm=100, dy_nm=200, origin_nm=[-50,0], phase_rad=0,
+                       ex=[[[0,2]]*2], ey=[[[0,0]]*2], field_unit_v_m=1)])),
         "field_relay": ("solve", "field_relay", dict(
             plane=dict(wavelength_nm=500, dx_nm=300, dy_nm=200, field_unit_v_m=1,
                        ex=[[[1,0],[0,1],[-1,0],[0,-1]]], ey=[[[0,0]]*4]),
@@ -363,7 +370,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("coating_record","cubepolar","field_csv","field_relay","screen_power","touchstone","path_ports","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("coating_record","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","path_ports","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]

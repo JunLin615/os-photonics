@@ -72,3 +72,32 @@ image_z_nm 为像面坐标，默认零，只做定位，不附加光程。两种
 上列命令导出带世界坐标的复场，省略步号取末面。用 field_csv 续算时提供导出首点
 origin_nm、负时间约定、形状、节距和实际出口折射率。CSV 不含介质，经过均匀膜
 需核对出口介质。探测器仍按局部坐标放置。完整合成往返见测试。
+
+## Coherent combination / 相干合束
+
+```python
+from os_photonics.field_coupler import solve
+from os_photonics.utilities import guide
+case = guide("field_coupler")["example"]
+r = solve(**case)
+print([p["power_W"]/r["image_W"] for p in r["ports"]], r["balance_W"])
+```
+
+Supply two phase-locked arms at a common wavelength and host, already
+expressed in the same unfolded forward basis. Each requires its own
+field_unit_v_m and phase_rad relative to a shared reference. After relay,
+apply the symmetric unitary matrix with diagonal √(1−cross_fraction)
+and off-diagonal i√cross_fraction, default half power. Both output ports
+propagate independently through identical steps. Each power_W is measured
+before steps. balance_W subtracts total registered input watts from summed
+output port watts at the coupler. Missing windows leave both ports null.
+The synthetic quadrature example sends all power to the second port.
+No inferred reflection parity, optical delay, partial coherence or
+polarization-dependent splitting. See screen_power for incoherent modes.
+
+两臂须锁相、同波长、同宿主，已转换到共同展开的前向偏振基，各给峰值电场
+标度和对共同参考的附加相位。配准后施加对称幺正矩阵，对角为直通功率比
+平方根，非对角为交叉功率比平方根乘 i，默认等分。两出口分别执行相同步骤。
+功率和闭合差均取耦合器处。窗口不全时两出口均为空。合成正交相位例全部
+功率进入第二端。未推断反射坐标翻转和光程，未模拟部分相干或偏振相关分光。
+非相干模式请用 screen_power。
