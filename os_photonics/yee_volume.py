@@ -129,49 +129,107 @@ def _project(volume,grid,bandwidth_Hz,repetition_Hz):
 def steady(*, case, weights, first, shape, grid, bandwidth_Hz, repetition_Hz,
            laws, max_steps, tolerance_K):
     """Thermal fixed point with layer means and free axial expansion."""
+    channel = dict(case=case,weights=weights,bandwidth_Hz=bandwidth_Hz,laws=laws)
+    result = band(bins=[channel],first=first,shape=shape,grid=grid,repetition_Hz=repetition_Hz,
+                  max_steps=max_steps,tolerance_K=tolerance_K)
+    for row in result["history"]:
+        row["layers"] = row.pop("bin_layers")[0]
+        row.pop("bin_mapped_W")
+    if "bins" in result:
+        result["volume"] = result.pop("bins")[0]["volume"]
+    return result
+
+
+def _registration(channel):
+    case,laws = channel["case"],channel["laws"]
+    layers = case["layers"]
+    if (not laws or len(laws)!=len(layers) or laws[-1].get("expansion_per_K",0)
+            or case.get("support")!="absorbing" or ("weights" in channel)==("network" in channel)):
+        raise ValueError("absorbing bank, laws for all media, finite expansion and either weights or network")
+    return (case["pitch_nm"],case["interface"],case["depths_cells"][-1],
+            [l.get("cells") for l in layers],
+            [(l["reference_K"],l.get("expansion_per_K",0)) for l in laws])
+
+
+def _evaluate(channel,means,first,shape):
+    case = channel["case"]
+    layers, errors = [],[]
+    for row,law,temp in zip(case["layers"],channel["laws"],means):
+        lo,hi = law["valid_K"]
+        if not 0<lo<=temp<=hi<math.inf:
+            return dict(status="outside_temperature_range",mean_K=means)
+        delta = temp-law["reference_K"]
+        e = yee_layers.permittivity(row)+delta*complex(*law["depsilon_per_K"])
+        updated = dict(epsilon_r=[e.real,e.imag])
+        if "cells" in row:
+            width = row["cells"]*(1+delta*law.get("expansion_per_K",0))
+            if width<.5:
+                return dict(status="unresolved_thickness")
+            updated["cells"] = round(width)
+            errors.append((round(width)-width)*case["pitch_nm"])
+        layers.append(updated)
+    bank = yee_stack.freeze(**dict(case,layers=layers))
+    if bank["status"]!="computed":
+        return dict(status=bank["status"],layers=layers)
+    result = dict(status="computed",layers=layers,snap_error_nm=errors,bandwidth_Hz=channel["bandwidth_Hz"])
+    if "network" in channel:
+        from .yee_feedback import terminate
+        terminal = terminate(bank=bank,**channel["network"])
+        if terminal["status"]!="computed":
+            return dict(status=terminal["status"],terminal=terminal,layers=layers)
+        weights = terminal["mixtures"]["loaded"]
+        result.update(terminal=terminal)
+    else:
+        weights = channel["weights"]
+    result["volume"] = resolve(bank=bank,weights=weights,first=first,shape=shape)
+    return result
+
+
+def band(*, bins, first, shape, grid, repetition_Hz, max_steps, tolerance_K):
+    """Sum distinct frequency bins before the common steady thermal solve."""
     import numpy as np
     from os_physics import solve
-    if (len(laws)!=len(case["layers"]) or type(max_steps)!=int or max_steps<1
-            or not 0<tolerance_K<math.inf or laws[-1].get("expansion_per_K",0)):
-        raise ValueError("one law per medium, expand only finite layers and specify positive stopping settings")
+    if (not bins or type(max_steps)!=int or max_steps<1 or not 0<tolerance_K<math.inf
+            or len({b["case"]["wavelength_nm"] for b in bins})!=len(bins)):
+        raise ValueError("supply distinct wavelengths and positive stopping settings")
+    registration = _registration(bins[0])
+    if any(_registration(b)!=registration for b in bins[1:]):
+        raise ValueError("use common support dimensions, reference temperatures and expansion laws")
+    case,laws = bins[0]["case"],bins[0]["laws"]
     means = [law["reference_K"] for law in laws]
     history = []
     for step in range(max_steps):
-        layers, errors = [],[]
-        for row,law,temp in zip(case["layers"],laws,means):
-            lo,hi = law["valid_K"]
-            if not 0<lo<=temp<=hi<math.inf:
-                return dict(status="outside_temperature_range",history=history,mean_K=means)
-            delta = temp-law["reference_K"]
-            e = yee_layers.permittivity(row)+delta*complex(*law["depsilon_per_K"])
-            updated = dict(epsilon_r=[e.real,e.imag])
-            if "cells" in row:
-                width = row["cells"]*(1+delta*law.get("expansion_per_K",0))
-                if width<.5:
-                    return dict(status="unresolved_thickness",history=history)
-                updated["cells"] = round(width)
-                errors.append((round(width)-width)*case["pitch_nm"])
-            layers.append(updated)
-        bank = yee_stack.freeze(**dict(case,layers=layers))
-        if bank["status"]!="computed":
-            return dict(status=bank["status"],history=history,layers=layers)
-        volume = resolve(bank=bank,weights=weights,first=first,shape=shape)
-        mapping,(x,y,z) = _project(volume,grid,bandwidth_Hz,repetition_Hz)
+        rows = []
+        for i,b in enumerate(bins):
+            row = _evaluate(b,means,first,shape)
+            if row["status"]!="computed":
+                return dict(row,history=history,failed_bin=i)
+            m,(x,y,z) = _project(row["volume"],grid,b["bandwidth_Hz"],repetition_Hz)
+            row["power"] = {k:v for k,v in m.items() if k!="grid"}
+            density = np.asarray(m["grid"]["generation_W_m3"])
+            total = density if not rows else total+density
+            rows.append(row)
+        mapping = {k:math.fsum(r["power"][k] for r in rows) for k in rows[0]["power"]}
+        mapping["grid"] = dict(grid,generation_W_m3=total.tolist())
+        result = dict(history=history,bins=rows,mapping=mapping,repetition_Hz=repetition_Hz)
         if any(abs(m.sum(axis=0)-1).max()>1e-10 for m in (x,y,z)):
-            return dict(status="incomplete_coverage",history=history,volume=volume,mapping=mapping)
+            return dict(result,status="incomplete_coverage")
         thermal = solve(dict(kind="thermal",grid=mapping["grid"]))
+        result["thermal"] = thermal
         field = np.array(thermal["temperature_K"]).reshape(grid["shape"][::-1])
         profile = z.T@(y.sum(axis=1)@field@x.sum(axis=1))/math.prod(shape)
-        update = [float(v.mean()) for v in np.split(profile,np.cumsum(volume["counts"])[:-1])]
+        counts = rows[0]["volume"]["counts"]
+        update = [float(v.mean()) for v in np.split(profile,np.cumsum(counts)[:-1])]
         residual = max(abs(a-b) for a,b in zip(means,update))
-        history.append(dict(layers=layers,snap_error_nm=errors,input_K=means,mean_K=update,
+        history.append(dict(bin_layers=[r["layers"] for r in rows],snap_error_nm=rows[0]["snap_error_nm"],
+                            input_K=means,mean_K=update,bin_mapped_W=[r["power"]["mapped_W"] for r in rows],
                             residual_K=residual,mapped_W=mapping["mapped_W"]))
-        result = dict(history=history,volume=volume,mapping=mapping,thermal=thermal)
-        if any(not law["valid_K"][0]<=t<=law["valid_K"][1] for law,t in zip(laws,update)):
-            return dict(result,status="outside_temperature_range")
+        for i,b in enumerate(bins):
+            if any(not law["valid_K"][0]<=t<=law["valid_K"][1] for law,t in zip(b["laws"],update)):
+                return dict(result,status="outside_temperature_range",failed_bin=i)
         next_counts = [round(row["cells"]*(1+(t-law["reference_K"])*law.get("expansion_per_K",0)))
                        for row,law,t in zip(case["layers"][:-1],laws,update)]
-        if residual<=tolerance_K and next_counts==volume["counts"][:-1]:
+        if residual<=tolerance_K and next_counts==counts[:-1]:
             return dict(result,status="converged")
         means = update
     return dict(result,status="unresolved")
@@ -190,6 +248,21 @@ def example():
                 max_steps=8,tolerance_K=1e-5)
 
 
+def band_example():
+    job = example()
+    a = {key:job.pop(key) for key in ("case","weights","laws","bandwidth_Hz")}
+    lead = dict(length_nm=100,beta_nm_inv=[.015,.001])
+    network = dict(segments=[lead,lead],drive_sqrt_J_Hz=[[8e-15,0],[0,2e-15]],
+                   reflection=[[[0,0],[.6,0]],[[.6,0],[0,0]]],
+                   transmission=[[[.8,0],[0,0]],[[0,0],[.8,0]]])
+    b = dict(case=dict(a["case"],wavelength_nm=600,
+                       layers=[dict(epsilon_r=[2.9,.35],cells=3),dict(epsilon_r=[1.9,.3])]),
+             network=network,bandwidth_Hz=6e13,
+             laws=[dict(l,depsilon_per_K=[-.005,.001]) for l in a["laws"]])
+    return dict(job,bins=[a,b])
+
+
 if __name__=="__main__":
-    json.dump(example() if sys.argv[1:]==["--example"] else steady(**json.load(sys.stdin)),
+    demo,action = (band_example,band) if "--band" in sys.argv[1:] else (example,steady)
+    json.dump(demo() if "--example" in sys.argv[1:] else action(**json.load(sys.stdin)),
               sys.stdout,allow_nan=False)
