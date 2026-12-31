@@ -1205,7 +1205,70 @@ def _frozen_masks(report,raw,alternatives):
     return dict(result,status="computed",batch=dict(joint=joint))
 
 
-def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None,power_scale=None,alternatives=None,fixed_choices=None):
+def _fixed_path(planes,family,ends,steps,budget):
+    """Cover a shared affine map parameter by rational outer polytopes."""
+    from fractions import Fraction
+    from itertools import combinations
+    n = len(family)
+    m = max(family)+1
+    size = m*ends
+    indices = [[i+j*n for i,k in enumerate(family) if k==g] for j in range(ends) for g in range(m)]
+    simplex = [([Fraction(int(i//m==j)) for i in range(size)],Fraction(1)) for j in range(ends)]
+    positive = [([Fraction(-int(i==j)) for i in range(size)],Fraction(0)) for j in range(size)]
+    # First n*ends inequalities are expanded nonnegativity constraints.
+    rows = [(tuple((a[g[0]],a[g[-1]]-a[g[0]]) for g in indices),b)
+            for a,b in planes[n*ends:]]
+    per = math.comb(size+len(rows),size-ends)
+    if steps*per>budget:
+        return dict(reason="system_budget",systems=steps*per)
+
+    def lift(x,p):
+        return tuple(w*t for g,w in zip(indices,x) for t in ((1-p,p) if len(g)==2 else (1,)))
+    def dot(a,x):
+        return sum(u*v for u,v in zip(a,x))
+
+    hull = set()
+    cells = []
+    witness = None
+    systems = 0
+    for i in range(steps):
+        low,high = Fraction(i,steps),Fraction(i+1,steps)
+        # Weights are nonnegative, so relaxing each coefficient to its
+        # smallest endpoint contains every trajectory in the parameter cell.
+        outer = positive+[([a+d*(low if d>=0 else high) for a,d in row],b) for row,b in rows]
+        found = False
+        for active in combinations(outer,size-ends):
+            systems += 1
+            x = _intersection([*simplex,*active])
+            if x is None or any(dot(a,x)>b for a,b in outer):
+                continue
+            found = True
+            hull.update((lift(x,low),lift(x,high)))
+            if witness is None:
+                # Fix family weights and solve for one common parameter.
+                lo,hi = low,high
+                for row,b in rows:
+                    offset,slope = map(lambda a:dot(a,x),zip(*row))
+                    if slope>0:
+                        hi = min(hi,(b-offset)/slope)
+                    elif slope<0:
+                        lo = max(lo,(b-offset)/slope)
+                    elif offset>b:
+                        break
+                else:
+                    if lo<=hi:
+                        witness = dict(parameter=str(lo),weights=list(map(str,lift(x,lo))))
+        if found:
+            cells.append([str(low),str(high)])
+    result = dict(systems=systems,parameter_cover=cells,witness=witness)
+    if not hull:
+        return dict(result,reason="inconsistent_masks")
+    if witness is None:
+        return dict(result,reason="no_verified_trajectory")
+    return dict(result,vertices=hull,bounds="outer")
+
+
+def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None,power_scale=None,alternatives=None,fixed_choices=None,fixed_steps=None):
     """Intersect mixed-illumination standards with a convex family of whole detectors."""
     from fractions import Fraction
     from itertools import combinations
@@ -1219,6 +1282,11 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
         alternatives = [[] for _ in anchors]
     if len(alternatives)!=len(anchors):
         raise ValueError("provide one list of alternate maps per anchor")
+    if fixed_steps is not None:
+        if (fixed_choices is not None or type(fixed_steps)!=int or fixed_steps<1 or
+                not any(alternatives) or any(len(g)>1 for g in alternatives)):
+            raise ValueError("use positive fixed_steps and one affine alternative per varying family without fixed_choices")
+        raw["fixed_steps"] = fixed_steps
     if fixed_choices is not None:
         raw["fixed_choices"] = fixed_choices
         return _frozen_masks(report,raw,alternatives)
@@ -1349,16 +1417,25 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
             planes.append(([lo*b-hi*a for a,b in zip(x,y)],Fraction(0)))
     if powers:
         raise ValueError("pair each mask with one exposure reading")
-    count = math.comb(len(planes),size-ends)
-    if count>max_systems:
-        return unresolved("system_budget",systems=count)
-    vertices = set()
-    for active in combinations(planes,size-ends):
-        x = _intersection([*simplex,*active])
-        if x is not None and all(dot(a,x)<=b for a,b in planes):
-            vertices.add(tuple(x))
-    if not vertices:
-        return unresolved("inconsistent_masks",systems=count)
+    evidence = dict(anchor_index=family)
+    if fixed_steps is not None:
+        path = _fixed_path(planes,family,ends,fixed_steps,max_systems)
+        if "reason" in path:
+            return unresolved(**path)
+        count = path.pop("systems")
+        vertices = path.pop("vertices")
+        evidence.update(path)
+    else:
+        count = math.comb(len(planes),size-ends)
+        if count>max_systems:
+            return unresolved("system_budget",systems=count)
+        vertices = set()
+        for active in combinations(planes,size-ends):
+            x = _intersection([*simplex,*active])
+            if x is not None and all(dot(a,x)<=b for a,b in planes):
+                vertices.add(tuple(x))
+        if not vertices:
+            return unresolved("inconsistent_masks",systems=count)
 
     def mix(weights):
         out = deepcopy(anchors[0])
@@ -1374,7 +1451,6 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
                                collection=[float(a/gain),float(b/gain)] if gain else [0,0])
         return out
     ordered = sorted(vertices)
-    evidence = dict(anchor_index=family)
     if drift is not None:
         evidence["trajectories"] = [dict(start=list(map(str,x[:n])),end=list(map(str,x[n:]))) for x in ordered]
         ordered = [[(1-at)*a+at*b for a,b in zip(x[:n],x[n:])] for x in ordered]

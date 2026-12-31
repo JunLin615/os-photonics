@@ -1040,7 +1040,34 @@ There is no interpolation between choices.
 变权。tests/order_frozen.py 以合成首末净电流 (6,0)、(3,3) × 10⁻²⁰ A
 核对，同一族内部允许时变可解释，固定全正或平分均不可行。另验两族
 权重漂移，半增益被排除，全增益读出权重 0.5。只检查列出的组合，
-未覆盖连续固定偏差或实测漂移。
+不插值，未使用实测漂移。
+
+### Continuous shared anchor error / 连续固定锚误差
+
+Use masks with fixed_steps=8 instead of fixed_choices and give one
+alternative for each varying family, none for fixed families. A single
+unknown parameter p in [0,1] blends every base with its alternative
+linearly in dark, gain and collected A/W. It stays fixed through all
+exposures and readout while family weights may drift. Prior restrictions
+on the expanded maps (including common dark for power_scale) still apply.
+
+In each equal parameter cell minimize every plane coefficient separately
+at the endpoints. Nonnegative family weights make this a necessary
+condition. Lift each relaxed vertex to both endpoints, covering the
+bilinear readout by convexity. The returned batch, weights, trajectories
+and parameter_cover are **outer bounds**. Some vertices can be impossible.
+Only witness records a verified solution, with expanded weights in anchor
+order, start then end for drift. Its parameter is found by intersecting
+the original constraints for a relaxed vertex. A missing witness suppresses
+replay even when the cover is nonempty. Try more steps in that case.
+max_systems covers every cell. No probability model is implied.
+
+fixed_steps 等分一个跨族、跨时固定的参数。每族从基准到唯一备选线性混合，
+无备选则不变。分段放宽不等式系数，端点覆盖所有读出。输出是保守外包，
+只有 witness 经原始约束验证。找不到见证时不交付 batch，空包才判矛盾。
+tests/order_fixed_path.py 合成首末两次曝光分别要求 1/2 与 0，四段即排除，
+单段未决。另一组增益为 1−p/2，末端有效权重 0.6 限定 p≤0.8，八段
+保留至 7/8，并通过独立等分留出。未使用实测。
 
 ### Raw dark-field standards / 暗场原始标定
 
