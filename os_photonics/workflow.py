@@ -9,7 +9,8 @@ from contextlib import nullcontext
 _OPERATIONS = {
     "kernel": ("vectorchannel", "film", "supplier_receiver", "beam", "design", "coating_batch"),
     "film_feedback": ("solve", "screen", "conduction"),
-    "space_field": ("solve",),
+    "space_field": ("solve", "register"),
+    "film_array": ("design", "solve", "screen"),
     "yee_current": ("solve",),
     "port_receiver": ("feedback", "solve"),
     "film_tensor": ("solve", "transfer", "current_range"),
@@ -272,9 +273,40 @@ def pulse_example(*, frequency=False):
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
-    if operation == "tensor":
+    if operation == "hot":
+        from . import film_array
+        return dict(steps=[dict(id="design", call="film_array.design",
+                                arguments=film_array.design_example())],
+                    outputs={k:{"$result":["design",k]} for k in ("status","violations","hot")},
+                    select_spool=True, spool_bytes=1000000)
+    if operation == "splitter":
+        from os_optics import builders as b
+        from os_optics.contracts import ProjectSnapshot
+        bench = ProjectSnapshot(components=(
+            b.laser("input", wavelength_nm=1000, position=(0,0,20), direction=(1,0,0)),
+            b.npbs("split", position=(.01,0,20), normal=(1,0,0))),
+            observations=tuple(b.observation_plane(key, position=(x,0,20), normal=(1,0,0))
+                               for key,x in (("near",.02), ("far",.03))))
+        window = dict(pitch_nm=500, modes=[[[[[1,0],[0,0]]]]])
+        windows = [dict(window, anchor=["component","input"])]
+        for key in ("near","far"):
+            windows.append(dict(window, anchor=["observation",key],
+                                local_axes=[[1,0,0],[0,-1,0],[0,0,-1]]))
+        poses = dict(project=bench.model_dump(mode="json", by_alias=True), windows=windows,
+                     wavelength_nm=1000, screens=[dict(anchor=["component","split"],
+                     shape=[1,1], pitch_nm=500, scattering="npbs")])
+        field = dict(wavelength_nm=1000, windows={"$result":["poses","windows"]},
+                     screens={"$result":["poses","screens"]}, drive=[[1,0],[0,0],[0,0]])
+        return dict(steps=[dict(id="poses", call="space_field.register", arguments=poses),
+                           dict(id="field", call="space_field.solve", arguments=field)],
+                    outputs={"$result":["field"]}, select_spool=True, spool_bytes=1000000)
+    if operation in ("tensor", "gate"):
         from . import yee_current
         job = yee_current.example()
+        if operation == "gate":
+            job.update(backend="fft", steps=18, gate=[6,17], contour_samples=64,
+                       absorber=dict(vacuum_padding=19), rays=[[0,0,1],[1,0,0]],
+                       drives=[dict(d, J_A_m2=d["J_A_m2"][10:28]) for d in job["drives"]])
         grid = {k:job[k] for k in ("shape","pitch_nm")}
         pitch = grid["pitch_nm"]
         materials, regions = {}, []
@@ -286,12 +318,16 @@ def example(operation):
                                 center_nm=[pitch*(i+.5) for i in cell["ijk"]]))
         for key in ("shape","pitch_nm","cells","valid_nm"):
             job[key] = {"$result":["solid",key]}
+        outputs = dict(volume_nm3={"$result":["solid","volume_nm3"]},
+                       lines={"$result":["read","lines"]})
+        if operation == "gate":
+            for k in ("contour","cell_dissipated_J","pulse_mass"):
+                outputs[k] = {"$result":["read",k]}
         return dict(steps=[
             dict(id="solid", call="yee_geometry.tensors",
                  arguments=dict(grid, materials=materials, regions=regions)),
             dict(id="read", call="yee_current.solve", arguments=job)],
-            outputs=dict(volume_nm3={"$result":["solid","volume_nm3"]},
-                         lines={"$result":["read","lines"]}),
+            outputs=outputs,
             select_spool=True, spool_bytes=1000000)
     if operation == "coating":
         from . import solve as kernel

@@ -198,3 +198,33 @@ input in memory and stores only referenced outputs temporarily.
 不含文件系统开销，失败可能留下无清单的目录。内存需容纳公共输入、单页求解、
 编码和各波段总量，复算另需原页。工作流步骤可另设 page_size，与 select_spool
 及 spool_bytes 同用，输入仍驻留，临时写入指定单条场或热源及汇总值。
+
+## Integrated installed examples / 安装后联算
+
+```sh
+for model in hot splitter gate; do
+  python -BI -m os_photonics.workflow --example "$model" | python -BI -m os_photonics.workflow
+done
+```
+
+Use the full development environment and tests/workflow_installed.py.
+The synthetic [hot design](film_feedback.md) checks paired recipes,
+lateral heat flow, calibration and blind measurements. The [splitter](space_guide.md)
+imports a native OS Optics project and passes registered apertures and a
+two-sided screen to the field solve. The [gated case](yee3d.md) uses FFT
+on a tensor solid with a shortened drive and vacuum padding. Compare the
+finite window with the transient separately from the full-decay spectrum.
+The split and hot examples have no experimental data.
+
+完整环境运行上例。hot 从膜厚设计到多斑热态标定、盲测与整机。
+splitter 将 OS Optics 原生位姿和分光片交给多窗求解，后窗被遮挡。
+gate 从实体到矩阵自由张量全波，使用短电流与真空隔离，同窗比较与完整
+衰减谱分列。三例均为合成，不能推定实际精度。
+
+Run `python -BI examples/beam_memory.py` after installation to compare
+256 and 4096 generated rays at 64 per page. A Python 3.12 trial wrote
+87,627 and 1,425,178 bytes with tracemalloc peaks near 182 and 183 kB.
+Each last-ray replay touched one page. These peaks cover traced Python
+allocations only. Node, native buffers and total RSS need separate measurement.
+上例按 64 条分页，光线数增至 16 倍后，末条复算仍仅读一页。峰值为 Python
+跟踪到的分配，未计 Node、原生缓冲及进程总驻留内存。
