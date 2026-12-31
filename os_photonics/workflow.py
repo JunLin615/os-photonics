@@ -19,6 +19,7 @@ _OPERATIONS = {
     "port_load": ("thermal", "validate", "trace", "optics"),
     "yee_modes": ("receive", "transfer"),
     "yee_geometry": ("build", "spectrum"),
+    "yee_frequency": ("solve",),
     "space_link": ("propagate", "path"),
     "yee3d": ("sheet_drives", "solve", "train", "directions", "probe_spectrum"),
 }
@@ -160,7 +161,7 @@ def _invoke(operation, args):
     return call(**args)
 
 
-def pulse_example():
+def pulse_example(*, frequency=False):
     """Synthetic cavity and blank, projected on the same vacuum plane."""
     def ref(*path):
         return {"$result": list(path)}
@@ -187,6 +188,11 @@ def pulse_example():
             maps=ref(arm,"plane_spectrum","gates",0), index=1., modes=modes)))
     steps.append(dict(id="ratio", call="yee_modes.transfer", arguments=dict(
         signal=ref("sample_modes"), reference=ref("blank_modes"), incident="x")))
+    if frequency:
+        steps.append(dict(id="open", call="yee_frequency.solve", arguments=dict(
+            geometry=ref("part"), wavelengths_nm=[450]+waves, axis="z", index=5,
+            modes=modes, incident="x", source="synthetic", nodes=12, pulse=ref("ratio"))))
+        return dict(steps=steps, spool_bytes=1000000, outputs=ref("open"))
     return dict(steps=steps, spool_bytes=1000000, outputs=dict(
         volume=ref("part","volume_nm3"), material=ref("dispersion"), ratio=ref("ratio")))
 
@@ -194,6 +200,8 @@ def pulse_example():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--pulse-example"]:
         print(json.dumps(pulse_example()))
+    elif sys.argv[1:] == ["--frequency-example"]:
+        print(json.dumps(pulse_example(frequency=True)))
     elif sys.argv[1:] == ["--list"]:
         print(json.dumps(catalog()))
     elif sys.argv[1:] == ["--jsonl"]:

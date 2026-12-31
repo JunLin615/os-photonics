@@ -821,3 +821,45 @@ A broadband solve does not enforce this band or remove time-step dispersion.
 含电导，按格序给出，越界及无阻尼奇点单列。宽带时域仍需核对带外激励和
 步长色散。tests/yee_geometry.py 核对合成旋转双材料、解析共振、手工赋值
 全场和挖孔体积。
+
+## Open lattice comparison / 开放频域对照
+
+With NumPy and one installed package, use
+
+```sh
+python -I -m os_photonics.workflow --frequency-example > both.json
+OPENBLAS_NUM_THREADS=1 python -I -m os_photonics.workflow < both.json
+```
+
+workflow.pulse_example(frequency=True) extends the [cavity job](workflow.md)
+with yee_frequency.solve. For each vacuum wavelength the same solids supply
+the continuous complex permittivity. [open3d](open3d.md) uses its passive
+square root and illuminates the object on an infinite lattice. A unit peak
+electric phasor (1 V/m) has zero incident phase at cell 0,0,0, a half pitch
+from each geometry boundary. Cartesian cells, cyclic transverse axes and
+plane cell index match the transient grid. Each probe must be empty.
+Use at most 256 cells across the full plane and fixed spatial templates
+for plane 0. Z0H is converted to A/m. The periodic receiver projection
+on this finite window can mix angular components. The solver itself has
+open boundaries. Use yee_frequency.lines to iterate one line at a time
+and fields=True for fine incident and total complex maps. Set floor in W.
+
+Each coarse and fine ratio divides by the matching incident mode at that
+plane. Optional pulse is a separately normalized yee_modes.transfer result.
+Match mode templates, registration, source and reference choices yourself.
+pulse_minus_open subtracts dimensionless complex ratios by wavelength
+and channel name. Unavailable channels give null or a reason. Always check
+status even when an amplitude is available. max_change is a solver diagnostic,
+not a modal error bound. The example deliberately contrasts a finite cavity
+impulse with a plane wave. Differences include boundary, drive, gate and
+discretization effects. At 12 vs 24 nodes and rtol 0.001, 450 nm lies outside
+the supplied material band, 550 nm meets the internal check and 600 nm remains
+unresolved (#1990). No grid convergence or measured validation is implied.
+
+上例把相同几何的被动复折射率送入无限格点频域求解。峰值入射电场
+1 V/m，零相位在首体元中心，距三轴起点各半格。接收面限 256 个空体元，
+采用相同循环轴和固定模式模板，有限窗周期投影可能混角。lines 逐波长输出，
+fields=True 保留细算的入射和总复场。每次以同面入射模归一，门限单位 W。
+脉冲另作归一，按波长和通道名求复差。请另核配准、模式、驱动和边界。
+算例腔体脉冲与开放平面波条件不同，复差不能直接当数值误差。450 nm 超材料域，
+550 nm 满足内部判据，600 nm 仍未决。读取振幅时须同时检查状态。
