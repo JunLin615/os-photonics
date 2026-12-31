@@ -93,7 +93,7 @@ def read(table, point):
     return dict(point=point, corners=corners, channels=result)
 
 
-def reduce(request, axes, held):
+def reduce(request, axes, held, refined_subdivision=None):
     """Solve only the training lattice and separately nominated off-grid checks."""
     grid = _axes(axes)
     if (not request["support"].get("collections") or "gap_nm" in request["support"]
@@ -102,6 +102,10 @@ def reduce(request, axes, held):
     points = [_point(p) for p in held]
     if len(set(points)) != len(points) or any(len(_corners(grid,p)) < 2 for p in points):
         raise ValueError("reserve distinct in-domain off-grid checks")
+    if refined_subdivision is not None and (
+            type(refined_subdivision) is not int or refined_subdivision <= request.get("subdivision",1)
+            or not points):
+        raise ValueError("use a finer integer subdivision and supply holdouts")
     nodes = []
     for g, a, b in product(*grid[:3]):
         nodes.extend(_samples(request, g, a, b, grid[3]))
@@ -116,6 +120,14 @@ def reduce(request, axes, held):
             if r["status"] == d["status"] == "computed":
                 delta = [x-y for x,y in zip(_vector(r["mode"]), _vector(d["mode"]))]
                 r["operator_error_sqrt_W"] = math.hypot(*map(abs,delta))
+        if refined_subdivision is not None:
+            table["refined_subdivision"] = refined_subdivision
+            fine, = _samples(dict(request,subdivision=refined_subdivision), *p[:3], [p[3]])
+            for r,d,f in zip(prediction["channels"], direct, fine):
+                r["refined"] = f
+                if d["status"] == f["status"] == "computed":
+                    delta = [x-y for x,y in zip(_vector(d["mode"]), _vector(f["mode"]))]
+                    r["mesh_change_sqrt_W"] = math.hypot(*map(abs,delta))
         table["validation"].append(prediction)
     return table
 
@@ -150,11 +162,47 @@ def receive(table, rays):
         if pred["status"] == direct["status"] == "computed":
             result.update(signal_delta_W=pred["signal_W"]-direct["signal_W"],
                           balanced_delta_W=[x-y for x,y in zip(pred["balanced_W"],direct["balanced_W"])])
+        if "refined_subdivision" in table:
+            result["refined"] = measure([checks[_point(r["point"])][i]["refined"]
+                                         if _point(r["point"]) in checks else dict(status="not_held")
+                                         for r in rays])
         output.append(result)
     return dict(channels=output, samples=predictions)
 
 
+def expose(table, groups):
+    """Mix independent exposures after coherent detection within each group."""
+    if not groups or not _numbers(g["weight"] for g in groups) or any(g["weight"] <= 0 for g in groups):
+        raise ValueError("use positive finite exposure weights")
+    weights = [g["weight"] for g in groups]
+    if abs(math.fsum(weights)-1) > 1e-12:
+        raise ValueError("exposure weights must sum to one")
+    runs = [receive(table,g["rays"])["channels"] for g in groups]
+    channels = []
+    for rows in zip(*runs):
+        totals = {}
+        for label in ("prediction","held","refined"):
+            values = [r.get(label, {}) for r in rows]
+            indices = [j for j,v in enumerate(values) if v.get("status") != "computed"]
+            if indices:
+                totals[label] = dict(status="incomplete", missing_groups=indices,
+                                     missing_weight=math.fsum(weights[j] for j in indices))
+                continue
+            signal = math.fsum(w*v["signal_W"] for w,v in zip(weights,values))
+            frames = [math.fsum(w*x for w,x in zip(weights,frame))
+                      for frame in zip(*(v["balanced_W"] for v in values))]
+            totals[label] = dict(status="computed", signal_W=signal, balanced_W=frames)
+        for key,left,right in (("interpolation","prediction","held"),
+                               ("mesh","held","refined"),("combined","prediction","refined")):
+            a,b = totals[left],totals[right]
+            if a["status"] == b["status"] == "computed":
+                totals[key] = dict(signal_delta_W=a["signal_W"]-b["signal_W"],
+                                   balanced_delta_W=[x-y for x,y in zip(a["balanced_W"],b["balanced_W"])])
+        channels.append(totals)
+    return dict(channels=channels, groups=runs, weights=weights)
+
+
 if __name__ == "__main__":
     job = json.load(sys.stdin)
-    operation = {"reduce":reduce, "read":read, "receive":receive}[job.pop("operation")]
+    operation = {"reduce":reduce, "read":read, "receive":receive, "expose":expose}[job.pop("operation")]
     print(json.dumps(operation(**job), allow_nan=False))
