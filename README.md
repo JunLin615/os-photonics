@@ -42,6 +42,9 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can training predict held meter counts? / 留出批次盲算计数 | [process_lots.solve](docs/processcover.md) | `python -I tests/process_forecast.py` compares two instruments at three times. |
+| How do strained sections share a moving joint? / 多段横移与光弹 | [hybrid_loop.solve](docs/hybrid_facet.md) | `python -I tests/guide_joint_strain.py` with Physics checks material-specific tensors. |
+| Can another program use an unrecorded frequency? / 离线端口补频 | [port_receiver.interpolate](docs/touchstone.md) | `python -I tests/port_interpolation.py` tests held matrices before computing conditional ranges. |
 | Will a folded detector pair pass? / 非共面双路验收 | [process_table.read](docs/processcover.md) | `python -I tests/process_detectors.py` checks differential current with unknown phase. |
 | How does the grating couple two particle groups? / 双侧回扰 | [order_near.bilateral](docs/order_bank.md) | `python -I tests/order_bilateral.py` checks reflection and transmission against a glass interface. |
 | How much do reduced orders change a pixel? / 降阶对读数影响 | [order_pixels.validate](docs/order_bank.md) | `python -I tests/order_validation.py` separates interpolation from harmonic changes. |
