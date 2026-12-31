@@ -14,7 +14,7 @@ def _mask(nodes, runs):
     return mask
 
 
-def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, channels, panels=128, profile=None, rear_map=None):
+def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, channels, panels=128, profile=None, rear_map=None, front_map=None):
     """Apply fit restrictions only. Evaluate holdout and system separately."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -42,27 +42,38 @@ def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, 
     front = len(batch["layers"])
     layers = batch["layers"]+batch.get("back_layers",[])
     sites = {}
-    tracks = {}
-    if rear_map is not None:
-        if (profile is not None or not batch.get("back_layers")
-                or set(rear_map)!={"edges_nm","thickness_csv","q_range"}):
-            raise ValueError("give one rear map for deposited back layers")
-        edges = np.asarray(rear_map["edges_nm"],float)
-        if edges.ndim!=1 or len(edges)<2 or not np.all(np.isfinite(edges)) or not np.all(np.diff(edges)>0):
-            raise ValueError("give increasing rear tangent edges")
-        centers = .5*(edges[1:]+edges[:-1])*cos(radians(settings["wedge_deg"]))
-    if "profile" in settings or "rear_screen" in settings:
+    if {"profile","rear_screen","front_screen"} & settings.keys():
         raise ValueError("provide registered deposition CSV separately from site conditions")
-    if profile is not None or rear_map is not None:
-        if profile is not None and set(profile)!={"thickness_csv","beamlets","width_ratio"}:
-            raise ValueError("provide extra thickness sites, beamlets and width ratio")
-        extra = import_batch(spec,constants_csv.encode("utf8"),(profile or rear_map)["thickness_csv"].encode("utf8"))
-        batch["provenance"]["profile_sha256" if profile else "rear_map_sha256"] = extra["provenance"]["thickness_sha256"]
+
+    def support(name, spec_map):
+        extra = import_batch(spec,constants_csv.encode("utf8"),spec_map["thickness_csv"].encode("utf8"))
+        batch["provenance"][name+"_sha256"] = extra["provenance"]["thickness_sha256"]
+        tracks = {}
         for sample in points+extra["scenarios"][0]["points"]:
             line = tracks.setdefault(sample["y_mm"],{})
             if sample["x_mm"] in line:
                 raise ValueError("duplicate deposition coordinates")
             line[sample["x_mm"]] = [l["thickness_nm"]+d for l,d in zip(layers,sample["delta_nm"])]
+        return tracks
+
+    maps = {}
+    if profile is not None:
+        if set(profile)!={"thickness_csv","beamlets","width_ratio"}:
+            raise ValueError("provide extra thickness sites, beamlets and width ratio")
+        profiles = support("profile",profile)
+    for face, spec_map, indices, scale in [
+            ("front",front_map,slice(None,front),1.),
+            ("rear",rear_map,slice(front,None),cos(radians(settings["wedge_deg"])))]:
+        if spec_map is None:
+            continue
+        if (profile is not None or not layers[indices]
+                or set(spec_map)!={"edges_nm","thickness_csv","q_range"}):
+            raise ValueError(f"give a {face} map for deposited layers without profile")
+        edges = np.asarray(spec_map["edges_nm"],float)
+        if edges.ndim!=1 or len(edges)<2 or not np.all(np.isfinite(edges)) or not np.all(np.diff(edges)>0):
+            raise ValueError("give increasing tangent edges")
+        centers = .5*(edges[1:]+edges[:-1])*scale
+        maps[face] = (support(face+"_map",spec_map),indices,centers,edges,spec_map["q_range"])
     for point in points:
         name = point["id"]
         depths = [l["thickness_nm"]+d for l,d in zip(layers,point["delta_nm"])]
@@ -71,19 +82,19 @@ def solve(*, spec, constants_csv, thickness_csv, coherence_range, observations, 
         plate = dict(settings,source=spec["source"],layers=stack[:front],
                      back_layers=stack[front:],substrate_thickness_nm=depth)
         if profile is not None:
-            line = tracks[point["y_mm"]]
+            line = profiles[point["y_mm"]]
             plate["profile"] = dict(source=spec["source"],beamlets=profile["beamlets"],
                 width_ratio=profile["width_ratio"],x_nm=[(x-point["x_mm"])*1e6 for x in sorted(line)],
                 thickness_nm=[line[x] for x in sorted(line)])
-        if rear_map is not None:
+        for face,(tracks,indices,centers,edges,span) in maps.items():
             line = tracks[point["y_mm"]]
             x = np.array([(value-point["x_mm"])*1e6 for value in sorted(line)])
             if centers[0]<x[0] or centers[-1]>x[-1]:
-                raise ValueError("deposition must cover every rear strip center")
-            values = np.array([line[value][front:] for value in sorted(line)])
+                raise ValueError(f"deposition must cover every {face} strip center")
+            values = np.array([line[value][indices] for value in sorted(line)])
             strips = np.column_stack([np.interp(centers,x,col) for col in values.T])
-            plate["rear_screen"] = dict(source=spec["source"],edges_nm=edges.tolist(),
-                                        thickness_nm=strips.tolist(),q_range=rear_map["q_range"])
+            plate[face+"_screen"] = dict(source=spec["source"],edges_nm=edges.tolist(),
+                                        thickness_nm=strips.tolist(),q_range=span)
         data = study(plate=plate,coherence_range=coherence_range,panels=panels,
                      channels=channels+local[name])
         for key,result in data["channels"].items():

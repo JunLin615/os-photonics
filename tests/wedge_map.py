@@ -25,3 +25,15 @@ assert report["fit"]==[[0,1]] and report["holdout"]["status"]=="pass"
 assert report["system"]["status"]=="fail"
 with np.testing.assert_raises(ValueError):
     wedge_lot.solve(**job,rear_map=dict(screen,edges_nm=[-120000,0,40000]))
+
+# Separate support at each face, front measured in bench coordinates.
+front = dict(screen,thickness_csv=csv.replace("H,71","H,85"),edges_nm=[-30000,0,30000])
+both = wedge_lot.solve(**job,rear_map=screen,front_map=front)
+assert both["provenance"]["rear_map_sha256"] != both["provenance"]["front_map_sha256"]
+for name,center in [("A",74),("B",77)]:
+    for medium in both["sites"][name]["media_by_beam"]:
+        np.testing.assert_allclose(medium["front_screen"]["thickness_nm"],center+.3*(85-center))
+        assert medium["rear_screen"]==report["sites"][name]["media_by_beam"][0]["rear_screen"]
+print(both["fit"],both["holdout"],both["system"])
+assert both["fit"]==[[0,1]] and both["holdout"]["status"]=="pass"
+assert both["system"]["fail_on_fit"]==[[0,1]]
