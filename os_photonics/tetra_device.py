@@ -97,7 +97,7 @@ def solve(*, mesh, materials, drives, optical, thermal, initial_K, tolerance_K,
 
 
 def _iterate(mesh, materials, lines, response, deposit, thermal, initial_K, tolerance_K,
-             max_iterations, relaxation, background_W):
+             max_iterations, relaxation, background_W, transient=None):
     """Shared local thermo-optic iteration for fixed currents or incoming waves."""
     import numpy as np
     from . import tetra_heat
@@ -132,7 +132,7 @@ def _iterate(mesh, materials, lines, response, deposit, thermal, initial_K, tole
         for power in powers:
             heat += power
         state = tetra_heat.solve(mesh=mesh,conductivity_W_mK=conductivity,
-                                 absorbed_W=heat.tolist(),boundaries=thermal)
+                                 absorbed_W=heat.tolist(),boundaries=thermal, **(transient or {}))
         delta = np.asarray(state["cell_K"])-temp
         error = float(np.max(np.abs(delta)))
         # Never certify an iterate whose resulting cell means leave the table.

@@ -15,6 +15,12 @@ def _cell(index, n):
 
 def convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
             resistance_ohm, load_cell):
+    """Steady state with a resistive load."""
+    return _convert(**locals())
+
+
+def _convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
+             resistance_ohm, load_cell, memory=None):
     """Map line absorption to local steady heat for one series-biased detector."""
     import numpy as np
 
@@ -47,16 +53,27 @@ def convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
         absorbed += math.fsum(p)
 
     # Independent local reservoirs, one shared electrical load.
-    charge = generated / (1/collection_s + 1/recombination_s)
+    rate = 1/collection_s + 1/recombination_s
+    if memory is None:
+        charge = generated / rate
+    else:
+        dt, previous, old_V, capacitance = memory
+        charge = (previous + dt*generated)/(1 + dt*rate)
     collected = charge / collection_s
     recombination = carrier_J_C * (charge / recombination_s)
     current = math.fsum(collected)
     voltage = resistance_ohm * current
+    extra = {}
+    if memory is not None:
+        voltage = (capacitance*old_V + dt*current)/(capacitance + dt/resistance_ohm)
+        extra = dict(carrier_change_J=carrier_J_C*math.fsum(charge-previous),
+                     capacitor_change_J=.5*capacitance*(voltage-old_V)*(voltage+old_V),
+                     implicit_loss_J=.5*capacitance*(voltage-old_V)**2)
     if voltage > carrier_J_C + bias_V:
         raise ValueError("load voltage exceeds available carrier plus bias energy per charge")
     conversion = (carrier_J_C + bias_V - voltage) * collected
     heat = prompt + recombination + conversion
-    load = current * voltage
+    load = current * voltage if memory is None else voltage**2/resistance_ohm
     heat[load_cell] += load
     bias = current * bias_V
     if not np.isfinite(heat).all() or not np.isfinite(charge).all():
@@ -66,11 +83,19 @@ def convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
                 generated_A=generated.tolist(), carrier_C=charge.tolist(),
                 collected_A=collected.tolist(), current_A=current, voltage_V=voltage,
                 bias_W=bias, load_W=load, load_cell=load_cell,
-                residual_W=absorbed+bias-math.fsum(heat))
+                residual_W=absorbed+bias-math.fsum(heat)
+                - (math.fsum(extra.values())/dt if extra else 0.), **extra)
 
 
 def solve(*, mesh, materials, lines, optical, thermal, initial_K, tolerance_K,
           max_iterations, relaxation=1., background_W=None, detector=None):
+    """Steady state with fixed source waves."""
+    return _solve(**locals())
+
+
+def _solve(*, mesh, materials, lines, optical, thermal, initial_K, tolerance_K,
+           max_iterations, relaxation=1., background_W=None, detector=None,
+           transient=None, memory=None):
     """Hold each independent source wave fixed through local thermal feedback."""
     mesh = tetra_mesh.validate(mesh)
     count = len(mesh["regions"])
@@ -112,19 +137,26 @@ def solve(*, mesh, materials, lines, optical, thermal, initial_K, tolerance_K,
             inputs = [dict(wavelength_nm=w, absorbed_W=r["wave"]["electric_W"],
                            quantum_yield=drives[w]["quantum_yield"])
                       for w,r in zip(drives,responses)]
-            conversion = convert(lines=inputs, **detector)
+            conversion = _convert(lines=inputs, memory=memory, **detector)
             details["detector"] = conversion
             powers = [conversion["heat_W"]] + [r["wave"]["magnetic_W"] for r in responses]
         return [*powers, losses], details
 
     out = tetra_device._iterate(mesh, materials, drives, response, deposit, thermal,
-                                initial_K, tolerance_K, max_iterations, relaxation, background_W)
+                                initial_K, tolerance_K, max_iterations, relaxation, background_W, transient)
     incoming = math.fsum(x for r in out["lines"] for x in r["ports"]["source_net_W"])
     escape = math.fsum(r["wave"]["escaped_W"] for r in out["lines"])
     bath = out["thermal"]["fixed_out_W"] + math.fsum(out["thermal"]["convection_out_W"].values())
     out["system_residual_W"] = (incoming + out.get("detector", {}).get("bias_W", 0.)
                                 + (0. if background_W is None else math.fsum(background_W))
                                 - escape - out["external_unmapped_W"] - bath)
+    if transient:
+        dt = transient["dt_s"]
+        d = out["detector"]
+        stored = math.fsum([out["thermal"]["storage_J"], d["carrier_change_J"],
+                            d["capacitor_change_J"], d["implicit_loss_J"]])
+        out["system_residual_J"] = out["system_residual_W"]*dt - stored
+        out["system_residual_W"] = out["system_residual_J"]/dt
     return out
 
 
