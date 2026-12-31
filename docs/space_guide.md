@@ -1432,3 +1432,70 @@ stop_at 计完整原帧。channel.mask_zones 按原生面名指定热区，仅�
 投影距离除以群速修正到时，等时合组后再投模，观测面不可指定连续轨迹。
 每行按各延迟行范数分权，检验发射功率二次型及到达权重和，剩余功率在
 最晚延迟计光路缺口。判据为充分条件，未决不输出门积分。
+
+### Double-pass imaging with a moving array / 双程成像与运动阵列
+
+With the sweep dependencies (tested with OS Optics b13db29), run
+
+    python -BI -m os_photonics.space_imaging --example | python -BI -m os_photonics.space_imaging
+    python -BI tests/space_imaging.py
+
+Use space_imaging.solve(**space_imaging.example()). Supply a native
+ProjectSnapshot and one ordered branch of [component, surface, R or T]
+choices excluding masks. Check that this is the intended specular path.
+Each leg automatically inserts all intersecting native thin absorbers
+(plane, sphere or sag) and planar stops. Each component with masks needs
+its own mount, separate from source and specular components. Sampled
+depth ranges must be disjoint and clear of the next chief interaction or
+the entire moving detector range. Inspect unresolved_mask_order for
+ambiguous ordering. Use mask_slices as in space_paths, refining both
+depth and transverse sampling. Every slice clips the propagated wave
+again, including on the return. Events use absolute seconds. Only mask
+clipping becomes heat. Other aperture loss, rejected orders, diversion
+to other paths and signed remapping deficits remain separate.
+
+Use independent narrowband impulse envelopes at increasing time_s.
+field_sqrt_J uses space_paths axes, phase and complex pairs with the
+squared norm in joules. Each pulse samples mount translations at launch.
+An absorbed impulse Q at t adds Q/C exp(−G(s−t)/C) kelvin at s ≥ t
+for heat capacity C and bath conductance G. mm_K maps the rise above
+the initial bath temperature into world translation. through_s covers
+the trajectory and traced interactions. No mask motion during a pulse,
+lateral heat flow, coherence between impulses or edge currents.
+
+Give piecewise linear world offsets in mm from the standalone observation
+pose, starting at time zero. The axes stay fixed. At each pixel solve
+the intersection of its trajectory with the last chief group wavefront.
+Synthesize the vector Fourier orders at the resulting world position
+using exp(−iωt) and the source phase reference. All orders share the
+chief envelope delay. This assumes slow motion, no Doppler work, a
+periodic grid, point sampling and negligible pulse dispersion. Check
+above_nyquist_J separately. detector_deficit_J includes finite aperture,
+sampling and remapping after evanescent and backward exclusions. Excess
+gain beyond 1e−10 of source energy yields unresolved_gain. A missing
+crossing before the trajectory ends yields not_caught_by_end, with null
+times for missed pixels. Possible repeated interception, invalid spacing
+or clock resolution also withhold the entire readout.
+
+Each electronics array matches the spatial grid. A_W converts pixel energy
+to charge. Integrate a unit-area exponential of time constant tau_s over
+[open_s, close_s), or the impulse itself for zero tau_s. dark_A is steady.
+The example gives 401.576 and 420.824 fJ on the array and 389.636 fC
+total photocharge. Removing the detector aperture leaves a sampled gain
+excess of 3.004 and 1.821 fJ, recorded in #1990.
+
+按上例安装复算。原生工程的 branch 只给选定的反射或透射面，逐段自动插入
+平面光阑、球冠、sag 或平面吸收体。每个遮挡部件独享热容和通往恒温浴的热导，
+不能兼作光源或折反面。逐段按采样深度分片并记录每次吸热，含同面折返。
+深度范围相交或切入观测面运动范围时返回 unresolved_mask_order。仅遮挡损失
+转热，其余裁切、分支流失和重采样差额另列。每次发射前按此前吸热与指数冷却
+算温升并乘 mm_K 得世界坐标位移，单脉冲内遮挡面固定。
+
+脉冲按绝对秒递增，彼此不相干。沿用 space_paths 的复数对、偏振轴、相位和
+周期网格，场模方按焦耳计。观测面按世界坐标毫米折线平移，姿态固定。
+逐像元截获末段主光线群速波前，在实际位置合成矢量角谱。忽略运动做功、
+角谱间群延迟差和脉内色散。须另核周期、采样和混叠。各像元单独给 A/W、
+一阶时间常数、稳态暗电流与左闭右开曝光门，零时间常数用冲激。轨迹结束
+仍未追及、可能重复截获、时钟或间距未决、采样增益超差均不出电荷。
+合成双程例两次入射各 1 pJ，X 与 Y 共吸收约 581、387 fJ。去掉探测孔径
+时保留增益超差，不作归一化。旧 space_exposure 的判据与限制保持不变。
