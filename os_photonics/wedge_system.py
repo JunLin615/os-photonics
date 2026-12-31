@@ -132,6 +132,7 @@ def solve(*, plate, coherence_range, channels, panels=128):
                              weights=weights,coefficients_W=coeff.tolist(),range_W=[float(lower.min()),float(upper.max())],
                              grid_change_cap_W=float(changes[0].max()),
                              order_change_cap_W=float(changes[1].max()),
+                             pass_panels=_runs(nodes,good),fail_panels=_runs(nodes,bad),
                              unchecked=_runs(nodes,~resolved),violation=witness)
     states = {r["status"] for r in results.values()}
     status = next(s for s in ("fail","unknown","unresolved","pass") if s in states)
