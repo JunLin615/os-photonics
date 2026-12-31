@@ -33,20 +33,54 @@ function audit(values,total) {
   return error
 }
 
+// Accept only complete, resolved focused exposures. A clipped spectral
+// sum can still be inspected offline but is not a full thermal load.
+function focusedPatch(device) {
+  const {status,source,pitch_nm,sites,periods,ledger,covered_weight,missing_weight}=device
+  check(status==='computed' && missing_weight===0 && Math.abs(covered_weight-1)<=1e-12 &&
+    typeof source==='string' && source.trim() && Number.isFinite(pitch_nm) && pitch_nm>0 &&
+    Array.isArray(periods) && periods.length===2 && periods.every(v=>Number.isSafeInteger(v)&&v>0) &&
+    ledger?.status==='computed' && Array.isArray(ledger.layer_W) && ledger.layer_W.length>0 &&
+    Array.isArray(sites) && sites.length>0,'Expected complete focused absorption')
+  const {work_W,scattering_W,absorption_W,layer_W}=ledger
+  check([work_W,scattering_W,absorption_W,...layer_W].every(v=>Number.isFinite(v)&&v>=0),
+    'Expected nonnegative focused powers')
+  const seen=new Set(), layers=layer_W.map(()=>0)
+  let origin
+  for (const {ijk,center_nm,tile,layer,absorption_W:w} of sites) {
+    check(vec3(ijk) && ijk.every(Number.isSafeInteger) && !seen.has(ijk.join()) && vec3(center_nm) &&
+      Number.isSafeInteger(layer) && layer>=0 && layer<layers.length &&
+      Number.isSafeInteger(tile) && tile>=0 && tile<periods[0]*periods[1] &&
+      Number.isFinite(w) && w>=0,'Invalid or duplicate patch site')
+    seen.add(ijk.join())
+    const offset=center_nm.map((v,j)=>v-pitch_nm*ijk[j])
+    origin??=offset
+    check(offset.every((v,j)=>Math.abs(v-origin[j])<=1e-10*pitch_nm),'Inconsistent patch centers')
+    layers[layer]+=w
+  }
+  audit(layer_W,absorption_W)
+  layers.forEach((w,i)=>audit([w],layer_W[i]))
+  const balance_error_W=work_W-scattering_W-absorption_W
+  return {status,source,pitch_nm,finite_solver:'focused_absorption',
+    warnings:['replayed_focus','cube_refinement_required'],
+    finite:{sites,absorption_W,layer_W,work_W,scattering_W,balance_error_W}}
+}
+
 module.exports = function voxelheat({
   device, source, focus, local_conversion, octant_heat=false, irradiance_W_m2, origin_m, axes_bench, sheet_z_m, balance_rtol=1e-8
 }) {
   check(typeof source==='string' && source.trim(),'Missing source provenance')
-  if (focus===undefined && device?.task!=="array_patch") check(Number.isFinite(irradiance_W_m2) && irradiance_W_m2>=0,'Expected nonnegative irradiance')
+  const replay=device?.task==="focused_absorption"
+  if (!replay && focus===undefined && device?.task!=="array_patch") check(Number.isFinite(irradiance_W_m2) && irradiance_W_m2>=0,'Expected nonnegative irradiance')
   check(Number.isFinite(balance_rtol) && balance_rtol>=0,'Invalid balance_rtol')
   check(vec3(origin_m),'Provide bench location of local optical origin')
   checkAxes(axes_bench)
   check(sheet_z_m===undefined || Number.isFinite(sheet_z_m),'Invalid local sheet coordinate')
-  if (device?.task==="array_patch") {
+  if (replay || device?.task==="array_patch") {
     check(focus===undefined && octant_heat===false &&
       irradiance_W_m2===undefined && (device.operation??"finite")==="finite",
       "Use a finite patch with irradiance on device alone")
-    const patch=require("./array_patch.cjs")({...device,operation:"finite"})
+    const patch=replay?focusedPatch(device):require("./array_patch.cjs")({...device,operation:"finite"})
     const {status,finite_solver,source:patch_source,warnings,reason,finite,finite_diagnostics}=patch
     const optical={solver:"array_patch",finite_solver,status,patch_source,warnings,reason,finite_diagnostics}
     if(status!=="computed") return {status:"optical_unresolved",optical,volume:null,heat:null,projection:null}
