@@ -50,15 +50,17 @@ def _receive(carrier, source, active):
     gap = arrived = 0.
     for (_, names, _, _), packets in zip(carrier.paths, active):
         field = np.zeros(len(names), complex)
-        gram = np.zeros((len(names), len(names)), complex)
+        gram = None
         allocated = 0.
         for y, power, metric in packets.values():
             field += y
             allocated += power
-            gram += metric
+            gram = metric.copy() if gram is None else gram+metric
         # Mixed generations can have a different contraction than either
         # frozen operator. Do not certify an overtaking gain as passive.
-        bound = float(np.linalg.eigvalsh(gram)[-1])
+        bound = 0.
+        if gram is not None:
+            bound = float(gram.real.max() if gram.ndim == 1 else np.linalg.eigvalsh(gram)[-1])
         if bound > (1+1e-10)**2:
             return dict(receive=names, packets=list(packets), squared_gain_bound=bound)
         incident.update(zip(names, field))
@@ -68,7 +70,7 @@ def _receive(carrier, source, active):
 
 
 def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
-          stop_at=None, resume=None, swept=False):
+          stop_at=None, resume=None, swept=False, exposure=False):
     """Place native projects at frame starts. Zero field before time zero."""
     if type(max_products) is not int or max_products < 1 or not carriers:
         raise ValueError("need carriers and positive max_products")
@@ -91,7 +93,7 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
         raise ValueError("invalid stop_at")
     if resume is not None or last < len(frames):
         signature = _signature(dict(carriers=carriers, frames=frames, zones=zones, links=links,
-                                    motion_mm_K=motion_mm_K, version=2 if swept else 1))
+                                    motion_mm_K=motion_mm_K, version=3 if exposure else (2 if swept else 1)))
     if resume is not None:
         state = deepcopy(resume)
         digest = state.pop("digest")
@@ -108,8 +110,9 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
             f = flights[k]
             i, j = f["carrier"], f["path"]
             a, b = f["arrival_s"]
-            m = len(carriers[i]["paths"][j]["receive"])
-            packet = (_complex(f["field"], (m,)), f["allocated_W"], _complex(encoded, (m, m)))
+            m = len(f["field"]) if exposure else len(carriers[i]["paths"][j]["receive"])
+            dims = (m,) if exposure and np.ndim(encoded) == 2 else (m, m)
+            packet = (_complex(f["field"], (m,)), f["allocated_W"], _complex(encoded, dims))
             if a < time:
                 active[i][j][k] = packet
             else:
@@ -144,7 +147,11 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
             moved, poses = _place(spec, offsets, rotations, pivots)
             audit = []
             compiler = None
-            if swept:
+            if exposure:
+                from .space_exposure import _compile
+                from functools import partial
+                compiler = partial(_compile, start=time, audit=audit, count=len(zones))
+            elif swept:
                 from .space_sweep import _channel
                 from functools import partial
                 compiler = partial(_channel, start=time, audit=audit)
@@ -186,6 +193,15 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
                 if isinstance(result, dict):
                     return report("unresolved_overlap", carrier=i, **result)
                 incident, arrived, gap = result
+                mask_heat = {}
+                if exposure:
+                    for key, value in incident.items():
+                        if isinstance(key, tuple):
+                            path, face, zone, _ = key
+                            watts = float(abs(value)**2)
+                            heat[zone] += watts
+                            by_face = mask_heat.setdefault(str(path), {})
+                            by_face[face] = by_face.get(face, 0.)+watts
                 outgoing, losses, deficit = c.scatter(incident, heat)
                 read = np.array([outgoing[p] for p in c.read])
                 dump = np.array([outgoing[p] for p in c.dump])
@@ -198,12 +214,19 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
                     sent += power
                     if power:
                         for delay, A, w, tap in line:
-                            if w:
+                            if isinstance(w, tuple):
+                                metric, gram = w
+                                until = min(until, time+delay)
+                                watts = float(np.vdot(x, metric@x).real)
+                                pending.append((i, j, tap, delay, A@x, watts, gram))
+                            elif w:
                                 until = min(until, time+delay)
                                 pending.append((i, j, tap, delay, A@x, power*w, A@A.conj().T/w))
                 powers += [_power(source), _power(read), _power(dump), deficit, gap, sent-arrived]
                 fields.append(dict(read=_pairs(read), dump=_pairs(dump), launches=launches,
                                    absorbed_W=losses, arriving_W=arrived))
+                if exposure:
+                    fields[-1]["mask_W"] = mask_heat
             if until <= time or any(until+d <= time+d for _, _, _, d, *_ in pending):
                 return report("unresolved_clock")
             for i, j, tap, delay, y, watts, gram in pending:

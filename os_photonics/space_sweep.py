@@ -12,7 +12,8 @@ from .space_transit import _Motion, _Unresolved, _hit
 
 
 def _channel(*, start, audit, project, source, observation, wavelength_nm, pitch_nm,
-             launch, collect, routing, discovery, vector=False, trajectory=None):
+             launch, collect, routing, discovery, vector=False, trajectory=None,
+             pixel_delays=False, mask_zones=None, exposure=False):
     from os_optics.config import NumericalConfig
     from os_optics.contracts import ProjectSnapshot
     from os_optics.optics.materials.group import group_dispersion
@@ -52,6 +53,17 @@ def _channel(*, start, audit, project, source, observation, wavelength_nm, pitch
             if name not in names or name in motions:
                 raise ValueError("unknown or repeated trajectory member")
             motions[name] = motion
+
+    if not exposure and (pixel_delays or mask_zones is not None):
+        raise ValueError("use space_exposure for mask heat or pixel times")
+    if pixel_delays and observation in motions:
+        raise ValueError("pixel times need a frame-held observer")
+    mask_zones = {} if mask_zones is None else mask_zones
+    masks = {face.surface_id for face in scene.surfaces
+             if face.interaction.kind in ("absorber", "aperture_stop")}
+    if not set(mask_zones) <= masks:
+        raise ValueError("need native mask surface IDs")
+    heat = {}
 
     def placed(name, k, t):
         if name not in motions:
@@ -154,9 +166,11 @@ def _channel(*, start, audit, project, source, observation, wavelength_nm, pitch
         moved = placed(name, k, at)
         for choice in choices or [None]:
             step = [[name, face.surface_id[len(name)+1:], choice]] if choice else []
+            capture = [] if choice == "M" and face.surface_id in mask_zones else None
             try:
                 children = [paths._trace(project=moved, observation=None if choice else observation,
-                                         branch=step, previous=s, field_sqrt_W=mode, **base)
+                                         branch=step, previous=s, field_sqrt_W=mode,
+                                         capture_mask=capture, pixel_delays=pixel_delays, **base)
                             for mode, s in zip(launch, states)]
             except paths._Nonpropagating:
                 continue
@@ -166,6 +180,10 @@ def _channel(*, start, audit, project, source, observation, wavelength_nm, pitch
                 row.update(time_s=at, clock_error_s=err, slope_margin_mm_s=margin, frame_index=k)
                 if abs(err) > 128*np.finfo(float).eps*at:
                     raise _Unresolved("unresolved_clock", dict(frame=k, clock_error_s=err))
+            if capture is not None:
+                if face.surface_id in heat:
+                    raise _Unresolved("unresolved_mask_return", dict(surface=face.surface_id))
+                heat[face.surface_id] = dict(delay_s=at-start, matrix=_pairs(np.stack(capture, axis=1)))
             if choice:
                 if choice == "M" and children[0][-1][-1]["masked_pixels"] == np.prod(states[0][3].shape[:2]):
                     terminals.append(dict(reason="opaque_mask", time_s=at, branch=branch+step,
@@ -174,8 +192,21 @@ def _channel(*, start, audit, project, source, observation, wavelength_nm, pitch
                     pending.append((at, children, face.surface_id, branch+step, reflections+(choice == "R")))
             else:
                 columns = [_complex(c.pop("field_sqrt_W"), states[0][3].shape).ravel() for c in children]
-                matrix = output.conj().T@np.stack(columns, axis=1)
-                taps.append(dict(delay_s=at-start, matrix=_pairs(route@matrix)))
+                fields = np.stack(columns, axis=1)
+                matrix = output.conj().T@fields
+                if pixel_delays:
+                    times_grid = np.repeat(np.asarray(children[0]["pixel_delay_s"]).ravel(), 2)
+                    # Each active sample has to stay beyond the start of the last leg.
+                    prior = sum(row["delay_s"] for row in children[0]["path"][:-1])
+                    for delay in np.unique(times_grid):
+                        indices = times_grid == delay
+                        part = output[indices].conj().T@fields[indices]
+                        if delay <= prior:
+                            raise _Unresolved("unresolved_spacing", dict(surface=face.surface_id))
+                        if delay > prior:
+                            taps.append(dict(delay_s=float(delay), matrix=_pairs(route@part)))
+                else:
+                    taps.append(dict(delay_s=at-start, matrix=_pairs(route@matrix)))
                 branches.append(branch)
                 arrivals.append(dict(time_s=at, columns=children, matrix=_pairs(matrix)))
     if not taps:
@@ -186,7 +217,7 @@ def _channel(*, start, audit, project, source, observation, wavelength_nm, pitch
             raise _Unresolved("unresolved_escape", dict(terminals=terminals))
         taps.append(dict(delay_s=delay, matrix=_pairs(np.zeros((n+m, n)))))
     audit.append(dict(arrivals=arrivals, terminals=terminals))
-    return dict(branches=branches, taps=taps)
+    return dict(branches=branches, taps=taps, heat=heat)
 
 
 def solve(**job):
