@@ -7,6 +7,11 @@ from tempfile import TemporaryDirectory
 from contextlib import nullcontext
 
 _OPERATIONS = {
+    "tetra_mesh": ("load", "box", "validate", "refine"),
+    "tetra_wave": ("solve",),
+    "tetra_heat": ("solve",),
+    "tetra_device": ("solve",),
+    "tetra_ports": ("solve",),
     "kernel": ("vectorchannel", "film", "supplier_receiver", "beam", "design", "coating_batch"),
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
@@ -528,6 +533,9 @@ def example(operation):
         paused = dict(setup,id="pause",arguments=dict(setup["arguments"],stop_at=1))
         setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
         return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
+    if operation == "tetra":
+        from . import tetra_device
+        return tetra_device.example()
     physical = {"heated_circuit":("patch_feedback","patch_feedback.solve"),
                 "flowing_guide":("hybrid_flow","hybrid_flow.solve"),
                 "coated_camera":("space_coated","space_coated.solve"),
