@@ -189,3 +189,38 @@ Scaled floating LP results including infeasibility are numerical, not certified.
 双线性乘积的双轴二点高斯求积在实数下精确。分列缺测并集入射瓦数、给定
 曲面余量与中点离散差，后者不计入模型误差。只约束格均无源性，浮点线性规划
 不给严格可行性、舍入或实测光束误差保证。合成缺角与线性谱见 tests/supplier_area.py。
+
+## Continuous Jones projections / 连续谱角相干检偏
+
+With NumPy and SciPy use the synthetic input below. Replace the registered
+table and patches together. Keep the source records with the result.
+
+    from os_photonics import supplier_fringe as f
+    job = f.example()
+    print(f.solve(**job)["beams"][0]["detected_W"])
+
+Use supplier_area rectangles and density corner order. Within each spectral
+and angular point compute |analyzer† J incident|² for one R or T port.
+Both vectors are unit flux s,p pairs of [real,imag], exp(−iωt), in the
+registered bases at the declared faces. Different points add in power.
+Each patch interpolates **amplitude magnitude** from square roots of
+corner power fractions with an absolute amplitude_error. An optional
+phase_law starts at the independently registered low-low corner plus
+rad_nm and rad_deg slopes times coordinate increments. Its error_rad adds
+to the anchor error. These are supplied continuous assumptions. Other
+phase samples do not define slopes or constrain this model between corners.
+
+每束单独积分。矩形密度单位 W/(nm·度)，顺序为波长外层、角度内层。
+给定复入射与检偏向量，检偏取共轭。相位按左下角独立记录及外给斜率展开，
+其余相位记录仅参与点值无源必要检查。缺相位律按整圆，缺面按未知振幅，
+分别列出涉及的入射瓦数，可能重叠。幅度双线性，不能套用功率插值余量。
+
+Density times two bilinear magnitudes has degree ≤3 per axis. Integrate
+each affine phase difference using Legendre moments and spherical Bessel
+functions. Bound perturbations and unphased components by weighted L²
+triangle inequalities and passive incident watts. Bounds assume feasibility,
+without a joint continuous passivity proof or rounding enclosure. Check
+cancellation and very large phase arguments independently. tests/supplier_fringe.py
+compares an oblique fringe against direct numerical integration.
+合成圆检偏条纹为 ½+1/π W。区间以存在无源响应为前提，未证全域可行性，
+未计浮点误差、跨点相干、共用标定或门间关联。
