@@ -630,7 +630,31 @@ def _focus_moments(rows):
         errors.extend(abs(a*complex(*r)+b*complex(*s)-complex(*t))
                       for r,s,t in zip(u,v,test["moment_nm3"]))
     return dict(sites=sites,host_n=model["background_n"],glass_n=model["substrate_n"],
+                **({"support_layers":model["support_layers"]} if "support_layers" in model else {}),
                 pupil=model["glass_pupil"],max_holdout_error_nm3=max(errors))
+
+
+def _stack_far(layers, host, k, m, q, w, v, tm):
+    """Propagate outgoing unit waves separately from either exterior."""
+    from cmath import sqrt, exp
+    def propagate(admittance, destination, order):
+        field, current, attenuation = 1, admittance, 1
+        for layer in order:
+            n = layer["n"]/host
+            z = sqrt((n-q)*(n+q))
+            h = k*layer["thickness_nm"]
+            f = n*n if tm else 1
+            a = exp(1j*z*h-z.imag*h)
+            b = exp(-1j*z.real*h)
+            attenuation *= exp(-z.imag*h).real
+            c, d = (a+b)/2, (b-a)/(2*z) if z else -1j*h
+            field, current = c*field+d*f*current, c*current+d*z*z/f*field
+        denominator = destination*field+current
+        return (destination*field-current)/denominator, 2*destination*attenuation/denominator
+    y = v/(m*m) if tm else v
+    front, _ = propagate(y,w,reversed(layers))
+    back, trans = propagate(w,y,layers)
+    return front, -back if tm else back, trans*m if tm else trans
 
 
 def focus_far(packet, wavelength_nm, jones, directions, power_W=None):
@@ -672,6 +696,11 @@ def focus_far(packet, wavelength_nm, jones, directions, power_W=None):
         v = sqrt((m-q)*(m+q))
         ts,tp = 2*v/(v+w),2*m*v/(v+m*m*w)
         rs,rp = ts-1,1-tp/m
+        front_s,front_p = -rs,rp
+        if "support_layers" in data:
+            args = data["support_layers"],host,k,m,q,w,v
+            front_s,rs,ts = _stack_far(*args,False)
+            front_p,rp,tp = _stack_far(*args,True)
         S,P = 0j,0j
         for (cx,cy,cz),(px,py,pz) in dipoles:
             phase = -k*q*(a*cx+b*cy)
@@ -679,8 +708,8 @@ def focus_far(packet, wavelength_nm, jones, directions, power_W=None):
             s,p = a*py-b*px,w*(a*px+b*py)
             if upper:
                 up = exp(1j*(phase-k*w*cz))
-                S += (up-rs*down)*s
-                P += up*(p-q*pz)-rp*down*(p+q*pz)
+                S += (up+front_s*down)*s
+                P += up*(p-q*pz)-front_p*down*(p+q*pz)
             else:
                 S += sqrt(m)*ts*down*s
                 P += sqrt(m)*tp*down*(p+q*pz)
@@ -857,7 +886,8 @@ def _focus_summary(case,rows,objectives):
                for i in range(len(objectives))]
     complete = len(valid)==len(rows) and all(len(d)==len(rows) for d in domains)
     return dict(kind="focused_patch", patch=case, rows=rows, objectives=objectives,
-                basis_order=["x","-y"], phase="exp(-iwt)", reference="glass_pupil.origin_xy_nm at interface",
+                basis_order=["x","-y"], phase="exp(-iwt)", reference=("glass_pupil.origin_xy_nm at rear face, upper at front face"
+                           if "support_layers" in case["support"] else "glass_pupil.origin_xy_nm at interface"),
                 interpolation=False, valid_wavelengths_nm=[r["wavelength_nm"] for r in valid],
                 channel_wavelengths_nm=domains,
                 status="computed" if complete else "partial" if valid else "unavailable")

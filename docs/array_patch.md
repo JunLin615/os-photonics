@@ -981,3 +981,30 @@ excludes the finite tail and dipole model error.
 各项保留复相位，求功率另查 beam。tests/focus_glass.py 在非均匀涡旋
 光瞳下检验界面切向电场和法向电位移连续，并在折射率匹配时与解析偶极场
 比较。仅支持无损、半无限、各向同性玻璃。
+
+### Immersed plates and coatings / 浸没平板及膜系
+
+In a focused patch set `support.n=1.5` and
+`support.support_layers=[dict(n=1.25,thickness_nm=110),dict(n=1.45,thickness_nm=40)]`.
+Order runs from the patch-facing plane z′=0 to the pupil-facing plane
+z′=−150 nm. The incident pupil and lower outgoing waves reference the
+rear face, upper waves the front face. Supply real positive indices or
+named transparent materials. Use a pupil medium denser than the host
+and at least as dense as every layer. A high-index plate in air could
+carry guided power outside this two-exterior budget and is unsupported.
+External probes may lie at z′≥0 or z′≤−150 nm in this example.
+
+At every transverse frequency the solver transfers tangential fields,
+scaling out evanescent growth. Coherent front and rear reflections enter
+the dipole interaction, empty field, both hemispheres, collected signals
+and saved radiation. Check pupil and Green quadratures for thick plates
+or sharp resonances. No layer absorption, roughness or incoherent paths.
+Run `python -I tests/focus_stack.py` for a synthetic 1 mW input, gap
+translation and balanced detection, and `python -I tests/focus_far.py`
+for separate Simpson integrations over both exterior hemispheres.
+
+聚焦阵列按前表面到入瞳侧背面的顺序给出透明平行层。上例前表面为零，
+背面为 −150 nm，入瞳与下半球相位参考背面。上下外部均可读场，层内
+探针不支持。每一角谱分量的相干多次反射参与偶极反馈、空场、远场和
+相干接收。入瞳侧折射率需高于上方背景且不低于任何一层，避免漏计
+受限导模。厚板需另查采样，未计吸收、粗糙和非相干返回。上列均为合成验证。

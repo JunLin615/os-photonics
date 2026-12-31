@@ -29,6 +29,7 @@ function prepare(input) {
 function focus(input,jones,k,m) {
   const {source,power_W,na,inner_na=0,origin_xy_nm=[0,0],radial=10,azimuth=16}=input.glass_pupil;
   const index=input.substrate_n;
+  const stack=require("./focus_stack.cjs")(input,k,m);
   if(!(Number.isFinite(na)&&Number.isFinite(inner_na)&&0<=inner_na&&inner_na<na&&na<=index)||
       !Array.isArray(origin_xy_nm)||origin_xy_nm.length!==2||!origin_xy_nm.every(Number.isFinite)||
       !Number.isInteger(radial)||radial<4||radial>32||!Number.isInteger(azimuth)||azimuth<6||azimuth>48)
@@ -81,7 +82,8 @@ function focus(input,jones,k,m) {
         const q=m*Math.sqrt(Math.max(0,(1-c)*(1+c)));
         const z=m*t*Math.sqrt(c+critical),wr=sign>0?z:0,wi=sign<0?z:0;
         const ts=ratio(2*V,V+wr,wi),tp=ratio(2*m*V,V+m*m*wr,m*m*wi);
-        yield {V,q,wr,wi,ts,tp,envelope:profile?scale(at(c),1/rms):[1,0],area:weight*(h-l)*t};
+        const coefficients=stack?.at([wr,wi],[V,0],q)??{ts,tp};
+        yield {V,q,wr,wi,...coefficients,envelope:profile?scale(at(c),1/rms):[1,0],area:weight*(h-l)*t};
       }
     }
   }
@@ -92,7 +94,7 @@ function focus(input,jones,k,m) {
         s:add(scale(jones[1],a),scale(jones[0],-b))};
     });
     const rows=[];
-    for(const {V,q,wr,wi,ts,tp,area,envelope} of rings(n,low,high)) {
+    for(const {V,q,wr,wi,ts,tp,bs,bp,rs,rp,area,envelope} of rings(n,low,high)) {
         const density=area*2*pi/count/Math.sqrt(m*omega);
         const waves=angles.map(({a,b,s,p,phi})=>{
           const f=mul(envelope,[Math.cos(vortex*phi),Math.sin(vortex*phi)]);
@@ -101,7 +103,7 @@ function focus(input,jones,k,m) {
           const S=mul(ts,s),P=mul(tp,p),D=mul([wr,wi],P);
           return {a,b,s,p,S,P,field:[add(scale(D,a),scale(S,-b)),add(scale(D,b),scale(S,a)),scale(P,-q)]};
         });
-        rows.push({waves,q,wr,wi,density,V,ts,tp});
+        rows.push({waves,q,wr,wi,density,V,ts,tp,bs,bp,rs,rp});
     }
     const sample=([x,y,z])=>{
       const X=k*(x-origin_xy_nm[0]),Y=k*(y-origin_xy_nm[1]),Z=k*z;
@@ -122,13 +124,14 @@ function focus(input,jones,k,m) {
       return field;
     };
     sample.glass=([x,y,z])=>{
+      z+=stack?.depth??0;
       const X=k*(x-origin_xy_nm[0]),Y=k*(y-origin_xy_nm[1]),Z=k*z;
       if(!(Math.hypot(X,Y)*na/(input.background_n??1)<32&&Math.abs(Z)*m<=24))
         throw Error("excessive glass probe phase span");
       function component(up) {
         let field=[[0,0],[0,0],[0,0]];
-        for(const {waves,V,q,density,ts,tp} of rows) {
-          const rs=add(ts,[-1,0]),rp=add([1,0],scale(tp,-1/m));
+        for(const {waves,V,q,density,ts,tp,bs,bp} of rows) {
+          const rs=bs??add(ts,[-1,0]),rp=bp??add([1,0],scale(tp,-1/m));
           for(const {a,b,s,p} of waves) {
             const angle=q*(X*a+Y*b)+(up?1:-1)*Z*V;
             const f=scale([Math.cos(angle),Math.sin(angle)],density);
@@ -150,8 +153,8 @@ function focus(input,jones,k,m) {
       let R=0,T=0,lower=0,upper=0;
       const abs2=([u,v])=>u*u+v*v;
       const overlap=(ref,out)=>ref[1]*out[0]-ref[0]*out[1];
-      for(const {waves,q,wr,wi,density,V,ts,tp} of rows) {
-        const rs=add(ts,[-1,0]),rp=add([1,0],scale(tp,-1/m));
+      for(const {waves,q,wr,wi,density,V,ts,tp,bs,bp,rs:frontS,rp:frontP} of rows) {
+        const rs=bs??add(ts,[-1,0]),rp=bp??add([1,0],scale(tp,-1/m));
         const W=[wr,wi];
         for(const {a,b,s,p,S,P} of waves) {
           const phi=q*(X*a+Y*b),shift=[Math.cos(phi),Math.sin(phi)];
@@ -164,8 +167,8 @@ function focus(input,jones,k,m) {
           lower+=scaleFlux*(overlap(reflectedS,mul(shift,mul(ts,beam.S)))+
                             overlap(reflectedP,mul(shift,mul(tp,beam.P))));
           if(wr>0) {
-            const outS=add(beam.Su,scale(mul(rs,beam.S),-1));
-            const outP=scale(add(beam.Pu,mul(rp,beam.P)),-1);
+            const outS=add(beam.Su,frontS?mul(frontS,beam.S):scale(mul(rs,beam.S),-1));
+            const outP=scale(add(beam.Pu,mul(frontP??rp,beam.P)),-1);
             upper+=scaleFlux*(overlap(S,mul(shift,outS))+overlap(P,mul(shift,outP)));
           }
         }
@@ -223,9 +226,9 @@ function focus(input,jones,k,m) {
           s:add(scale(jones[1],a),scale(jones[0],-b))};
       });
       let sum=[0,0];
-      for(const {ts,tp,area,q,envelope} of rings(n,mu(hi),mu(lo))) {
-        const A=top?scale(ts,Math.sqrt(m)):add(ts,[-1,0]);
-        const B=top?scale(tp,Math.sqrt(m)):add([1,0],scale(tp,-1/m));
+      for(const {ts,tp,bs,bp,area,q,envelope} of rings(n,mu(hi),mu(lo))) {
+        const A=top?scale(ts,Math.sqrt(m)):bs??add(ts,[-1,0]);
+        const B=top?scale(tp,Math.sqrt(m)):bp??add([1,0],scale(tp,-1/m));
         for(const {a,b,weight,p,s,angle} of waves) {
           const phi=q*(a*x+b*y),S=mul(A,s),P=mul(B,p);
           const f=mul(envelope,[Math.cos(vortex*angle),Math.sin(vortex*angle)]);
@@ -268,6 +271,6 @@ function focus(input,jones,k,m) {
     diagnostics.azimuth_change=Math.max(diagnostics.azimuth_change,change(a));
     return fields;
   }
-  return {drive,diagnostics,flux,receive,glass};
+  return {drive,diagnostics,flux,receive,glass,stack};
 }
 module.exports={prepare,focus};

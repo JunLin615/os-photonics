@@ -87,7 +87,7 @@ module.exports = function patch({
   if (supported) {
     const keys=['n','gap_nm','panels','azimuth_nodes','feedback_steps','feedback_rtol',
       'quadrature_rtol','rtol','max_iterations','restart','collection','collections']
-    if (focused) keys.push('glass_pupil','polarization','near_nm')
+    if (focused) keys.push('glass_pupil','polarization','near_nm','support_layers')
     check(support && typeof support==='object' && Object.keys(support).every(k=>keys.includes(k)) &&
       (support.gap_nm===0 || positive(support.gap_nm)) && [nodes,polar_nodes,rtol,receivers,iterative].every(v=>v===undefined),
       'Use a nonnegative gap_nm and subvoxel settings under support alone')
@@ -103,6 +103,15 @@ module.exports = function patch({
     check(!support.collection?.receive || support.collection.receive.irradiance_W_m2===irradiance_W_m2,
       'Use the same irradiance for support collection and patch')
     support={...support,n}
+    if (support.support_layers!==undefined) {
+      check(Array.isArray(support.support_layers),'Provide support_layers from patch to pupil')
+      support.support_layers=support.support_layers.map(({n,thickness_nm,...extra})=>{
+        check(!Object.keys(extra).length,'Use n and thickness_nm for support layers')
+        const value=resolve(n)
+        return {n:Array.isArray(value)&&value[1]===0?value[0]:value,thickness_nm}
+      })
+      require('./focus_stack.cjs')({...support,background_n,substrate_n:n},2*Math.PI*background_n/wavelength_nm,n/background_n)
+    }
     if (focused) {
       const prepared=require('./glasspupil.cjs').prepare({...support,substrate_n:n,wavelength_nm})
       irradiance_W_m2=prepared.heat.irradiance_W_m2
