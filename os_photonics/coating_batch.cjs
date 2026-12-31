@@ -22,7 +22,8 @@ function checkBand({id, rays, uncovered_W=0, quantity, min, max, detector}) {
       "invalid detector calibration or current limits in "+id);
   }
   check(["R","T"].includes(quantity) && (min !== undefined || max !== undefined ||
-    detector?.min_A!==undefined || detector?.max_A!==undefined || detector?.saturation_A!==undefined) &&
+    detector?.min_A!==undefined || detector?.max_A!==undefined || detector?.saturation_A!==undefined ||
+    detector?.holdout!==undefined) &&
     [min,max].every(x => x === undefined || (Number.isFinite(x) && x >= 0 && x <= 1)) &&
     !(min > max), "expected power fraction or detector limits for "+id);
   check(Number.isFinite(uncovered_W) && uncovered_W >= 0 && Array.isArray(rays) &&
