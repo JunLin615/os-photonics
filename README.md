@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How can I retrieve large results during a sweep? / 求解分块与选读 | [result_pages](docs/workflow.md#solve-into-pages--求解时分块) | tests/result_pages.py and tests/result_spectrum.py |
 | Can a manufactured design pass both channels? / 设计到成品与整机 | [workflow.example](docs/workflow.md) | coating, tests/workflow_select.py and standalone examples/read_coating.py |
 | Can two solvers use the same finite current? / 同源张量时频 | [yee_current.solve](docs/yee3d.md) | tests/yee_current.py and tests/yee_tensors.py |
 | Do tilted receivers share light? / 多窗矢量互返 | [space_field.solve](docs/space_guide.md) | tests/space_field.py and tests/space_native.py with OS Optics |
