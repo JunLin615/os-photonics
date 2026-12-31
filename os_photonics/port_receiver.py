@@ -95,6 +95,93 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
                 output_power=None if missing else subtotal)
 
 
+
+def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=None, **request):
+    """Use validated linear S segments for missing modal lines only."""
+    from bisect import bisect_left
+    from math import sqrt
+    # Validate all existing channel registrations and the coherent line list.
+    original = solve(report=report,**request)
+    knots = [_frequency(s) for s in knots_Hz]
+    step = _frequency(max_step_Hz)
+    if (len(knots)<2 or knots!=sorted(set(knots)) or not _number(tolerance) or tolerance<0
+            or curvature_per_Hz2 is not None and
+            (not _number(curvature_per_Hz2) or curvature_per_Hz2<0)):
+        raise ValueError("require increasing knots and nonnegative matrix tolerances")
+    rows = {_frequency(r["frequency_Hz"]):r for r in report["samples"]+report["uncovered"]}
+    if any(k not in rows for k in knots):
+        raise ValueError("each knot must be a recorded frequency")
+    n = len(request["channels"])
+
+    def matrix(row):
+        if len(row["S"])!=n:
+            raise ValueError("require square matrices")
+        return [_vector(r,n) for r in row["S"]]
+
+    def blend(a,b,f):
+        t = float((f-a)/(b-a))
+        return [[(1-t)*x+t*y for x,y in zip(u,v)]
+                for u,v in zip(matrix(rows[a]),matrix(rows[b]))]
+
+    evidence = []
+    for a,b in zip(knots,knots[1:]):
+        reasons,checks = [],[]
+        if b-a>step:
+            reasons.append("step")
+        inside = sorted(f for f in rows if a<f<b)
+        if not inside:
+            reasons.append("untested")
+        if any(rows[f].get("status")!="solved" or rows[f].get("passive") is not True
+               for f in (a,*inside,b)):
+            reasons.append("missing_or_nonpassive")
+        else:
+            for f in inside:
+                delta = [x-y for u,v in zip(matrix(rows[f]),blend(a,b,f)) for x,y in zip(u,v)]
+                error = sqrt(_power(delta))
+                checks.append(dict(frequency_Hz=str(f),matrix_error=error))
+                if error>tolerance:
+                    reasons.append("interpolation")
+                if curvature_per_Hz2 is not None and error>curvature_per_Hz2*float((f-a)*(b-f)/2):
+                    reasons.append("curvature_conflict")
+        evidence.append(dict(knots_Hz=[str(a),str(b)],checks=checks,reasons=sorted(set(reasons))))
+
+    additions = []
+    methods = []
+    for line in original["lines"]:
+        f = _frequency(line["frequency_Hz"])
+        i = bisect_left(knots,f)
+        if f in rows:
+            method = dict(method="recorded")
+        elif not 0<i<len(knots):
+            method = dict(method="outside")
+        elif evidence[i-1]["reasons"]:
+            method = dict(method="rejected",segment=i-1)
+        else:
+            a,b = knots[i-1:i+1]
+            method = dict(method="interpolated",segment=i-1)
+            if curvature_per_Hz2 is not None:
+                method["conditional_matrix_error"] = curvature_per_Hz2*float((f-a)*(b-f)/2)
+            additions.append(dict(frequency_Hz=str(f),status="solved",passive=True,
+                                  channels=request["channels"],power_unit=request["power_unit"],
+                                  reference_planes_nm=request["reference_planes_nm"],
+                                  S=[[[z.real,z.imag] for z in r] for r in blend(a,b,f)]))
+        methods.append(method)
+
+    result = solve(report=dict(report,samples=report["samples"]+additions),**request)
+    for line,method in zip(result["lines"],methods):
+        line.update(method)
+        if line["status"]=="computed" and curvature_per_Hz2 is not None:
+            radius = method.get("conditional_matrix_error",0)*sqrt(line["incident_power"])
+            line["conditional_output_ranges"] = [[max(0.,sqrt(p)-radius)**2,(sqrt(p)+radius)**2]
+                                                 for p in line["outgoing_power"]]
+    if result["output_power"] is not None and curvature_per_Hz2 is not None:
+        result["conditional_output_ranges"] = [
+            [fsum(line["conditional_output_ranges"][j][k] for line in result["lines"])
+             for k in range(2)] for j in range(n)]
+    return dict(result,segments=evidence,curvature_per_Hz2=curvature_per_Hz2,
+                max_step_Hz=max_step_Hz,tolerance=tolerance)
+
+
 def _quadratic(matrix, a):
     if len(matrix)!=len(a):
         raise ValueError("expected one loss matrix row per channel")
@@ -212,14 +299,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, nargs="?", help="circuit report in place of inline report")
     parser.add_argument("--heat-fraction",type=float,help="evaluate saved hybrid section heat")
+    parser.add_argument("--interpolate",action="store_true",help="check held frequencies for S interpolation")
     args = parser.parse_args()
+    if args.interpolate and args.heat_fraction is not None:
+        parser.error("heat requires exact frequencies")
     try:
         request = json.load(sys.stdin)
         if args.report:
             if "report" in request:
                 raise ValueError("supply report only once")
             request["report"] = json.loads(args.report.read_text(encoding="utf8"))
-        output = (solve(**request) if args.heat_fraction is None
+        output = ((interpolate if args.interpolate else solve)(**request) if args.heat_fraction is None
                   else heat(**request,heat_fraction=args.heat_fraction))
         print(json.dumps(output, allow_nan=False))
     except (OSError, ValueError, ZeroDivisionError, OverflowError, KeyError, TypeError) as exc:
