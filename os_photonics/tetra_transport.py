@@ -38,7 +38,16 @@ def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s, drif
         raise ValueError("invalid SI volumes")
     velocity = np.zeros((n,3))
     if drift is not None:
-        field = np.asarray(drift["field_V_m"])
+        potential = None
+        if "potential_V" in drift:
+            potential = np.asarray(drift["potential_V"])
+            if ("field_V_m" in drift or potential.shape!=(n,) or potential.dtype.kind not in "fiu"
+                    or not np.isfinite(potential).all()):
+                raise ValueError("use either cell potentials or vector fields")
+            potential = potential.astype(float)
+            field = velocity
+        else:
+            field = np.asarray(drift["field_V_m"])
         mobility = _vector(drift["mobility_m2_Vs"],n)
         sign = tetra_mesh._number(drift["sign"])
         if (field.shape!=(n,3) or field.dtype.kind not in "fiu" or
@@ -66,6 +75,12 @@ def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s, drif
                 if normal @ (xyz[j].mean(axis=0)-xyz[i].mean(axis=0)) < 0:
                     normal = -normal
                 flow = normal @ ((velocity[i]+velocity[j])/2)
+                if potential is not None:
+                    # Two-point normal field. Harmonic mobility blocks an insulating cell.
+                    flow = 0.
+                    if mobility[i] and mobility[j]:
+                        flow = sign*(potential[i]-potential[j])*4*area(face)**2/(
+                            3*(volume[i]/mobility[i]+volume[j]/mobility[j]))
                 donor = i if flow>=0 else j
                 drift_rows.extend((i,j))
                 drift_cols.extend((donor,donor))

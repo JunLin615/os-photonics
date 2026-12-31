@@ -48,6 +48,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can a gate constrain another exposure? / 分块标定与门电荷反推 | [supplier_blocks.resume](docs/supplier_phase.md) | tests/supplier_blocks.py |
+| What work does a biased contact supply? / 注入与自洽电势 | [workflow.example tetra_bias](docs/tetra_clock.md) | tests/tetra_bias.py |
+| What escapes an open end? / 非嵌套波导与开放口径 | [tetra_vector.radiate](docs/tetra_vector.md) | tests/tetra_vector_open.py |
+| Can a frozen scan change shifts? / 改约、技能交接与参考积分 | [film_frozen.rebook](docs/film_frozen.md) | tests/film_roster.py |
+| How much work reaches a moving film? / 跨面热网与轴向功 | [space_spectrum.solve](docs/space_coated.md) | tests/space_moving.py |
 | What can a calibrated spectrum predict? / 跨谱角共同增益与整机读数 | [workflow.example supplier_band](docs/supplier_phase.md) | tests/supplier_band.py |
 | Does a hot window change a later pulse? / 曝光内热网回馈与在途储能 | [workflow.example event_camera](docs/space_coated.md) | tests/space_events.py |
 | What tunnels across a cutoff segment? / 双向级联与逐缝场 | [tetra_vector.cascade](docs/tetra_vector.md) | tests/tetra_vector_cascade.py |

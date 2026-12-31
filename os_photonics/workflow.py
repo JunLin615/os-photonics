@@ -7,10 +7,11 @@ from tempfile import TemporaryDirectory
 from contextlib import nullcontext
 
 _OPERATIONS = {
+    "tetra_bias": ("step","expose"),
     "tetra_clock": ("simulate",),
     "tetra_transport": ("step",),
-    "tetra_vector": ("modes", "synthesize", "project", "step", "junction", "trace", "cascade"),
-    "space_registration": ("map_heat", "thermal_step"),
+    "tetra_vector": ("modes", "synthesize", "project", "step", "junction", "trace", "cascade", "radiate"),
+    "space_registration": ("map_heat", "thermal_step", "thermal_network"),
     "space_spectrum": ("solve", "response"),
     "tetra_mesh": ("load", "box", "validate", "refine"),
     "tetra_wave": ("solve",),
@@ -24,7 +25,7 @@ _OPERATIONS = {
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates", "echoes"),
-    "film_frozen": ("update","check"),
+    "film_frozen": ("update","check","rebook"),
     "patch_feedback": ("solve","response"),
     "hybrid_flow": ("solve",),
     "space_coated": ("solve",),
@@ -549,7 +550,8 @@ def example(operation):
     if operation == "tetra":
         from . import tetra_device
         return tetra_device.example()
-    physical = {"supplier_band":("supplier_band","supplier_band.solve"),
+    physical = {"tetra_bias":("tetra_bias","tetra_bias.expose"),
+                "supplier_band":("supplier_band","supplier_band.solve"),
                 "tetra_clock":("tetra_clock","tetra_clock.simulate"),
                 "tetra_vector":("tetra_vector","tetra_vector.modes"),
                 "spectral_camera":("space_inputs","space_spectrum.solve"),

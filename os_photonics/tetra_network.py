@@ -13,6 +13,33 @@ def _cell(index, n):
     return index
 
 
+def _photocarriers(lines, carrier_J_C, n):
+    import numpy as np
+    prompt = np.zeros(n)
+    generated = np.zeros(n)
+    absorbed = 0.
+    for line in lines:
+        w = line["wavelength_nm"]
+        p = np.asarray(line["absorbed_W"])
+        eta = np.asarray(line["quantum_yield"])
+        if (not tetra_device._positive(w)
+                or any(a.shape != (n,) or a.dtype.kind not in "fiu"
+                       or not np.isfinite(a).all() or (a < 0).any() for a in (p,eta)) or (eta > 1).any()):
+            raise ValueError("require nonnegative cell W, positive wavelength and yields in [0,1]")
+        photon_V = _HC_OVER_Q_NM / w
+        if not eta.any():
+            prompt += p
+            absorbed += math.fsum(p)
+            continue
+        if carrier_J_C > photon_V:
+            raise ValueError("carrier energy exceeds photon energy")
+        generated += p * eta / photon_V
+        prompt += p * (1 - eta * (carrier_J_C / photon_V))
+        absorbed += math.fsum(p)
+
+    return prompt,generated,absorbed
+
+
 def convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
             resistance_ohm, load_cell):
     """Steady state with a resistive load."""
@@ -36,28 +63,7 @@ def _convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
     n = len(lines[0]["absorbed_W"])
     for cell in (load_cell.values() if split else [load_cell]):
         _cell(cell,n)
-    prompt = np.zeros(n)
-    generated = np.zeros(n)
-    absorbed = 0.
-    for line in lines:
-        w = line["wavelength_nm"]
-        p = np.asarray(line["absorbed_W"])
-        eta = np.asarray(line["quantum_yield"])
-        if (not tetra_device._positive(w)
-                or any(a.shape != (n,) or a.dtype.kind not in "fiu"
-                       or not np.isfinite(a).all() or (a < 0).any() for a in (p,eta)) or (eta > 1).any()):
-            raise ValueError("require nonnegative cell W, positive wavelength and yields in [0,1]")
-        photon_V = _HC_OVER_Q_NM / w
-        if not eta.any():
-            prompt += p
-            absorbed += math.fsum(p)
-            continue
-        if carrier_J_C > photon_V:
-            raise ValueError("carrier energy exceeds photon energy")
-        generated += p * eta / photon_V
-        prompt += p * (1 - eta * (carrier_J_C / photon_V))
-        absorbed += math.fsum(p)
-
+    prompt,generated,absorbed = _photocarriers(lines,carrier_J_C,n)
     ledger = {}
     if memory is not None:
         dt, previous, old_V, capacitance = memory
