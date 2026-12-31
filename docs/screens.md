@@ -118,3 +118,33 @@ weights when using coherence. Check sampling and window dependence.
 实部为有符号净瓦数，虚部为无功分量。示例覆盖率为半、全、半，振幅减半后
 功率为四分之一。覆盖不全时完整读数为 null，另给已覆盖部分。未模拟探测器
 反作用与量子效率。相位用 save 保存，非相干模式的通量按各自权重相加。
+
+## Incoherent lines with specified watts / 按瓦数叠加非相干谱线
+
+```sh
+python -I -m os_photonics --python-example screen_power | python -I -m os_photonics.screen_power
+```
+
+Use os_photonics.screen_power.solve with the same keyword arguments.
+Give each mutually incoherent mode a unique id, vacuum wavelength_nm,
+positive power_W over one input period and complex ex, ey on a common grid.
+All modes see the same steps. Fixed masks and Jones maps are assumed
+achromatic. Use film_map for wavelength-dependent material evaluation.
+Combine coherent contributions to each single mode before calling.
+
+The synthetic 1 and 2 mW lines each fill the window. Both first-plane
+pixels receive 1.5 mW. Halving the second polarization amplitude leaves
+1.5 mW total at the second detector. The planes array sums signed real
+watts only. Missing area keeps the full pixel and total null.
+For individual phases multiply each mode's saved fields by its positive
+field_unit_v_m. unit_diagnostics uses 1 V/m per amplitude unit, so scale
+its powers by field_unit_v_m squared. Do not normalize near-zero forward
+power or infer unmeasured spectral weights. Use explicit line powers,
+with no automatic bandwidth or efficiency correction.
+
+各模式在同一网格输入复场与单周期正向功率，谱线间非相干，同一模式内
+先相干叠加。普通掩模和琼斯矩阵固定，材料色散可通过 film_map 引入。
+合成例输入 1 和 2 mW，第一面两像元各收 1.5 mW，第二偏振振幅减半后
+末面共 1.5 mW。各面仅相加实部净瓦数。单模式保存场乘 field_unit_v_m
+得到峰值电场，单位标度诊断的功率乘该系数平方。避免用接近零的正向通量
+归一化。权重由使用者给出，未自动补带宽、缺失谱线或量子效率。
