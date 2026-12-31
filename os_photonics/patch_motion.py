@@ -39,7 +39,7 @@ def _cut(faces, axis, limit, sign):
     return out
 
 
-def _pieces(tet, h):
+def _pieces(tet, h, moments=False):
     lo, hi = tet.min(0), tet.max(0)
     for cuts in itertools.product(*(_split(float(a),float(b),h) for a,b in zip(lo,hi))):
         faces = list(itertools.combinations(tet,3))
@@ -51,12 +51,18 @@ def _pieces(tet, h):
         if faces:
             center = np.concatenate(faces).mean(0)
             triangles = np.array([[f[0],f[i-1],f[i]] for f in faces for i in range(2,len(f))])
-            volume = float(abs(np.linalg.det(triangles-center)).sum()/6)
+            mass = abs(np.linalg.det(triangles-center))
+            volume = float(mass.sum()/6)
             if volume:
-                yield tuple(c[0] for c in cuts),volume
+                ijk = tuple(c[0] for c in cuts)
+                if moments:
+                    centroid = (center+mass@triangles.sum(axis=1)/mass.sum())/4
+                    yield ijk,volume,centroid
+                else:
+                    yield ijk,volume
 
 
-def _mesh(cold, moved, tets, h):
+def _mesh(cold, moved, tets, h, *, moments=False):
     if abs(moved).max() > 12*h:
         raise ValueError("place deformed body within ±12 pitches")
     def det(x):
@@ -67,12 +73,18 @@ def _mesh(cold, moved, tets, h):
         raise ValueError("inverted material tetrahedron")
     cells, keys, parts = {},{},[]
     for i,tet in enumerate(moved[tets]):
-        pieces = list(_pieces(tet,h))
-        if not math.isclose(sum(v for _,v in pieces),abs(current[i])/6,rel_tol=1e-9):
+        pieces = list(_pieces(tet,h,moments))
+        if not math.isclose(sum(p[1] for p in pieces),abs(current[i])/6,rel_tol=1e-9):
             raise ArithmeticError("unresolved tetrahedron clipping")
-        for ijk,volume in pieces:
+        for ijk,volume,*centroid in pieces:
             cell = cells.setdefault(ijk,len(cells))
             parts.append(dict(box=i//6,tetrahedron=i,cell=cell,volume_nm3=volume))
+            if moments:
+                tail = np.linalg.solve((tet[1:]-tet[0]).T,centroid[0]-tet[0])
+                weights = np.r_[1-tail.sum(),tail]
+                if weights.min() < -1e-9:
+                    raise ArithmeticError("invalid clipped tetrahedron moment")
+                parts[-1].update(basis=weights.tolist(),optical_index=len(parts)-1)
             if len(cells)>128 or len(parts)>8192:
                 raise ValueError("limit to 128 cells and 8192 pieces")
     fill = np.bincount([p["cell"] for p in parts],weights=[p["volume_nm3"]/h**3 for p in parts])
@@ -281,7 +293,7 @@ def angles(filename, index, line, directions, *, power_scale=None, level="fine")
     q = 2*np.arcsin(t*n/2)
     contrast = np.zeros(len(data["cells"]),complex)
     for p in data["parts"]:
-        chi = complex(*row["indices"][p["box"]])**2-1
+        chi = complex(*row["indices"][p.get("optical_index",p["box"])])**2-1
         contrast[p["cell"]] += chi*p["volume_nm3"]/h**3
     weights = {}
     for ijk,chi in zip(data["cells"],contrast):
