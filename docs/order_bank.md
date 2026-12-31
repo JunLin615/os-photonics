@@ -792,6 +792,25 @@ test cannot bound the remaining error or validate a detector.
 3.1466 × 10⁻¹⁹ W，均超过 10⁻¹⁹ W，保留未决。1 pW 在相同绝对容差下通过，
 相对误差并未改善。合成数据，非实测或空间收敛证明。
 
+### Heterogeneous finite arrays / 异质有限阵列
+
+In patch give layout=[[None,"rim"]] for periods=[2,1]. List rows in +y
+order and entries in +x. Each null follows the current shortlisted
+candidate. Named tiles come from the same shortlist and process scenario.
+Use identical periods and layer depths, with any registered pattern and
+layer shifts. Keep missing entries on null tiles. The periodic comparison
+remains the unmodified candidate. Finite absorption and objective powers
+include all tiles with mutual scattering, including a patterned rim.
+Do not add the same scatterer again as a blank in photocurrent.
+The unscattered specular beam still needs separate treatment.
+
+按 y 行 x 列登记副本，空值随当前候选变化，名称取自同批入选设计。
+共用工况、周期和层厚，图形及偏移可不同。缺片只设在空值处。
+周期参考仍为原候选，有限解含边框与样品的相互散射。
+tests/order_layout.py 在玻璃上以两种弱吸收材料拼片，独立展开为单个超胞
+核对两档吸收与上半空间散射 6.54549、6.35018 × 10⁻²⁰ W，再读合成光电流。
+相同求解器核配准，非实测。未计直达镜面光。
+
 ### Detector voxel refinement / 探测器体元细化
 
 Pass optional mesh to arrays and estimate, with max_unknowns (positive

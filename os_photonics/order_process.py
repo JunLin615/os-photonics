@@ -245,13 +245,18 @@ def _patch_layers(geometry,pixel_nm,materials):
     return layers
 
 
-def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=None,max_solves=100,support=None,objectives=None):
+def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=None,max_solves=100,support=None,objectives=None,layout=None):
     """Compare the frozen crossed shortlist with finite copies at two voxel pitches."""
     from . import session
     if (report["status"]!="computed" or report["model"]["solver"]!="crossed" or not lines
             or len(periods)!=2 or any(type(x)!=int or x<=0 for x in periods)
             or _real(tolerance_W,False)<0 or type(max_solves)!=int or max_solves<1):
         raise ValueError("require crossed process report, lines, periods, tolerance and solve cap")
+    if layout is not None:
+        if (len(layout)!=periods[1] or any(len(row)!=periods[0] for row in layout)
+                or any(name is not None and name not in report["shortlist"] for row in layout for name in row)
+                or not any(name is None for row in layout for name in row)):
+            raise ValueError("use a y by x layout of shortlisted names with null sites for the current candidate")
     if objectives is not None:
         allowed = {"side","na","inner_na","azimuth_deg","span_deg","analyzer"}
         if (not 1<=len(objectives)<=16 or any(not name.strip() or set(pupil)-allowed
@@ -270,7 +275,10 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
     job = dict(periods=periods,pixel_nm=pixel_nm,lines=lines,tolerance_W=tolerance_W,
                missing=missing,iterative=iterative,max_solves=max_solves,support=support,objectives=objectives)
 
-    def evaluate(bank,line):
+    if layout is not None:
+        job["layout"] = layout
+
+    def evaluate(bank,line,label):
         geometry = bank["geometry"]
         receiver = dict(lines=[line],axis=[0,0,1],half_angle_deg=180)
         full = order_meter.read(bank,**receiver)
@@ -295,6 +303,26 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
                      layers=_patch_layers(geometry,pixel_nm,node["materials"]),export_models=True,
                      irradiance_W_m2=_real(line["power_W"])/area,
                      **{k:v for k,v in line.items() if k!="power_W"})
+        if layout is not None:
+            # Apply the same fabrication scenario to every tile. The backend
+            # adds local shifts to the nominal layer offsets without wrapping.
+            overrides = model["overrides"] = []
+            cache = {}
+            for y,row in enumerate(layout):
+                for x,name in enumerate(row):
+                    if name is None:
+                        continue
+                    if name not in cache:
+                        other = report["records"][name][label]["bank"]["geometry"]
+                        layers = _patch_layers(other,pixel_nm,node["materials"])
+                        def shape(stack):
+                            return [(len(r["indices"]),len(r["indices"][0]),r["depth_pixels"]) for r in stack]
+                        if shape(layers)!=shape(model["layers"]):
+                            raise ValueError("match tile periods and each layer depth across the layout")
+                        cache[name] = layers
+                    for j,(local,base) in enumerate(zip(cache[name],model["layers"])):
+                        shift = [a-b for a,b in zip(local["shift_pixels"],base["shift_pixels"])]
+                        overrides.append(dict(at=[x,y,j],indices=local["indices"],shift_pixels=shift))
         if iterative is not None:
             model["iterative"] = iterative
         if contact:
@@ -342,7 +370,7 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
             scenarios = designs[name] = {}
             for label in report["scenarios"]:
                 bank = report["records"][name][label]["bank"]
-                results = [evaluate(bank,line) for line in lines]
+                results = [evaluate(bank,line,label) for line in lines]
                 total = {}
                 if all(row["status"]=="within_tolerance" for row in results):
                     total = dict(finite_W=math.fsum(r["levels"][1]["finite"]["absorption_W"] for r in results),
