@@ -555,3 +555,26 @@ isolate edge scattering.
 selected_W 合计入孔检偏功率，其余功率在检偏前。超临界级次 NA
 超过背景折射率。周期模型含背景级次，不计模式重叠或参考光，有限
 模型只算散射，两者之差不能直接代表边缘散射。
+
+### Several glass-side objectives / 多个基底接收孔径
+
+Starting from the preceding sample, replace the single aperture.
+
+```python
+sample["support"].pop("collection")
+sample["support"]["collections"] = [
+    dict(side="upper",na=1), dict(na=1), dict(inner_na=1,na=1.5)]
+r = solve(sample)["result"]
+for p,f in zip(r["periodic"]["collections"],r["finite"]["collections"]):
+    print(p["collected_W"], f["status"], f["collected_nm2"])
+```
+
+One solve provides upper, ordinary and supercritical collection.
+Use up to 16 [subvoxel](subvoxel.md) apertures, each with independent
+optional analyzer and receive settings. Use individual collection
+for cubepolar export. Empty finite patches omit the finite collections.
+Check for shared boundaries before summing discrete periodic orders.
+
+上例一次求解上侧、普通透射和超临界收集，最多 16 个独立孔径，可各自设置
+检偏器和接收端。cubepolar 导出仍用单一 collection。有限片为空时省略
+有限收集结果。周期离散级次求和前须检查是否重复包含边界。

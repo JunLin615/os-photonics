@@ -307,6 +307,7 @@ function solve(input,cache) {
       !Number.isFinite(incident_azimuth_deg)||Math.abs(incident_azimuth_deg)>360||
       (sphere!==undefined&&!(sphere?.center_nm?.[2]>sphere.radius_nm)))
     throw Error("invalid plane incidence, sphere clearance, substrate or numerical controls");
+  const pupils=input.collections?.map(c=>aperture(c,host,g,jones));
   const pupil=input.collection===undefined?null:aperture(input.collection,host,g,jones);
   // voxeliter's free-space far integral is not a power diagnostic for
   // this boundary problem. Reintegrate all channels after feedback.
@@ -425,7 +426,9 @@ function solve(input,cache) {
     beam.status=status!=="computed"?"source_unresolved":
       error>scale*quadrature_rtol?"flux_unresolved":"computed";
   }
-  const collection=pupil?collect(pupil,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites,moments):null;
+  const evaluate=p=>collect(p,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites,moments);
+  const collection=pupil?evaluate(pupil):null;
+  const collections=pupils?.map(evaluate);
   if(focus&&collection?.receive) {
     beam.receive=focus.receive(collection,projector(collection.analyzer),quadrature_rtol);
     if(beam.status!=="computed") beam.receive.status="source_unresolved";
@@ -435,7 +438,7 @@ function solve(input,cache) {
       grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,feedback_threshold:threshold,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
     ...(sphere?{sphere:result.sphere}:{}),moments,
-    ...(collection?{collection}:{})};
+    ...(collections?{collections}:{}),...(collection?{collection}:{})};
 };
 
 
@@ -723,6 +726,15 @@ function localHeat(input,actual) {
 }
 
 module.exports=function subvoxel(input) {
+  if(input.collections!==undefined) {
+    const list=input.collections;
+    if(input.collection!==undefined||input.basis||input.glass_pupil!==undefined||
+        !Array.isArray(list)||!list.length||list.length>16)
+      throw Error("provide 1–16 collections for one plane wave without basis or collection");
+    const intensities=new Set(list.filter(c=>c?.receive).map(c=>c.receive.irradiance_W_m2));
+    if(input.heat) intensities.add(input.heat.irradiance_W_m2);
+    if(intensities.size>1) throw Error("inconsistent irradiance across receivers and heat");
+  }
   if(input.glass_pupil!==undefined) input=require("./glasspupil.cjs").prepare(input);
   const {basis=false,heat}=input;
   if(typeof basis!=="boolean") throw Error("expected boolean basis");

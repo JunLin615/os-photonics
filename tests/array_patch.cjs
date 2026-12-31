@@ -257,3 +257,25 @@ assert(off.diffracted_W>0)
   assert(high.periodic.collection.supercritical_W>0)
   close(high.periodic.collection.supercritical_W,high.periodic.collection.diffracted_W,1e-25)
 }
+
+// One shared field and feedback solve, with receivers on both sides.
+{
+  const receive={source:'synthetic',irradiance_W_m2:spec.irradiance_W_m2,
+    reference_sqrt_W:[1e-8,0],phase_rad:[0,1]}
+  const collections=[{side:'upper',na:1},{na:1},{inner_na:1,na:1.5,analyzer:[0,1,0],receive}]
+  const support={n:1.5,gap_nm:60,collections}
+  const bank=patch({...spec,support})
+  let sum=0
+  collections.forEach((collection,i)=>{
+    const single=patch({...spec,support:{n:1.5,gap_nm:60,collection}})
+    assert.deepEqual(bank.finite.collections[i],single.finite.collection)
+    assert.deepEqual(bank.periodic.collections[i],single.periodic.collection)
+    assert.equal(bank.finite.collections[i].status,'computed')
+    sum+=bank.finite.collections[i].collected_nm2
+  })
+  close(sum,bank.finite.scattering_nm2,1e-9)
+  assert.throws(()=>patch({...spec,support:{...support,collection:collections[0]}}))
+  assert.throws(()=>patch({...spec,support:{...support,collections:[]}}))
+  assert.throws(()=>patch({...spec,support:{...support,collections:[{...collections[2],
+    receive:{...receive,irradiance_W_m2:2}}]}}))
+}
