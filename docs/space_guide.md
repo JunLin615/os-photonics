@@ -818,3 +818,61 @@ or partial interception by another observation.
 标为 opaque_mask。共用前缀避免重复计损。限分离、无散射和无侧壁
 边形的平面，两侧介质相同。检查投影采样与周期回卷。未解相交遮罩、
 倾斜深度内衍射、旁轴局部命中曲面及其他观测面的局部截光。
+
+#### Curved shadows and angular clocks / 曲面阴影和逐方向时延
+
+```python
+limits = dict(max_hits=8, max_reflections=5, pixel_masks=True)
+options = dict(vector=True, angular_delays=True)
+packet = space_paths.discover(**route, **limits, **options, field_sqrt_W=field)
+print(packet["branch_budget"])
+channel = dict(**route, **options, discovery=limits, launch=U, collect=V, routing=C)
+bench = space_comb.bench(channels=[channel])
+```
+
+For sphere and sag absorbers, pixel_masks uses native OS Optics intersections
+of parallel rays from the envelope grid. The mask plane is the farthest
+sampled hit. mask_depth_mm gives the nearest and farthest advances from
+the last reference plane. Use separated, single-valued shadows in a common
+medium. Sampled depth conflicts with another candidate are rejected. Refine
+the grid and check the plane shift. Diffraction inside the shadow depth,
+scattering, partial reflection or refraction and light around component
+solids are unresolved.
+
+In branch_budget, add arrival_W, the values of terminal_W, rejected_W
+(nonpropagating grid orders), clipped_W, interaction_deficit_W and
+remap_deficit_W. residual_W compares their sum to the input. Shared
+apertures count once before splitting. limited_W is already in terminal_W.
+Remapping includes final backward rejection and may have either sign.
+This is a sum over paths before interference, with finite prefixes at
+truncation. It gives no bound on coherent leakage or absorbed heat.
+
+With vector and angular_delays, keep transverse spatial frequency fixed
+while differentiating propagation phase on the **last** leg. For order j
+and active pixel i, use angular.prior_s + axial_s[i] × inverse_cosine[j].
+Here axial_s includes detector tilt and material group index. For the
+positive spatial phase convention, multiply amplitude_sqrt_W[j] at the
+chief hit by exp(2πi cycles_per_mm directions[j]·offset_mm[i]) and sum
+in detector coordinates. The bench projects the delayed contributions
+onto collection modes and combines identical times within each path.
+If pixel_delays is also requested its chief values remain diagnostic.
+Earlier legs share the chief delay. The model freezes interface matrices,
+directions at the carrier for polarization and the spatial spectrum at
+the start of the final leg. Use narrow envelopes away from order cutoffs.
+The number of taps can grow as orders times pixels. The sum-of-norms
+passivity test remains conservative.
+
+球冠或 sag 吸收体启用 pixel_masks 后，按主光线方向逐样点调用原生求交。
+mask_depth_mm 是距上一截面的采样深度范围，在最远命中截面裁切复场。
+仅用于分离、单值、同介质的阴影。检查网格加密引起的截面漂移。未计深度内
+衍射、局部折反射、散射及实体绕行。分支账 branch_budget 按路径功率求和，
+共同前缀只计一次。截断功率 limited_W 已计入各终止项，重映射差可为负。
+残差小只说明分账一致，不能限制相干漏光或直接转为热。
+
+vector 和 angular_delays 同开时，末段按固定横向空间频率求相位导数，
+逐像元逐方向时延为 prior_s 加 axial_s 乘 inverse_cosine，含倾斜面和
+材料群折射率。前段沿用主光线，投影后同路径等时项合并。另开的
+pixel_delays 只作主光线对照。限远离截止的窄带包络，冻结末段入口角谱及
+界面响应。检查延迟项数与无源判据。安装后运行
+`python -BI tests/space_curve.py`，合成球冠、抛物面、双方向门积分和
+倾斜面相位差分对照使用 OS Optics 2a8831081b4629a4695d88df8b34fef1d9f00e09。
