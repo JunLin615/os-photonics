@@ -140,3 +140,73 @@ s 逆时针转九十度。双端均按左、右排序，参考面在膜堆两端
 单位复检偏向量按像元给定，矩形有效区积分全程电荷。sensor_J 含未读区和被滤偏振。
 fields 打开时另存逐步复入射场及分面逐层热量。膜内滤波储能计入在途。缺频保留原谱线
 和缺失面序号，从零起算。超时、裁切、像元越界及能量未决可并存，均不输出联合读数。
+
+## Registered thermal screens and rolling gates / 热形变配准与异时曝光
+
+Use the same installed solver, or pass the resulting JSON to
+`space_spectrum.solve`. The extra fields are optional. This example uses
+synthetic narrowband sources, two temperature-dependent layers, two
+independent pixel clocks and a nonuniform heat grid.
+
+沿用上面的仓外安装和求解器，新增字段均可省略。以下为双谱线、双层温变膜、
+异时像元和非均匀热网的合成案例。
+
+```sh
+python -BI -m os_photonics.space_spectrum --registered-example > registered.json
+python -BI -m os_photonics.space_spectrum < registered.json > exposures.json
+```
+
+* Set `pixel.windows_s[frame,y,x,2]` to start and stop times in seconds,
+  measured from the beginning of the first tick. Each interval is half
+  open, positive in length and inside the run. Integrate constant power
+  per tick with fractional overlaps. See `readout.frame_photo_C`. The
+  original `photo_C` still covers the whole run. Separately set
+  `heat_windows_s[window,2]` to sample film heating in each face's
+  `heat_windows` on each line. Overlaps count repeatedly in diagnostics.
+  Neither gate changes the energy balance.
+* Face `state` has strictly increasing `x_edges_nm`, `y_edges_nm` in
+  projected laboratory coordinates about the FFT grid center. Give
+  `sag_nm[y,x]` (additional +z displacement), `temperature_K[layer,y,x]`
+  or both. Treat cells as constant and average over each optical square.
+  Uncovered optical cells give `unresolved_state_window` and skip the line.
+  Sag changes the reflection phase by ±4π sag/λ. Keep the nominal stop,
+  slope, axes, thickness and gap delays. In vacuum the transmission
+  phase shifts from translating the two reference planes cancel.
+  Use stationary, slowly varying shallow maps and tiny axial travel
+  relative to the envelope. No motion during the run or thermal solve.
+* For a temperature map replace each row's nk with `thermal` containing
+  increasing `temperature_K`, `nk[T,layer,2]` and optional
+  `dnk_per_nm[T,layer,2]`. Interpolate each layer linearly in temperature
+  at the exact wavelength. No extrapolation. Per-cell S, Q and delays gain
+  leading y,x axes. A row-level `delay_sp_s` overrides the local derivative.
+  Memory includes all local operators and any requested heat windows.
+* Face `heat_grid` gives independent x and y edges in the same nm convention.
+  The face and each heat window return `heat`. Recompute independently with
+  `space_registration.map_heat(layer_cell_J=..., pitch_nm=..., duration_s=...,
+  x_edges_nm=..., y_edges_nm=...)`. Divide integrated energy by duration
+  for mean W and by full projected target area in m² for W/m². Inspect
+  source and target coverage fractions. `layer_clipped_J` is unmapped heat,
+  already included in film_J. Incomplete source coverage beyond 1e−10
+  suppresses readout with `unresolved_heat_window` but preserves the transfer.
+  Source and retained centroids use area moments, also stored per target
+  cell in J nm. Compare with depositing at target cell centers. Centroids
+  are null for nonpositive totals.
+
+`pixel.windows_s` 按帧、行、列给出起止秒数，从第一步开始计时，左闭右开且在
+仿真内。步内功率恒定，按交叠时长积分为 frame_photo_C，photo_C 仍是全程值。
+另用 heat_windows_s 给出各膜层独立于像元的积分时窗，结果逐谱逐面存入
+heat_windows。重叠窗重复计数，均不改变能量账。
+
+每面 state 用以光场中心为原点的实验室投影坐标给出递增横纵格边（nm），格内常量。
+可给正向轴移 sag_nm（行、列）及逐层 temperature_K（层、行、列），按光格面积平均。
+状态缺覆盖跳过该线。矢高仅改反射相位，真空平移的透射相位抵消，保持标称光阑、斜率、
+膜厚和间距延时。仅限静止、缓变、小坡度且位移远小于包络长度，不解动态热反馈。
+有温度时逐谱用 thermal 代替 nk，按递增开尔文温标给温度、层、实虚排列的复折射率及
+可选波长导数，逐层线性插值，禁止外推。局部双向矩阵、吸收型和延迟前加行列轴，
+显式延迟优先。全部局部算子及所选热窗需放入内存。
+
+heat_grid 可另给相同坐标系的格边，按交叠面积传递逐层焦耳，除以时长得平均瓦数，
+再除以目标格完整投影面积得瓦每平方米。分别查看源和目标覆盖率。源缺覆盖超
+1e−10 时保留热量诊断并抑制联合读数，漏映热已计入总膜热。逐层比较原始、
+保留部分及改在目标格中心沉积后的功率质心，逐格保留焦耳纳米一阶矩。总量非正则质心为空。
+用 tests/space_registration.py 复核平膜解析吸收、分数曝光、形变回返与跨网裁切。
