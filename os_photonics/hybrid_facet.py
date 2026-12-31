@@ -337,7 +337,7 @@ def _admittance(side, scale, k, n, sector, length=None, loss=0, clad_loss=0, pro
                         decaying=len(b)-len(propagating),continuum=len(propagating)-len(ports))
 
 
-def _cascade(modes, layers, scale, k, n, sector, incident):
+def _cascade(modes, layers, scale, k, n, sector, incident, lateral=None):
     # Blocks map signed H amplitudes to signed H amplitudes.
     # Join a new interface on the right after propagating over the last layer.
     z = modes[0][0]
@@ -347,7 +347,16 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
     zb,Tb = z,T
     steps = []
     details = None
+    previous_index = None
+    spacer = None
     for index,layer in enumerate([*layers,None]):
+        if layer is not None and "continuous_orders" in layer:
+            if spacer is not None:
+                raise ValueError("combine adjacent continuous spacers")
+            from .hybrid_radiation import gap
+            _operator(layer["guide"],scale,k,n,sector,0,0)
+            spacer = gap(layer,scale,k,n,sector)
+            continue
         if layer is None:
             y,propagate,next_details = modes[1][0],eye,None
         else:
@@ -356,30 +365,47 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
                                       layer if "core_mask" in layer or "column_index" in layer else None)
         yb,propagate_back = (next_details["reverse"] if isinstance(next_details,dict)
                              else (y,propagate))
-        F = np.linalg.solve(zb+y,z+zb)
-        R = F-eye
-        L = eye-R if z is zb and y is yb else np.linalg.solve(zb+y,y+yb)
+        if spacer is None:
+            F = np.linalg.solve(zb+y,z+zb)
+            R = F-eye
+            L = eye-R if z is zb and y is yb else np.linalg.solve(zb+y,y+yb)
+            G = L-eye if z is not zb or y is not yb else -R
+        else:
+            # Inward signed E: z*f-zb*r and yb*b-y*t. Solve for
+            # reflected r and transmitted t from f and reverse b.
+            U,V = spacer
+            rr,tt = np.vsplit(np.linalg.solve(np.block([[zb+U,V],[V,y+U]]),
+                               np.block([[z-U,-V],[-V,yb-U]])),2)
+            R,L = np.hsplit(rr,2)
+            F,G = np.hsplit(tt,2)
         forward = T @ C
         back = B @ Tb
         loop = T @ D @ Tb
         response = np.linalg.solve(eye-loop @ R,np.hstack((forward,loop @ L)))
         x,w = np.hsplit(response,2)
-        if index:
-            steps.append((z,zb,Tb,C,D,R,L,x,w,details,index-1))
+        steps.append((z,zb,Tb,C,D,R,L,x,w,details,previous_index,spacer,F,G,index))
+        previous_index = index
+        spacer = None
         details = next_details
         A,B = A+back @ R @ x, back @ (L+R @ w)
-        C,D = F @ x,F @ w+(L-eye if z is not zb or y is not yb else -R)
+        C,D = F @ x,F @ w+G
         T,z = propagate,y
         Tb,zb = propagate_back,yb
     a,b = incident
     # Recover signed waves at both ends without propagating any evanescent
     # field backwards through its decay. Include standing-wave flux terms.
     incoming = -b
-    losses = []
+    losses = [np.zeros((a.shape[1],a.shape[1]),complex) for _ in layers]
     volumes = [None]*len(layers)
-    for Z,Zb,Tb,previous,reflection,R,L,x,w,details,index in reversed(steps):
+    for Z,Zb,Tb,previous,reflection,R,L,x,w,details,index,spacer,F,G,j in reversed(steps):
         forward = x @ a+w @ incoming
         reverse = R @ forward+L @ incoming
+        if spacer is not None:
+            # The real impedance is exclusively the outgoing grazing pole.
+            jump = forward+reverse-(F @ forward+G @ incoming+incoming)
+            lateral["gap"+str(j-1)] = jump.conj().T @ spacer[0].real @ jump
+        if index is None:
+            break
         incoming = Tb @ reverse
         start = previous @ a+reflection @ incoming
         def flux_at(f,g):
@@ -392,12 +418,12 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
         gram = (flux+flux.conj().T)/2
         if np.linalg.eigvalsh(gram)[0] < -1e-7:
             raise ValueError("unresolved negative section absorption")
-        losses.append(gram)
+        losses[index] = gram
         if "shape" in layers[index]:
             from .hybrid_heat import _section
             volumes[index] = _section(layers[index],scale,k,n,sector,details,start,reverse,
                                       sum(t["length_nm"] for t in layers[:index]))
-    return A @ a-B @ b, C @ a-D @ b, losses[::-1], volumes
+    return A @ a-B @ b, C @ a-D @ b, losses, volumes
 
 
 def _angular(side,scale,k,n,sector,outgoing,spec,load=None):
@@ -499,8 +525,15 @@ def _windows(side,scale,k,n,sector,Z,outgoing,guided,windows,load=None):
     return result
 
 
-def _junction(sides, scale, k, n, sector, layers, traces=None, windows=(), radiation_load=None):
-    modes = [_admittance(sides[0],scale,k,n,sector)]
+def _junction(sides, scale, k, n, sector, layers, traces=None, windows=(), radiation_load=None, left_load=None):
+    if left_load is None:
+        modes = [_admittance(sides[0],scale,k,n,sector)]
+    else:
+        from .hybrid_radiation import load
+        _operator(sides[0],scale,k,n,sector,0,0)
+        if "epsilon_lossless" in sides[0]:
+            raise ValueError("require isotropic left exterior")
+        modes = [load(sides[0],scale,k,n,sector,left_load)]
     if radiation_load is None:
         modes.append(_admittance(sides[1],scale,k,n,sector))
     else:
@@ -520,10 +553,11 @@ def _junction(sides, scale, k, n, sector, layers, traces=None, windows=(), radia
     launches = [np.column_stack([v if i == j else np.zeros_like(v) for j,b,v in ports])
                 for i in range(2)]
     losses = []
+    lateral = {}
     if layers:
         from .hybrid_sweep import cascade
         propagate = cascade if any("faces_nm" in layer for layer in layers) else _cascade
-        left,right,losses,result["volumes"] = propagate(modes,layers,scale,k,n,sector,launches)
+        left,right,losses,result["volumes"] = propagate(modes,layers,scale,k,n,sector,launches,**(dict(lateral=lateral) if propagate is _cascade else {}))
         outgoing_fields = (-left,right)
     else:
         # Use H for the common trace. Reflected waves preserve transverse E.
@@ -540,7 +574,7 @@ def _junction(sides, scale, k, n, sector, layers, traces=None, windows=(), radia
             if selected:
                 result.setdefault("windows",{}).update(
                     _windows(sides[i],scale,k,n,sector,Z,outgoing,guided,selected,
-                             radiation_load if i else None))
+                             radiation_load if i else left_load))
         flux = outgoing.conj().T @ Z @ outgoing
         gram = (flux+flux.conj().T)/2
         power = np.diag(gram).real.copy()
@@ -555,10 +589,14 @@ def _junction(sides, scale, k, n, sector, layers, traces=None, windows=(), radia
         radiation[labels[i]] = [list(map(_pair_complex,row)) for row in gram]
         for a,drive in enumerate(drives):
             drive[labels[i]] = dict(guided_W=float(bound[a]), radiation_W=float(power[a]-bound[a]))
+    for name,g in lateral.items():
+        radiation[name] = [list(map(_pair_complex,row)) for row in g]
+        for a,drive in enumerate(drives):
+            drive[name] = dict(radiation_W=float(g[a,a].real))
     result["absorption"] = [[list(map(_pair_complex,row)) for row in g] for g in losses]
     for a,drive in enumerate(drives):
         drive["absorbed_W"] = [float(g[a,a].real) for g in losses]
-        drive["balance_W"] = 1-sum(drive["absorbed_W"])-sum(sum(drive[key].values()) for key in labels)
+        drive["balance_W"] = 1-sum(drive["absorbed_W"])-sum(sum(drive[key].values()) for key in radiation)
     matrix = np.array(S)
     error = float(np.max(abs(matrix-matrix.transpose(1,0,2))))
     if (error > 1e-7 or any(abs(d["balance_W"]) > 1e-7 or
@@ -604,7 +642,7 @@ def drive(trial, incident_sqrt_W):
                 absorbed_W=loss,radiation_W=rad,balance_W=remaining-sum(loss)-sum(rad.values())-float(np.vdot(out,out).real))
 
 
-def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None, _traces=None, windows=(), radiation_load=None, _trial_traces=None):
+def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None, _traces=None, windows=(), radiation_load=None, left_load=None, _trial_traces=None):
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     if not (_positive(wavelength_nm) and _pair(scale_nm) and type(terms) is int
@@ -624,13 +662,17 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
             w["side"]=="right" and "theta_rad" not in w
             for w in windows):
         raise ValueError("continuous right windows require angular sampling")
+    if left_load is not None and any(w["side"]=="left" and "theta_rad" not in w for w in windows):
+        raise ValueError("continuous left windows require angular sampling")
     if layers is None:
         layers = []
-    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm","faces_nm"} != {"guide","length_nm"}
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"continuous_orders","k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm","faces_nm"} != {"guide","length_nm"}
             or type(t.get("k_core",0)) not in (int,float) or not 0 <= t.get("k_core",0) < math.inf
             or type(t.get("k_clad",0)) not in (int,float) or not 0 <= t.get("k_clad",0) < math.inf
             or not _positive(t["length_nm"]) for t in layers):
         raise ValueError("supply ordered guide sections with positive length_nm")
+    if any("continuous_orders" in t for t in layers) and any("faces_nm" in t for t in layers):
+        raise ValueError("continuous spacers require planar guide sections")
     for layer in layers:
         if "faces_nm" in layer and ("column_index" not in layer or "vertices_nm" in layer):
             raise ValueError("faces_nm requires column_index and replaces vertices_nm")
@@ -696,7 +738,7 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         traces = _traces if name=="fine" else None
         if _trial_traces is not None:
             _trial_traces[name] = traces = [] if traces is None else traces
-        trials.append(_junction((left,right),s,k,n,polarization,layers,traces,windows,radiation_load))
+        trials.append(_junction((left,right),s,k,n,polarization,layers,traces,windows,radiation_load,left_load))
     base,fine,wide = trials
     status = fine["status"]
     if any([p["side"] for p in r["ports"]] != [p["side"] for p in fine["ports"]] for r in trials):

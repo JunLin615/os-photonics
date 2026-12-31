@@ -8,7 +8,7 @@ def load(side, scale, k, n, sector, spec):
     """Galerkin projection of E/H in outgoing homogeneous or gap/substrate space."""
     if (side["n_core"] != side["n_clad"] or not isinstance(spec,dict)
             or set(spec) not in ({"orders"},{"orders","gap_nm","gap_n"})):
-        raise ValueError("use homogeneous right and orders, optionally gap_nm and gap_n")
+        raise ValueError("use homogeneous exterior and orders, optionally gap_nm and gap_n")
     c = side["n_clad"]
     d,g = spec.get("gap_nm",0),spec.get("gap_n",c)
     if ("gap_nm" in spec and (not _positive(d) or not _positive(g) or g>c)):
@@ -37,16 +37,7 @@ def load(side, scale, k, n, sector, spec):
             yield math.hypot(c,u),1j*math.hypot(math.sqrt(c*c-g*g),u),1j*u,w*u*14/(k*min(scale))
 
     for r,beta,out,weight in samples():
-        hx,hy = [np.vstack(_hermite(n,k*r*s*t))*phase[:,None]*math.sqrt(s)
-                 for s,t in zip(scale,(x,y))]
-        blocks = [(hx,hy)]*2
-        if sector!="both":
-            blocks = [(hx[:n],hy[:n]),(hx[n:],hy[n:])]
-            if sector=="Ex":
-                blocks.reverse()
-        a,b = [(vx[:,None,:]*vy[None,:,:]).reshape(-1,len(x)) for vx,vy in blocks]
-        radial = np.vstack((x*a,y*b))
-        azimuthal = np.vstack((-y*a,x*b))
+        radial,azimuthal = _polar(r,k,scale,n,sector,x,y,phase)
         for h,local,far in ((radial,1/beta,1/out),(azimuthal,beta/g**2,out/c**2)):
             # H reflection at the remote plane. Never grow a decaying wave.
             rho = (local-far)/(local+far)*np.exp(2j*k*d*beta)
@@ -67,3 +58,57 @@ def transmit(c, mu, k, spec, polarization):
     ratio = beta/out if polarization==0 else out/beta*(g/c)**2
     phase = 1j*k*d*beta
     return np.exp(phase)/(1+.5*(1-ratio)*np.expm1(2*phase))
+
+
+def _polar(r,k,scale,n,sector,x,y,phase):
+    hx,hy = [np.vstack(_hermite(n,k*r*s*t))*phase[:,None]*math.sqrt(s)
+             for s,t in zip(scale,(x,y))]
+    blocks = [(hx,hy)]*2
+    if sector!="both":
+        blocks = [(hx[:n],hy[:n]),(hx[n:],hy[n:])]
+        if sector=="Ex":
+            blocks.reverse()
+    a,b = [(vx[:,None,:]*vy[None,:,:]).reshape(-1,len(x)) for vx,vy in blocks]
+    radial = np.vstack((x*a,y*b))
+    azimuthal = np.vstack((-y*a,x*b))
+    return radial,azimuthal
+
+
+def gap(layer,scale,k,n,sector):
+    """Two H traces to inward E for a uniform open spacer below half wave."""
+    guide = layer["guide"]
+    c = guide["n_clad"]
+    orders = layer["continuous_orders"]
+    d = k*layer["length_nm"]
+    if (guide["n_core"]!=c or "epsilon_lossless" in guide
+            or set(layer)!={"guide","length_nm","continuous_orders"} or c*d>=math.pi
+            or not isinstance(orders,list) or len(orders)!=2
+            or any(type(i) is not int or not 8<=i<=512 for i in orders) or orders[1]%2):
+        raise ValueError("use a uniform lossless sub-half-wave spacer, radial and even angular orders 8..512")
+    nodes,weights = np.polynomial.legendre.leggauss(orders[0])
+    phi = np.arange(orders[1])*(math.tau/orders[1])
+    x,y = np.cos(phi),np.sin(phi)
+    phase = (-1j)**np.r_[0:2*n:2,1:2*n:2]
+
+    def project(r):
+        for h in _polar(r,k,scale,n,sector,x,y,phase):
+            yield (h.conj() @ h.T).real*(math.tau*k*k/len(phi))
+
+    # TE has i/(d*(c^2-r^2+i0)) at grazing. Pair equal |beta|
+    # on both sides for the principal value, add its outgoing residue.
+    radial,_ = project(c)
+    A = math.pi/(2*d)*radial.astype(complex)
+    B = -A
+    stop = max(c,14/(k*min(scale)))
+    for t,w in zip((nodes+1)/2,weights/2):
+        for u,du,sign in ((c*t,c,1),(c*t,c,1j),(c+(stop-c)*t,stop-c,1j)):
+            if not du:
+                continue
+            beta = u*sign
+            r = math.sqrt(c*c-u*u) if sign==1 else math.hypot(c,u)
+            travel = np.exp(1j*d*beta)
+            factor = w*u*du/(-np.expm1(2j*d*beta))
+            for h,z in zip(project(r),(1/beta,beta/c**2)):
+                A += 1j*(factor*z*(1+travel**2)).imag*h
+                B -= 1j*(factor*z*2*travel).imag*h
+    return (A+A.T)/2,(B+B.T)/2
