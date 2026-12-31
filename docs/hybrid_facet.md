@@ -1670,3 +1670,84 @@ and changes in optical output separately near resonances.
 波导外负载的热耗不映射。合成 tests/guide_loaded_heat.py 与 OS Physics
 4acfff9 联算，无回波和 0.5i 对角回波的波导热分别约 51.63 与 41.10 nW。
 参考面移动须重配外路，导模基随热态变化时需另核实负载的物理配准。
+
+## Curved multimode fiber and continuous return / 弯扭多模光纤与连续辐射回馈
+
+Run `OPENBLAS_NUM_THREADS=1 python -BI tests/hybrid_open.py` with NumPy,
+SciPy and Node. For the same synthetic junction in Python use
+
+```python
+from os_photonics import hybrid_bend, hybrid_band, hybrid_facet
+g = dict(ellipse=True, core_nm=[1100,1100], n_core=1.8, n_clad=1)
+case = hybrid_bend.sections(guide=g, length_nm=1100, offset_nm=[80,40],
+                            slices=2, terms=5, scale_nm=[280,280])
+case["layers"][0]["guide"].update(core_nm=[1150,1020],angle_rad=.43)
+band = hybrid_band.solve(parameters=case, source="synthetic",
+        frequencies_Hz=["193e12","194e12"], min_overlap=.9,
+        subspaces=[[2,1,1,2],[2,1,1,2]])
+case.update(right=dict(core_nm=[1,1], n_core=1.5, n_clad=1.5),
+            radiation_load=dict(orders=[40,64],gap_nm=110,gap_n=1))
+facet = hybrid_facet.solve(**case,wavelength_nm=1550)
+print(band["status"], facet["status"], facet["fine"]["drives"][4])
+```
+
+With both parities, ellipse uses full projected diameters in local
+axes. Equal diameters define a circle. Use the same guide with
+hybrid_bend.solve and twist_rad for a smooth interpolated roll sampled
+at slice midpoints. Rectangular heat grids and normal_sections exclude
+ellipses. Compare axial partitions, transverse counts and scales. This
+is a staircase approximation to changing cross sections. It supplies
+straight lead modes and a scattering calculation through the curved
+region. It does not solve for poles of an infinitely long bent fiber.
+
+两端及每段均可设置 ellipse，core_nm 为局部双轴完整投影直径，等径为圆芯。
+选 both，偏心和转角仍以共用横截面坐标表示。上例弯曲中间插入旋转椭圆段。
+连续转角可改用 hybrid_bend.solve 的 twist_rad。横向加密与轴向切片要分别核对。
+直引线导模沿阶梯截面全矢量匹配，未求无限恒曲率弯纤的泄漏极点。
+椭圆截面不接矩形热格或法向截面生成器。
+
+Optional subspaces lists consecutive group sizes per side in decreasing
+native effective index. Include all guided channels and keep every exact
+multiplet together. Each group uses orthogonal Procrustes alignment of
+transverse magnetic traces to the highest frequency. n_eff_matrix
+represents propagation in the mixed basis, native_ports preserves the
+original indices. The refinement check also compares both alternate
+projections to fine at the same frequency by Gauss-Hermite cross integrals
+on the infinite plane. Read the smallest principal cosines and the
+spectral norm of the aligned S change at the solved device faces before
+optional reference-plane shifts. An incompatible partition or insufficient
+overlap withholds S. Group assignment is explicit and does not resolve
+crossings across a chosen group boundary.
+
+subspaces 给两端按有效折射率降序的连续分组大小，需覆盖全部导模，
+不可拆开严格简并组。按横向磁场对最高频率分组正交对齐，混合后用
+n_eff_matrix 表示传播，原值保留在 native_ports。refinement 以无限平面
+异格交叠比较 base、wide 与 fine，报告每组最小主角余弦和移动参考面前
+散射矩阵差的谱范数。分组不兼容或低于 min_overlap 则不输出 S。
+跨组交叉仍需用户调整分组。上例第二频率跨频最小余弦约 0.99991，
+但换尺度的 S 差约 0.065。直段每端六个通道，1550 nm 对独立径向
+HE₂₁ 色散根 1.103225 得 1.099808 和 1.095656，TM₀₁ 偏差约 +0.0224。
+模数一致不能证明精度或简并已恢复。
+
+For a homogeneous right exterior of real index c, radiation_load replaces
+its discrete outgoing operator in the matching equations. Omit both gap
+keys for direct emission. Otherwise use a positive planar gap of real
+index g ≤ c and thickness d in nm. For normalized transverse wavenumber r
+and outgoing b = sqrt(g²−r²), the radial and azimuthal H impedances are
+1/b and b/g². For each impedance Z and corresponding substrate value Y
+project Z(1−ρ)/(1+ρ) with ρ=(Z−Y)/(Z+Y) exp(2i k₀bd). This includes
+evanescent feedback. The right radiation form is net power reaching
+the substrate. Right windows use substrate angles, including tunneling.
+Choose radial Gauss order per region and even periodic azimuth count
+from 8 to 512. Beyond the substrate light line truncate axial decay at
+14/min(scale_nm) in inverse nm. Increase orders independently for thick
+gaps, high anisotropy of sampling or fine angular structure. The left
+guide and internal continuum remain discretely projected.
+
+右端设为均匀透明半空间，等折射率时 core_nm 仅作正占位宽度。
+radiation_load 将连续角谱阻抗直接接入散射联立方程，两项间隙参数
+须同时给出或同时省略。保留倏逝反馈，右端功率计透入基片的净值，
+右窗只支持基片侧角窗。orders 是逐区径向阶数与偶数方位点数，
+应独立加密。上例 1 W 第五通道无间隙约 0.96493 W，110 nm 空隙
+约 0.94108 W。内部段和左端辐射仍用离散投影。未改默认算法或
+#1990 原判据。上述均为合成算例。

@@ -15,12 +15,18 @@ def _hermite(count,u):
     return even,odd
 
 
-def _rectangle(n, widths, center, scale, angle):
-    """Full scalar overlap on one physical rectangle in the fixed bench basis."""
+def _rectangle(n, widths, center, scale, angle, ellipse=False):
+    """Scalar overlap on a rectangle or its inscribed ellipse."""
     co,si = math.cos(angle),math.sin(angle)
     nodes,w = np.polynomial.legendre.leggauss(80)
     a,b = (s/2 for s in widths)
     u,v = a*nodes[:,None],b*nodes[None,:]
+    weights = np.outer(w,w)
+    if ellipse:
+        # u=a sin(t), v=b cos(t) l with both t and l integrated by Gauss.
+        t = (math.pi/2)*nodes[:,None]
+        u,v = a*np.sin(t),v*np.cos(t)
+        weights *= (math.pi/2)*np.cos(t)**2
     sx,sy = scale
     x = (center[0]+co*u-si*v)/sx
     y = (center[1]+si*u+co*v)/sy
@@ -28,7 +34,7 @@ def _rectangle(n, widths, center, scale, angle):
         raise ValueError("increase Hermite scale for rotated rectangle")
     hx,hy = (np.vstack(_hermite(n,t.ravel())) for t in (x,y))
     values = (hx[:,None,:]*hy[None,:,:]).reshape((2*n)**2,-1)
-    weights = np.outer(w,w).ravel()*(a/sx)*(b/sy)
+    weights = weights.ravel()*(a/sx)*(b/sy)
     matrix = (values*weights) @ values.T
     return (matrix+matrix.T)/2
 
@@ -160,7 +166,7 @@ def _tensor_profile(layer,scale,k,n,clad,D,G):
 
 
 def _operator(side, scale, k, n, sector, loss, clad_loss, profile=None):
-    if not isinstance(side, dict) or set(side) - {"center_nm","angle_rad","epsilon_lossless"} != {"core_nm","n_core","n_clad"}:
+    if not isinstance(side, dict) or set(side) - {"ellipse","center_nm","angle_rad","epsilon_lossless"} != {"core_nm","n_core","n_clad"}:
         raise ValueError("require core_nm, n_core and n_clad")
     a, c = side["n_core"], side["n_clad"]
     if not (_pair(side["core_nm"]) and _positive(a) and _positive(c) and a >= c):
@@ -174,6 +180,9 @@ def _operator(side, scale, k, n, sector, loss, clad_loss, profile=None):
     angle = side.get("angle_rad",0)
     if type(angle) not in (int,float) or not math.isfinite(angle) or (angle and not full):
         raise ValueError("choose both for finite rotation angle_rad")
+    ellipse = side.get("ellipse",False)
+    if type(ellipse) is not bool or (ellipse and (not full or profile is not None)):
+        raise ValueError("use ellipse with both sectors and no pixel profile")
     (x,dx),(y,dy) = [_basis(n,w,s,k,t,full) for w,s,t in zip(side["core_nm"],scale,center)]
     if full:
         n *= 2
@@ -186,8 +195,8 @@ def _operator(side, scale, k, n, sector, loss, clad_loss, profile=None):
             curl_core = sum(block for _,block in _blocks(profile,scale,k,n//2))
             profile = None
         else:
-            curl_core = (_rectangle(n//2,side["core_nm"],center,scale,angle)
-                         if angle else np.kron(x,y))
+            curl_core = (_rectangle(n//2,side["core_nm"],center,scale,angle,ellipse)
+                         if angle or ellipse else np.kron(x,y))
         core = np.kron(np.eye(2),curl_core)
     else:
         ix = int(sector == "Ex")  # Hx odd-odd in Ex sector
@@ -391,7 +400,7 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
     return A @ a-B @ b, C @ a-D @ b, losses[::-1], volumes
 
 
-def _angular(side,scale,k,n,sector,outgoing,spec):
+def _angular(side,scale,k,n,sector,outgoing,spec,load=None):
     """Continuous angular power from a prescribed outgoing H trace in uniform space."""
     c = side["n_clad"]
     if side["n_core"]!=c:
@@ -427,11 +436,14 @@ def _angular(side,scale,k,n,sector,outgoing,spec):
                for (vx,vy),field in zip(blocks,np.split(outgoing,2))]
         # d²q = (kc)² mu dmu dphi. H radial for s and azimuthal for p.
         for j,h in enumerate((x[:,None]*a+y[:,None]*b,u*(x[:,None]*b-y[:,None]*a))):
+            if load and "gap_nm" in load:
+                from .hybrid_radiation import transmit
+                h = h*transmit(c,u,k,load,j)
             powers[j] += k*k*c*w*(h.conj().T @ (wa[:,None]*h))
     return dict(s=powers[0],p=powers[1],total=powers.sum(axis=0))
 
 
-def _windows(side,scale,k,n,sector,Z,outgoing,guided,windows):
+def _windows(side,scale,k,n,sector,Z,outgoing,guided,windows,load=None):
     """Finite signed outward flux, retaining guided and near-field interference."""
     result = {}
     bound = np.zeros_like(outgoing)
@@ -445,7 +457,7 @@ def _windows(side,scale,k,n,sector,Z,outgoing,guided,windows):
     modes = None
     for spec in windows:
         if "theta_rad" in spec:
-            save(spec,_angular(side,scale,k,n,sector,outgoing,spec))
+            save(spec,_angular(side,scale,k,n,sector,outgoing,spec,load))
             continue
         width,center = spec["width_nm"],spec["center_nm"]
         angle,distance = spec["angle_rad"],spec["distance_nm"]
@@ -487,8 +499,16 @@ def _windows(side,scale,k,n,sector,Z,outgoing,guided,windows):
     return result
 
 
-def _junction(sides, scale, k, n, sector, layers, traces=None, windows=()):
-    modes = [_admittance(side,scale,k,n,sector) for side in sides]
+def _junction(sides, scale, k, n, sector, layers, traces=None, windows=(), radiation_load=None):
+    modes = [_admittance(sides[0],scale,k,n,sector)]
+    if radiation_load is None:
+        modes.append(_admittance(sides[1],scale,k,n,sector))
+    else:
+        from .hybrid_radiation import load
+        _operator(sides[1],scale,k,n,sector,0,0)  # validate exterior
+        if "epsilon_lossless" in sides[1]:
+            raise ValueError("require isotropic right exterior")
+        modes.append(load(sides[1],scale,k,n,sector,radiation_load))
     ports = [(i,b,v) for i,(_,rows,_) in enumerate(modes) for b,v in rows]
     labels = ["left","right"]
     if traces is not None:
@@ -519,7 +539,8 @@ def _junction(sides, scale, k, n, sector, layers, traces=None, windows=()):
             selected = [w for w in windows if w["side"]==labels[i]]
             if selected:
                 result.setdefault("windows",{}).update(
-                    _windows(sides[i],scale,k,n,sector,Z,outgoing,guided,selected))
+                    _windows(sides[i],scale,k,n,sector,Z,outgoing,guided,selected,
+                             radiation_load if i else None))
         flux = outgoing.conj().T @ Z @ outgoing
         gram = (flux+flux.conj().T)/2
         power = np.diag(gram).real.copy()
@@ -583,7 +604,7 @@ def drive(trial, incident_sqrt_W):
                 absorbed_W=loss,radiation_W=rad,balance_W=remaining-sum(loss)-sum(rad.values())-float(np.vdot(out,out).real))
 
 
-def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None, _traces=None, windows=()):
+def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None, _traces=None, windows=(), radiation_load=None, _trial_traces=None):
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     if not (_positive(wavelength_nm) and _pair(scale_nm) and type(terms) is int
@@ -599,6 +620,10 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
                        or not w["id"].strip() for w in windows)
                 or len({w["id"] for w in windows})!=len(windows)):
             raise ValueError("give named distinct observation windows in a single facet solve")
+    if radiation_load is not None and any(
+            w["side"]=="right" and "theta_rad" not in w
+            for w in windows):
+        raise ValueError("continuous right windows require angular sampling")
     if layers is None:
         layers = []
     if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm","faces_nm"} != {"guide","length_nm"}
@@ -627,6 +652,10 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
             if ("shape" not in layer or not isinstance(pad,list) or len(pad)!=2
                     or any(type(x) is not int or x<0 for x in pad)):
                 raise ValueError("supply shape and nonnegative [x,y] padding in cells")
+        if not isinstance(layer["guide"],dict):
+            raise ValueError("require a guide object")
+        if layer["guide"].get("ellipse") and "shape" in layer:
+            raise ValueError("ellipse does not support rectangular heat grids")
         if "shape" in layer or "nodes" in layer:
             shape = layer.get("shape")
             if (not isinstance(shape,list) or len(shape) != 3
@@ -661,8 +690,13 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
                             or type(v[1]) not in (float,int) or not 0<=v[1]<math.inf for v in values)):
                     raise ValueError("require passive column_index [n,k] per padded column")
     k = math.tau/wavelength_nm
-    trials = [_junction((left,right),s,k,n,polarization,layers, _traces if n == terms and s is scale_nm else None,windows) for s,n in
-              ((scale_nm,terms-2),(scale_nm,terms),([1.25*x for x in scale_nm],terms))]
+    trials = []
+    for name,s,n in (("base",scale_nm,terms-2),("fine",scale_nm,terms),
+                     ("wide",[1.25*x for x in scale_nm],terms)):
+        traces = _traces if name=="fine" else None
+        if _trial_traces is not None:
+            _trial_traces[name] = traces = [] if traces is None else traces
+        trials.append(_junction((left,right),s,k,n,polarization,layers,traces,windows,radiation_load))
     base,fine,wide = trials
     status = fine["status"]
     if any([p["side"] for p in r["ports"]] != [p["side"] for p in fine["ports"]] for r in trials):

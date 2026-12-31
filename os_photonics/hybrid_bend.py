@@ -36,8 +36,8 @@ def normal_sections(*, guide, knots, axis, slices, scale_nm, terms, material=Non
     z, x, slopes = zip(*knots)
     if z[0]!=0 or slopes[0]!=0 or slopes[-1]!=0 or any(a>=b for a,b in zip(z,z[1:])):
         raise ValueError("start at z=0, increase strictly and use parallel leads")
-    if guide.get("angle_rad"):
-        raise ValueError("normal sections require axis-aligned cores")
+    if guide.get("angle_rad") or guide.get("ellipse"):
+        raise ValueError("normal sections require axis-aligned rectangular cores")
     params = sections(guide=guide,offset_nm=[0,0],length_nm=z[-1],slices=slices,
                       scale_nm=scale_nm,terms=terms,material=material)
     index = int(axis=="y")
