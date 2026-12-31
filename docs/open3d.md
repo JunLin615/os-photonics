@@ -168,3 +168,37 @@ Spatial accuracy and the physical sign of weak feedback remain unverified.
 共边按各自体积分摊。可选外部探针观察全耦合场。穿面功率与体积吸收须分别解读，
 未计电荷输运或仪器响应。加倍求积的功率变化以辐照度乘采样面积归一。
 上述合成算例与独立体积分法仍有空间偏差，弱反馈符号未获物理验证。
+
+### Nonuniform lossy support and thermal feedback / 有限有损环境热反馈
+
+~~~sh
+python -I -m os_photonics --python-example open_heat | python -I -m os_photonics.open_heat
+OPENBLAS_NUM_THREADS=1 python -I tests/open_heat.py
+~~~
+
+Use open_heat.solve with NumPy. Supply ijk in thermal node order for
+all object, support and optional receiver cubes. Set receiver_start to
+the first zero-based receiver index to include open3d detection controls
+for the suffix. The finite support is part of the scattering object.
+Every line uses the same geometry and its own open3d wavelength, direction,
+polarization, irradiance_W_m2, optional probes and quadrature settings.
+Give n at bath_K and dn_dK per cell per line, each real or [real,imag].
+Indices vary linearly inside valid_K. Each line solves all material
+returns together. Add incoherent line powers. Only coupled cell losses
+heat the network, with unit thermalization.
+
+Provide bath_W_K per node and links [i,j,W/K] with zero-based indices.
+Every component needs a bath connection. Starting at the common bath,
+solve the fixed conductance network with updated heat each iteration.
+The maximum unrelaxed change must meet tolerance_K. Use relaxation in
+(0,1] to update. Stop at max_iterations. temperature_K is the state used
+for optics. target_K is the last thermal solve. residual_W gives net
+outflow minus supplied heat at temperature_K. Check optical and thermal
+diagnostics separately. No mechanical motion, infinite absorbing host,
+thermal stability test or spatial accuracy guarantee.
+
+按 ijk 顺序逐格输入有限支撑、物体与可选接收体，各谱线独立给出浴温复折射率和温度
+斜率。光场共解全部回返，非相干逐线相加，联合损耗全部就地转热。热导单位 W/K，
+连边按零基编号。温差未松弛残差及末次求积均需通过。合成 532 nm 例接收体温度
+302.66908 K，另加 620 nm 后为 303.41398 K。测试单独消去热路节点并重新求解
+合并体逐格吸收。此处为固定有限几何和指定热导，未核空间精度与微弱反馈符号。
