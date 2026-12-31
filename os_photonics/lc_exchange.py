@@ -267,3 +267,53 @@ def angular_modes(document, *, cell, drive, rerun, source, pitch_mm, fill_factor
         records.append(dict(receipt,label=label,polar_deg=theta,azimuth_deg=phi,model=model))
     return dict(source=source,identity=baseline["identity"],issues=baseline["issues"],
                 delivered_W=fsum(r["delivered_W"] for r in records),beams=records,modes=modes)
+
+
+def beam_spectrum(*,cell,drive,source,wavelength_nm,pattern,incident_xy,dx_nm,dy_nm,
+                  max_omitted_fraction,z_nm=0,carrier_uv=(0.,0.)):
+    """Apply one native Berreman table per propagating incident spatial frequency."""
+    import numpy as np
+    import os_optics_lc as lc
+    from .finite_aperture import _number
+
+    shape = np.asarray(pattern).shape
+    field = np.asarray(incident_xy,complex)
+    carrier = np.asarray(carrier_uv)
+    if (len(shape)!=2 or not all(shape) or field.shape!=shape+(2,) or not np.isfinite(field).all()
+            or carrier.shape!=(2,) or carrier.dtype.kind not in "iuf" or not np.isfinite(carrier).all()
+            or np.linalg.norm(carrier)>=1 or not _number(max_omitted_fraction)
+            or not 0<=max_omitted_fraction<1
+            or not all(_number(v) and v>0 for v in (dx_nm,dy_nm,wavelength_nm))):
+        raise ValueError("supply finite complex xy envelope, forward carrier and omission budget")
+    ny,nx = shape
+    spectrum = np.fft.fft2(field,axes=(0,1))/(nx*ny)
+    norm = np.linalg.norm(spectrum)
+    if not 0<norm<float("inf"):
+        raise ValueError("require a nonzero finite input norm")
+    wave = wavelength_nm/cell.incident_index
+    fx,fy = np.fft.fftfreq(nx),np.fft.fftfreq(ny)
+    u,v = np.meshgrid(carrier[0]+fx*wave/dx_nm,carrier[1]+fy*wave/dy_nm)
+    propagating = np.hypot(u,v)<1
+    omitted = float(np.linalg.norm(spectrum[~propagating])/norm)
+    if omitted>max_omitted_fraction or not np.any(spectrum[propagating]):
+        return dict(status="unresolved",omitted_fraction=omitted,request=None)
+    out = np.zeros_like(field)
+    records = []
+    for j,i in np.argwhere(propagating & np.any(spectrum!=0,axis=2)):
+        theta = float(np.degrees(np.arcsin(np.hypot(u[j,i],v[j,i]))))
+        phi = float(np.degrees(np.arctan2(v[j,i],u[j,i]))) if theta else 0.
+        incident = lc.Incident(jones=(1.,0.),polar_deg=theta,azimuth_deg=phi)
+        table = lc.lookup_table(cell,drive,wavelength_nm,levels=np.unique(pattern),
+                                incident=incident,method="berreman")
+        record = pack(table,source=source)
+        job = outgoing(record,pattern=pattern,incident_xy=spectrum[j,i],
+                       dx_nm=dx_nm,dy_nm=dy_nm,z_nm=z_nm)
+        local = np.stack([np.asarray(job[key]) @ [1.,1j] for key in ("ex","ey")],axis=2)
+        phase = np.exp(2j*np.pi*(np.arange(nx)*fx[i]+np.arange(ny)[:,None]*fy[j]))
+        out += local*phase[...,None]
+        records.append(dict(bin_yx=[int(j),int(i)],incident_xy=_pairs(spectrum[j,i]),table=record))
+    job.pop("carrier_uv",None)
+    if np.any(carrier):
+        job["carrier_uv"] = carrier.tolist()
+    job.update(ex=_pairs(out[...,0]),ey=_pairs(out[...,1]))
+    return dict(status="computed",omitted_fraction=omitted,bins=records,request=job)
