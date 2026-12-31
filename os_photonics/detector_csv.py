@@ -80,3 +80,66 @@ def attach(receiver, detector_files):
             band = dict(band, detector={**settings, **meter})
         bands.append(band)
     return dict(receiver, bands=bands)
+
+
+def transfer_gain(detector_files, references):
+    """Intersect independent reference-to-nominal ratios for one linear meter."""
+    def read(spec):
+        options = dict(spec)
+        if "path" in options or not isinstance(options.get("text"), str):
+            raise ValueError("embed calibration and reference CSV text")
+        return calibrate(options.pop("text").encode("utf-8"), **options)["response_table"]
+
+    def key(row):
+        return row["wavelength_nm"], row["angle_deg"], row["polarization"]
+
+    if (not isinstance(references, dict) or not references or
+            not references.keys() <= detector_files.keys()):
+        raise ValueError("supply references for known detector files")
+    if len({f["instrument"] for f in detector_files.values()}) != 1:
+        raise ValueError("use one common instrument")
+    tables = {band: read(spec) for band, spec in detector_files.items()}
+    original = {table["raw_sha256"] for table in tables.values()}
+    matches, gaps, inputs = [], [], {}
+    for band, spec in references.items():
+        nominal = tables[band]
+        table = read(spec)
+        if any(nominal[k] != table[k] for k in ("kind", "instrument")):
+            raise ValueError("reference must match instrument and observation kind")
+        if table["raw_sha256"] in original:
+            raise ValueError("cannot use a nominal acquisition as its own reference")
+        inputs[band] = dict(nominal_sha256=nominal["raw_sha256"],
+                            reference_sha256=table["raw_sha256"], source=spec["source"],
+                            kind=table["kind"], instrument=table["instrument"])
+        index = {key(row): row for row in nominal["rows"]}
+        gaps.extend(dict(band=band, **row) for row in table["rejected"])
+        for row in table["rows"]:
+            matched = index.get(key(row))
+            if matched is None:
+                gaps.append(dict(band=band, **row, reason="missing_nominal"))
+                continue
+            q = matched["responsivity_A_per_W"]
+            if isinstance(q, list):
+                if q[0] != q[1]:
+                    raise ValueError("supply a fixed nominal response for transfer")
+                q = q[0]
+            if q == 0:
+                gaps.append(dict(band=band, **row, reason="zero_nominal"))
+                continue
+            actual = row["responsivity_A_per_W"]
+            values = actual if isinstance(actual, list) else [actual, actual]
+            interval = [v/q for v in values]
+            if not all(map(math.isfinite, interval)):
+                raise ValueError("gain ratio overflow")
+            matches.append(dict(band=band, **row, nominal_line=matched["line"],
+                                nominal_A_per_W=q, interval=interval))
+    status, gain = "unresolved", None
+    if matches:
+        lo = max(r["interval"][0] for r in matches)
+        hi = min(r["interval"][1] for r in matches)
+        if lo > hi or hi <= 0:
+            status = "inconsistent"
+        elif lo > 0 and not gaps:
+            status = "bounded"
+            gain = dict(source="reference transfer", interval=[lo, hi])
+    return dict(status=status, shared_gain=gain, inputs=inputs, matches=matches, gaps=gaps)
