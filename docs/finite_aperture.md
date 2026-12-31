@@ -141,3 +141,27 @@ extent and detector sampling separately. The example yields about
 正法向半空间重新辐射，重新计算磁场。这个规定边界可能改变能流，忽略反作用。
 独立观察请分开单步求解，避免引入额外光阑。分别加密源积分、固定尺寸的
 中间面网格及探测器采样。上述合成粗网格结果约为 5.04e-20 W。
+
+## Complex stops / 复振幅光阑
+
+```python
+# Using the aperture_path example above / 沿用上面的倾斜光阑例
+case["steps"][1]["mask"] = [[[0.5, 0]]*3 for _ in range(3)]
+last = solve(**case)["steps"][1]
+print(last["screened_input"]["ex"], last["detector"]["active_W"])
+```
+
+As in [screens](screens.md), each step may begin with either a complex
+mask or a per-cell 2×2 complex jones matrix on the **emitting** grid.
+Use [real,imaginary] entries and local (Eu,Ev) columns. The earlier
+observation and detector are upstream of this operation. A masked step
+returns screened_input in the emitting frame, including the incident
+field scale. Restart there by omitting the already applied mask.
+Half amplitude gives one quarter the signed watts. Prescribed masks
+need phase information and impose no passivity or heat model.
+
+每步开始时可在该步源面使用逐格复振幅 mask 或逐格 2×2 复数 jones，
+复数按实虚排列，作用于局部 (Eu,Ev) 列向量。上一步场和探测值位于屏前。
+screened_input 记录屏后的源面输入，沿用源面坐标与标度，从此处续算应去掉
+已作用的屏。振幅减半后有符号瓦数为四分之一。需提供相位，不限制无源性，
+不可据此推断吸热。
