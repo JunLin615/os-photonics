@@ -77,10 +77,27 @@ def screen(*, model, candidates, observations, setups, requirements, sigma_margi
         predictions = {}
         def evaluate(setup, limits):
             if setup not in predictions:
-                states = setups[setup]
-                if any(set(s) != {"layers","incident","wavelength_nm","angle_deg"} for s in states):
-                    raise ValueError("expected air ports and four state fields")
-                predictions[setup] = current_range(model, states, process=process)
+                spec = setups[setup]
+                regions = spec["regions"] if isinstance(spec, dict) else [spec]
+                if not regions:
+                    raise ValueError("empty region union")
+                parts = []
+                for states in regions:
+                    fields = {"layers","incident","wavelength_nm","angle_deg"}
+                    if any(set(s) != fields for s in states):
+                        raise ValueError("expected air ports and four state fields")
+                    parts.append(current_range(model, states, process=process))
+                if len(parts) == 1:
+                    predictions[setup] = parts[0]
+                else:
+                    spans = [p["current_range_A"] for p in parts]
+                    hull = ([min(x[0] for x in spans), max(x[1] for x in spans)]
+                            if all(spans) else None)
+                    predictions[setup] = dict(
+                        regions=parts, current_range_A=hull,
+                        status="covered" if hull else "incomplete",
+                        calibration_sigma_upper_A=max(
+                            p["calibration_sigma_upper_A"] for p in parts) if hull else None)
             return _compare(predictions[setup], *limits, sigma_margin)
 
         tests = {name: evaluate(setup, limits) for name, (split,setup,limits) in checks.items()

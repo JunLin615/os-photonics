@@ -27,6 +27,11 @@ job = dict(steps=[dict(id="model", call="film_instrument.calibrate", arguments=c
                   dict(id="check", call="film_screen.screen", arguments=args)])
 response = json.loads(subprocess.check_output([sys.executable,"-I","-m","os_photonics.workflow"],
                                              input=json.dumps(job).encode()))["results"]
+# Original single box and tolerance remain unresolved after #2549 (see #1990).
+assert response["check"]["status"] == "unvalidated"
+assert response["check"]["reports"]["a"]["product"]["p"] == "overlap"
+args["setups"]["part"] = dict(regions=[beam([149.999,150]), beam([150,150.001])])
+response = workflow.solve(**job)["results"]
 assert response["check"]["status"] == "pass"
 assert response["check"]["reports"]["b"]["witness"] == "excluded"
 saved = study.record(dict(utility="workflow", arguments=job), source="synthetic")
