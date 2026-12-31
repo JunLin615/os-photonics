@@ -396,6 +396,9 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         if not isinstance(windows,list):
             raise ValueError("supply a list of windows")
         for w in windows:
+            if isinstance(w,dict) and "theta_rad" in w:
+                observations.append(w)
+                continue
             if not isinstance(w,dict) or w.get("side") not in ("left","right") or not (
                     type(w.get("distance_nm")) in (int,float) and w["distance_nm"]>=0):
                 raise ValueError("require a side and nonnegative window distance")

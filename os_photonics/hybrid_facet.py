@@ -391,6 +391,46 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
     return A @ a-B @ b, C @ a-D @ b, losses[::-1], volumes
 
 
+def _angular(side,scale,k,n,sector,outgoing,spec):
+    """Continuous angular power from a prescribed outgoing H trace in uniform space."""
+    c = side["n_clad"]
+    if side["n_core"]!=c:
+        raise ValueError("angular windows require a homogeneous exterior")
+    theta,phi,orders = (spec[key] for key in ("theta_rad","phi_rad","orders"))
+    if (not all(isinstance(r,list) and len(r)==2 for r in (theta,phi,orders))
+            or not all(type(x) in (int,float) and math.isfinite(x) for x in theta+phi)
+            or not 0<=theta[0]<theta[1]<=math.pi/2 or not 0<phi[1]-phi[0]<=math.tau
+            or not all(type(x) is int and 1<=x<=256 for x in orders)):
+        raise ValueError("require outward polar and azimuth intervals and two orders in 1..256")
+
+    def nodes(a,b,count):
+        x,w = np.polynomial.legendre.leggauss(count)
+        return a+(b-a)*(x+1)/2,w*(b-a)/2
+
+    mu,wm = nodes(math.cos(theta[1]),math.cos(theta[0]),orders[0])
+    az,wa = nodes(*phi,orders[1])
+    x,y = np.cos(az),np.sin(az)
+    phase = (-1j)**np.r_[0:2*n:2,1:2*n:2]
+    powers = np.zeros((2,outgoing.shape[1],outgoing.shape[1]),complex)
+    for u,w in zip(mu,wm):
+        q = k*c*math.sqrt(1-u*u)
+        # Unitary 2D Fourier transform, Hermites ordered even then odd.
+        hx,hy = [np.vstack(_hermite(n,q*s*t))*phase[:,None]*math.sqrt(s)
+                 for s,t in zip(scale,(x,y))]
+        if sector=="both":
+            blocks = [(hx,hy)]*2
+        else:
+            blocks = [(hx[:n],hy[:n]),(hx[n:],hy[n:])]
+            if sector=="Ex":
+                blocks.reverse()
+        a,b = [(vx[:,None,:]*vy[None,:,:]).reshape(-1,len(az)).T @ field
+               for (vx,vy),field in zip(blocks,np.split(outgoing,2))]
+        # d²q = (kc)² mu dmu dphi. H radial for s and azimuthal for p.
+        for j,h in enumerate((x[:,None]*a+y[:,None]*b,u*(x[:,None]*b-y[:,None]*a))):
+            powers[j] += k*k*c*w*(h.conj().T @ (wa[:,None]*h))
+    return dict(s=powers[0],p=powers[1],total=powers.sum(axis=0))
+
+
 def _windows(side,scale,k,n,sector,Z,outgoing,guided,windows):
     """Finite signed outward flux, retaining guided and near-field interference."""
     result = {}
@@ -398,20 +438,31 @@ def _windows(side,scale,k,n,sector,Z,outgoing,guided,windows):
     for _,v in guided:
         bound += np.outer(v,(Z@v).real@outgoing)
     cache = {}
+    def save(spec,values):
+        result[spec["id"]] = dict(spec=spec,forms={
+            name:[list(map(_pair_complex,row)) for row in matrix] for name,matrix in values.items()})
+
+    modes = None
     for spec in windows:
+        if "theta_rad" in spec:
+            save(spec,_angular(side,scale,k,n,sector,outgoing,spec))
+            continue
         width,center = spec["width_nm"],spec["center_nm"]
         angle,distance = spec["angle_rad"],spec["distance_nm"]
         if (not _pair(width) or len(center)!=2 or
                 not all(type(x) in (int,float) and math.isfinite(x) for x in [*center,angle,distance])
                 or distance<0):
             raise ValueError("give finite receiver center, angle, positive widths and outward distance")
+        if modes is None:
+            _,_,(h,_,b,_) = _admittance(side,scale,k,n,sector,length=0)
+            modes = np.linalg.solve(h,np.hstack((outgoing,bound)))
+            decay = b.imag>0
         if distance not in cache:
-            if distance:
-                _,transfer,_ = _admittance(side,scale,k,n,sector,length=distance)
-                cache[distance] = transfer@outgoing,transfer@bound
-            else:
-                cache[distance] = outgoing,bound
-        total,g = cache[distance]
+            amplitudes = np.exp(1j*k*distance*b)[:,None]*modes
+            total,g = np.split(h@amplitudes,2,axis=1)
+            ev = h[:,decay]@amplitudes[decay,:outgoing.shape[1]]
+            cache[distance] = total,g,ev
+        total,g,ev = cache[distance]
         overlap = _rectangle(n,width,center,scale,angle)
         if sector=="both":
             mask = np.kron(np.eye(2),overlap)
@@ -430,8 +481,9 @@ def _windows(side,scale,k,n,sector,Z,outgoing,guided,windows):
             return (power+power.conj().T)/2
         values = dict(total=form(total),guided=form(g),residual=form(total-g))
         values["interference"] = values["total"]-values["guided"]-values["residual"]
-        result[spec["id"]] = dict(spec=spec,forms={
-            name:[list(map(_pair_complex,row)) for row in matrix] for name,matrix in values.items()})
+        values.update(continuum=form(total-g-ev),evanescent=form(ev))
+        values["continuum_decay_cross"] = values["residual"]-values["continuum"]-values["evanescent"]
+        save(spec,values)
     return result
 
 
@@ -540,7 +592,9 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
     if windows:
         if (not isinstance(windows,list)
-                or any(not isinstance(w,dict) or set(w)!={"id","side","width_nm","center_nm","angle_rad","distance_nm"}
+                or any(not isinstance(w,dict) or set(w) not in (
+                       {"id","side","width_nm","center_nm","angle_rad","distance_nm"},
+                       {"id","side","theta_rad","phi_rad","orders"})
                        or w["side"] not in ("left","right") or not isinstance(w["id"],str)
                        or not w["id"].strip() for w in windows)
                 or len({w["id"] for w in windows})!=len(windows)):
