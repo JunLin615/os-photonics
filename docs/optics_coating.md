@@ -212,3 +212,23 @@ spread and interpixel coupling.
 逐束 Berreman 表分别接收 58.8576、59.1003 nW，包含算法和角度两项变化。
 0.84 反射率原算例另保留，改用 Berreman 时最大奇异值达参考场的
 1.027406568，原生接口拒绝，未裁幅。仍需独立角分布和实测标定。
+
+### Coherent incident spectrum / 束内相干角谱
+
+Use lc_exchange.beam_spectrum as in python -BI tests/lc_spectrum.py
+with OS Optics LC fa6ce19 and NumPy. Supply the sampled periodic complex
+tangential incident_xy envelope on the pattern grid with carrier_uv
+(direction cosines), pitches and wavelength in nm. The first sample
+defines zero phase. Each nonzero propagating FFT bin uses a separate
+native Berreman reflection table. Rephase each local result to the same
+carrier before adding complex fields. Call solve on the returned request.
+Bins include the tables and input components. omitted_fraction is the
+discarded tangential L2 norm divided by input norm for grazing and
+evanescent bins. Above max_omitted_fraction no request is emitted.
+This is not a power bound. Refine pitch and window for aliasing, especially
+after pattern multiplication. No lateral director coupling is modeled.
+
+每束单独给周期像元复包络和共同载波方向余弦，首点零相位。逐传播频点
+建原生角表，恢复相对载波相位后相干合成，再用 waves 传播。掠射和倏逝
+分量按切向场二范数占比单列，超预算返回未决。需另核功率和空间混叠，
+尤其是图案调制后的高频分量。每个非零传播频点需一次原生建表，限局部一维液晶。
