@@ -17,6 +17,7 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "coating_record": ("solve", "coating_batch", _coating_record()),
         "field_csv": ("solve", "screens", dict(
             source="synthetic forward plane", kind="synthetic", phase="exp(+iwt)",
             shape=[1,1], dx_nm=200, dy_nm=200, steps=[dict(gap_nm=125)],
@@ -350,7 +351,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("cubepolar","field_csv","screen_power","touchstone","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("coating_record","cubepolar","field_csv","screen_power","touchstone","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
@@ -596,3 +597,32 @@ def _color_example():
                 colors=colors, risk=.01, power_W=.001, reference_scale=[.995, 1.005],
                 independent=True, stationary=True, linear_poisson=True, unsaturated=True,
                 shared_ratio=True, matched_samples=True, shared_gain=True, panels=32)
+
+
+def _coating_record():
+    def ray(w):
+        return dict(wavelength_nm=w, angle_deg=0, polarization="s", power_W=.001)
+
+    def candidate(d):
+        layer = dict(material_id="H", n=2, thickness_nm=d, bounds_nm=[100, 350])
+        return dict(id=f"D{d}", stack=dict(substrate_n=1, layers=[layer]))
+
+    def reading(specimen, split, row):
+        return dict(source="synthetic Airy", kind="synthetic", specimen=specimen, split=split,
+                    instrument="ideal", wavelength_unit="nm", power_unit="percent", quantity="R",
+                    text="wavelength,angle_deg,polarization,R,sigma_R\n"+row+"\n")
+
+    target = dict(id="signal", quantity="T", limit=.9, direction="max", weight=1,
+                  reduction="mean", samples=[dict(wavelength_nm=1200, angle_deg=0,
+                                                 polarization="s", weight=1)])
+    design = dict(task="design", source="synthetic", candidates=list(map(candidate, [150,300,450])),
+                  allowed_materials=["H"], targets=[target], scenarios=[])
+    specimens = [dict(id="glass", source="glass witness", substrate_n=1.5,
+                      layers=[dict(index=0, scale=1)]),
+                 dict(id="part", source="finished part", use_product=True)]
+    receiver = dict(source="synthetic", calibration=dict(delta_chi2=1, specimens=specimens),
+                    max_fit_chi2=1, max_holdout_chi2=4,
+                    bands=[dict(id="pump", quantity="T", max=.7, rays=[ray(400)]),
+                           dict(id="signal", quantity="T", min=.9, rays=[ray(1200)])])
+    return dict(design=design, receiver=receiver, files=[
+        reading("glass", "fit", "600,0,s,4,1"), reading("part", "holdout", "400,0,s,36,1")])

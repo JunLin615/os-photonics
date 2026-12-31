@@ -21,7 +21,7 @@ def read_spectrum(path, *, source, specimen, instrument, kind, wavelength_unit,
                   power_unit, passive_bounds=False):
     """Return a beam spectrum with explicit units and raw-file provenance."""
     _validate(source, specimen, instrument, kind, wavelength_unit, power_unit)
-    raw = Path(path).read_bytes()
+    raw = path if isinstance(path, bytes) else Path(path).read_bytes()
     data = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
     required = {"wavelength", "angle_deg", "polarization"}
     if type(passive_bounds) is not bool:
