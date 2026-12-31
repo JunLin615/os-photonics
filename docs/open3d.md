@@ -115,3 +115,56 @@ cube). At 40 and 40/3 nm pitches the joint relative Euclidean differences
 are 0.3490 and 0.05732. Both lattice quadrature checks pass at 0.001.
 Spatial accuracy remains unresolved. 同一合成立方体、固定三个采样点，
 独立体积分对照联合相对差随加密下降，未验证空间收敛。
+
+## Absorbing receiver / 有限吸收接收体
+
+~~~python
+from os_photonics import open3d
+from os_photonics.utilities import guide
+receiver = dict(cells=[dict(ijk=[i,0,z], n=[1.5,.15]) for z in (2,3) for i in (0,1)],
+                normal=[0,0,1], irradiance_W_m2=1e6)
+out = open3d.detect(**guide("open3d")["example"], receiver=receiver)
+print(out["fine"]["detection"], out["power_change_W"])
+~~~
+
+Pass the same receiver to solve for JSON or archive use. All size and
+edge budgets apply to the combined object and receiver. Use the same
+frame and pitch, disjoint cells and a signed coordinate axis normal.
+The coupled solve lists object cells then receiver cells for cross
+sections. Irradiance uses the continuum vacuum reference above. Optional
+probes see the combined system. No responsivity or charge transport is
+assumed. received_W sums **absorbed** power over the receiver volume.
+
+Let A and B be the object and receiver contrast operators, including
+their separate quarter-volume contributions on shared edges. Compare
+
+* Blank field F = (I−GA)⁻¹ Einc. Remove all receiver material. Integrate
+  signed normal flux at the centers of the foremost receiver slice
+  (minimum projection onto normal) with area h² each. pixel_ijk identifies
+  these samples. blank_plane separates direct, scattered and interference
+  terms. The midpoint estimate inherits the probe interpolation error.
+* Bare receiver (I−GB)⁻¹ Einc and one-way (I−GB)⁻¹ F. The object field
+  stays fixed in the latter. Each includes all internal receiver scattering.
+* Coupled field (I−G(A+B))⁻¹ Einc. feedback_W is coupled minus one-way
+  absorption in the receiver. object_change_W is coupled minus isolated
+  object absorption. Inspect cell_received_W and cell_one_way_W in receiver
+  order. A strong plane signal can coexist with zero material absorption.
+
+The convergence metric also includes control residuals and the maximum
+power change divided by irradiance times sampled area. A small feedback
+difference may still have large relative error. Run
+`OPENBLAS_NUM_THREADS=1 python -I tests/open3d_detector.py`.
+The synthetic example gives 3.18680 nW blank flux, 1.09096 nW bare,
+1.09821 nW one-way and 1.09975 nW coupled absorption. Object absorption
+changes by −3.16 pW. At pitches 40 and 20 nm, coupled receiver power is
+1.09975 and 1.00082 nW versus independent cubewave 0.86761 and 0.90381 nW.
+Refinement preserves relative geometry with one common translation.
+Spatial accuracy and the physical sign of weak feedback remain unverified.
+
+物体和接收体共用网距与坐标，不得重叠，预算按两者合计。法向取带符号坐标轴。
+输入辐照度采用真空参考强度。移除接收体材料，在沿法向投影最小的一层格心
+按每格面积累加有符号能流，区分直达、散射和干涉。另算仅有接收体、固定物体场
+单向照射和全耦合三种情况。返回逐格吸收功率、接收体回返影响及物体吸收变化，
+共边按各自体积分摊。可选外部探针观察全耦合场。穿面功率与体积吸收须分别解读，
+未计电荷输运或仪器响应。加倍求积的功率变化以辐照度乘采样面积归一。
+上述合成算例与独立体积分法仍有空间偏差，弱反馈符号未获物理验证。

@@ -98,7 +98,7 @@ def _radiate(t, h, positions, axes, polarization, rays):
     return (h*t*t/(4*np.pi))**2*jac*(abs(transverse)**2).sum(axis=1)
 
 
-def _run(t, h, positions2, axes, chi, incident, cell_edges, loss, n, rays):
+def _run(t, h, positions2, axes, chi, incident, cell_edges, loss, n, rays, detector):
     kernel = _dyadic(t, positions2, axes, n)
     system = np.eye(len(axes))-kernel*chi
     field = np.linalg.solve(system, incident)
@@ -114,10 +114,52 @@ def _run(t, h, positions2, axes, chi, incident, cell_edges, loss, n, rays):
     intensity = _radiate(t, h, positions2/2, axes, moment, shell.reshape(-1, 3))
     scatter = (2*np.pi/n)*(w @ intensity.reshape(-1, n).sum(axis=1))
     differential = _radiate(t, h, positions2/2, axes, moment, rays)
-    return dict(nodes=n, residual=residual, extinction_nm2=float(extinction),
-                absorption_nm2=float(absorption.sum()), cell_absorption_nm2=absorption.tolist(),
-                scattering_nm2=float(scatter), differential_nm2_sr=differential.tolist(),
-                balance_nm2=float(extinction-absorption.sum()-scatter)), field
+    result = dict(nodes=n, residual=residual, extinction_nm2=float(extinction),
+                  absorption_nm2=float(absorption.sum()), cell_absorption_nm2=absorption.tolist(),
+                  scattering_nm2=float(scatter), differential_nm2_sr=differential.tolist(),
+                  balance_nm2=float(extinction-absorption.sum()-scatter))
+    if detector is not None:
+        result["detection"] = _detect(detector, t, h, cell_edges, kernel, chi, incident, field, loss)
+    return result, field
+
+
+def _detect(detector, t, h, cell_edges, kernel, chi, incident, joint, loss):
+    split, contrast, pixels, normal, irradiance = detector
+    recv_chi = np.zeros_like(chi)
+    np.add.at(recv_chi, cell_edges[split:], contrast[split:, None]/4)
+    # Keep the same edge indexing even where contrast is zero. A shared
+    # edge can carry contributions from both the object and receiver.
+    identity = np.eye(len(chi))
+    source = identity-kernel*(chi-recv_chi)
+    blank = np.linalg.solve(source, incident)
+    passive = identity-kernel*recv_chi
+    rhs = np.column_stack((incident, blank))
+    response = np.linalg.solve(passive, rhs)
+    bare, one_way = response.T
+    residual = max(np.max(abs(source @ blank-incident)), np.max(abs(passive @ response-rhs)))
+    unit = irradiance*(h*1e-9)**2
+    def absorbed(f, sl):
+        return unit*t*loss[sl]*(abs(f[cell_edges[sl]])**2).sum(axis=1)/4
+    def flux(f):
+        e, zh = _center(f[cell_edges[pixels]], t)
+        return unit*(np.cross(e, zh.conj()).real @ normal)
+    inc, sca, total = map(flux, (incident, blank-incident, blank))
+    plane = dict(incident_W=float(inc.sum()), scattered_W=float(sca.sum()),
+                 interference_W=float((total-inc-sca).sum()), total_W=float(total.sum()),
+                 pixel_W=total.tolist())
+    obj = slice(None, split)
+    rec = slice(split, None)
+    isolated = absorbed(blank, obj)
+    coupled = absorbed(joint, obj)
+    ref = absorbed(bare, rec)
+    forward = absorbed(one_way, rec)
+    received = absorbed(joint, rec)
+    return dict(blank_plane=plane, object_alone_W=float(isolated.sum()),
+                object_coupled_W=float(coupled.sum()), object_change_W=float((coupled-isolated).sum()),
+                receiver_alone_W=float(ref.sum()), one_way_W=float(forward.sum()),
+                received_W=float(received.sum()), feedback_W=float((received-forward).sum()),
+                cell_received_W=received.tolist(), cell_one_way_W=forward.tolist(),
+                residual=float(residual))
 
 
 def _number(x):
@@ -139,7 +181,7 @@ def _unit(v):
 
 
 def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
-          polarization=(1, 0, 0), rays=((0, 0, 1), (0, 0, -1)), nodes=24, rtol=.001, probes=None):
+          polarization=(1, 0, 0), rays=((0, 0, 1), (0, 0, -1)), nodes=24, rtol=.001, probes=None, receiver=None):
     """Solve a vacuum-host finite object. Double contour and angular sampling."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -147,6 +189,18 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
             or _number(pitch_nm) <= 0 or _number(rtol) <= 0 or type(nodes) is not int
             or not 8 <= nodes <= 48 or not 1 <= len(cells) <= 128 or not 1 <= len(rays) <= 512):
         raise ValueError("invalid source, dimensions, tolerance or sampling budget")
+    detector = None
+    if receiver is not None:
+        if set(receiver) != {"cells", "normal", "irradiance_W_m2"}:
+            raise ValueError("receiver requires cells, normal and irradiance_W_m2")
+        recv = receiver["cells"]
+        normal = _unit(receiver["normal"])
+        irradiance = _number(receiver["irradiance_W_m2"])
+        if (not recv or len(cells)+len(recv)>128 or np.count_nonzero(normal)!=1
+                or irradiance <= 0):
+            raise ValueError("use axis normal, positive intensity and at most 128 total cells")
+        split = len(cells)
+        cells = [*cells, *recv]
     t = 2*np.pi*pitch_nm/wavelength_nm
     if not .15 <= t <= 1:
         raise ValueError("require 0.15 <= vacuum wavenumber times pitch <= 1")
@@ -178,13 +232,19 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
                 len(p) != 3 or any(type(i) is not int or abs(i)>10**6 for i in p)
                 or tuple(p) in centers for p in probes)):
             raise ValueError("require 1–256 empty integer probe cells")
+    if receiver is not None:
+        axis = int(np.argmax(abs(normal)))
+        depth = [c["ijk"][axis] for c in recv]
+        front = min(depth) if normal[axis]>0 else max(depth)
+        pixels = [i+split for i, v in enumerate(depth) if v == front]
+        detector = split, np.array(contrast), pixels, normal, irradiance
     chi = np.zeros(len(edges), complex)
     np.add.at(chi, incidence, np.array(contrast)[:, None]/4)
     q = 2*np.arcsin(t*d/2)
     incident = e[axes]*np.exp(.5j*(xyz2 @ q))
     args = (t, pitch_nm, xyz2, axes, chi, incident, np.array(incidence), np.imag(contrast))
-    coarse, old = _run(*args, nodes, samples)
-    fine, field = _run(*args, 2*nodes, samples)
+    coarse, old = _run(*args, nodes, samples, detector)
+    fine, field = _run(*args, 2*nodes, samples, detector)
     scale = fine["absorption_nm2"]+fine["scattering_nm2"]
     change = max(abs(fine[k]-coarse[k]) for k in ("extinction_nm2","scattering_nm2","absorption_nm2"))
     error = max(abs(fine["balance_nm2"]), change)
@@ -198,6 +258,19 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
         score = max(score, delta)
         coarse["receiver"], fine["receiver"] = before[0], after[0]
         extra.update(probes=probes, receiver_change=delta)
+    if receiver is not None:
+        before, after = coarse["detection"], fine["detection"]
+        unit = irradiance*(pitch_nm*1e-9)**2*len(pixels)
+        def power(v):
+            values = [v[k] for k in v if k.endswith("_W") and not k.startswith("cell_")]
+            values.extend(x for k, x in v["blank_plane"].items() if k != "pixel_W")
+            return np.concatenate((values, v["cell_received_W"], v["cell_one_way_W"],
+                                   v["blank_plane"]["pixel_W"]))
+        drift = float(np.max(abs(power(before)-power(after))))
+        score = max(score, drift/unit, after["residual"])
+        extra.update(receiver=receiver, pixel_ijk=[cells[i]["ijk"] for i in pixels],
+                     power_change_W=drift, area_reference_W=unit)
+        cells = cells[:split]
     result = dict(**extra, schema="os-photonics/open3d/1", source=source, wavelength_nm=wavelength_nm,
                   pitch_nm=pitch_nm, cells=cells, direction=direction, polarization=polarization,
                   rays=rays, rtol=rtol, phase_step_rad=q.tolist(), coarse=coarse, fine=fine,
@@ -207,6 +280,13 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
                   status="within_tolerance" if score <= rtol else "unresolved")
     json.dumps(result, allow_nan=False)
     return result
+
+
+def detect(*, receiver, **model):
+    """Solve the object and a passive receiver jointly with isolated controls."""
+    if receiver is None:
+        raise ValueError("provide a finite receiver")
+    return solve(receiver=receiver, **model)
 
 
 if __name__ == "__main__":
