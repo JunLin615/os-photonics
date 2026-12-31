@@ -1470,3 +1470,19 @@ spreading within each face. It cannot follow a tilted moving joint.
 热阻与接触热阻串联后按面积并联。未解析格内扩散和倾斜移动界面。
 用 OS Physics e81b41c 运行 python -BI tests/guide_contacts.py，
 独立八格双引线热路得到 300.05455 至 300.58940 K。
+
+### Moving axial contacts / 随动轴向接触
+
+Replace z_m on a contact patch with boundary and max_shift_m.
+Boundary i follows the plane after i current device sections from z=0,
+including any axial subdivision. The xy rectangle stays in bench coordinates.
+hybrid_heat.register_contacts maps each flat junction to the nearest
+internal grid face, rejects excessive displacement from that face and
+records physical_z_m and shift_m. Inspect history.contacts and next_contacts.
+Convergence requires unchanged link assignment as well as thermal convergence.
+Resolve motion by decreasing axial pitch. No relief or sliding-area model.
+
+以当前前 i 段累计长度为轴向位置，按细分后的段编号。面内仍固定，
+跨格即变更热连接。用 max_shift_m 限制登记误差。温度残差小但连接变化
+时继续迭代。安装 Physics 87f73d4 后运行 python -BI tests/guide_moving_contact.py
+复算移动引线接触和独立 160 格串联热路。合成膨胀率仅用于跨格测试。
