@@ -101,7 +101,7 @@ With spool_bytes set, select_spool=true writes each distinct requested path
 once and reads only the paths needed by each subsequent call. A nested path
 and its parent count separately. Files are released after the last use of
 each path. Unselected leaves still undergo finite JSON validation. Use a private
-temporary directory. Each solver still constructs one complete step, and inputs,
+temporary directory. By default each solver constructs one complete step, and inputs,
 the path index, selected arguments and final results must fit RAM. Omitting
 outputs requests all full results. Compare tests/workflow_select.py with
 tests/workflow_pulse.py. For 4096 synthetic unit-total rays a band sum and
@@ -109,7 +109,7 @@ a single reflectance occupy 38 bytes together in the tested installation.
 
 给定 spool_bytes 并启用 select_spool 后，各条不同引用路径分别暂存，按需读回，
 最后一次使用后释放。父子路径单独计费。省略 outputs 仍会请求所有完整结果。
-未选择的数值仍查有限性。单步求解、输入、路径索引、所选参数和最终输出仍需内存。
+未选择的数值仍查有限性。默认单步求解、输入、路径索引、所选参数和最终输出仍需内存。
 4096 条合成光线取两数在本次环境共暂存 38 字节。
 
 ## Reproducible chains / 独立复算
@@ -143,3 +143,58 @@ D300 和 D150 通过设计筛选，但两波段无共同合格成品。上方独
 按保留模型重算八对反透瓦数，限实常折射率、各向同性、传播波和完整覆盖，
 不复核标定筛选。tensor 用 NumPy 把有位姿的实体传给同源时频计算。检查谱线
 状态、绝对场、求积差和时域截断。其余命令名可按上文替换，均为合成输入。
+
+## Solve into pages / 求解时分块
+
+For a stack with incident rays in W and bench positions in m, provide
+one JSON header then one independent ray per line. Use a new private directory.
+
+```sh
+python -BI -m os_photonics.result_pages write rays44 <<'EOF'
+{"stack":{"substrate_n":1.5,"layers":[]},"source":"synthetic","page_size":1}
+{"point_m":[0,0,0],"power_W":1,"angle_deg":0,"polarization":"s","band":"signal","wavelength_nm":600}
+{"point_m":[0,0,0],"power_W":2,"angle_deg":0,"polarization":"p","band":"signal","wavelength_nm":700}
+EOF
+python -BI -m os_photonics.result_pages read rays44 --first 1
+python -BI -m os_photonics.result_pages replay rays44 --count 2
+```
+
+Expect 0.12 W reflected by the bare synthetic interface. One Node session
+handles all pages. Global powers and heat moments accumulate in ray order.
+For open-lattice full fields use the following Python example or a JSON
+header with current and page_size followed by one wavelength number per line.
+
+```python
+from os_photonics import result_pages, yee_current
+job = dict(yee_current.example(), method="open", fields=True)
+waves = job.pop("wavelengths_nm")
+report = result_pages.write("lines44", current=job, wavelengths_nm=iter(waves), page_size=1)
+print(report, next(result_pages.read("lines44", first=2))["line"]["status"])
+print(result_pages.replay("lines44", first=1, count=2))
+```
+
+Use strictly increasing wavelengths in nm to catch duplicates across pages.
+Keep the current drive and geometry fixed. See [Yee conventions](yee3d.md).
+Each page rebuilds the material and solves independently. No transient,
+contour inversion or supplier uncertainty pooling here. For stacks pass
+stack, source and an iterable of distinct ray records as rays to write.
+The header, one solver page, per-band totals and encoding buffers need RAM.
+Replay also holds the saved page. Disk max_bytes includes file payloads and
+hashes, excluding filesystem overhead. Failures can leave an incomplete
+directory without manifest.json. Use trusted archives and retain the code
+revision separately. Checksums detect accidental damage on touched pages.
+Exact replay uses the current installation. Only a full range checks the
+summary. Test with tests/result_pages.py and tests/result_spectrum.py.
+
+In workflow.solve, a kernel.beam step with stack, source and rays can set
+page_size alongside call. Use select_spool and spool_bytes. Select individual
+samples or heat points by index, or compact totals. The workflow keeps the
+input in memory and stores only referenced outputs temporarily.
+
+首行为条件，后续逐行输入光线，或给 current 后逐行输入严格递增的波长数值。
+示例裸界面反射 0.12 W。仅支持膜系非相干光线、固定有限源开放频域，逐页重建，
+不合并供应商不确定度、不做瞬态或围道反演。索引从零起，读取和精确复算只核
+所涉页，全范围才核总账。保存可信私有目录和代码版本。预算含文件内容与摘要，
+不含文件系统开销，失败可能留下无清单的目录。内存需容纳公共输入、单页求解、
+编码和各波段总量，复算另需原页。工作流步骤可另设 page_size，与 select_spool
+及 spool_bytes 同用，输入仍驻留，临时写入指定单条场或热源及汇总值。

@@ -156,6 +156,13 @@ def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
                         size -= old.stat().st_size
                         old.unlink()
                     del old
+            if "page_size" in step:
+                if (step["call"] != "kernel.beam" or not select_spool or
+                        set(args) != {"stack", "source", "rays"} or not isinstance(args["rays"], list)):
+                    raise ValueError("page_size requires select_spool and a stack beam with source and rays")
+                _beam_paths(args, step["page_size"], requested.get(name, ()), i, save)
+                del args
+                continue
             try:
                 value = _invoke(step["call"], args)
             except ModuleNotFoundError as exc:
@@ -183,6 +190,35 @@ def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
         if directory:
             result["peak_spool_bytes"] = peak
         return result
+
+
+def _beam_paths(args, page_size, paths, step, save):
+    from .result_pages import _solve
+    indexed = {}
+    reduced = []
+    for j, path in enumerate(paths):
+        keys = path[1:]
+        if not keys or keys == ("heat",):
+            raise ValueError("request compact beam paths when paging")
+        offset = (1 if keys[0] == "samples" else
+                  2 if keys[:2] in (("heat", "power_W"), ("heat", "points_m")) else None)
+        if offset is None:
+            reduced.append((j, path))
+        else:
+            if len(keys) <= offset or type(keys[offset]) is not int or not 0 <= keys[offset] < len(args["rays"]):
+                raise ValueError("expected in-range ray index")
+            indexed.setdefault(keys[offset], []).append((j, path, offset))
+
+    def emit(start, batch, page):
+        for local in range(len(batch)):
+            for j, path, offset in indexed.get(start+local, ()):
+                keys = list(path[1:])
+                keys[offset] = local
+                save(path, f"{step}-{j}", _expand({"$result":keys}, page))
+
+    _, summary = _solve(**args, page_size=page_size, emit=emit)
+    for j, path in reduced:
+        save(path, f"{step}-{j}", _expand({"$result":list(path[1:])}, summary))
 
 
 def _invoke(operation, args):
