@@ -543,7 +543,7 @@ def example(operation):
         setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
         return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
     if operation == "event_camera":
-        from .space_spectrum import event_example
+        from .space_inputs import event_example
         return dict(steps=[dict(id="case",call="space_spectrum.solve",arguments=event_example())],
                     outputs={"$result":["case"]})
     if operation == "tetra":
@@ -552,7 +552,7 @@ def example(operation):
     physical = {"supplier_band":("supplier_band","supplier_band.solve"),
                 "tetra_clock":("tetra_clock","tetra_clock.simulate"),
                 "tetra_vector":("tetra_vector","tetra_vector.modes"),
-                "spectral_camera":("space_spectrum","space_spectrum.solve"),
+                "spectral_camera":("space_inputs","space_spectrum.solve"),
                 "tetra_network":("tetra_network","tetra_network.solve"),
                 "tetra_guide":("tetra_guide","tetra_guide.solve"),
                 "heated_circuit":("patch_feedback","patch_feedback.solve"),

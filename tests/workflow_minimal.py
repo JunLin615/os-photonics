@@ -15,3 +15,10 @@ if find_spec("numpy") is None:
 else:
     assert result["status"] == "completed"
 print(result)
+
+# Generate camera inputs in a minimal installation without importing its solver.
+for name in ("spectral_camera","event_camera"):
+    request = workflow.example(name)
+    assert request["steps"][0]["call"]=="space_spectrum.solve"
+    if find_spec("numpy") is None:
+        assert workflow.solve(**request)["dependency"]=="numpy"
