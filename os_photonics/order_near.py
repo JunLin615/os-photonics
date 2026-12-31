@@ -330,6 +330,11 @@ def bilateral(table, *, wavelength_nm, beams, front, rear, tolerance_V_m, tolera
 
 def detect(table, *, front, rear, calibration, tolerance_A, **settings):
     """Map bilateral dipole absorption to two calibrated detector channels."""
+    return _detect(bilateral,table,front=front,rear=rear,calibration=calibration,
+                   tolerance_A=tolerance_A,**settings)
+
+
+def _detect(solve,table,*,front,rear,calibration,tolerance_A,**settings):
     wave = settings["wavelength_nm"]
     if (not isinstance(calibration["source"],str) or not calibration["source"].strip()
             or calibration["kind"] not in ("synthetic","measured","fitted")
@@ -350,7 +355,7 @@ def detect(table, *, front, rear, calibration, tolerance_A, **settings):
             if row["center_nm"]!=cell["center_nm"] or min(a,b,gain)<0 or a+b>1:
                 raise ValueError("match cell coordinates and passive collection fractions")
             factors.append((a*gain,b*gain))
-    result = bilateral(table,front=front,rear=rear,**settings)
+    result = solve(table,front=front,rear=rear,**settings)
     record = dict(optical=result,calibration=calibration,tolerance_A=tolerance_A)
     if "faces" not in result:
         return dict(record,status="unresolved",readings=None)
@@ -375,6 +380,12 @@ def detect(table, *, front, rear, calibration, tolerance_A, **settings):
 
 def band(table, *, lines, positive, negative, tolerance_A, tolerance_V_m, tolerance_A_m, tolerance_W):
     """Combine mutually incoherent wavelengths incident on the same split detector."""
+    return _band(bilateral,table,lines=lines,positive=positive,negative=negative,
+                 tolerance_A=tolerance_A,tolerance_V_m=tolerance_V_m,
+                 tolerance_A_m=tolerance_A_m,tolerance_W=tolerance_W)
+
+
+def _band(solve,table,*,lines,positive,negative,tolerance_A,tolerance_V_m,tolerance_A_m,tolerance_W):
     if not lines or _real(tolerance_A)<0:
         raise ValueError("require spectral lines and nonnegative current tolerance")
     contacts = {"positive":positive,"negative":negative}
@@ -397,7 +408,7 @@ def band(table, *, lines, positive, negative, tolerance_A, tolerance_V_m, tolera
             raise ValueError("spectral lines must use the same detector geometry")
         first = layout
         job = dict(line,calibration=dict(line["calibration"],**signal_only))
-        results.append(detect(table,**job,**settings))
+        results.append(_detect(solve,table,**job,**settings))
     record = dict(lines=results,settings=settings,**contacts)
     if any(r["readings"] is None for r in results):
         return dict(record,status="unresolved",readings=None,coarse=None)

@@ -596,3 +596,47 @@ tests/order_disk.py 合成玻璃用独立 TE/TM 方位解析平均及相同径�
 差分 −1.59826 × 10⁻¹⁹ A。主盘减三组差分依次为 +3.598、−6.033、
 +4.179 × 10⁻²² A。宽系统窗口通过，窄留出跨界未决。未证连续谱收敛、
 阵列离散或真实仪器误差。
+
+### Batch replay without Node / 现场批次复算
+
+Use the installed module or call estimate, arrays and replay directly.
+Each command reads its named report and keyword arguments from stdin as JSON.
+
+```sh
+python -BI -m os_photonics.order_process estimate shortlist.json < sizing.json
+python -BI -m os_photonics.order_process arrays shortlist.json < job.json > optical.json
+python -BI -m os_photonics.order_process replay optical.json < batches.json > results.json
+```
+
+sizing.json contains only the detector and quadrature from job.json.
+The estimate gives upper counts for Weyl kernel calls (including harmonics),
+dense coupled solves, worker sessions and largest linear system dimension.
+Set max_weyl_solves in job.json to stop before disk allocation and workers
+when the count exceeds budget. Wall time and memory also depend on harmonics,
+geometry, output points and serialization. The cap excludes the initial
+shortlist solve.
+
+Keep the trusted arrays archive and its original process report. Give replay
+a new required window map, batches keyed by ID, and holdouts_csv as CSV text.
+Each batch gives positive and negative contacts, calibrations (the ordered
+calibration objects from detector.lines), and optional replacement errors.
+CSV header and an illustrative synthetic row follow.
+
+```csv
+batch,design,scenario,reading,observed_A,tolerance_A,kind,source
+B1,glass,nominal,difference_A,-1.59826e-19,9e-22,synthetic,illustration
+```
+
+Replay preserves optics and optical validation. It replaces electrical
+calibration, error boxes, current windows and current evidence. It requires
+evidence for each batch × design × scenario, checks every supplied row and
+recomputes both truncations and all disk probes. Keep calibration fixed
+before inspecting independent holdouts. It cannot certify independence or
+matching illumination. Rebuild optics if any material, cell, beam or process
+changes. Omitted errors mean exact electrical coefficients.
+
+现场可先估算再限制横波数求解次数。tests/order_replay.py 的合成玻璃需
+144 次，限 143 次提前返回未决。独立进程清空 Node 查找路径，以保存的逐格
+吸收功率重新应用各批次标定和独立数值留出。原读数和求积变化逐值一致，
+关闭前侧响应失败，缺留出或暗流误差跨界未决。保留原工艺和光学报告供追溯。
+这只复核电学数据流，未独立验证光学模型、真实批次或仪器。
