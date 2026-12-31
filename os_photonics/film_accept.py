@@ -324,15 +324,17 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
           target_rad=None, delay_fs=0.):
     """Check inclusive pointwise limits on a wavelength, angle and thickness box."""
     phase = quantity in ("r_error_rad","t_error_rad")
+    derivative = quantity in ("r_gd_fs","t_gd_fs","r_gdd_fs2","t_gdd_fs2")
     if phase:
         if not _number(target_rad) or not _number(delay_fs):
             raise ValueError("supply a finite phase target and delay")
-    elif quantity not in ("R","T","A") or target_rad is not None or delay_fs!=0:
-        raise ValueError("use power or phase limits")
+    elif (not derivative and quantity not in ("R","T","A")) or target_rad is not None or delay_fs!=0:
+        raise ValueError("use power, phase or delay limits")
     if (not isinstance(id,str) or not id.strip()
-            or not _number(angle_deg) or abs(angle_deg)>=90 or polarization not in (("s","p","ps") if phase else ("s","p"))
+            or not _number(angle_deg) or abs(angle_deg)>=90 or polarization not in (("s","p","ps") if phase or derivative else ("s","p"))
             or len(range_nm)!=2 or not all(map(_number,range_nm)) or not 0<range_nm[0]<range_nm[1]
-            or len(limits)!=2 or not all(map(_number,limits)) or not 0<=limits[0]<=limits[1]<=(pi if phase else 1)
+            or len(limits)!=2 or not all(map(_number,limits)) or limits[0]>limits[1]
+            or (not derivative and not 0<=limits[0]<=limits[1]<=(pi if phase else 1))
             or type(max_intervals)!=int or max_intervals<1):
         raise ValueError("supply band, inclusive limits, direction, polarization and positive budget")
     plate = "substrate_thickness_nm" in stack
@@ -347,7 +349,7 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
         if (not _number(d) or d<=0 or not _number(mu) or not 0<=mu<=1
                 or not _number(alpha) or alpha<0):
             raise ValueError("require positive thickness, coherence in [0,1] and nonnegative attenuation")
-        if phase and (mu!=1 or alpha):
+        if (phase or derivative) and (mu!=1 or alpha):
             raise ValueError("phase requires a coherent plate without matched attenuation")
         layers.extend(stack.get("back_layers",[]))
     if set(stack)-keys or isinstance(stack.get("incident_n"),dict):
@@ -390,7 +392,21 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
            for index in indices for a,b in zip(knots,knots[1:])):
         raise ValueError("cannot bound longitudinal wavenumber across this segment")
 
+    if derivative:
+        from .film_delay_box import slope_disks, enclose
+        if len(knots)>2:
+            raise ValueError("split delay bands at material knots for one-sided derivatives")
+        slopes = slope_disks(indices,media,*knots)
+
+        def depths(box):
+            spans = list(_depths(ds,box))
+            if plate:
+                spans.insert(split,(d,d))
+            return spans
+
     def evaluate(box):
+        if derivative:
+            return enclose(indices,polarization,box,quantity,slopes,depths)
         if phase:
             return _phase_error(indices,ds,polarization,box,int(quantity=="t_error_rad"),
                                 target_rad,delay_fs,split,d if plate else None)
@@ -408,7 +424,8 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
     if len(todo)>max_intervals:
         raise ValueError("budget must cover all material segments")
     unresolved = []
-    lo,hi = (pi if phase else 1.),0.
+    lo,hi = float("inf"),-float("inf")
+    unbounded = False
     count = 0
     while todo:
         box = todo.popleft()
@@ -417,7 +434,7 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
         if not plate and not passive and quantity=="R":
             outer,point = ([1-y,1-x0] for x0,y in (outer,point))
             value = None if value is None else 1-value
-        if point[0]>limits[1] or point[1]<limits[0]:
+        if point is not None and (point[0]>limits[1] or point[1]<limits[0]):
             return dict(id=id,status="fail",wavelength_nm=center[0],angle_deg=center[1],
                         scale=center[2],value=value,point_range=point,
                         **(dict(layer_errors_nm=center[3:]) if errors else {}))
@@ -431,17 +448,18 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
                 def width(i):
                     line = tuple(pair if i==j else (center[j],center[j]) for j,pair in enumerate(box))
                     bound,_,_ = evaluate(line)
-                    return pi if bound is None else bound[1]-bound[0]
+                    return (float("inf") if derivative else pi) if bound is None else bound[1]-bound[0]
                 i = max(choices,key=width) if len(choices)>1 else choices[0]
                 a,b = box[i]
                 for half in ((a,center[i]),(center[i],b)):
                     todo.append(box[:i]+(half,)+box[i+1:])
                 continue
+            unbounded |= undefined and derivative
             unresolved.append(dict(range_nm=list(box[0]),angle_range_deg=list(box[1]),
                                    scale_range=list(box[2]),
                                    **(dict(layer_errors_nm=list(map(list,box[3:]))) if errors else {})))
         count += 1
         lo,hi = min(lo,outer[0]),max(hi,outer[1])
     return dict(id=id,status="unresolved" if unresolved else "pass",intervals=count,
-                outer=[lo,hi],unresolved_nm=[b["range_nm"] for b in unresolved],
+                outer=None if unbounded else [lo,hi],unresolved_nm=[b["range_nm"] for b in unresolved],
                 unresolved_boxes=unresolved)

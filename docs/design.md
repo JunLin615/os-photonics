@@ -239,6 +239,35 @@ alpha_power_m_inv。路径功率按折射后距离衰减，不改变界面导纳
 包住多次返回的总功率。预算不足保留未决。运行 python -BI tests/film_plate.py
 核对裸玻璃反射 1/13 和双面有损膜 599–601 nm、35–37° 的独立散射结果。
 
+### Group delay and dispersion / 群延迟与色散
+
+For signed pointwise limits use r_gd_fs, t_gd_fs, r_gdd_fs2 or t_gdd_fs2
+in film_accept.check or film_seed.solve bands. Under exp(−iωt) take the
+first or second phase derivative in ω (rad/fs) at fixed angle, thickness
+and incident side. Use tangential E at the front (r) or exit (t).
+Polarization ps subtracts the s derivative from p. Check power separately.
+
+    check(dict(substrate_n=1.5,layers=[dict(n=dict(source="synthetic",
+          samples=[[500,2.1,.04],[700,1.9,.08]]),thickness_nm=78)]),
+          id="pulse",angle_deg=36,angle_range_deg=[35,37],range_nm=[598,602],
+          polarization="p",quantity="t_gdd_fs2",limits=[-.16,.08],
+          scale_range=[.999,1.001],layer_errors_nm=[[-.1,.1]])
+
+Propagate complex disks for three Taylor coefficients of E,H from a unit
+exit field. Use Im(z′/z) and Im(z″/z−(z′/z)²) on each amplitude factor.
+These are real-arithmetic enclosures with floating guards, without a
+roundoff proof. A possible zero or unstable transfer may force subdivision
+and ultimately unresolved with null outer. Split bands at table knots
+and interpret endpoints one-sided. Plates require full coherence and
+zero extra matched attenuation.
+
+固定入射侧、角度和膜厚求角频率导数，反射取入面、透射取出面，
+ps 取 p 减 s。有符号群延迟用 fs，色散用 fs²。线性材料表在折点
+分段检查，端点为单侧导数。有限基板须全相干且无额外匹配衰减。
+振幅可能过零或传输不稳定时，细分耗尽仍未决，外包可为空。
+合成有损膜在上述工艺范围内透射色散外包约 [−0.119,0.050] fs²。
+用 python -BI tests/film_delay_box.py 对照逐点散射导数与匹配板解析解。
+
 ### Circular phase acceptance / 连续相位验收
 
 In film_accept.check or film_seed.solve bands use quantity r_error_rad or
