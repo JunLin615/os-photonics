@@ -325,3 +325,25 @@ tests/hybrid_rotated_heat.py 核对 45° 正方形面积、裁半、双端入射
 轴向十点。六点默认积分的转热误差超过原判据，见
 [#1990](https://github.com/JunLin615/os-photonics/issues/1990#issuecomment-8240421693)。
 逐层局部网格的原点是旋转后局部下角的台架坐标，须经 assemble 映入台架。
+
+## Guide thermal return / 波导热反馈
+
+With assemble(..., keep_weights=True), each section records sparse
+[target index, volume fraction of this core] pairs. Use return_band
+as in examples/bend_heat.py to evaluate a new response from a full
+x-fast temperature array. Each section uses volume-average core
+temperature and constant dn_dK and dk_dK referenced to its own cold
+properties. All contributing cells must be inside valid_K. The
+exterior port basis, section dimensions and claddings stay fixed.
+
+Run examples/guide_equilibrium.py with OS Physics. hybrid_heat.steady
+iterates without relaxation. Inspect history, thermal balance, outside_W,
+and numerical errors separately. Only in-window heat drives the thermal
+model. report, mapping and thermal refer to the last input. returned is
+the next optical evaluation. A fixed point of this section-averaged model
+does not establish stability or resolve gradients within a section.
+
+按芯区交叠体积取均温，每步从原始折射率和消光系数重算，不累加热漂移。
+固定外端口、包层、热网格和几何。合成 25 µW 入射，四次迭代返回 300.8030365 K，
+最大未松弛差 4.06×10⁻⁷ K。单步限额为 unresolved，缺频为 incomplete。
+窗外吸收不参与热求解。保留最后输入与返回两套响应，不保证动态稳定性。
