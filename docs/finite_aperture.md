@@ -823,3 +823,26 @@ and tests/blocker.py after installation.
 未归属量，含前级屏损失和模型误差，不能直接算热。遮挡仅作用于内部
 传播，远场为各等效片完整前半球。中心采样与缺失边缘电流可破坏无源性。
 computed 仅表示账目齐备。需检查角度加密、热迭代差及热沉功率。
+
+### Upstream screens / 前级屏分账
+
+radiation.upstream excludes sensor and blocker facets. For each screen
+compute both coherent outputs from the final pair of incident fields.
+Estimate each channel's local normal power as n A |Et|²/(2 Z0) using
+the full pixel area and peak tangential field. pixel_loss_W stores
+incoming minus outgoing per pixel. screen_loss_W sums these signed
+estimates. For a passive scalar sheet at normal incidence with no
+other channels this estimates absorption. Check |t ± r| ≤ 1 for
+both signs. Oblique or evanescent fields, diffraction and nonlocal
+coupling can invalidate the estimate. Energy can move between pixels.
+
+In camera_heat, unassigned_W = screen_loss_W + open_residual_W.
+Neither term heats the sensor. tests/blocker.py separates 0.3660 nW
+of estimated screen loss and 3.5028 nW of remaining discrepancy.
+Keep signed results even if negative. This only covers screens in
+the reflection solve downstream of its specified drive plane.
+
+按末轮双侧入射相干计算两侧出射，以法向平面波阻抗和整格面积估算前级
+屏逐像元有符号损失。仅对法向、无其他通道的无源局部屏可解释为吸收。
+斜入射、倏逝波、非局域传递及衍射均会影响估计。范围仅含回返求解中驱动面
+之后的前级屏。原未归属量分解为屏损估计和开放剩余差额，两者均不自动转热。

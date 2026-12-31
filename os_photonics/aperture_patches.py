@@ -168,10 +168,16 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
                       visibility={k:sum(stats[k] for _,stats in masks.values())
                                   for k in ("tested","blocked")}, clearance_m=clearance)
     if radiation is not None:
-        from ._radiation import open_power
+        from ._radiation import open_power, local_sheet
+        from math import fsum
         if rear is not None or not isinstance(radiation,dict) or set(radiation)!={"polar","azimuth"}:
             raise ValueError("radiation requires one drive and polar, azimuth counts")
-        result["radiation"] = open_power(primary,plus+minus,**radiation)
+        budget = open_power(primary,plus+minus,**radiation)
+        sheets = []
+        for f,b,(t,r,u,v) in zip(forward,reverse,coeff[:count]):
+            sheets.append(local_sheet(f,b,_scatter(f,b,t,r),_scatter(f,b,u,v)))
+        result["radiation"] = dict(budget,upstream=sheets,
+                                   screen_loss_W=fsum(s["signed_loss_W"] for s in sheets))
     json.dumps(result,allow_nan=False)
     return result
 

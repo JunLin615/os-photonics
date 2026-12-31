@@ -56,3 +56,12 @@ echo=run()
 assert isclose(echo["radiation"]["reverse_W"],
                .16*hemisphere(echo["incident_front"][0],12,32),rel_tol=1e-12)
 print(echo["radiation"])
+
+# A quadrature-phase unitary screen conserves normal-channel power
+# under coherent illumination from both directions.
+case["screens"]=[dict(patch(1000,t=.8),r=[0,.6]),patch(2000,.4,0)]
+radiated=run()["radiation"]
+first,last=radiated["upstream"]
+assert first["back_W"]>0 and abs(first["signed_loss_W"])<1e-14*first["front_W"]
+assert isclose(radiated["screen_loss_W"],.84*last["front_W"],rel_tol=1e-13)
+assert isclose(last["pixel_loss_W"][0][0],last["signed_loss_W"])

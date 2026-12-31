@@ -236,12 +236,13 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
         conversion_report = result["material_conversion"]
         heat = result["joint_heat"] if blocker is not None else conversion_report["heat"]
         budget = {k: fsum(r["radiation"][k] for r in rows)
-                  for k in ("drive_W","forward_W","reverse_W","difference_W")}
+                  for k in ("drive_W","forward_W","reverse_W","difference_W","screen_loss_W")}
         result["energy"] = dict(budget,status="partial")
         if heat is not None:
             absorbed = conversion_report["covered_absorbed_W"] + result.get("blocker",{}).get("covered_absorbed_W",0)
             result["energy"].update(status="computed",absorbed_W=absorbed,heat_W=heat["total_W"],
                                     nonthermal_W=absorbed-heat["total_W"],
+                                    open_residual_W=budget["difference_W"]-absorbed-budget["screen_loss_W"],
                                     unassigned_W=budget["difference_W"]-absorbed)
     json.dumps(result,allow_nan=False)
     return result
