@@ -31,7 +31,7 @@ _OPERATIONS = {
     "stack_experiment": ("network",),
     "space_feedback": ("solve",),
     "film_lots": ("solve",),
-    "film_grid": ("solve",),
+    "film_grid": ("solve","recipes"),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
     "yee_remote": ("solve", "receive"),
     "receiver_store": ("write", "detect", "project"),
@@ -560,6 +560,10 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "recipes":
+        from .film_grid import recipe_example
+        return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=recipe_example())],
+                    outputs={"$result":["case"]})
     if operation == "timing":
         job = example("contacts")
         step = job["steps"][-1]

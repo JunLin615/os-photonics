@@ -418,3 +418,22 @@ Airy check finds 19 feasible with a 104 nm minimum.
 数值假设。全局计数和最小总膜厚均给上下界，遇到预算不足保留未决叶，
 索引从零开始含两端。无已通过设计时上界为空，全部排除时两端都为空。
 示例为合成输入，不能据此估计良率。按上述命令或 tests/film_grid.py 复算。
+
+### Material orders and cost / 层序与制造成本
+
+Run `python -I -m os_photonics.workflow --example recipes | python -I -m os_photonics.workflow`.
+`film_grid.recipes` accepts named sequences with different numbers of front and optional back
+slots. Each slot selects one catalog material and one thickness group. Repeated groups share
+thickness only. Each catalog layer supplies the optical model and bounds used by film_grid.
+Bands apply to every sequence, so positional errors require equal lengths across sequences.
+Counts refer to labelled assignments, including equivalent designs. Supply enough max_orders
+and max_boxes for every order. Unused box budget rolls forward. The best cost is bounded
+between the cheapest remaining leaf and cheapest passing corner, with null for absent bounds.
+All rates are nonnegative. Costs use nominal thickness and supplied units, independent of
+the realized deposition error. The example uses synthetic rates. See tests/film_recipes.py.
+
+各候选层序按正面列表随后背面列表的顺序计费，实际工序不同需另建成本模型。
+每种材料首次使用收 setup，每层收 per_layer 加 per_nm 乘名义厚度，
+相邻材料不同另收 change_cost，跨面也计。每组厚度在该层序内共享。
+每种材料组合至少评估一盒，未决保留在成本下界和数量上界。
+按命名工艺计数，等效膜系不合并。仅限所列离散组合，不推断报价或良率。
