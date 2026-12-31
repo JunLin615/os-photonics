@@ -122,3 +122,41 @@ check(angular.optical.status==='power_unresolved')
   try{cube({...q,cells:[{...q.cells[0],n:1.5}]})}catch{rejected=true}
   if(!rejected)throw Error("Ambiguous parent and child indices")
 }
+
+// A contact patch emits sites in patch coordinates, including the
+// positive z depth, even though the substrate solve reverses y and z.
+{
+  const patch={task:'array_patch',source:'synthetic',wavelength_nm:532,pixel_nm:30,
+    periods:[2,1],layers:[{indices:[[[1.4,.04]]]},{indices:[[[1.5,.02]]]}],
+    missing:[[0,0,1]],irradiance_W_m2:1000,support:{n:1.5,gap_nm:0,feedback_rtol:1e-11}}
+  const optical={device:patch,source:'synthetic',origin_m:[0,0,0],
+    axes_bench:[[0,1,0],[-1,0,0],[0,0,1]]}
+  const r=voxelheat({...optical,sheet_z_m:60e-9})
+  const direct=require('../os_photonics/array_patch.cjs')({...patch,operation:'finite'}).finite
+  check(r.status==='projected' && r.heat.points_m.length===2 && r.volume.points_m.length===3)
+  check(r.work_W===direct.work_W && !('extinction_W' in r))
+  point(r.heat.points_m[0],[0,-15e-9,60e-9])
+  point(r.heat.points_m[1],[0,15e-9,60e-9])
+  point(r.volume.points_m[2],[0,15e-9,45e-9])
+  near(r.heat.total_W,direct.absorption_W,1e-27)
+  near(r.heat.power_W[0],direct.tiles[0].absorption_W,1e-27)
+  near(r.heat.power_W[1],direct.tiles[1].absorption_W,1e-27)
+  const local=require('../os_photonics/subvoxel.cjs')({
+    ...require('../os_photonics/array_patch.cjs')({...patch,operation:'build'}).finite_model,
+    heat:{source:'synthetic',irradiance_W_m2:1000}}).heat
+  near(local.power_W,r.heat.total_W,1e-27)
+  local.cells.forEach((c,i)=>near(c.power_W,r.volume.power_W[i],1e-27))
+  const grid={frame:'bench',origin_m:[-20e-9,-40e-9,-10e-9],shape:[2,4,4],spacing_m:Array(3).fill(20e-9)}
+  const transfer=require('../os_photonics/volumegrid.cjs')({optical,grid})
+  check(transfer.status==='mapped')
+  near(transfer.mapped_W,r.heat.total_W,1e-27)
+  const clipped=require('../os_photonics/volumegrid.cjs')({optical,grid:{...grid,shape:[2,2,4]}})
+  check(clipped.status==='incomplete' && !clipped.grid)
+  near(clipped.unmapped_W,r.heat.power_W[1],1e-27)
+  check(voxelheat({...optical,sheet_z_m:0,balance_rtol:0}).heat===null)
+  for(const extra of [{},{iterative:{}}]) {
+    const d={...patch,...extra,support:undefined}
+    const out=voxelheat({...optical,device:d})
+    check(out.status==='volume_only' && Number.isFinite(out.extinction_W))
+  }
+}

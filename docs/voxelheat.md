@@ -441,3 +441,52 @@ through the box and piecewise constant cell temperatures.
 20 nm 加密到 10 nm，探测区域分别覆盖 4 和 32 个单元。
 最高温升上界从 4.613 变为 5.202 mK。因此单凭前一个离散模型
 无法确认满足 5 mK 限值。不能把同一单元编号当作同一物理探头。
+
+## Patch to bench / 有限阵列到仪器台架
+
+Supply [array_patch](array_patch.md) as device. Put irradiance_W_m2
+only on device. Omit operation or set it to finite. Use complete cubes
+with local absorption converted entirely to heat. The adapter keeps the
+original patch frame even for glass. optical.owners links each volume
+entry to a tile, layer and pixel. Use work_W on glass and extinction_W
+in a homogeneous host. No periodic absorption or specular beam is
+added. Use the same optical request without sheet_z_m in volumegrid
+for a three-dimensional receiver. Check balance and grid refinement
+before interpreting any thermal result.
+
+用 array_patch 作 device，辐照度只填在 device 上。省略 operation
+或设为 finite。完整立方体的吸收全部就地转热。基底模型仍按原片坐标
+传递，optical.owners 记录每格的片号、层号和像素。有基底用 work_W，
+均匀背景用 extinction_W。不叠加周期模型吸收或镜面背景。去掉
+sheet_z_m 后可交给 volumegrid。另查功率闭合与网格加密。
+
+Synthetic contact example with one missing layer and a 90° bench
+rotation. Use opposing triangle winding for the Physics receiver.
+合成贴面例缺一块膜层，台架转 90°，接收面三角形法线与热源相对。
+
+```python
+from os_physics import transfer
+from os_photonics import solve
+d=dict(task="array_patch",source="synthetic",wavelength_nm=532,pixel_nm=30,
+       periods=[2,1],layers=[dict(indices=[[[1.4,.04]]]),dict(indices=[[[1.5,.02]]])],
+       missing=[[0,0,1]],irradiance_W_m2=1000,support=dict(n=1.5,gap_nm=0,feedback_rtol=1e-11))
+o=dict(task="voxelheat",device=d,source="synthetic",origin_m=[0,0,0],
+       axes_bench=[[0,1,0],[-1,0,0],[0,0,1]],sheet_z_m=60e-9)
+r=solve(o)["result"]
+assert r["status"]=="projected"
+nodes=[[x,y,60e-9] for y in (-30e-9,0,30e-9) for x in (-15e-9,15e-9)]
+triangles=[[0,3,1],[0,2,3],[2,5,3],[2,4,5]]
+for faces in (triangles,triangles[:2]):
+    receipt=transfer.solve(operation="footprints",mesh_frame="bench",nodes_m=nodes,
+                           triangles=faces,tolerance_m=1e-13,**r["heat"])
+    print(receipt)
+```
+
+With [Physics transfer and overlap](https://github.com/JunLin615/os-physics/tree/b74405d39d170c5199a1ccd1cbc4b0a3ac6f1571/os_physics)
+the full receiver maps 4.9882278986902244e−14 W of
+4.988227898690227e−14 W with no uncovered cells. The half receiver
+misses index 1 and 2.6937789588054693e−14 W. Both plane errors are zero.
+Full coverage gives a centroid shift below 2e−24 m.
+
+同一版 Physics 全覆盖时无漏格，质心偏移小于 2e−24 m。去掉后一半
+三角形后第 1 号格未覆盖，漏功率如上。两次平面距离误差均为零。

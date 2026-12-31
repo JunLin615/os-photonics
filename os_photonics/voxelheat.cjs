@@ -37,11 +37,31 @@ module.exports = function voxelheat({
   device, source, focus, local_conversion, octant_heat=false, irradiance_W_m2, origin_m, axes_bench, sheet_z_m, balance_rtol=1e-8
 }) {
   check(typeof source==='string' && source.trim(),'Missing source provenance')
-  if (focus===undefined) check(Number.isFinite(irradiance_W_m2) && irradiance_W_m2>=0,'Expected nonnegative irradiance')
+  if (focus===undefined && device?.task!=="array_patch") check(Number.isFinite(irradiance_W_m2) && irradiance_W_m2>=0,'Expected nonnegative irradiance')
   check(Number.isFinite(balance_rtol) && balance_rtol>=0,'Invalid balance_rtol')
   check(vec3(origin_m),'Provide bench location of local optical origin')
   checkAxes(axes_bench)
   check(sheet_z_m===undefined || Number.isFinite(sheet_z_m),'Invalid local sheet coordinate')
+  if (device?.task==="array_patch") {
+    check(focus===undefined && octant_heat===false && local_conversion===undefined &&
+      irradiance_W_m2===undefined && (device.operation??"finite")==="finite",
+      "Use a finite patch with irradiance on device alone")
+    const patch=require("./array_patch.cjs")({...device,operation:"finite"})
+    const {status,finite_solver,source:patch_source,warnings,reason,finite,finite_diagnostics}=patch
+    const optical={solver:"array_patch",finite_solver,status,patch_source,warnings,reason,finite_diagnostics}
+    if(status!=="computed") return {status:"optical_unresolved",optical,volume:null,heat:null,projection:null}
+    const {sites,absorption_W,scattering_W,work_W,extinction_W,balance_error_W,balance_error_nm2}=finite
+    const input_W=work_W??extinction_W
+    const pitch=patch.pitch_nm*1e-9
+    check([absorption_W,scattering_W,input_W,balance_error_W,pitch**3].every(Number.isFinite)
+      && pitch**3>0,"Unresolved patch power or cell volume")
+    optical.owners=sites.map(({tile,layer,pixel})=>({tile,layer,pixel}))
+    optical.layer_W=finite.layer_W
+    const resolved=Math.abs(balance_error_W)<=balance_rtol*Math.max(Math.abs(input_W),scattering_W+absorption_W)
+    return mapHeat({moments:sites,power_W:sites.map(m=>m.absorption_W),absorbed_W:absorption_W,
+      supply:work_W===undefined?{extinction_W}:{work_W},scattering_W,balance_error_W,balance_error_nm2,
+      pitch,result:finite,source,origin_m,axes_bench,sheet_z_m,balance_rtol,optical,resolved})
+  }
   const sphere=device?.sphere!==undefined
   if (sphere) {
     check(device.task==='voxeliter'&&device.cells===undefined&&sheet_z_m===undefined,
@@ -120,6 +140,16 @@ module.exports = function voxelheat({
   }
   const resolved = angular && status!=='power_unresolved' && Math.abs(balance_error_nm2)<=balance_rtol*
     Math.max(Math.abs(extinction_nm2),scattering_nm2+absorption_nm2)
+  return mapHeat({moments,power_W:moments.map(m=>m.absorption_nm2*scale),absorbed_W,
+    supply:{extinction_W},scattering_W,balance_error_W,balance_error_nm2,
+    pitch,result,source,origin_m,axes_bench,sheet_z_m,balance_rtol,optical,resolved,
+    sphere,device,octant_heat,local_conversion,scale})
+}
+
+function mapHeat({moments,power_W,absorbed_W,supply,scattering_W,balance_error_W,balance_error_nm2,
+  pitch,result,source,origin_m,axes_bench,sheet_z_m,balance_rtol,optical,resolved,
+  sphere,device,octant_heat,local_conversion,scale}) {
+  const cell_volume_m3=pitch**3
   const frame = 'bench'
   const edges = axes_bench.map(axis => axis.map(x => pitch*x))
   function bench([x,y,z]) {
@@ -130,7 +160,6 @@ module.exports = function voxelheat({
   const local = moments.map(m => (sphere?m.material_centroid_nm:m.center_nm).map(v => v*1e-9))
   const points_m = local.map(bench)
   let total_W=absorbed_W,conversion
-  const power_W = moments.map(m => m.absorption_nm2*scale)
   if(local_conversion!==undefined) {
     const other_W=[],absorbed_by_term_W=[]
     moments.forEach((m,i)=>{
@@ -164,7 +193,7 @@ module.exports = function voxelheat({
       optical_points_m,optical_centroid_m,
       optical_shift_m:optical_centroid_m?.map((x,i)=>x-volume.centroid_m[i])??null})
   } else Object.assign(volume,{cell_volume_m3,edges_m:edges})
-  const output = {optical,volume,...(conversion?{conversion}:{}),heat:null,projection:null,extinction_W,scattering_W,balance_error_W,
+  const output = {optical,volume,...(conversion?{conversion}:{}),heat:null,projection:null,...supply,scattering_W,balance_error_W,
     mapping_error_W:audit(power_W,total_W),
     density_error_W:audit(density_W_m3.map((q,i) => q*volumes[i]),total_W),
     diagnostics:{...result.diagnostics,...(octant_heat?{heat_pitch_nm:device.pitch_nm/2}:{}),balance_error_nm2,balance_rtol,
