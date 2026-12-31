@@ -119,3 +119,37 @@ def choose(options,budget,retained):
             selected,covered = [options[i]["id"] for i in picks],mask
     return dict(options=entries,budget=budget,selected=selected,cost=-best[1],separated=best[0],
                 remaining=[list(pair) for i,pair in enumerate(pairs) if not covered>>i&1])
+
+
+def followup(file,options,lots,evidence,repeats):
+    """Link a separate acquisition to its declared meter, lot, time and error."""
+    if not options or "holdout" not in evidence:
+        raise ValueError("followup requires count options and a separate holdout file")
+    rows,source = _file(file,"acquisition,option,instrument,time_s,lot,row,counts,error_counts")
+    seen = {name for field in ("fit","holdout","standards")
+            for name in evidence.get(field,{}).get("lines",{})}
+    roster = {opt["id"]:opt for opt in options}
+    held = {lot["id"]:lot["readings"] for lot in lots if lot["role"]=="holdout"}
+    acquired = {}
+    for line,row in rows:
+        key,name = row["acquisition"],row["option"]
+        if not key.strip() or key in seen or name not in roster or name in acquired:
+            raise ValueError(f"invalid followup acquisition at line {line}")
+        opt = roster[name]
+        if (any(row[k]!=opt[k] for k in ("instrument","lot","row"))
+                or float(row["time_s"])!=opt["time_s"]
+                or not 0<=float(row["error_counts"])<=opt["error_counts"]
+                or not isfinite(float(row["counts"]))):
+            raise ValueError(f"followup outside declared option at line {line}")
+        seen.add(key)
+        source["lines"][key] = line
+        acquired[name] = key
+        values = held[row["lot"]]
+        sample = dict(instrument=row["instrument"],time_s=opt["time_s"],
+                      counts=float(row["counts"]),error_counts=float(row["error_counts"]))
+        if row["row"] in values:
+            repeats.setdefault((row["lot"],row["row"]),[]).append(sample)
+        else:
+            values[row["row"]] = sample
+    evidence["followup"] = dict(source,acquired=acquired)
+    return acquired

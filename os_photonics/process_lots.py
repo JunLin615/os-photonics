@@ -104,14 +104,31 @@ def _acquire(raw, lots, meters, standards):
 
 def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None,
           forecast_counts=None, forecast_steps=32, transfer_standards=(),
-          count_options=None, count_budget=None):
+          count_options=None, count_budget=None, plan_only=False, protocol_sha256=None):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
     repeats = {}
-    spectra = None
+    spectra = acquired = None
+    if type(plan_only)!=bool or (plan_only and (raw_csv is None or "holdout" in raw_csv)):
+        raise ValueError("plan_only requires raw training data without a holdout file")
+    if plan_only or protocol_sha256 is not None:
+        from .coating_manifest import _digest
+        if raw_csv is None or (not plan_only and "holdout" not in raw_csv):
+            raise ValueError("use separate raw training and holdout files")
+        fixed = {k:v for k,v in raw_csv.items() if k not in ("holdout","followup")}
+        protocol = dict(job=job,models=models,lots=lots,systems=systems,shared_instruments=shared_instruments,
+                        max_groups=max_groups,raw_csv=fixed,forecast_counts=forecast_counts,forecast_steps=forecast_steps,
+                        transfer_standards=transfer_standards,count_options=count_options,count_budget=count_budget)
+        digest = _digest(json.dumps(protocol,sort_keys=True,separators=(",",":"),allow_nan=False))
+        if protocol_sha256 is not None and protocol_sha256!=digest:
+            raise ValueError("the pre-acquisition protocol changed")
+
     if raw_csv is not None:
         raw_csv = dict(raw_csv)
+        follow = raw_csv.pop("followup",None)
+        if follow is not None and (plan_only or protocol_sha256 is None):
+            raise ValueError("followup requires the blind protocol_sha256")
         if "profiles" in raw_csv:
             from .process_protocol import profiles
             job,spectra = profiles(job,raw_csv.pop("profiles"))
@@ -143,8 +160,11 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             raise ValueError("use unique ids and cite sources")
     if {lot["role"] for lot in lots}!={"fit","holdout"}:
         raise ValueError("split whole lots between fit and holdout")
-    if any(set(lot["readings"])!=readings for lot in lots):
+    if any(set(lot["readings"])!=(set() if plan_only and lot["role"]=="holdout" else readings) for lot in lots):
         raise ValueError("supply one reading per observation on each lot")
+    if raw_csv is not None and follow is not None:
+        from .process_protocol import followup
+        acquired = followup(follow,count_options,lots,evidence,repeats)
     labels = {layer["material_id"] for d in job["stacks"] for face in ("layers","back_layers")
               for layer in d["stack"].get(face,[]) if "material_id" in layer}
     keys = set(models[0]["indices"])
@@ -156,6 +176,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     used = {r["instrument"] for lot in lots for r in lot["readings"].values() if "time_s" in r}
     used.update(r["instrument"] for group in repeats.values() for r in group)
     used.update(r["instrument"] for standard in transfer_standards for r in standard["readings"])
+    used.update(q["instrument"] for q in (count_options or []))
+    used.update(q["instrument"] for q in (forecast_counts or []))
     if shared != used:
         raise ValueError("match every timed reading to a shared meter")
     if shared_instruments or transfer_standards:
@@ -177,7 +199,7 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 if row["role"]=="target":
                     rows.append(row)
                     continue
-                if row["role"]=="prospective":
+                if row["role"]=="prospective" or (plan_only and lot["role"]=="holdout"):
                     # A passive fraction on [0,1] never constrains a process box.
                     rows.append(dict(row,role="fit",value=.5,abs_error=.5))
                     continue
@@ -206,14 +228,14 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             blind = {name:[min(b["ranges"][i][0] for b in boxes),
                            max(b["ranges"][i][1] for b in boxes)] if boxes else None
                      for i,name in enumerate(r["row_ids"])}
-            held.append(dict(entry,blind_fractions=blind,blind=r["initial"],joint=r["conditioned"]))
+            held.append(dict(entry,blind_fractions=blind,blind=r["initial"],joint=None if plan_only else r["conditioned"]))
         status = _status([item["fit"]["status"] for item in training])
         extra = {}
         if shared_instruments is not None:
             fit_records = [r for r in records if r[0]["role"]=="fit"]
             fit = assess(shared_instruments, fit_records, max_groups, repeats, transfer_standards)
             status = fit["status"]
-            extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if status=="excluded" else
+            extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if plan_only or status=="excluded" else
                          assess(shared_instruments, records, max_groups, repeats, transfer_standards))
             if count_options is not None and status!="excluded":
                 from .process_drift import forecast
@@ -227,16 +249,25 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                             holdouts=held if status!="excluded" else []))
     retained = [m for m in reports if m["status"]!="excluded"]
     # A single material alternative must transfer across *all* reserve lots.
-    joint = [_status([m["status"]]+[h["joint"]["status"] for h in m["holdouts"]]) for m in retained]
-    if shared_instruments is not None:
+    if plan_only:
+        joint = []
+    elif shared_instruments is None:
+        joint = [_status([m["status"]]+[h["joint"]["status"] for h in m["holdouts"]]) for m in retained]
+    else:
         joint = [m["shared_joint"]["status"] for m in retained]
     transfer = ("no_training_model" if not joint else "feasible" if "feasible" in joint
                 else "possible" if "possible" in joint else "excluded")
+    if plan_only and retained:
+        transfer = "awaiting_holdout"
     result = dict(source=job["source"],kind=job["kind"],models=reports,
                 retained=[r["id"] for r in retained],status=transfer)
 
     if count_options is not None:
         result["count_plan"] = choose(count_options,count_budget,retained)
+        if not plan_only and protocol_sha256 is not None and set(acquired or {})!=set(result["count_plan"]["selected"]):
+            raise ValueError("supply exactly the selected followup measurements")
+    if plan_only or protocol_sha256 is not None:
+        result["protocol_sha256"] = digest
     if spectra:
         evidence["profiles"] = spectra
     if transfer_standards:
