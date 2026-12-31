@@ -10,7 +10,7 @@ const mul = ([x,y],[u,v]) => [x*u-y*v,x*v+y*u]
 const add = ([x,y],[u,v]) => [x+u,y+v]
 
 module.exports = function patch({
-  task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[],
+  task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[], overrides=[],
   background_n=1, angle_deg=0, azimuth_deg=0, jones=[[1,0],[0,0]],
   irradiance_W_m2, harmonics=1, subdivision=1, nodes, polar_nodes, rtol, iterative,
   export_models=false, operation="compare", materials={}, receivers, ...unknown
@@ -74,19 +74,39 @@ module.exports = function patch({
   const first=profiles[0]?.indices
   const sx=first?.[0]?.length, sy=first?.length
   const period_nm=sx*pixel_nm, period_y_nm=sy*pixel_nm
-  let depth=0
-  const stack=profiles.map(profile=>{
-    check(profile && Object.keys(profile).every(k=>['indices','depth_pixels'].includes(k)),
-      'Each layer accepts only indices and depth_pixels')
-    const {indices,depth_pixels:d=1}=profile
+  function shift(pair) {
+    check(Array.isArray(pair) && pair.length===2,'Use shift_pixels [x,y]')
+    return pair.map(v=>{
+      check(Number.isFinite(v) && Number.isSafeInteger(v*subdivision) && Math.abs(v)<=128,
+        'Shifts must align to subdivision and be within 128 pixels')
+      return v*subdivision
+    })
+  }
+  function pattern(indices) {
     check(Array.isArray(indices) && indices.length===sy && sx>0 && sx<=128 && sy<=128 &&
       indices.every(row=>Array.isArray(row) && row.length===sx),
       'Use a common pixel grid for all layers')
+    const active=[]
+    const grid=indices.map((row,y)=>row.map((value,x)=>{
+      const n=resolve(value)
+      check(positive(n) || (Array.isArray(n) && n.length===2 && positive(n[0]) &&
+        Number.isFinite(n[1]) && n[1]>=0),'Expected passive n or [n,k]')
+      const [real,imag]=Array.isArray(n)?n:[n,0]
+      if (real!==background_n || imag!==0) active.push({x,y,n})
+      return n
+    }))
+    return {indices:grid,active}
+  }
+  let depth=0
+  const stack=profiles.map(profile=>{
+    check(profile && Object.keys(profile).every(k=>['indices','depth_pixels','shift_pixels'].includes(k)),
+      'Each layer accepts indices, depth_pixels and shift_pixels')
+    const {indices,depth_pixels:d=1,shift_pixels=[0,0]}=profile
     check(Number.isSafeInteger(d) && d>0 && Number.isSafeInteger((depth+d)*subdivision),
       'Use positive integer depth_pixels within lattice range')
     const start=depth
     depth+=d
-    return {start,d,indices:indices.map(row=>row.map(resolve)),active:[],omitted:new Set()}
+    return {start,d,...pattern(indices),offset:shift(shift_pixels),omitted:new Set(),changes:new Map()}
   })
   check(Array.isArray(missing),'Expected missing array')
   for (const entry of missing) {
@@ -99,7 +119,22 @@ module.exports = function patch({
       layer.omitted.add(id)
     }
   }
-  const geometry=stack.map(({indices,d})=>({indices,thickness_nm:d*pixel_nm}))
+  check(Array.isArray(overrides),'Expected overrides array')
+  for (const entry of overrides) {
+    check(entry && Object.keys(entry).every(k=>['at','indices','shift_pixels'].includes(k)) &&
+      Array.isArray(entry.at) && entry.at.length===3 &&
+      entry.at.every((v,i)=>Number.isSafeInteger(v) && v>=0 && v<[nx,ny,stack.length][i]) &&
+      (entry.indices!==undefined || entry.shift_pixels!==undefined),
+      'Override needs at [x,y,layer] and indices or shift_pixels')
+    const {at:[x,y,l],indices,shift_pixels=[0,0]}=entry
+    const tile=y*nx+x, layer=stack[l]
+    check(!layer.omitted.has(tile) && !layer.changes.has(tile),'Overlapping tile edits')
+    const active=indices===undefined?layer.active:pattern(indices).active
+    layer.changes.set(tile,{active,delta:shift(shift_pixels)})
+  }
+  const pitch_nm=pixel_nm/subdivision
+  const geometry=stack.map(({indices,d,offset:[x,y]})=>({indices,thickness_nm:d*pixel_nm,
+    ...(x?{shift_x_nm:x*pitch_nm}:{}),...(y?{shift_y_nm:y*pitch_nm}:{})}))
   const unit={task:'crossed',wavelength_nm,period_nm,period_y_nm,harmonics,
     ...(layers===undefined?geometry[0]:{layers:geometry}),angle_deg,azimuth_deg,
     incident_n:background_n,substrate_n:background_n}
@@ -113,16 +148,11 @@ module.exports = function patch({
   const polarization=p_axis.map((p,i)=>add(mul([p,0],jones[0]),mul([s_axis[i],0],jones[1])))
   const cell_W=period_nm*period_y_nm*direction[2]*irradiance_W_m2*1e-18
   check(positive(cell_W*count),'Out of range projected footprint')
-  const pitch_nm=pixel_nm/subdivision
   let cubes=0
-  for (const {indices,d,active,omitted} of stack) {
-    indices.forEach((row,y)=>row.forEach((n,x)=>{
-      check(positive(n) || (Array.isArray(n) && n.length===2 && positive(n[0]) &&
-        Number.isFinite(n[1]) && n[1]>=0),'Expected passive n or [n,k]')
-      const [real,imag]=Array.isArray(n)?n:[n,0]
-      if (real!==background_n || imag!==0) active.push({x,y,n})
-    }))
-    cubes+=active.length*d*(count-omitted.size)*subdivision**3
+  for (const {d,active,omitted,changes} of stack) {
+    let occupied=active.length*(count-omitted.size-changes.size)
+    for (const item of changes.values()) occupied+=item.active.length
+    cubes+=occupied*d*subdivision**3
   }
   check(Number.isSafeInteger(cubes),'Cube count out of range')
   const result={source,operation,period_nm,period_y_nm,front_nm:0,back_nm:depth*pixel_nm,missing,
@@ -146,21 +176,28 @@ module.exports = function patch({
   if (export_models || operation==='build') result.periodic_model=unit
   if (missing.length && (periodic || result.periodic_model))
     result.warnings.push('periodic_reference_ignores_missing_tiles')
+  if (overrides.length && (periodic || result.periodic_model))
+    result.warnings.push('periodic_reference_ignores_local_overrides')
   const fail=reason=>({...result,status:'over_budget',reason})
   const maxTiles=useDipoles?8192:64
   if (cubes>maxCells || count>maxTiles)
     return fail(`Reduce patch size or subdivision to ${maxCells} occupied cubes and ${maxTiles} tiles`)
   const kd=2*Math.PI*background_n/wavelength_nm*pitch_nm
   if (!useDipoles && operation!=='build' && cubes && (kd<1e-4 || kd>2)) return {...result,status:"unsupported",reason:"Require .0001 ≤ host kd ≤ 2"}
-  const cells=[],owners=[]
+  const cells=[],owners=[],used=new Set()
   for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
     const tile=j*nx+i
-    stack.forEach(({active,omitted,start,d},layer)=>{
+    stack.forEach(({active,omitted,start,d,offset,changes},layer)=>{
       if (omitted.has(tile)) return
-      for (const {x,y,n} of active) {
+      const edit=changes.get(tile)
+      const [dx,dy]=offset.map((v,k)=>v+(edit?.delta[k]??0))
+      for (const {x,y,n} of edit?.active??active) {
         for (let u=0;u<subdivision;u++) for (let v=0;v<subdivision;v++) {
           for (let k=start*subdivision;k<(start+d)*subdivision;k++) {
-            cells.push({ijk:[(i*sx+x)*subdivision+u,(j*sy+y)*subdivision+v,k],n})
+            const ijk=[(i*sx+x)*subdivision+u+dx,(j*sy+y)*subdivision+v+dy,k]
+            check(!used.has(ijk.join()),'Shifted occupied cubes overlap')
+            used.add(ijk.join())
+            cells.push({ijk,n})
             owners.push({tile,layer,pixel:[x,y]})
           }
         }

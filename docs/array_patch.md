@@ -244,3 +244,37 @@ uses the complete cell.
 上述脚本导出后由 volumegrid 复算并按全部就地转热映射。79 点合成例
 两种算法均得约 0.1664 pW，需另查格距、能量和映射覆盖。迭代失败
 无场时只报诊断，功率未闭合时保留估计并标记 unresolved。
+
+## Registration and repair / 配准与局部替换
+
+Set shift_pixels=[dx,dy] in a layer to translate its material in both
+models. Use overrides for changes confined to the finite patch. Each
+entry selects at=[tile_x,tile_y,layer] and provides replacement indices
+on the same grid, a shift_pixels added to the layer translation, or
+both. The replacement covers that whole layer of that tile. Named
+materials work here too. Each shift component must be within ±128 pixels
+and an exact integer after multiplication by subdivision. No rounding,
+wrapping or cropping occurs on the patch. Overlapping occupied cubes or
+multiple edits to the same tile-layer, including missing, are errors.
+
+```json
+{"task":"array_patch","source":"synthetic repair","wavelength_nm":532,
+ "pixel_nm":45,"periods":[2,1],"irradiance_W_m2":1000,
+ "layers":[{"indices":[[1.5,1]],"shift_pixels":[1,0]}],
+ "overrides":[{"at":[0,0,0],"indices":[[[1.4,0.04],1]],"shift_pixels":[-1,1]}]}
+```
+
+The repaired absorber is at [−67.5,45,22.5] nm. The phase origin,
+footprint, edge flag, tile ownership and tile center coordinates refer
+to the nominal rectangle even when occupied sites extend beyond it.
+Use sites[].center_nm for actual coordinates. Keep the original request
+to identify each change. The periodic comparison includes only the
+common layer shifts.
+
+每层 shift_pixels 平移两种模型的材料。overrides 仅修改有限片，
+用 at 指定单元横纵号和层号，提供整层替换矩阵或附加平移量，
+也可同时指定。各偏移分量在 ±128 像素内，乘 subdivision 后须为
+整数。有限片不回绕、不裁切、不取整。拒绝重复编辑、与缺片冲突
+或占用格重叠。相位原点、投影面积、单元归属和边界仍以标称矩形
+为准，实际位置用 sites 中的 center_nm。上例替换后的吸收格位于
+[−67.5,45,22.5] nm。
