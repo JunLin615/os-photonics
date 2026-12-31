@@ -17,6 +17,10 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "optics_coating": ("solve", "optics_coating", dict(
+            source="synthetic absorbing splitter", coating_id="FOLD", kind="BEAMSPLITTER",
+            stack=dict(layers=[dict(n=[2,.02], thickness_nm=80)], substrate_n=1),
+            wavelength_nm=[520,532,544], aoi_deg=[40,45,50], power_atol=.005)),
         "rcwa": ("solve", "rcwa", dict(source="synthetic ternary cell", wavelength_nm=600,
             period_nm=900, angle_deg=12, polarization="p", harmonics=[5, 9], tolerance=.003,
             layers=[dict(thickness_nm=150, segments=[[150,1],[300,[1.4,.02]],[450,1.2]])],
@@ -421,6 +425,7 @@ def guide(name=None):
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("coating_record","coating_lot","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","fiber_lines","fiber_trace","path_ports","open_path","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+    catalog["optics_coating"]["requires_node"] = True
     catalog["camera_readout"]["requires_node"] = True
     catalog["aperture_camera"]["requires_node"] = True
     catalog["coating_manifest"]["requires_node"] = True
