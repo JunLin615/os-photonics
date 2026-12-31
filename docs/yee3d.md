@@ -1054,3 +1054,103 @@ energy 在各频点按单边 J/Hz 列源功、逐体元热、总辐射及剩余�
 −9.61e−13。18 步含极点隔离窗与瞬态电磁场相对差约 7.49e−12 和
 1.84e−12，换六层吸收边界约 1.75e−4 和 1.05e−4。未修正亚格界面，
 原 600 nm 仍未决。
+
+### Independent open receiver windows / 开放域独立接收窗
+
+For a single vacuum wavelength and the full current decay, install NumPy
+and SciPy as above. The example has a finite current sheet near z=1,
+two synthetic material cells at z=32 and two independent rectangles.
+It includes both direct and total complex fields, signed spectral flux,
+cell heat and shell radiation.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -BI -m os_photonics.yee_remote --example | python -BI -m os_photonics.yee_remote
+python -BI tests/yee_remote.py
+```
+
+```python
+from os_photonics import yee_remote
+case = yee_remote.example()
+windows = case.pop("windows")
+summary, read = yee_remote.prepare(**case)
+if summary["status"] == "computed":
+    for spec in windows:
+        w = read(**spec)
+        print(yee_remote.receive(window=w, pitch_nm=case["pitch_nm"],
+                                 ports={"empty": w["reference"]}))
+```
+
+Use yee_remote.solve(**case) with windows for the CLI result. For larger
+planes use prepare once and call read separately for each rectangle.
+A domain or dependency failure returns read=None. Unresolved linear
+iterations still return a reader for diagnostics. Check the residuals.
+Use the same finite real half-step drives, tensor cells, scalar poles,
+pitch_nm and courant as yee_current. Shape bounds source and material
+registration only (2 to 2³¹ cells per axis, zero based). Use valid_nm
+for their common validity band. Sub-Nyquist and 0.15 ≤ ΩΔx/c ≤ 1
+still apply. The exterior is infinite vacuum. No PML, finite gate or
+periodic extension is implied. All material and source edges must be
+within 256 pitches per axis of each other, and each window centre
+sample within that distance of every edge. This bounds quadrature
+workspace. Window cells must be empty and cannot touch a driven edge.
+
+axis and index locate the normal cell coordinate, first and shape
+give the start and sample counts on the two cyclic transverse axes
+(e.g. y,z for normal x). Negative indices are valid. E_V_s_m and
+H_A_s_m use [component,u,v,real/imaginary] at the same midpoints with
+the pulse convention above. Each optional named ports entry in a
+window spec supplies both fields in this format on the same coordinates
+and with the same clock. receive integrates signed one-sided flux
+P = 2 Δx² Re Σ(E × H*)·n. For a template a with nonzero signed Pₐ,
+the amplitude is sign(Pₐ) Δx² Σ(E × Hₐ* + Eₐ* × H)·n / √|Pₐ|.
+These are individual reciprocal overlaps. The finite signed metric
+is indefinite. Overlaps need not sum to the flux, and near-zero
+template flux is ill-conditioned. No FFT periodic port model is used.
+
+Only material edges enter the linear solve (FFT GMRES by default,
+dense up to 640 material edges). Occupied 12-pitch blocks exchange
+zero-padded dyadic convolutions without sampling the empty distance
+between them. Cost grows with block pairs. Different window partitions
+can change floating roundoff. Keep each window within available memory.
+For scalar Green offsets below 24 cells in every coordinate, use the
+3D contour with max(64, 2 nodes, floor(24/t)) points per dimension.
+Otherwise take the outgoing residue in a longest axis z. In transverse
+symbol coordinates p=2sin(q/2), integrate over azimuth and p_z=s
+from 0 to t plus p_z=i s from s=0 to min(1.6,2 sinh(16/L)), with
+L the axial offset rounded down to a multiple of eight. The omitted
+evanescent tail decays exponentially with distance. Use nodes plus
+floor(t (L+8)) Gauss points per coordinate. nodes (8–96) also sets
+the shell azimuth count, with floor(nodes/2) polar samples. Refine
+separately from lattice pitch. Separated sources can require many
+shell samples even if individual complex fields look stable.
+
+The synthetic example at 550 nm gives signed signal fluxes
+1.36330e−38 and −2.04259e−39 J/Hz. The relative energy residual
+changes from 9.68e−7 to −8.96e−16 at 24 and 48 nodes. A separate
+15 nm pitch single current comparison at z=64 differs from the
+continuum dipole by 0.985% in Ex and 0.938% in Hy. At 50 nm pitch,
+z=33, with material at z=3, a 160-step six-layer PML comparison
+differs in relative E/H map norm by 6.15% / 2.49%. This remains
+unresolved (#1990). The records cover different times. No convergence,
+subcell correction or change to earlier 600 nm findings follows.
+
+安装依赖后如上运行。yee_remote.solve 一次返回多个矩形，prepare
+只解一次材料，再逐块 read。检查 status 与残差，域外或缺依赖时
+read 为空，迭代未决仍可诊断。沿用 yee_current 的实半步源、张量与
+标量极点，shape 仅约束源和材料，valid_nm 为共同适用带，仍需满足
+时间采样与格点带限。单频全衰减、无限真空。任意两源或材料边、任意
+接收格中心与各边逐轴相距至多 256 格。接收格不得含材料或接触驱动边。
+axis,index 定法向，first,shape 沿循环两轴，允许负坐标。复场按
+[分量,u,v,实虚] 共时共点。ports 每项需同窗同相位约定的双场，
+按上式算带符号谱通量与独立互易重叠，不作周期延拓。度量不定，近零
+模板通量病态，各项不可相加当作总量。
+
+仅材料边参与迭代，每对有占用的 12 格块做零填充卷积。空隙不建网格，
+每窗需驻留内存，分块影响舍入。短距用三维变形积分，长距沿最大位移轴
+取出射留数，横向按壳坐标求积并截断倏逝尾。nodes 取 8–96，另控制
+辐射球求积，源相距较远需核角向振荡。合成双窗一正一负，24 和 48 节点
+能量相对差为 9.68e−7 和 −8.96e−16。独立连续偶极对照 Ex、Hy
+相差 0.985%、0.938%。另一个 550 nm 同源六层吸收边界例在 z=33
+的有限时域与全衰减复场相差 6.15%、2.49%，仍未决。未修正亚格界面，
+原 600 nm 结论不变。

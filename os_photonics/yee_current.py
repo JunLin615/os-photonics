@@ -152,7 +152,7 @@ def _pairs(a):
     return np.stack((a.real,a.imag),axis=-1).tolist()
 
 
-def _fields(material, xyz, axes, t, omega, center, direct, nodes):
+def _fields(material, xyz, axes, t, omega, center, direct, nodes, *, incoming=None, operator=None):
     import numpy as np
     n = len(material.edges)
     scale = 1j*center/(EPS*omega)
@@ -164,8 +164,8 @@ def _fields(material, xyz, axes, t, omega, center, direct, nodes):
                converged=True)
     if material.backend=="fft":
         from scipy.sparse.linalg import LinearOperator, gmres
-        propagate = open3d._convolution(t,xyz,axes,nodes)
-        blank = propagate(direct)
+        propagate = operator or open3d._convolution(t,xyz,axes,nodes)
+        blank = propagate(direct) if incoming is None else incoming
         if not n:
             return blank,blank,direct,log
         block = material.delta+scale*material.conductivity
@@ -184,17 +184,21 @@ def _fields(material, xyz, axes, t, omega, center, direct, nodes):
                    converged=bool(info==0 and rel<=material.rtol))
         joint = direct.copy()
         joint[:n] += moment(field)
-        return blank,propagate(joint),joint,log
+        return blank,(propagate(joint) if incoming is None else blank+propagate(joint)),joint,log
     # Keep receiver edges out of the dense source matrix.
     src = np.flatnonzero((np.arange(len(xyz))<n) | (direct!=0))
     if not len(src):
         return direct,direct,direct,log
     joint = direct.copy()
     if n:
-        kernel = open3d._dyadic(t,xyz[src],axes[src],nodes,(xyz[:n],axes[:n]))
+        kernel = (open3d._dyadic(t,xyz[src],axes[src],nodes,(xyz[:n],axes[:n]))
+                  if operator is None else operator(np.eye(n)))
         chi = material.chi+scale*material.sigma+np.diag(pole)
-        field = np.linalg.solve(np.eye(n)-kernel[:,:n]@chi,kernel@direct[src])
+        rhs = kernel@direct[src] if incoming is None else incoming
+        field = np.linalg.solve(np.eye(n)-kernel[:,:n]@chi,rhs)
         joint[:n] += chi@field
+        if incoming is not None:
+            return incoming,field,joint,log
     # Dense callers may put receivers on opposite sides of compact sources.
     extent = max((xyz.max(axis=0)-xyz[src].min(axis=0)).max(),
                  (xyz[src].max(axis=0)-xyz.min(axis=0)).max())
@@ -209,7 +213,7 @@ def _fields(material, xyz, axes, t, omega, center, direct, nodes):
     return blank,total,joint,log
 
 
-def _energy(material,xyz,axes,t,omega,center,dx,direct,joint,total,nodes,rays):
+def _energy(material,xyz,axes,t,omega,center,dx,direct,joint,total,nodes,rays,*,sparse=False):
     import numpy as np
     factor = 2*center/(MU*C)
     heat = np.zeros(len(material.blocks))
@@ -224,7 +228,10 @@ def _energy(material,xyz,axes,t,omega,center,dx,direct,joint,total,nodes,rays):
     mu,weights = np.polynomial.legendre.leggauss(nodes//2)
     xy = np.sqrt(1-mu[:,None]**2)*np.exp(2j*np.pi*np.arange(nodes)/nodes)
     shell = np.stack((xy.real,xy.imag,np.broadcast_to(mu[:,None],xy.shape)),axis=-1)
-    intensity = open3d._shell_radiation(t,dx,xyz,axes,joint,shell)
+    if sparse:
+        intensity = open3d._radiate(t,dx,xyz/2,axes,joint,shell.reshape(-1,3)).reshape(nodes//2,nodes)
+    else:
+        intensity = open3d._shell_radiation(t,dx,xyz,axes,joint,shell)
     radiated = float(factor*2*np.pi/nodes*(weights@intensity.sum(axis=1)))
     out = dict(source_J_Hz=work,radiated_J_Hz=radiated,cell_heat_J_Hz=heat.tolist(),
                residual_J_Hz=float(work-radiated-heat.sum()))
@@ -366,20 +373,7 @@ def _pulse(request, material, planes, waves, absorber, gate):
     return dict(finish(),indices=gate),loss.tolist()
 
 
-def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, planes, wavelengths_nm,
-          modes, incident, absorber, valid_nm, nodes=24, floor=0., fields=False,
-          method="both", backend="dense", linear_rtol=1e-10, max_iterations=200, rays=(),
-          gate=None, contour_samples=None):
-    """Share impressed currents and directional receivers. Return pulse units."""
-    if open3d.np is None:
-        return dict(status="missing_dependency",package="numpy")
-    if (method not in ("both","open","pulse") or type(nodes)!=int or not 8<=nodes<=48
-            or not isinstance(source,str) or not source.strip() or type(steps)!=int or steps<1
-            or len(shape)!=3 or any(type(n)!=int or n<2 for n in shape)
-            or not 0<courant<1/math.sqrt(3) or not 0<pitch_nm<math.inf or not drives
-            or len(valid_nm)!=2 or not 0<valid_nm[0]<=valid_nm[1]<math.inf
-            or incident not in modes or type(fields)!=bool):
-        raise ValueError("invalid current study or quadrature controls")
+def _inputs(shape,steps,drives,backend,linear_rtol,max_iterations,rays,cells,courant,pitch_nm):
     for d in drives:
         i = d["axis"]
         if (set(d)!={"axis","ijk","J_A_m2"} or i not in ("x","y","z")
@@ -396,13 +390,34 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, planes, wav
         try:
             import scipy.sparse.linalg
         except ModuleNotFoundError:
-            return dict(status="missing_dependency",package="scipy")
+            return None
     rays = np.asarray(rays)
     if rays.shape!=(0,) and (rays.ndim!=2 or rays.shape[1]!=3 or rays.dtype.kind not in "fiu"
                       or not np.allclose(np.linalg.norm(rays,axis=1),1,atol=1e-10,rtol=0)):
         raise ValueError("use unit shell directions")
     material = _Material(cells,shape,backend,linear_rtol,max_iterations)
     dt = courant*pitch_nm*1e-9/C
+    return material,rays,dt
+
+
+def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, planes, wavelengths_nm,
+          modes, incident, absorber, valid_nm, nodes=24, floor=0., fields=False,
+          method="both", backend="dense", linear_rtol=1e-10, max_iterations=200, rays=(),
+          gate=None, contour_samples=None):
+    """Share impressed currents and directional receivers. Return pulse units."""
+    if open3d.np is None:
+        return dict(status="missing_dependency",package="numpy")
+    if (method not in ("both","open","pulse") or type(nodes)!=int or not 8<=nodes<=48
+            or not isinstance(source,str) or not source.strip() or type(steps)!=int or steps<1
+            or len(shape)!=3 or any(type(n)!=int or n<2 for n in shape)
+            or not 0<courant<1/math.sqrt(3) or not 0<pitch_nm<math.inf or not drives
+            or len(valid_nm)!=2 or not 0<valid_nm[0]<=valid_nm[1]<math.inf
+            or incident not in modes or type(fields)!=bool):
+        raise ValueError("invalid current study or quadrature controls")
+    data = _inputs(shape,steps,drives,backend,linear_rtol,max_iterations,rays,cells,courant,pitch_nm)
+    if data is None:
+        return dict(status="missing_dependency",package="scipy")
+    material,rays,dt = data
     yee3d._validate_planes(planes,shape)
     gate, = yee3d._windows(wavelengths_nm,None if gate is None else [gate],steps,dt)
     if contour_samples is not None and (method=="pulse" or type(contour_samples)!=int
