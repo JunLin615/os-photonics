@@ -767,8 +767,9 @@ Use `order_process.patch(report, **job)` or
 after crossed screening. Give periods [Nx, Ny], pixel_nm, meter lines,
 tolerance_W per line and optionally missing and iterative as in
 [array_patch](array_patch.md). max_solves (default 100) caps two finite
-calls per line, design and scenario before workers start. Require a common
-transparent host on both sides. All widths, depths and shifts must align
+calls per line, design and scenario before workers start. Use a common
+transparent host for cubewave or iterative, or a transparent substrate
+as described below. All widths, depths and shifts must align
 to pixel_nm. Each period spans up to 128 pixels per axis. Preserve signed
 layer shifts at the edges without wrapping. The patch is centered before
 shifts with its first face at z=0.
@@ -920,3 +921,25 @@ per scenario and keep the optical shortlist and its source data.
 横移 ±30 nm 和独立矩阵核算单节点返回场，差分约 −1.582325 × 10⁻¹⁹ A。
 给定零斜率和 10⁻²⁶ A 误差时通过，缺负端依据、放大差分或负端变化率时
 未决。实测及连续角谱截断误差不在此合成对照内。
+
+### Finite patches on a substrate / 异质基底上的有限阵列
+
+For unequal exterior indices patch automatically uses the actual
+transparent substrate at the nominal back, even under missing tiles.
+Use a substrate index between one and four times the incident index.
+A host spacer must be part of the original stack. Optional support
+selects [subvoxel](subvoxel.md) even for equal indices and accepts its
+panels, azimuth_nodes, feedback_steps, feedback_rtol, quadrature_rtol,
+rtol, max_iterations and restart. Do not combine with iterative.
+Observe the 64-site and pair span limits at both pitches. Inspect
+finite_model for the rotated frame and finite.sites for original
+coordinates. The reflected field includes self feedback. Unlike
+cubewave, use point sampling for the dilute limit.
+
+异质基底由冻结工艺节点逐线读取，末层直接贴合，删去副本后仍保留基底。
+tests/order_substrate.py 合成两片缺一，30° TE，玻璃折射率 1.5。
+按入射和菲涅耳反射叠加后的驻波强度对深度积分，再乘弱吸收系数及
+斜程，周期结果约 4.35569 × 10⁻¹⁷ W。有限片分别在距界面 15 nm 和
+7.5、22.5 nm 采样，实算 2.15721 和 2.17273 × 10⁻¹⁷ W。
+10 pW 入射时变化超过 10⁻¹⁹ W，维持未决。1 pW 在同一绝对容差下
+通过。过大横向跨度单独标记 interface_span。未验证强界面耦合收敛。
