@@ -268,7 +268,7 @@ def _cohort(region,required,usage):
 
 
 def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits=None,max_pairs=65536,max_joins=None,
-                per_system=False):
+                per_system=False,max_product_splits=None):
     """Cover opposing system decisions with count options, after validation."""
     from itertools import combinations_with_replacement,product
     from . import process_protocol as protocol, process_table as pt
@@ -294,7 +294,7 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
     view = posterior(saved["result"],stage=stage)
     tables = {s["id"]:s["table"]["data"] for s in view["systems"] if "same_lot" in s}
     digest = pt._digest(args)
-    _limits(max_joins=max_joins)
+    _limits(max_joins=max_joins,max_product_splits=max_product_splits)
     usage = dict(limit=max_joins,tested=0)
     cohorts = {}
     scores = {}
@@ -350,10 +350,22 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
 
     groups = {system:{"pass":[],"fail":[],"unresolved":[]}
               for system in (configurations if per_system else [None])}
+    # A refined projection can remove an archived outer region. Match by
+    # its stable coordinates before assigning the plan-local region IDs.
+    counts = None
+    refinement = {}
+    excluded = set()
+    if max_product_splits:
+        counts = _remeasure(saved,queries,stage,lp_limits,None,max_product_splits)
+        omitted = counts.get("joint",{}).get("excluded_regions",[])
+        excluded = {(r["model"],r["profile"],r["region"]) for r in omitted}
+        refinement = dict(product_usage=counts["product_usage"],excluded_regions=omitted)
     regions = []
     for case in view.get("process_regions",[]):
         for i,_ in enumerate(case["regions"]):
             key = case["model"],case["profile"],i
+            if key in excluded:
+                continue
             values = scores[key]
             if len(values)!=len(receivers):
                 raise ValueError("incomplete process region links")
@@ -390,10 +402,12 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
         conflicts = (list(product(yes,no))+list(product(yes+no,unknown))
                      +list(combinations_with_replacement(unknown,2)))
         pairs.extend((a,b,system) if per_system else (a,b) for a,b in conflicts)
-    counts = _remeasure(saved,queries,stage,lp_limits,None)
+    if counts is None:
+        counts = _remeasure(saved,queries,stage,lp_limits,None)
     cases = [dict(id=r["id"],option_counts=c["predictions"])
              for r,c in zip(regions,counts["regions"],strict=True)]
     plan = protocol.choose(options,budget,cases,pairs=pairs)
+    plan.update(refinement)
     if per_system:
         from collections import Counter
         total = Counter(pair[2] for pair in pairs)

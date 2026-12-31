@@ -1898,8 +1898,7 @@ order. Each split adds two solves to lp_limits. product_usage reports splits
 and relaxed_extrema, the count of endpoints still violating products at
 the cap. Such endpoints retain their outer bounds. Even zero discrepancy
 does not certify that every optical response can coexist in a physical
-coating. This option leaves the archived fit, blind forecast, recheck and
-plan-counts unchanged. The queue costs extra memory outside LP estimates.
+coating. This option leaves the archived fit, blind forecast and recheck unchanged. The queue costs extra memory outside LP estimates.
 
 归档 remeasure 可给正整数 max_product_splits。对随时间混合的线型，逐个
 计数端点取当前最外侧解，按乘积偏差绝对值最大处二分共享归一光学响应，
@@ -1908,10 +1907,26 @@ plan-counts unchanged. The queue costs extra memory outside LP estimates.
 按遍历顺序共享额度，每次二分额外计两次 LP。product_usage 报二分次数
 及用尽额度后仍违反乘积的端点数 relaxed_extrema，这些端点保留外界。
 即使乘积一致，也未证明所有响应对应同一膜系。队列另占内存，未计入
-单次 LP 估算。原拟合、盲测、回填、选点不变。
+单次 LP 估算。原拟合、盲测和回填不变。
 
 In tests/process_timed_profiles.py, equal half mixtures, one dark channel
 and a zero reading require zero again. The upper count drops from 500 to
 250 and 62.5 with one and three splits. One split excludes a 400 reading.
 合成等比例混合、一通道全暗、首次读数为零，第二次也应为零。计数上界
 由 500 细分一次至 250、三次至 62.5，一次已可排除 400。
+
+Pass the same max_product_splits to plan_counts to refine candidate count
+intervals before scoring. This works with per_system and max_joins.
+plan.product_usage and plan.excluded_regions record the work and omitted
+archive coordinates. Region IDs are local to this plan. The status and
+receiver reports still describe the archived population. If all regions
+are excluded, no options are selected and there is no decision population.
+Because refinement shares the cap, option order can affect the score.
+tests/process_recheck.py checks a synthetic heated receiver against
+the independently computed count in its recheck window.
+
+plan_counts 同样可给 max_product_splits，先细分候选计数界再评分，可同时
+启用 per_system 和 max_joins。plan.product_usage 和 plan.excluded_regions
+记录工作量与排除的归档坐标。区域编号仅在本计划内有效。原状态和接收机
+报告仍对应归档总体，全部排除时无可供判定的区域，不选点。选项共用细分
+额度，顺序可能影响评分。合成热态接收机对照检查独立计算读数仍在回填窗口内。
