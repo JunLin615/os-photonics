@@ -660,6 +660,7 @@ def _focus_line(case, w, objectives):
     return dict(status="computed" if ok else "unresolved", channels=channels, ledger=ledger,
                 probes=diagnostics, local=_focus_sites(rows), flux=forms, holdout_error_W=errors,
                 interface_z_nm=rows[0]["interface_z_nm"], warnings=rows[0]["warnings"],
+                thermal_sites=rows[0].get("thermal_sites"),
                 indices_at_wavelength=rows[0].get("indices_at_wavelength", {}))
 
 
@@ -794,6 +795,46 @@ def read_focus(packet, exposures):
                 device=_focus_device(packet,samples,flux))
 
 
+def return_focus(packet, exposures, optical, grid, temperature_K, source, reference_K, valid_K,
+                 slopes_per_K, rotate=False):
+    """Map a prescribed bench temperature field back to occupied patch sites."""
+    from . import solve
+    from math import prod
+    if set(optical) - {"origin_m","axes_bench","local_conversion","balance_rtol","source"}:
+        raise ValueError("supply thermal registration without a second device")
+    low,high = valid_K
+    if (not isinstance(source,str) or not source.strip() or not 0<low<=reference_K<=high
+            or not isfinite(high) or len(temperature_K)!=prod(grid["shape"])
+            or any(not isfinite(t) or t<=0 for t in temperature_K)):
+        raise ValueError("provide provenance, a reference in range and kelvin per thermal cell")
+    device = read_focus(packet, exposures)["device"]
+    if device["status"]!="computed":
+        return dict(status="optical_unresolved",device=device)
+    if (len(slopes_per_K)!=len(device["ledger"]["layer_W"])
+            or any(len(pair)!=2 or not all(map(isfinite,pair)) for pair in slopes_per_K)):
+        raise ValueError("provide [dn/dK, dk/dK] for each layer")
+    result = solve(dict(task="volumegrid",optical=dict(optical,device=device),grid=grid,
+                        weights=True,rotate=rotate))["result"]
+    out = dict(mapping=result, temperature_K=temperature_K, source=source)
+    if result["status"]!="mapped":
+        return dict(out,status=result["status"])
+    sites = []
+    for ijk,row in zip(result["source_ijk"],result["transfer"]):
+        mass = fsum(v for i,v in row)
+        mean = fsum(v*temperature_K[i] for i,v in row)/mass
+        spread = sqrt(fsum(v*(temperature_K[i]-mean)**2 for i,v in row)/mass)
+        sites.append(dict(ijk=ijk,temperature_K=mean,std_K=spread))
+    pdt = fsum(w*(s["temperature_K"]-reference_K) for w,s in zip(result["source_power_W"],sites))
+    qdt = prod(grid["spacing_m"])*fsum(q*(t-reference_K) for q,t in zip(
+        result["grid"]["generation_W_m3"],temperature_K))
+    field = dict(source=source,reference_K=reference_K,valid_K=valid_K,slopes_per_K=slopes_per_K,sites=sites)
+    out.update(temperature_field=field,pairing_error_W_K=pdt-qdt)
+    if any(not low<=s["temperature_K"]<=high for s in sites):
+        return dict(out,status="outside_domain")
+    # Replacing the previous temperature field avoids compounding index shifts.
+    return dict(out,status="mapped",request=dict(packet["patch"],temperature_field=field))
+
+
 def _check_states(states):
     for p,x,y in states:
         norm = abs(x)**2+abs(y)**2
@@ -843,7 +884,7 @@ def main():
         else:
             if not __package__:
                 raise ValueError("build with python -m os_photonics.cubepolar")
-            result = build(**query)
+            result = return_focus(**query["return_focus"]) if set(query)=={"return_focus"} else build(**query)
         print(json.dumps(result, allow_nan=False))
     except (ValueError, KeyError, TypeError, ArithmeticError, OSError) as error:
         parser.error(str(error))
