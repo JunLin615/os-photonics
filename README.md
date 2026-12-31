@@ -970,3 +970,22 @@ jobs with their original solver installation.
 重读原文并重新施加屏幕，跳过已有条带的传播。仅剩余末面块数为零才完成。
 运行 `python -I tests/field_planes.py` 验证同机不同进程间的两面接续、
 错位和损坏拒绝及原始输入复算。跨硬件浮点一致性仍需单独验证。
+
+### Split final tiles / 多机分块
+
+Copy the same closed job to each worker. On copy i call
+`field_resume.resume(copy,cache_planes=True,shard=[i,n])` with i from 0
+to n−1. Row-major tile indices modulo n assign final windows only.
+Check shard_remaining on each worker. remaining counts all missing
+windows on that copy. After closing the copies use
+`field_resume.collect(original,copies)` and assemble as above. Import
+verifies registration and tile digests, skips exact duplicate results,
+refuses conflicting ones and preserves already imported windows on error.
+Workers may each complete missing intermediate strips. Their runtime
+records stay with the final tiles. Use trusted inputs and one writer per copy.
+
+复制已关闭任务，每份按末面行优先序号取模分工。每机检查 shard_remaining，
+回收只导入末面和运行记录。中间面缺条各自补算。相同结果跳过，冲突拒绝，
+此前导入的块保留。用 `python -I tests/field_workers.py` 本机复算，另加新目录
+参数可写出独立的 7 条带断点。tests/field_worker_fixture 记录本次云端生成的
+合成断点，异机 smoke 仅在求解器源码相同时续算，变更后应拒绝旧档。

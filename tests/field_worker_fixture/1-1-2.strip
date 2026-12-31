@@ -1,0 +1,2 @@
+8dec05d7d827250b2dbcecc67b8a6e2f64850c04a65c422eb0b4ab9ed669ef9a
+{"registration":["682f8a62d5856c749da212898171a7776baf4451ef46c2f97ccdafff4e763294",1,1,2,1],"plane":{"wavelength_nm":500,"n":1,"dx_nm":100,"dy_nm":100,"ex":[[[-0.07865459760742906,-0.11934349988859994]]],"ey":[[[0.1400584850569121,-0.09281992052173231]]],"field_unit_v_m":1},"runtime":{"packages":{"numpy":"2.3.5","scipy":"1.17.0","python-flint":null},"python":"3.12.14","node":"v24.22.3","machine":"x86_64","system":"Linux"}}

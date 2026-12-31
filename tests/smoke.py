@@ -3981,3 +3981,21 @@ for name,entry in catalog.items():
     result = getattr(import_module(entry["module"]),entry["function"])(**request)
     assert json.loads(actual)==json.loads(json.dumps(result))
     print("Utility",name,result["status"])
+
+# A real cross-worker partial job. A source change must reject the old job.
+import tempfile
+import shutil
+from field_workers import check as check_workers
+from os_photonics import field_resume
+
+with tempfile.TemporaryDirectory() as work:
+    root = Path(work)/"job"
+    shutil.copytree(Path(__file__).with_name("field_worker_fixture"),root)
+    try:
+        field_resume.resume(root,shard=[4,5])
+    except ValueError as exc:
+        if str(exc)!="use the original solver sources":
+            raise
+        print("worker fixture rejected after solver change")
+    else:
+        assert check_workers(root)
