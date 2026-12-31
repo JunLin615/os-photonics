@@ -3999,3 +3999,7 @@ with tempfile.TemporaryDirectory() as work:
         print("worker fixture rejected after solver change")
     else:
         assert check_workers(root)
+
+# Report cross-worker field differences separately from source identity.
+from field_audit import audit as audit_vector
+audit_vector(Path(__file__).with_name("field_vector32.zip"))

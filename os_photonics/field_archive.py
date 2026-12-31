@@ -80,8 +80,61 @@ def _finish(z,manifest,tiles):
 
 
 
-def replay(filename):
-    """Verify inputs and outputs then compare regenerated tiles without rounding."""
+# Prefixes describe stored units. Tangential fields precede field_unit_v_m scaling.
+_CHANNELS = {("plane",k) for k in ("ex","ey","field")} | {
+    ("ez_V_m",),("H_A_m",),("flux_z_W_m2",),
+    *(("detector",k) for k in ("pixel_W","pixel_change_W","active_W","active_change_W"))}
+
+
+def _compare(saved,current,rules):
+    """Keep registration and diagnostics exact. Only declared numeric channels can vary."""
+    stats = {}
+    failures = 0
+    first = None
+
+    def walk(a,b,path):
+        nonlocal failures,first
+        if isinstance(a,dict) and isinstance(b,dict) and a.keys()==b.keys():
+            for k in a:
+                walk(a[k],b[k],path+(k,))
+            return
+        if isinstance(a,list) and isinstance(b,list) and len(a)==len(b):
+            for i,(x,y) in enumerate(zip(a,b)):
+                walk(x,y,path+(i,))
+            return
+        key = path[:1] if path[:1] in _CHANNELS else path[:2]
+        if key in _CHANNELS and type(a) in (int,float) and type(b) in (int,float):
+            label = ".".join(key)
+            item = stats.setdefault(label,dict(count=0,max_abs=0.,path=None))
+            item["count"] += 1
+            delta = abs(a-b)
+            if delta>item["max_abs"]:
+                item.update(max_abs=delta,path=list(path))
+            absolute,relative = rules.get(label,(0.,0.))
+            if delta<=max(absolute,relative*max(abs(a),abs(b))):
+                return
+        elif a==b and type(a) is type(b):
+            return
+        failures += 1
+        if first is None:
+            first = list(path)
+
+    walk(saved,current,())
+    return dict(channels=stats,within_tolerance=failures==0,mismatches=failures,first_mismatch=first)
+
+
+def replay(filename,*,tolerances=None):
+    """Exact matches always refer to all fields. Optional comparison by channel."""
+    from math import isfinite
+    current = None
+    if tolerances is not None:
+        if not isinstance(tolerances,dict) or not set(tolerances)<={".".join(k) for k in _CHANNELS}:
+            raise ValueError("unknown field tolerance")
+        for rule in tolerances.values():
+            if (not isinstance(rule,(list,tuple)) or len(rule)!=2 or
+                    any(type(x) not in (float,int) or not isfinite(x) or x<0 for x in rule)):
+                raise ValueError("supply nonnegative [absolute,relative] per channel")
+        current = engine()
     from itertools import zip_longest
     with ZipFile(filename) as z:
         manifest = json.loads(z.read("manifest.json"))
@@ -104,4 +157,28 @@ def replay(filename):
                 if (entry["path_sha256"]!=key or entry["line"]!=line or entry["id"]!=f"{j},{i}"
                         or saved["input"]!=dict(utility="aperture_tiles",arguments=args)):
                     raise ValueError("tile registration mismatch")
-                yield dict(id=entry["id"],matches=saved["result"]==tile)
+                report = dict(id=entry["id"],matches=saved["result"]==tile)
+                if current is not None:
+                    original = manifest["engine"]
+                    runtime = {k:v for k,v in original.items() if k!="files_sha256"}
+                    if "tile_runtime_indices" in manifest:
+                        idx = manifest["tile_runtime_indices"][line-1]
+                        runtime = manifest["tile_runtimes"][idx]
+                    report.update(_compare(saved["result"],tile,tolerances),
+                                  worker=runtime,replay_runtime={k:v for k,v in current.items()
+                                                                if k!="files_sha256"},
+                                  same_sources=current["files_sha256"]==original["files_sha256"])
+                yield report
+
+
+if __name__=="__main__":
+    import argparse
+    cli = argparse.ArgumentParser(description="Audit a trusted field-strips ZIP by channel")
+    cli.add_argument("filename")
+    cli.add_argument("--tolerances",type=json.loads,default={})
+    args = cli.parse_args()
+    failed = False
+    for report in replay(args.filename,tolerances=args.tolerances):
+        print(json.dumps(report,allow_nan=False))
+        failed |= not report["within_tolerance"]
+    raise SystemExit(int(failed))
