@@ -901,3 +901,37 @@ See tests/port_mix.py.
 同一轴在所有频点、旋转与曝光间共用。按顺序旋转入射与检偏向量，
 仅用于同面可混合模式。合并相同斜率后逐盒包络，输出每窗功率范围，
 均值协方差仍按标称。分段数乘积决定盒数，每次旋转的 phase_rad 可再加 phase_axis 指定的连续变量，右上和左下分别乘正负相位因子。可与转角共用轴，不与 anchor_phase 合用。
+
+### Guided receiver returns / 导模接收回扰
+
+    from os_photonics import port_receiver
+    loop = port_receiver.feedback(**request, load=network,
+                                  load_source="synthetic", max_condition=100)
+    if loop["status"] == "computed":
+        loaded = dict(request, lines=loop["loaded_lines"])
+        heat = port_receiver.heat(**loaded, heat_fraction=1)
+
+Supply a solve request with report and a second passive report network
+in the same channel order, planes, units and phase. Use gauges for the
+device and load_gauges for the return when needed. The latter maps
+device outputs back to incident waves. Include path phases in the return.
+Use --feedback with NumPy. The optional heat step requires a sampled
+hybrid device. For each exact line solve (I−RS)a=d with fixed injected
+wave d. Reject when max(1,largest singular value) divided by the smallest
+exceeds max_condition, or at singularity. This screens amplification and
+conditioning, without establishing dynamical stability.
+
+Inspect free, checks and covered_receiver. The latter covers only
+solved loops. Missing lines suppress loaded_lines. Net load power
+is |Sa|²−|RSa|², in the input power unit, and can include unobserved
+outputs. Net device power plus net load power equals |d|² plus
+2 Re(d†RSa). Neither net value alone measures heat. Window deltas
+compare loaded against free outgoing fields. Unretained guided modes,
+radiation and evanescent waves do not feed back. No dynamics or
+automatic recalculation of the loop after a temperature change.
+
+同一参考面、相位、通道与功率单位下，逐线闭合被动复矩阵。外路传播相位
+需含在负载中。固定注入下保留源与回波干涉。缺频与奇异回路分列，仅全覆盖
+才给完整带载入射，可另算体热。只回送已导出的通道，热态更新后需再闭合。
+tests/guide_load.py 用 45 次往返核对，合成两线右窗分别增加 5.197 与
+4.381 µW。该示例负载并非实测。
