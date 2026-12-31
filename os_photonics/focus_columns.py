@@ -82,6 +82,8 @@ def line(np,c,laws,state,reference_K,columns,shift,grid):
             rises.append(float(state[idx]-reference_K))
             points.append([x,y,-depth-thick/2])
             depth += thick
+        if any(spec["side"]=="rear" for spec in receivers or []):
+            points.append([x,y,-depth])
         current = deform(dict(c,support_layers=slices,near_nm=[[x,y,0.],*points],
                               glass_pupil=translated(c["glass_pupil"],dz[-1])),slopes,rises)
         result = solve(**current)
@@ -102,18 +104,24 @@ def line(np,c,laws,state,reference_K,columns,shift,grid):
 
 
 def receive(np,c,spec,shift,area,outputs):
-    """Symmetric power overlap at moving front samples with one watt test mode."""
-    if spec["side"]!="front" or set(spec)-{"side","na","inner_na","modes","jones"}:
-        raise ValueError("local film receivers require front modes")
-    host = c.get("host_n",1)
+    """Symmetric power overlap with an outward one watt test mode."""
+    if spec["side"] not in ("front","rear") or set(spec)-{"side","na","inner_na","modes","jones"}:
+        raise ValueError("local film receivers require front or rear modes")
+    rear = spec["side"]=="rear"
+    sign = -1 if rear else 1
+    host = c["rear_n"] if rear else c.get("host_n",1)
     wave = c["wavelength_nm"]
     pupil = {k:v for k,v in spec.items() if k not in ("side","jones")}
     for key in ("radial","azimuth"):
         if key in c["glass_pupil"]:
             pupil[key] = c["glass_pupil"][key]
+    if rear and "modes" in pupil:
+        # Mirror the forward auxiliary beam across the reference plane.
+        pupil["modes"] = [dict(m,offset_nm=[x,y,-z]) for m in pupil["modes"]
+                          for x,y,z in [m.get("offset_nm",[0,0,0])]]
 
-    def tangential(row,key):
-        return np.array([complex(*v) for v in row[key][:2]])
+    def tangential(row):
+        return np.array([[complex(*v) for v in row[key][:2]] for key in ("E","Z0H")])
 
     def flux(a,b):
         return a[0]*b[1]-a[1]*b[0]
@@ -121,20 +129,27 @@ def receive(np,c,spec,shift,area,outputs):
     parts = []
     ok = True
     for dz,signal in zip(shift,outputs):
-        front = signal["rows"][0]
-        # Homogeneous auxiliary slab. Cancel its propagation in the pupil
-        # phase, then advance to the actual local height above bench z=0.
-        mode = solve(source=c["source"],wavelength_nm=wave,host_n=host,rear_n=host,
-                     support_layers=[dict(thickness_nm=wave,n=host)],
-                     jones=spec["jones"],near_nm=[front["point_nm"]],
-                     glass_pupil=translated(dict(pupil,power_W=1.),dz[0]-wave),
-                     tolerance=c.get("tolerance",1e-6))
+        face = signal["rows"][-1 if rear else 0]
+        x,y,_ = face["point_nm"]
+        # Sample directly at the entrance to a homogeneous auxiliary slab.
+        def beam(jones,profile,height):
+            return solve(source=c["source"],wavelength_nm=wave,host_n=host,rear_n=host,
+                         support_layers=[dict(thickness_nm=wave,n=host)],
+                         jones=jones,near_nm=[[x,y,-wave]],
+                         glass_pupil=translated(profile,height),
+                         tolerance=c.get("tolerance",1e-6))
+        mode = beam(spec["jones"],dict(pupil,power_W=1.),-dz[-1] if rear else dz[0])
         ok = ok and mode["status"]=="computed"
-        ref = mode["rows"][0]
-        e,h = (tangential(front,key) for key in ("E","Z0H"))
-        u,v = (tangential(ref,key).conj() for key in ("E","Z0H"))
+        field = tangential(face)
+        if rear:
+            incident = beam(c["jones"],c["glass_pupil"],dz[-1])
+            ok = ok and incident["status"]=="computed"
+            field -= tangential(incident["rows"][0])
+        e,h = field
+        u,v = tangential(mode["rows"][0]).conj()
         scale = (signal["reference_W_m2"]*mode["reference_W_m2"])**.5
-        parts.append(area*scale*(flux(e,v)+flux(u,h))/2)
+        # Under z reflection tangential H and the outward normal both flip.
+        parts.append(area*scale*(flux(e,v)+sign*flux(u,h))/2)
     total = sum(parts)
     def pair(z):
         return [float(z.real),float(z.imag)]

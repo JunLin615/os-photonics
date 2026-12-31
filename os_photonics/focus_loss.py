@@ -73,9 +73,9 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
     depths = [[] for _ in layers]
     probes = [[] for _ in layers]
     for i,(x,y,z) in enumerate(near_nm):
-        if not all(map(isfinite,(x,y,z))) or not 0<=-z<edges[-1]:
+        if not all(map(isfinite,(x,y,z))) or not 0<=-z<=edges[-1]:
             raise ValueError("probe outside stack")
-        j = int(np.searchsorted(edges,-z,side="right"))-1
+        j = min(len(layers)-1,int(np.searchsorted(edges,-z,side="right"))-1)
         depths[j].append(-z-edges[j])
         probes[j].append((i,x-x0,y-y0))
 

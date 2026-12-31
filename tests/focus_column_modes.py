@@ -31,3 +31,23 @@ del grid["capacity_J_m3K"]
 odd = run(**data)["optical"][0]["receivers"][0]
 assert max(abs(complex(*v)) for v in odd["column_sqrt_W"])>1e-5
 print(odd["total_W"])
+# Rear homogeneous null, followed by reflection from a single interface.
+rear = dict(side="rear",na=.74,jones=jones)
+data["case"] = [dict(a,receivers=[rear])]
+null = run(**data)
+assert null["status"]=="computed"
+assert null["history"][0]["receiver_W"][0][0]<1e-28
+# Low NA: reflected tangential field carries signed Fresnel r. Receiver
+# offsets chosen to match the auxiliary coherent input defocus exactly.
+rear.update(na=.005,modes=[dict(amplitude=[1,0],offset_nm=[0,0,-1e6])])
+pupil = dict(a["glass_pupil"],na=.005,modes=[dict(amplitude=[1,0],offset_nm=[0,0,1e6])])
+data["case"] = [dict(a,glass_pupil=pupil,host_n=1.6,
+                     support_layers=[dict(n=1.6,thickness_nm=80)],receivers=[rear])]
+back = run(**data)
+assert back["status"]=="computed"
+amp = complex(*back["optical"][0]["receivers"][0]["total_sqrt_W"])
+inc = solve(**dict(a,glass_pupil=pupil),
+            near_nm=[[x,y,-80] for y in (-120,0,120) for x in (-120,0,120)])
+pred = (1.25-1.6)/(1.25+1.6)*sum(r["poynting_W_m2"][2] for r in inc["rows"])*120e-9**2/.002**.5
+print(amp,pred)
+assert abs(amp/pred-1)<2e-5
