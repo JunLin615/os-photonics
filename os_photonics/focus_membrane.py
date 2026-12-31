@@ -108,7 +108,7 @@ def _columns_z(entries,background):
     return tuple(paths)
 
 
-def _blend(materials,parts,paths=None):
+def _blend(materials,parts,paths=None,fast=None):
     """Volume mixing on common piecewise-linear temperature intervals."""
     from csv import DictReader
     from io import StringIO
@@ -144,6 +144,8 @@ def _blend(materials,parts,paths=None):
                 k = {name:interp(t,y,x) for (name,_),(t,y) in zip(parts,tables)}
                 kz = fsum(area/fsum(length/k[name] for name,length in path)
                           for area,path in paths)
+                if fast is not None:
+                    kz = fast
                 text += f"{x},{value},{value},{kz}\n"
             else:
                 text += f"{x},{value}\n"
@@ -162,8 +164,63 @@ def _blend(materials,parts,paths=None):
     return out
 
 
+def _halves(entries,background,materials,dz):
+    """Return two axial paths and excess half-resistances over the faster half."""
+    from csv import DictReader
+    from io import StringIO
+    from math import fsum
+    conductivities = {}
+    for side in (0,1):
+        pieces = []
+        for box,name in entries:
+            i,a,b = box[2]
+            low = i+side/2
+            lo,hi = max(low,a),min(low+.5,b)
+            if lo<hi:
+                pieces.append(((*box[:2],(0,2*(lo-low),2*(hi-low))),name))
+        paths = _columns_z(pieces,background)
+        def inverse(name):
+            rows = DictReader(StringIO(materials[name]["k_W_mK"]["csv_text"]))
+            values = {float(r["k_W_mK"]) for r in rows}
+            if len(values)!=1 or not 0<min(values)<float("inf"):
+                raise ValueError("asymmetric mixed cells require constant constituent conductivity")
+            return 1/values.pop()
+        names = {name for _,path in paths for name,length in path}
+        inv = {name:inverse(name) for name in names}
+        k = fsum(area/fsum(length*inv[name] for name,length in path) for area,path in paths)
+        conductivities[side] = (paths,k)
+    fast = max(k for paths,k in conductivities.values())
+    extra = tuple(dz/2*(1/k-1/fast) for paths,k in conductivities.values())
+    return tuple(paths for paths,k in conductivities.values()),fast,extra
+
+
+def _contacts(grid,corrections):
+    nx,ny,nz = grid["shape"]
+    stride = nx*ny
+    added = {}
+    for i,both in corrections.items():
+        for side,r in zip((-1,1),both):
+            if not r:
+                continue
+            j = i+side*stride
+            if not 0<=j<nz*stride:
+                face = "z-" if side<0 else "z+"
+                if set(grid.get("faces",{}).get(face,{}))-{"flux_W_m2"}:
+                    raise ValueError("resolve the asymmetric exterior half before applying surface cooling")
+                continue
+            key = min(i,j),max(i,j)
+            added[key] = added.get(key,0.)+r
+    contacts = []
+    for i,j,r in grid.get("contacts",[]):
+        if not 0<=r<float("inf"):
+            raise ValueError("require finite nonnegative contact resistance")
+        contacts.append([i,j,r+added.pop((min(i,j),max(i,j)),0.)])
+    contacts.extend([i,j,r] for (i,j),r in sorted(added.items()))
+    return contacts
+
+
 def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,background,
-                 finite_support=None,support_names=(),membrane=None,membrane_names=(),mix_cells=False,series_z=False):
+                 finite_support=None,support_names=(),membrane=None,membrane_names=(),mix_cells=False,series_z=False,half_z=False):
     """Assign finite backing and remaining planar layers to Physics material tables."""
     from itertools import product
     from math import prod
@@ -253,6 +310,9 @@ def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,
             if not all(spans):
                 raise ValueError("resolve each front cube on the grid")
             assign(*spans,names[site[key]])
+    if type(half_z)!=bool or half_z and not (series_z and mix_cells):
+        raise ValueError("half_z requires mix_cells and series_z")
+    corrections = {}
     groups = {}
     labels = {}
     for i in range(prod(grid["shape"])):
@@ -269,15 +329,23 @@ def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,
                 groups[label] = dict(materials[label],nodes=[])
         else:
             paths = _columns_z(occupied[i],background) if series_z else None
-            signature = parts,paths
+            halves = fast = None
+            if half_z:
+                halves,fast,corrections[i] = _halves(occupied[i],background,materials,grid["spacing_m"][2])
+            signature = parts,paths,halves
             if signature not in labels:
                 label = "mixed_"+str(len(labels))
                 while label in materials or label in groups:
                     label += "_"
                 labels[signature] = label
-                groups[label] = dict(_blend(materials,parts,paths),nodes=[])
+                groups[label] = dict(_blend(materials,parts,paths,fast),nodes=[])
+                if half_z:
+                    spec = groups[label]["k_W_mK"]
+                    spec["source"] += f" half paths {halves}, link compensation m2 K/W {corrections[i]}"
             label = labels[signature]
         groups[label]["nodes"].append(i)
+    if half_z:
+        grid = dict(grid,contacts=_contacts(grid,corrections))
     return dict(grid,materials=groups)
 
 

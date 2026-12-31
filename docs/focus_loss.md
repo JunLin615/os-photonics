@@ -875,3 +875,22 @@ inside a cell. Refine both thermal spacing and temperature knots.
 按各截面边缘分柱，柱内沿 z 串联，各柱并联。切向仍按体积分数混合。
 给出均质化逐轴表，不能区分半格内位置或格内横向扩散。
 装 Physics 87f73d4 后运行 python -BI tests/focus_normal.py 复算两条独立热路。
+
+### Unequal normal paths / 非对称半格
+
+Also set half_z=True for mixed cells with constant scalar constituent
+conductivities. Integrate the two halves independently around the cell
+center. Represent the smaller areal resistance on both sides using
+the higher axial conductivity. Add the remaining resistance to the
+corresponding Physics grid link, including any existing contact. Keep
+the resulting contacts with the material tables. They include a numerical
+correction and cannot be interpreted as measured interface resistance.
+A slower exterior half only supports adiabatic or prescribed flux faces.
+Resolve that boundary on a finer grid for other cooling conditions.
+Use tests/focus_normal.py with Physics 0084ecb.
+
+同时给 half_z=True 后分上下半格独立积分。混合格限恒定标量导热率。
+按较快半格生成轴向表，较慢一侧的多余热阻并入相邻串联接触项。
+导出时保留 contacts，含数值补偿，不能当成实测界面热阻。若较慢一侧
+在外表面，仅支持绝热或给定热流。合成双层倒序，整格等效导热率相同，
+中心温度分别为 305.393805 和 306.694690 K。
