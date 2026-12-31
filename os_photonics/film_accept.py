@@ -3,7 +3,7 @@ from bisect import bisect_left
 import cmath
 from cmath import exp
 from collections import deque
-from math import hypot, asin, remainder, cosh, exp as real_exp, isfinite, log, pi, radians, sin, sinh, sqrt
+from math import cos, hypot, asin, remainder, cosh, exp as real_exp, isfinite, log, pi, radians, sin, sinh, sqrt
 
 from .finite_aperture import _number
 
@@ -330,7 +330,37 @@ def _unit(vector):
     return [complex(*z)/norm for z in vector]
 
 
-def _project(indices, ds, box, channel, weights, spread, split, thickness):
+def _retarder(spec):
+    if (not isinstance(spec,dict) or set(spec)!={"axis_deg","opd_nm"}
+            or any(not isinstance(span,(list,tuple)) or len(span)!=2
+                   or not all(map(_number,span)) or span[0]>span[1] for span in spec.values())):
+        raise ValueError("supply ordered axis_deg and opd_nm ranges per retarder")
+    return spec["axis_deg"],spec["opd_nm"]
+
+
+def _analyzer_row(states, box):
+    incident,analyzer,plates = states
+    row = [z.conjugate() for z in analyzer]
+    error = 0.
+    a,b = box[0]
+    mid = (a+b)/2
+    for (left,right),(low,high) in reversed(plates):
+        angle = radians((left+right)/2)
+        axis = cos(angle),sin(angle)
+        phase = pi*(low+high)/mid
+        factor = exp(1j*phase)-1
+        projection = sum(x*y for x,y in zip(row,axis))
+        row = [x+factor*projection*y for x,y in zip(row,axis)]
+        # Sum unitary operator differences. The norm of the difference
+        # of two rank-one real projectors is |sin(delta angle)|.
+        excursion = max(abs(2*pi*d/w-phase) for d in (low,high) for w in (a,b))
+        error += (2*sin(min(pi,excursion)/2)
+                  +abs(factor)*sin(min(pi,radians(right-left))/2))
+    return [u*v for u,v in zip(incident,row)],error
+
+
+def _project(indices, ds, box, channel, states, spread, split, thickness):
+    weights,mixing_error = _analyzer_row(states,box)
     depths = list(_depths(ds,box))
     if thickness is not None:
         depths.insert(split,(thickness,thickness))
@@ -344,7 +374,7 @@ def _project(indices, ds, box, channel, weights, spread, split, thickness):
         value = abs(a*s+b*p)
         radius = 1e-13+abs(a)*ds+abs(b)*dp
         if i==0:
-            radius += 2*sin(spread/2)*abs(b*p)
+            radius += 2*sin(spread/2)*abs(b*p)+mixing_error
         return [max(0.,value-radius)**2,min(1.,value+radius)**2],value**2
     outer,_ = bound(0)
     point,value = bound(1)
@@ -354,7 +384,7 @@ def _project(indices, ds, box, channel, weights, spread, split, thickness):
 def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max_intervals=1024,
           angle_range_deg=None, scale_range=(1.,1.), layer_errors_nm=None,
           target_rad=None, delay_fs=0., analyzer=None, phase_halfwidth_rad=0.,
-          max_fraction_width=None):
+          max_fraction_width=None, retarders=()):
     """Check inclusive pointwise limits on a wavelength, angle and thickness box."""
     projected = quantity in ("r_analyzed","t_analyzed")
     if projected:
@@ -362,8 +392,8 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
                 or (max_fraction_width is not None and
                     (not _number(max_fraction_width) or not 0<max_fraction_width<=1))):
             raise ValueError("supply p phase halfwidth in [0,pi] and positive fraction width <=1")
-        weights = [u*v.conjugate() for u,v in zip(_unit(polarization),_unit(analyzer))]
-    elif analyzer is not None or phase_halfwidth_rad!=0 or max_fraction_width is not None:
+        states = _unit(polarization),_unit(analyzer),list(map(_retarder,retarders))
+    elif retarders or analyzer is not None or phase_halfwidth_rad!=0 or max_fraction_width is not None:
         raise ValueError("analyzer options require r_analyzed or t_analyzed")
     phase = quantity in ("r_error_rad","t_error_rad")
     derivative = quantity in ("r_gd_fs","t_gd_fs","r_gdd_fs2","t_gdd_fs2")
@@ -449,7 +479,7 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
 
     def evaluate(box):
         if projected:
-            return _project(indices,ds,box,int(quantity=="t_analyzed"),weights,
+            return _project(indices,ds,box,int(quantity=="t_analyzed"),states,
                             phase_halfwidth_rad,split,d if plate else None)
         if derivative:
             return enclose(indices,polarization,box,quantity,slopes,depths)
