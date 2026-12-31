@@ -347,6 +347,11 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=
         summary = dict(index=index,heat_W=math.fsum(section["heat_W"]),
                               mapped_W=math.fsum(mapped),outside_W=section["outside_W"],
                               flux_loss_W=section["flux_loss_W"],quadrature_delta_W=section["quadrature_delta_W"])
+        if "vertices_m" in section["grid"] or "faces_m" in section["grid"]:
+            summary["region_heat_W"] = {
+                name:math.fsum(q for q,r in zip(section["heat_W"],section["regions"]) if r==name)
+                for name in ("core","clad")}
+            summary["unmapped_heat_W"] = summary["heat_W"]-summary["mapped_W"]
         if isinstance(index,int):
             summaries.append(summary)
         else:
@@ -487,6 +492,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
                        for row in expansion_per_K)):
             raise ValueError("supply [width,height,length] expansion coefficients per internal section")
         for layer,coeff,law,t in zip(layers,expansion_per_K,materials,means):
+            if "vertices_nm" in layer or "faces_nm" in layer:
+                raise ValueError("use fitted mechanics to move explicit column vertices")
             x,y,z = [1+alpha*(t-law["reference_K"]) for alpha in coeff]
             width,height = layer["guide"]["core_nm"]
             layer["guide"] = dict(layer["guide"],core_nm=[width*x,height*y])
@@ -497,7 +504,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
                 frequencies_Hz=[_decimal(r["frequency_Hz"]) for r in cold["samples"]],
                 reference_ohm=float(Fraction(table["reference_ohm"])),
                 save_traces=table.get("save_traces",False),windows=table.get("windows",()),
-                assignment_gap=table.get("assignment_gap"),retain=table.get("retain"),
+                subspaces=table.get("subspaces"),assignment_gap=table.get("assignment_gap"),retain=table.get("retain"),
                 project_waves=table.get("project_waves"),exterior_planes_nm=table.get("exterior_planes_nm"),
                 exterior_leads=table.get("exterior_leads"))
     lead_K = {}

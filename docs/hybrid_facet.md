@@ -1778,3 +1778,70 @@ Use port_receiver.solve on the report to preserve uncovered input power.
 返回双倍轴向细分的报告，逐频查看 axial，未能比较时不推断误差。
 合成示例两频加密的 S 差谱范数约 0.042，不能视为收敛保证。
 测试增加 130 THz 后六模分组不再适用，故三次各 1 W 入射有 1 W 未覆盖。
+
+### Fitted fiber heat and motion / 贴合弯纤的热网与形变
+
+With NumPy, SciPy and OS Physics installed, run this synthetic case.
+The check used OS Physics 1ab9073256f35e81b9f083cf2d986b8501aeca91.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -BI -m os_photonics.hybrid_fiber --thermal-example | python -BI -m os_photonics.hybrid_loop > fiber.json
+python -BI tests/hybrid_fiber_heat.py
+```
+
+Use a new output file. In Python call
+`hybrid_loop.solve(**hybrid_fiber.thermal_example())`. To change the station
+profile replace band with
+`hybrid_fiber.thermal_band(fiber=profile, divisions=2, rings=1, depth_cells=1, k_core=.002, nodes=14)`.
+Here profile has the same keys as hybrid_fiber.example(). Retain the
+station input separately. Specify the requested axial slices directly
+(no automatic doubling). Match the number of layer settings to their sum.
+Use the same incoming power waves, phase and subspaces on the open ends
+as above, [n,k] per finite_clad entry and [core,clad] conductivities in
+W/(m K) per section_k_W_mK entry. Set transverse=True, give materials
+including clad slopes, and choose a bench target covering all heated
+columns and solid nodes. Update physics_source for the actual installation.
+
+Finite layers use fitted polygons for the material, field integrals,
+and bench volume fractions. Each vertex of a square lattice moves along
+its radial direction from Euclidean radius r to max(|x|,|y|) before
+scaling by the two radii, rolling and translating. divisions=d places 4d
+edges on the inscribed core polygon. The outer diameters scale by
+1+2 rings/d. Keep rings/d fixed when refining the interface. Outside
+the finite host the lossless n_clad is unchanged. Check the thermal
+conductivity mixture, section region_heat_W, unmapped_heat_W and
+uncovered_incident_W separately. Incomplete mappings stop the loop.
+
+For constrained motion choose mechanics.fitted=True and a registered
+linear solid with fixed axial inlet. Optionally give one pair of core
+and clad photoelastic laws per slice. The solid may have its own
+mechanical material mesh. hybrid_solid.fitted_return interpolates P1
+displacements at each vertex on depth_cells+1 planes. Least squares
+on each column gives total small strain in bench coordinates (exact
+for affine motion), with fit_residual_m. The solver sweeps moved x,y
+faces while flattening each z interface to one plane. It averages
+corner displacements weighted by column areas, then averages the two
+adjacent estimates equally. Inspect flattening_max_m and the new planes.
+Coverage is checked at sample points. Refine the tetrahedra, optical
+basis, slices, polygon, depth and thermal grid independently. Large
+distortion can violate the monotone mesh requirement.
+
+使用新文件名，按实际安装填写 physics_source。上述合成例按给定切片数
+直接生成各段，保留原截面输入。芯内每轴 d 等分，正方网格顶点径向投影，
+按双半径缩放后旋转、平移，形成 4d 边内接芯和外径倍率 1+2 rings/d
+的包层。加密应保持该倍率。有限包层逐段给 [n,k]，外界保持原无损
+n_clad。光学采样、焦耳热和导热占比共用四边形。逐段给芯包层热光律
+和两种热导率，独立指定力学网格与材料。温度在热网格上传回固体顶点，
+线性四面体位移回到各轴向层面的顶点。按列拟合总小应变，芯包层可分给
+光弹律。轴向入口固定，横向顶点随动，轴向接面仍取双方各自面积加权
+顶点均值的平均。检查压平误差、拟合残差和实体覆盖，采样点覆盖不能
+保证无内部空洞。强变形或扁率过高时网格可被拒绝。
+
+Synthetic 194 THz channel five gives 8.44162 µW guided, 0.36570 µW
+radiated and 0.19268 µW absorbed for 9 µW input. At 50% thermalization
+the last grid receives 96.338 nW. Cropping the hot target in x misses
+49.012 nW. The 130 THz control loses the specified port grouping and
+leaves 1 W uncovered. 对独立 500 nm 长无损圆芯直段，以开口端本征值
+的解析传播矩阵作对照，d 从 2 到 4 时透射差谱范数从 0.12239 到 0.03619，
+尚未收敛。上述数字仅为合成对照，未验证实测精度或无限弯曲泄漏。

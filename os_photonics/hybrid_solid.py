@@ -499,7 +499,103 @@ def _joint_laws(params,profile,body,result,projection):
     return evidence
 
 
-def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, relief_snap_nm=None, relief_sweep=False, **projection):
+def fitted_return(*, band, solid, result, tolerance_m, laws=None):
+    """Sample bench displacement on fitted prisms and rerun at shared axial planes."""
+    from copy import deepcopy
+    from .hybrid_band import solve as scatter
+    from .hybrid_facet import _inside
+    from .port_receiver import _areas
+    if (any(o.get("kind")!="solid" or o.get("frame")!="bench" for o in (solid,result))
+            or solid.get("order",1)!=1 or not math.isfinite(tolerance_m) or tolerance_m<0):
+        raise ValueError("use linear bench tetrahedra and nonnegative tolerance_m")
+    points = _array(solid["nodes_m"],(len(solid["nodes_m"]),3))
+    motion = _array(result["displacement_m"],points.shape)
+    if not np.allclose(points+motion,_array(result["deformed_m"],points.shape),
+                       rtol=1e-13,atol=tolerance_m):
+        raise ValueError("solid result does not match nodes")
+    cells = solid["tetrahedra"]
+    request = deepcopy(band)
+    layers = request["parameters"]["layers"]
+    if not layers or (laws is not None and len(laws)!=len(layers)):
+        raise ValueError("one optional fitted law pair per layer")
+    edges = np.cumsum([0.]+[layer["length_nm"] for layer in layers])
+    shifts = [[] for _ in edges]
+    fields = []
+    for index,layer in enumerate(layers):
+        if "vertices_nm" not in layer or "column_index" not in layer:
+            raise ValueError("use fitted transverse columns throughout")
+        nx,ny,nz = layer["shape"]
+        px,py = layer.get("padding",[0,0])
+        nx,ny = nx+2*px,ny+2*py
+        mesh = _array(layer.pop("vertices_nm"),(ny+1,nx+1,2))*1e-9
+        z = np.linspace(edges[index],edges[index+1],nz+1)*1e-9
+        xyz = np.empty((nz+1,ny+1,nx+1,3))
+        xyz[...,:2] = mesh
+        xyz[...,2] = z[:,None,None]
+        moved = _sample(xyz.reshape(-1,3),points,motion,cells,range(len(cells)),
+                        tolerance_m,np.ptp(mesh,axis=(0,1))).reshape(xyz.shape)
+        layer["faces_nm"] = (moved[...,:2]*1e9).tolist()
+        delta = moved-xyz
+        areas = np.asarray(list(_areas(mesh,nx,ny)))
+        means = np.zeros(nz+1)
+        strain = []
+        residual = []
+        for k,area in enumerate(areas):
+            j,i = divmod(k,nx)
+            pos = xyz[:,j:j+2,i:i+2]
+            disp = delta[:,j:j+2,i:i+2]
+            means += area*disp[...,2].mean(axis=(1,2))
+            # Least squares on each column's sampled nodes, exact for affine motion.
+            x = pos.reshape(-1,3)
+            u = disp.reshape(-1,3)
+            a,b = x-x.mean(axis=0),u-u.mean(axis=0)
+            gradient,_,rank,_ = np.linalg.lstsq(a,b,rcond=None)
+            if rank!=3:
+                raise ValueError("unresolved fitted column strain")
+            strain.append(((gradient+gradient.T)/2).tolist())
+            residual.append(float(abs(a@gradient-b).max()))
+        means /= areas.sum()
+        shifts[index].append(means[0])
+        shifts[index+1].append(means[-1])
+        if laws is not None:
+            pair = laws[index]
+            if set(pair)!={"core","clad"} or any(
+                    set(v)!={"source","samples"} for v in pair.values()):
+                raise ValueError("supply core and clad coefficient tables")
+            layer["photoelastic"] = {
+                key+"_laws":[dict(pair[key],strain=e) for k,e in enumerate(strain)
+                              if _inside(layer,k%nx,k//nx)==(key=="core")]
+                for key in pair}
+        fields.append(dict(column_total_strain=strain,fit_residual_m=residual,
+                           axial_min_m=delta[...,2].min(axis=(1,2)).tolist(),
+                           axial_max_m=delta[...,2].max(axis=(1,2)).tolist(),
+                           axial_average_m=means.tolist()))
+    if max(abs(fields[0][name][0]) for name in ("axial_min_m","axial_max_m"))>tolerance_m:
+        raise ValueError("fix the fitted inlet in z")
+    shared = np.array([np.mean(row) for row in shifts])
+    shared[0] = 0.
+    planes = edges+shared*1e9
+    if np.any(np.diff(planes)<=0):
+        raise ValueError("folded axial planes")
+    for i,(layer,field) in enumerate(zip(layers,fields)):
+        layer["length_nm"] = float(planes[i+1]-planes[i])
+        # Local bounding spans across all faces of the fitted core block.
+        px,py = layer.get("padding",[0,0])
+        nx,ny,_ = layer["shape"]
+        angle = layer["guide"].get("angle_rad",0.)
+        c,s = math.cos(angle),math.sin(angle)
+        core = np.asarray(layer["faces_nm"])[:,py:py+ny+1,px:px+nx+1] @ [[c,-s],[s,c]]
+        field["spans_nm"] = [*np.ptp(core,axis=(0,1,2)).tolist(),layer["length_nm"]]
+        flat = np.linspace(shared[i],shared[i+1],layer["shape"][2]+1)
+        field["flattening_max_m"] = float(max(abs(flat-field[name]).max()
+                                           for name in ("axial_min_m","axial_max_m")))
+    report = scatter(**request)
+    report["mechanics"] = dict(frame="bench",geometry="fitted",planes_nm=planes.tolist(),
+                               sections=fields,reference=band["parameters"])
+    return report
+
+
+def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, relief_snap_nm=None, relief_sweep=False, fitted=False, **projection):
     """Sample bench cell temperatures at reference or moved vertices and solve a linear solid."""
     from os_physics import solve as physics
     from itertools import product
@@ -523,7 +619,12 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_no
         nodal += np.prod(np.where(corner,part,1-part),axis=1)*values[tuple(ids.T)]
     body = dict(solid,delta_K=(nodal-stress_free_K).tolist())
     result = physics(body)
-    if relief_snap_nm is None:
+    if fitted:
+        if (fitted is not True or relief_snap_nm is not None or relief_sweep
+                or set(projection)-{"tolerance_m","laws"}):
+            raise ValueError("fitted mechanics takes tolerance_m and optional laws")
+        report = fitted_return(band=band,solid=body,result=result,**projection)
+    elif relief_snap_nm is None:
         if relief_sweep:
             raise ValueError("relief_sweep needs relief_snap_nm")
         report = return_band(band=band,solid=body,result=result,**projection)
