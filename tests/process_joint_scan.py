@@ -79,7 +79,8 @@ with TemporaryDirectory() as work:
     for row,x in [("witness",R),("system",1-R)]:
         lo,hi = held[row]
         assert lo<=x<=hi and hi-lo<1e-6
-    request = process_files.receiver(second,"one","fresh")
+    request = json.loads(subprocess.check_output(cli+["receiver",second,"one","fresh","--conditioning","joint"]))
+    assert request["table"]["data"]["conditioning"]["profiles_sha256"]==out["raw_csv"]["profiles"]["sha256"]
     assert len(request["rows"][0]["samples"])==3
     raw = subprocess.check_output([sys.executable,"-IS",process_table.__file__],input=json.dumps(request).encode())
     result = json.loads(raw)

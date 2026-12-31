@@ -154,7 +154,7 @@ def _stacks(system,indices,point,selected,box):
         yield d["id"],dict(stack,layers=layers),widths
 
 
-def bind(*,study,system_id,films,max_samples=4096,enclose=False):
+def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=None):
     """Bind calibration evidence and simulated two-port films to fresh process cells."""
     from . import process_lots, session
     systems = {s["id"]:s for s in study["systems"]}
@@ -166,7 +166,8 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False):
             or type(max_samples) is not int or max_samples<1):
         raise ValueError("export process boxes and give distinct system films, samples and a positive budget")
     result = process_lots.solve(**study)
-    base = next(s["table"]["data"] for s in result["systems"] if s["id"]==system_id)
+    view = process_lots.posterior(result,stage=conditioning) if conditioning is not None else result
+    base = next(s["table"]["data"] for s in view["systems"] if s["id"]==system_id)
     count = sum(len(m["process_boxes"]) for m in base["models"])
     if not count:
         raise ValueError("no retained material")

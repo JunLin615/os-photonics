@@ -139,6 +139,8 @@ assert multi["count_plan"]["remaining"]==[["1.6","2"]]
 n2 = multi["models"][1]
 assert n2["profiles"]["alternate"]["shared_joint"]["status"]=="excluded"
 assert n2["profiles"]["normal"]["shared_joint"]["status"]=="feasible"
+post = process_lots.posterior(multi)
+assert post["conditioning"]["retained"]["2"]["profiles"]=={"normal":"feasible"}
 a,b = n2["option_counts"][0]["counts"]
 print("two profiles",a,b)
 assert a<30+1000*airy(2,383)<b and b>274

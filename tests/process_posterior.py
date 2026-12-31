@@ -1,5 +1,9 @@
 """Set-valued drift updates with no feedback to the blind acquisition plan."""
-from os_photonics.process_lots import solve
+import json
+import subprocess
+import sys
+from os_photonics import process_table,process_film
+from os_photonics.process_lots import solve,posterior
 from os_photonics.utilities import guide
 
 study = guide("process_lots")["example"]
@@ -16,6 +20,12 @@ open,M,0,,,1,1020,0
 a,M,0,A,witness,,280,200
 b,M,1,B,witness,,280,200
 """)
+sample = dict(wavelength_nm=600,angle_deg=0)
+system = dict(id="fresh",source="synthetic",resolution_nm=.25,layer_radius_nm=[0],
+    export_table=True,export_process_boxes=True,stacks=study["job"]["stacks"],
+    rows=[dict(id="T",device="coating",quantity="T",limits_W=[.000639,.000641],
+               samples=[dict(sample,polarization="s",power_W=.001)])])
+study["systems"] = [system]
 blind = solve(**study,plan_only=True)
 assert blind["count_plan"]["selected"]==["later"]
 study["protocol_sha256"] = blind["protocol_sha256"]
@@ -34,7 +44,32 @@ for name,a,b in [("shared_training",-4,4),("shared_before_followup",2.6,3.4),("s
     assert m["gain_counts"]==[1000]*2 and m["dark_counts"]==[20]*2 and m["quadratic_counts_s2"]==[.25]*2
     lo,hi = m["drift_counts_s"]
     assert 0<=a-lo<1e-6 and 0<=hi-b<1e-6
+# Blind system still covers both materials. Independent n=2 Airy T=.64.
+assert out["acceptance"]=={"fresh":"unresolved"}
+post = posterior(out)
+assert post["acceptance"]=={"fresh":"pass"} and list(post["conditioning"]["retained"])==["2"]
+request = dict(table=post["systems"][0]["table"],rows=system["rows"])
+readout = json.loads(subprocess.check_output([sys.executable,"-IS",process_table.__file__],
+                    text=True,input=json.dumps(request)))
+assert readout["conditioning"]==post["conditioning"]
+lo,hi = readout["channels"][0]["predicted_W"]
+assert lo<=.00064<=hi and hi-lo<1e-9 and readout["acceptance"]=="pass"
+bundle = process_film.bind(study=study,system_id="fresh",conditioning="joint",max_samples=1,
+                           films=[dict(device="coating",samples=[sample])])
+assert len(bundle["data"]["cells"])==1 and bundle["data"]["cells"][0]["model"]=="2"
+cells = process_table.replay(bundle=bundle,rows=system["rows"])
+assert cells["conditioning"]==post["conditioning"] and cells["acceptance"]=="pass"
+assert len(out["systems"][0]["table"]["data"]["models"])==2
 raw["followup"]["text"] = raw["followup"]["text"].replace("435","500")
 bad = solve(**study)
 assert bad["status"]=="excluded" and bad["count_plan"]==out["count_plan"]
 assert bad["models"][1]["shared_before_followup"]==model["shared_before_followup"]
+assert posterior(out,stage="before_followup")==posterior(bad,stage="before_followup")
+assert posterior(bad)["acceptance"]=={"fresh":"unresolved"}
+assert posterior(bad)["systems"][0]["channels"][0]["predicted_W"] is None
+try:
+    posterior(blind)
+except ValueError:
+    pass
+else:
+    raise AssertionError("conditioned an open study")
