@@ -78,3 +78,40 @@ s、p 复振幅实虚对，单位 √W。反透共四行，两列内积模平方
 缺功率取 [0,1]，缺相位取整圆，标识依次为反透、输出和输入。区间观测和近相切
 可返回 unresolved，按相位弧投影与无源圆盘给出条件外界，各端点未必同时可达。
 未计浮点舍入、共同标定相关性和跨波长可实现性。
+
+## Shared calibration / 跨谱角共同标定
+
+    python -I -m os_photonics.workflow --example supplier_band | python -I -m os_photonics.workflow
+
+Use supplier_band.solve with a resolved table from register. The original
+spectrum and phase rows are authoritative. Give absolute prior intervals,
+including [0,1] for a channel constrained only by mixtures. Each observation
+requires a positive weighted sum of named channel power fractions to lie in
+reading multiplied by its named positive correction factor from gains.
+Weights include illumination and instrument response. For an average they
+should sum to one. Independent errors belong in reading. Gain names can
+repeat across instruments only when the same physical calibration applies.
+
+Each ray uses joint's coherent inputs in √W. Sum statistically independent
+rays in each band at a common detector with R_A_W and T_A_W in A/W.
+Charge sums each contribution times its own duration_s. Optional meters
+entries {band, gain, reading_A} constrain summed current using that same
+multiplicative convention. These constraints clip current and reject gain
+blocks, without propagating current clipping back to charge.
+
+Interval propagation (passes sweeps) and joint passivity screen each box.
+Bisect the largest relative gain width breadth first up to blocks terminal
+boxes, counting rejected boxes too. Save the JSON result with the input.
+Each surviving block retains gains, fractions in channel_keys order
+(nm, signed deg, input, output, arm), missing data per ray and band bounds.
+Compatible requires a feasible point with fixed powers and gains.
+Unresolved boxes can contain no solution. The outer hull can bridge gaps.
+No directed rounding, phase recovery, interpolation, coherent cross-ray
+terms, continuous spectrum guarantee or measured validation.
+
+按上例生成合成输入，原始功率和相位记录优先。每条观测用正权加和多个已登记的
+谱角分偏振功率通道，落在原读数区间乘共同修正倍率内。仅有混合读数时各基础
+区间填 [0,1]。同束双偏振相干，异束按带非相干累加，反透响应单位 A/W，
+分别按秒积分电荷。可选整机表读数只裁电流和排除增益块，不反推电荷。
+按相对宽度二分增益，按块保存外界、缺测和未决范围。上限含排除块。
+未决不保证存在解，未覆盖连续谱及舍入认证。独立合成对照见 tests/supplier_band.py。
