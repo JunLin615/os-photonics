@@ -114,5 +114,86 @@ def solve(*, model, designs, scenarios, min_width_nm, min_depth_nm, requirements
                 min_width_nm=min_width_nm,min_depth_nm=min_depth_nm,holdouts=holdouts or [],model=model)
 
 
+def _decision(states):
+    if "fail" in states:
+        return "fail"
+    return "pass" if states and all(s=="pass" for s in states) else "unresolved"
+
+
+def _window(readout, key, interval):
+    low,high = (_real(x,False) for x in interval)
+    if low>high or key not in ("positive_A","negative_A","sum_A","difference_A"):
+        raise ValueError("require ordered bounds on a split detector reading")
+    if readout["status"]=="overload":
+        return "fail"
+    if readout["status"]!="within_tolerance":
+        return "unresolved"
+    fine,coarse = (readout[level][key] for level in ("readings","coarse"))
+    if low<=fine<=high and low<=coarse<=high:
+        return "pass"
+    if max(fine,coarse)<low or min(fine,coarse)>high:
+        return "fail"
+    return "unresolved"
+
+
+def arrays(report, *, grid, quadrature, detector, required, holdouts):
+    """Rebuild the bilateral instrument for each frozen, fabricated crossed grating."""
+    from . import order_near
+    from .rcwa import np
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    if (report["status"]!="computed" or not report["model"].get("exterior_fields")
+            or not required or not detector["lines"]):
+        raise ValueError("require a crossed exterior report, detector lines and current windows")
+    for row in holdouts:
+        if (row["scenario"] not in report["scenarios"] or not row["source"].strip()
+                or row["kind"] not in ("analytic","independent_numerical","synthetic","measured")
+                or _real(row["tolerance_A"],False)<0):
+            raise ValueError("require attributed current evidence at a process scenario")
+    if any("return_bank" in line[face] for line in detector["lines"] for face in ("front","rear")):
+        raise ValueError("return banks must be computed per manufactured geometry")
+
+    def evaluate(bank):
+        table = order_near.reduce_grid(bank,**grid)
+        lines = deepcopy(detector["lines"])
+        missing = [line["wavelength_nm"] for line in lines if line["wavelength_nm"] not in grid["knots_nm"]]
+        if missing:
+            return dict(status="unresolved",missing_knots_nm=missing)
+        for line in lines:
+            for side,face in zip("RT",("front","rear")):
+                line[face]["return_bank"] = order_near.weyl_bank(
+                    table,wavelength_nm=line["wavelength_nm"],side=side,nodes=quadrature[side],both=True)
+        return order_near.band(table,**dict(detector,lines=lines))
+
+    designs = {}
+    for name in report["shortlist"]:
+        checks = report["validation"][name]
+        if [c["record"] for c in checks]!=report["holdouts"]:
+            raise ValueError("incomplete optical evidence")
+        optical = _decision([c["comparison"]["status"] for c in checks])
+        scenarios = {}
+        for key in report["scenarios"]:
+            record = report["records"][name][key]
+            if record["status"]!="pass":
+                raise ValueError("inconsistent shortlist")
+            readout = evaluate(record["bank"])
+            windows = {k:_window(readout,k,v) for k,v in required.items()}
+            scenarios[key] = dict(readout=readout,windows=windows,status=_decision(list(windows.values())))
+        evidence = []
+        for row in holdouts:
+            observed = _real(row["observed_A"],False)
+            radius = row["tolerance_A"]
+            readout = scenarios[row["scenario"]]["readout"]
+            status = _window(readout,row["reading"],[observed-radius,observed+radius])
+            evidence.append(dict(record=row,status=status))
+        validation = _decision([e["status"] for e in evidence])
+        system = _decision([s["status"] for s in scenarios.values()])
+        designs[name] = dict(optical=optical,current=validation,system=system,
+                             scenarios=scenarios,comparisons=evidence,
+                             status=_decision([optical,validation,system]))
+    return dict(status="computed",designs=designs,grid=grid,quadrature=quadrature,detector=detector,
+                required=required,holdouts=holdouts,accepted=[k for k,v in designs.items() if v["status"]=="pass"])
+
+
 if __name__=="__main__":
     json.dump(solve(**json.load(sys.stdin)),sys.stdout,allow_nan=False)

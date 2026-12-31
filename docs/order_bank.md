@@ -487,3 +487,30 @@ and time averaging over beats, without noise or calibration error bounds.
 600/610 nm，独立 TE 两偶极方程核对正负端约 5.502、6.874 × 10⁻¹⁹ A。
 逐线都未超限仍可能总过载。单点横波数只检验离散方程，未验证连续积分、
 实测响应、拍频或噪声。
+
+### Process acceptance with finite arrays / 工艺与有限阵列联合验收
+
+Save the complete `order_process.solve` report with solver crossed and
+exterior_fields enabled. Use `order_process.arrays(report, **job)` with
+NumPy and Node as in `python -BI tests/order_arrays.py`. Keep report and job
+together. Give grid arguments to order_near.reduce_grid, R and T quadrature
+node lists and a band detector without return_bank. Each fabricated geometry
+gets new reflection and transmission banks at every line. Detector positions
+follow their respective faces at fixed outward distances. Specify required
+intervals keyed by positive_A, negative_A, sum_A or difference_A.
+
+Supply a separate holdouts list with scenario, reading key, observed_A,
+tolerance_A, kind and source for the same detector and illumination.
+The optical and current holdouts must both be present for acceptance.
+The system check includes every requested window at both truncations for
+every screened scenario. Overload fails. A missing wavelength knot,
+disagreement across a boundary or absent evidence leaves the corresponding
+check unresolved. The caller must verify calibration independence and
+matching acquisition conditions. Holdouts cover only the supplied cases.
+
+交叉光栅工艺报告须保存外场，冻结入选名单后，按各制造情形和波长重建
+双向返回表。探测器随所在表面移动。电流窗口可约束有符号差分或各端读数。
+光功率留出、电流留出、全部工况的读数窗口分别判定，三者全过才接收。
+玻璃合成算例刻蚀 5 nm 后独立离散 TE 差分为 −1.37192 × 10⁻¹⁹ A，
+留出改为零会拒收，预测不变。节点和求积有限，未覆盖连续工艺、标定误差
+或实物。留出独立性与采集条件需调用方核查。
