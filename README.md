@@ -48,6 +48,13 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| What returns from finite deposited strips? / 背膜分区多次衍射 | [wedge_lot.solve rear_map](docs/wedge.md) | tests/wedge_map.py and tests/wedge_strips.py |
+| Do both ports share one coating? / 双路共用工艺与检偏 | [film_accept.readout](docs/design.md) | tests/film_shared.py and tests/film_retarders.py |
+| Does phase curvature meet the band limit? / 群延迟与色散 | [film_accept.check](docs/design.md) | tests/film_delay_box.py |
+| How do guard rings change collection? / 异质阵列扩圈 | [order_process.rings](docs/order_bank.md) | tests/order_rings.py |
+| Can a heated guide lose contact? / 波导热脱离 | [hybrid_heat.register_contacts](docs/hybrid_facet.md) | tests/guide_release.py with OS Physics |
+| Can external fields register mixed ports? / 外部锚与复混模 | [port_metric.track and port_receiver.gates](docs/touchstone.md) | tests/port_signed_track.py and tests/port_mix.py |
+| Can one repeat sort two products? / 分件决策共用复测 | [process_files.plan_counts](docs/processcover.md) | tests/process_decision_counts.py and tests/process_recheck.py |
 | Can a second device share process constraints? / 多成品同批联合复测 | [process_files.plan_counts and write](docs/processcover.md) | tests/process_cohort.py and tests/process_decision_counts.py |
 | Does retardance survive fabrication? / 连续谱角相位误差 | [film_accept.check](docs/design.md) | tests/film_phase_box.py |
 | Can measured ports drive a hot model? / 复端口回耦与层内温变 | [process_table.trace](docs/process_cells.md) | tests/process_ports.py and tests/process_strata.py (synthetic) |
