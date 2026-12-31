@@ -796,14 +796,23 @@ print(read_focus(table,[dict(exposures[0],weight=.5),exposures[1]]))
 
 Use null for an absent receiver and [] on every line for flux only.
 Each slot may vary NA, analyzer, phase origin and reference amplitude.
-Keep phase steps identical within a slot to average corresponding
-frames. Unlisted wavelengths need explicit power_W for the missing
+Matching phase schedules give summed frames. When schedules differ
+within a receiver, frame_groups retains one dwell-weighted sum per
+exact sequence and its contributing weight, without renormalization.
+Optionally override receiver phase steps during offline replay by adding
+`phase_program={"source":"synthetic","steps_rad":[[0,1,1],None]}`
+to a two-channel exposure. Use null to retain the saved steps for a
+channel. Repeated phases keep separate step numbers. A missing receiver
+stays missing. Holdout checks use the exposure's actual program.
+Unlisted wavelengths need explicit power_W for the missing
 input tally. steady_focus retains all line settings. After return_focus,
 use build(returned["request"],focus_lines=returned["focus_lines"]).
 
 保留各谱线共用的器件几何，按波长逐条指定入射瞳和接收机。缺失接收机
 留空位，无接收机则各行均用空数组。每路允许孔径、检偏、相位原点和
-参考复幅变化，相移采样须一致。表外谱线须显式给功率以统计未覆盖输入。
+参考复幅和相移采样变化。离线曝光可用 phase_program 指定逐通道参考
+相移序列，空值保留原设置。相同序列逐帧加权，不同序列分列 frame_groups，
+不重归一化，重复相移保留步号。表外谱线须显式给功率以统计未覆盖输入。
 稳态反馈保留逐线设置。详见 tests/chromatic_focus.py。
 
 ### Independent detector holdout / 双端口独立留出
