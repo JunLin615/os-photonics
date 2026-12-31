@@ -30,3 +30,17 @@ with TemporaryDirectory() as tmp:
     archive.write(second,[dict(id="lot",request=request)],share_paths=True,source="synthetic")
     updated = lot_receiver.read(second)
     assert lot_receiver.compare(updated,**tol)["status"] == "match"
+    assert [r["count"] for r in result["operating"]] == [2,2,1,1,1,1]
+    reference = job["protocol"]["detector_files"]["pump"]
+    job["response_shapes"] = dict(tilt=dict(pump=dict(reference,text=reference["text"].replace(
+        ",.001,.001,",",.001,.0011,"))))
+    job["continuous"].update(unit_weights=dict(A=dict(baseline=2,tilt=1),B=dict(baseline=0,tilt=1)),
+                             endpoint_groups=dict(baseline="same",tilt="same"),
+                             reference_weights=dict(baseline=1,tilt=0))
+    third = Path(tmp)/"mixed.zip"
+    archive.write(third,[dict(id="lot",request=request)],source="synthetic")
+    mixed = lot_receiver.read(third)
+    checked = lot_receiver.compare(mixed,**tol)
+    assert len(checked["operating"]) == 6 and checked["status"] == "match"
+    mixed["result"]["materials"]["baseline"]["pass_count"][0] = 999
+    assert lot_receiver.compare(mixed,**tol)["status"] == "mismatch"
