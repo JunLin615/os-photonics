@@ -272,14 +272,19 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, **receiver):
                 grid=dict(target,generation_W_m3=(heat/volume).tolist()) if status=="mapped" else None)
 
 
-def return_band(*, cold, mapping, temperature_K, materials):
+def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None):
+    """Compute a fresh band from temperatures on the original geometry."""
+    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold)
+
+
+def _return(cold,mapping,temperature_K,materials,expansion_per_K,current):
     """Re-evaluate internal cores at volume-mean temperatures, holding leads fixed."""
     from .hybrid_band import solve
     from copy import deepcopy
     table = cold["tables"][0]
     params = deepcopy(table["parameters"])
     layers = params["layers"]
-    if (mapping.get("reference_layers")!=layers or mapping["status"]!="mapped" or len(mapping["sections"])!=len(layers)
+    if (mapping.get("reference_layers")!=current["tables"][0]["parameters"]["layers"] or mapping["status"]!="mapped" or len(mapping["sections"])!=len(layers)
             or not isinstance(temperature_K,list) or len(temperature_K)!=math.prod(mapping["grid"]["shape"])
             or any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in temperature_K)
             or not isinstance(materials,list) or len(materials)!=len(layers)):
@@ -311,15 +316,27 @@ def return_band(*, cold, mapping, temperature_K, materials):
         delta = t-law["reference_K"]
         layer["guide"] = dict(layer["guide"],n_core=layer["guide"]["n_core"]+delta*law["dn_dK"])
         layer["k_core"] = layer.get("k_core",0)+delta*law["dk_dK"]
+    if expansion_per_K is not None:
+        if (not isinstance(expansion_per_K,list) or len(expansion_per_K)!=len(layers)
+                or any(not isinstance(row,list) or len(row)!=3 or
+                       any(type(v) not in (float,int) or not math.isfinite(v) for v in row)
+                       for row in expansion_per_K)):
+            raise ValueError("supply [width,height,length] expansion coefficients per internal section")
+        for layer,coeff,law,t in zip(layers,expansion_per_K,materials,means):
+            x,y,z = [1+alpha*(t-law["reference_K"]) for alpha in coeff]
+            width,height = layer["guide"]["core_nm"]
+            layer["guide"] = dict(layer["guide"],core_nm=[width*x,height*y])
+            layer["length_nm"] *= z
     from fractions import Fraction
     from .touchstone import _decimal
     hot = solve(source=table["source"]+" (thermal return)",parameters=params,min_overlap=cold["min_overlap"],
                 frequencies_Hz=[_decimal(r["frequency_Hz"]) for r in cold["samples"]],
                 reference_ohm=float(Fraction(table["reference_ohm"])))
-    return dict(status=hot["status"],mean_K=means,materials=materials,report=hot)
+    return dict(status=hot["status"],mean_K=means,materials=materials,expansion_per_K=expansion_per_K,report=hot)
 
 
-def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps, **receiver):
+def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
+           expansion_per_K=None, follow_exit=False, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -328,6 +345,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     if (not _positive(tolerance_K) or type(max_steps) is not int or max_steps<1
             or not isinstance(thermal,dict) or set(thermal)&(set(target)|{"generation_W_m3"})):
         raise ValueError("specify a positive tolerance, step count and independent thermal properties")
+    if type(follow_exit) is not bool:
+        raise ValueError("follow_exit must be boolean")
     temperatures = [m["reference_K"] for m in materials]
     report = cold
     history = []
@@ -337,16 +356,24 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         result = solve(dict(kind="thermal",grid=dict(mapping["grid"],**thermal)))
-        # The geometry and weights are fixed. Apply slopes to the initial indices only.
-        if not step:
-            initial = mapping
-        update = return_band(cold=cold,mapping=initial,temperature_K=result["temperature_K"],materials=materials)
+        # Update the sampling weights with the geometry but always start from cold dimensions.
+        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report)
         means = update["mean_K"]
         residual = max(abs(x-y) for x,y in zip(means,temperatures))
         history.append(dict(input_K=temperatures,returned_K=means,residual_K=residual,
                             heat_W=math.fsum(mapping["covered_heat_W"]),
                             environment_W=math.fsum(result["environment_W"]),
                             outside_W=math.fsum(s["outside_W"] for s in mapping["sections"])))
+        planes = update["report"]["tables"][0].get("reference_planes_nm")
+        if planes is not None and planes != receiver["reference_planes_nm"]:
+            if not follow_exit:
+                return dict(status="moved_exit",history=history,mapping=mapping,thermal=result,
+                            report=report,returned=update)
+            receiver["reference_planes_nm"] = planes
+        if residual <= tolerance_K:
+            check = assemble(report=update["report"],target=target,heat_fraction=heat_fraction,**receiver)
+            if check["status"]!="mapped":
+                return dict(status="incomplete",history=history,mapping=check,report=update["report"])
         if residual <= tolerance_K or step+1==max_steps:
             return dict(status="converged" if residual <= tolerance_K else "unresolved",
                         history=history,mapping=mapping,thermal=result,report=report,returned=update)

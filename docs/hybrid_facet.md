@@ -367,3 +367,21 @@ Cladding temperatures stay prescribed. See tests/hybrid_materials.py.
 端口与包层温度不动。合成 194 THz、310 K 复折射率约 3.46322+0.01532i，
 散射矩阵与直接给定折射率对照。193 THz 在表外，状态保持不可用。
 真实材料色散与独立温度标定需外部提供。
+
+## Thermal expansion / 热膨胀
+
+In return_band and steady, expansion_per_K is an optional list of
+[width,height,length] coefficients per K for each finite layer. Expand
+about each section centre in its transverse axes, keeping the entrance
+fixed along z. Each step uses the cold dimensions and current mapped
+temperatures. The external guide profiles remain fixed. The output
+reference plane moves. In steady the default response is moved_exit.
+Only use follow_exit=True for prescribed complex drives that move with
+the output face. No additional propagation is applied. The bench thermal
+grid and its properties stay fixed. Provide clearance for expansion.
+
+tests/hybrid_expansion.py 以均匀波导解析相位核对热态出口。联算示例
+examples/guide_equilibrium.py 的合成轴向系数为 0.001/K，固定输入面。
+不跟随时报告出口变位，跟随后若热网格不足则 incomplete。扩大热网格后
+长度从 500 nm 变为 500.403446 nm。逐步更新空间交叠，未求约束应力或
+材料迁移，跟随假定驱动相位在移动端面给定。
