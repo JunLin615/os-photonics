@@ -10,7 +10,7 @@ from os_optics_lc.engine import to_modulator_model, device_plane_field
 from os_photonics import lc_exchange, aperture_path
 
 
-def native(root):
+def native(root, beams=("G",)):
     os.environ["OPENSCI_CATALOG_DIR"] = str(root/"catalog")
     from os_optics.local import run_optical_project
     from os_optics.results import load_run
@@ -31,13 +31,16 @@ def native(root):
                  source_model=dict(model_kind="GAUSSIAN_BEAM",wavelength_nm=532.,power_w=.001,
                     waist_radius_mm=.05,waist_position_mm=10.,m2=1.,
                     polarization=dict(kind="LINEAR",angle_deg=0.)))
+    other = dict(light,instance_id="H",source_model=dict(light["source_model"],power_w=.002,
+                 polarization=dict(kind="LINEAR",angle_deg=90.)))
+    lights = [item for item in (light,other) if item["instance_id"] in beams]
     panel = dict(instance_id="LC",optical_role="other_optical",nominal_pose=pose(0.),
                  optical_model_id="device",custom_part=dict(custom_part_key="panel",description="Synthetic LC"),
                  modulator_pattern=dict(kind="FILE",content="LEVELS",file_name="p.npy",sha256=digest))
     frame = dict(origin="REFLECTING_FACE_CENTER",optical_axis="+Z",nominal_propagation="REFLECTED_ABOUT_+Z",
                  reference_axis="FACE_NORMAL",symmetry="NONE")
     project = dict(schema="opensci.project",project_schema_version="2.0",environment=dict(pressure_pa="0"),
-                   components=[light,panel],targets=[],observations=[dict(observation_id="out",
+                   components=[*lights,panel],targets=[],observations=[dict(observation_id="out",
                    pose=pose(12.),aperture=dict(shape="circle",radius_mm=1.))],
                    optical_models=[dict(model_id="device",display_name="Synthetic LC",model=model,frame=frame)])
     path = root/"model.json"
@@ -70,9 +73,30 @@ cross = actual[...,0]*reference[...,1]-actual[...,1]*reference[...,0]
 assert np.max(abs(cross)/np.linalg.norm(actual,axis=-1)/np.linalg.norm(reference,axis=-1))<1e-7
 assert np.isclose(np.sum(abs(actual)**2)*plane["field_unit_v_m"]**2*7200*5400*1e-18/
                   (2*376.730313),record["delivered_W"],atol=1e-16,rtol=1e-13)
-def read(n):
+def step_for(n):
     step = dict(shape=[1,1],dx_nm=500,dy_nm=500,subcells=n,
                 frame=dict(origin_nm=[10000,0,2e6],u=[1,0,0],v=[0,1,0]),
                 detector=dict(shape=[1,1],center_nm=[0,0],pitch_nm=[5000,5000],samples_per_axis=1))
-    return aperture_path.solve(**record["emitter"],steps=[step])["steps"][0]["detector"]["active_W"]
+    return step
+
+def read(n):
+    return aperture_path.solve(**record["emitter"],steps=[step_for(n)])["steps"][0]["detector"]["active_W"]
 print(read(4),read(8))
+
+with TemporaryDirectory() as temp:
+    pair,_,_ = native(Path(temp),("G","H"))
+with TemporaryDirectory() as temp:
+    second,_,_ = native(Path(temp),("H",))
+
+from os_photonics import aperture_camera
+def camera(document):
+    receipt = lc_exchange.device_modes(document,steps=[step_for(8)],**args)
+    result = aperture_camera.solve(source=args["source"],modes=receipt["modes"],
+                                   calibration=dict(wavelength_nm=532.),observations=None)
+    assert result["status"]=="covered"
+    return receipt["delivered_W"],result["signed_active_W"]
+
+combined = camera(pair)
+separate = np.add(camera(doc),camera(second))
+print("two native beams, delivered and received W",combined,separate)
+assert np.allclose(combined,separate,rtol=1e-9,atol=0)

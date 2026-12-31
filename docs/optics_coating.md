@@ -154,3 +154,18 @@ Check centre-field agreement and propagation subdivisions separately.
 反转行序使坐标沿正 Y，向正 Z 传播。有效区内场取常数，间隙和区外置零。
 保留原项目、相位参考和问题记录。点采样高斯与原生孔径矩的误差见 #1990，
 不能据此声称绝对相位或衍射功率已校准。
+
+For several native polarized beams call lc_exchange.device_modes with
+the same inputs and steps for the downstream camera. Pass its modes
+to aperture_camera.solve. The native first axis already includes the
+amplitude weights. Use one common scale to match total delivered power,
+propagate each Jones field separately and add pixel watts. Beam IDs follow
+zero-based native order. This does not supply mutual phase. Per-beam shares
+are approximate when the centre sampling errors differ. The same example
+checks a two-source project against separate runs at 1 and 2 mW.
+
+多束原生偏振光用 device_modes 加入相机 steps，把 modes 交给
+aperture_camera.solve。原生阵列首轴已带振幅权重，只按总交付瓦数统一
+定标，逐束传递复场，像元上非相干加功率。按原生顺序从零编号，不推断
+束间相位。各束中心采样误差不同会影响功率占比。上述示例对照双源项目
+与 1、2 mW 分别运行。

@@ -142,8 +142,8 @@ def subpixel(native, *, source, incident_xy, shape, z_nm=0):
                 omitted_fraction=None if not total else 1-kept/total,request=job)
 
 
-def device_plane(document, *, source, pitch_mm, fill_factor, normal_incidence):
-    """Convert a single polarized OS Optics LCOS DEVICE_PLANE to finite emitting rectangles."""
+def _planes(document, *, source, pitch_mm, fill_factor, normal_incidence):
+    """Normalize all native beam-weighted components by one delivered power."""
     import numpy as np
     from .finite_aperture import _number, _pair
 
@@ -160,7 +160,7 @@ def device_plane(document, *, source, pitch_mm, fill_factor, normal_incidence):
     data = document["arrays"]["device_plane"]
     x,y = [np.asarray(data[k],float) for k in ("x_mm","y_mm")]
     dx,dy = pitch_mm
-    if ("field_a" not in data or "subpixel_aa" in data or
+    if (not {"field_a","field_x","field_y"}<=data.keys() or "subpixel_aa" in data or
             any(axis.ndim!=1 or not axis.size or not np.isfinite(axis).all() or
                 not np.allclose(np.diff(axis),pitch,rtol=1e-6,atol=1e-12)
                 for axis,pitch in ((x,dx),(y,-dy)))):
@@ -169,20 +169,43 @@ def device_plane(document, *, source, pitch_mm, fill_factor, normal_incidence):
     def component(key):
         raw = data[key]
         re,im = [np.asarray(raw[k],float) for k in ("re","im")]
-        if re.shape!=(1,len(y),len(x)) or im.shape!=re.shape:
-            raise ValueError("require one polarized source at pixel resolution")
-        return (re+1j*im)[0,::-1]
+        if re.ndim!=3 or not len(re) or re.shape[1:]!=(len(y),len(x)) or im.shape!=re.shape:
+            raise ValueError("require polarized sources at pixel resolution")
+        return (re+1j*im)[:,::-1]
 
     ex,ey = component("field_x"),component("field_y")
+    if ex.shape!=ey.shape:
+        raise ValueError("mismatched polarization arrays")
     integral = float(np.sum(abs(ex)**2+abs(ey)**2)*dx*dy*fill_factor)
     if not _number(watts) or watts<=0 or not 0<integral<float("inf"):
         raise ValueError("need positive known delivered power and nonzero finite field")
     # Normalize the rectangle approximation in vacuum by the plane-wave impedance.
     unit = (2*376.730313*watts*1e6/integral)**.5
-    plane = dict(ex=_pairs(ex),ey=_pairs(ey),field_unit_v_m=unit,
+    plane = dict(field_unit_v_m=unit,
                  wavelength_nm=settings["wavelength_nm"],dx_nm=dx*1e6,dy_nm=dy*1e6,
                  active_nm=[p*1e6*fill_factor**.5 for p in pitch_mm])
     frame = dict(origin_nm=[float(x[0])*1e6,float(y[-1])*1e6,0],u=[1,0,0],v=[0,1,0])
     return dict(identity=document["identity"],issues=document["issues"],delivered_W=watts,
                 sampled_relative_power=integral,fill_factor=fill_factor,
-                emitter=dict(source=source,plane=plane,frame=frame))
+                emitters=[dict(source=source,plane=dict(plane,ex=_pairs(a),ey=_pairs(b)),frame=frame)
+                          for a,b in zip(ex,ey)])
+
+
+def device_plane(document, *, source, pitch_mm, fill_factor, normal_incidence):
+    """Convert a single polarized OS Optics LCOS DEVICE_PLANE to finite emitting rectangles."""
+    report = _planes(document,source=source,pitch_mm=pitch_mm,fill_factor=fill_factor,
+                     normal_incidence=normal_incidence)
+    emitter, = report.pop("emitters")
+    return dict(report,emitter=emitter)
+
+
+def device_modes(document, *, source, pitch_mm, fill_factor, normal_incidence, steps):
+    """Preserve the native incoherent beam axis for aperture_camera and camera_heat."""
+    from copy import deepcopy
+    if not isinstance(steps,list) or not steps:
+        raise ValueError("supply a finite path to the camera")
+    report = _planes(document,source=source,pitch_mm=pitch_mm,fill_factor=fill_factor,
+                     normal_incidence=normal_incidence)
+    modes = [dict(id=f"beam-{i}",path=deepcopy(dict(emitter,steps=steps)))
+             for i,emitter in enumerate(report.pop("emitters"))]
+    return dict(report,modes=modes)
