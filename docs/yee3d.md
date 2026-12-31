@@ -725,3 +725,54 @@ storage.
 每脉冲独立相位，一遍流读多组谱窗，仅累积当前脉冲。改变入射或介质须重算。
 tests/yee_train_restart.py 以合成双脉冲、色散、PML、分块外存及更细热源时钟
 七次暂停，续算全结果对照连续解，独立核对绝热热容收支，换谱窗重读对照重算。
+
+### Custom mode receivers / 自定义多模接收
+
+~~~python
+from os_photonics.yee_modes import receive, transfer
+# gate from plane_spectrum.gates, project, or one project_train readout
+# first plane normal z, shape 4 by 5 in x,y
+x = [[[1,0]]*5]*4
+zero = [[[0,0]]*5]*4
+modes = dict(launch=dict(plane=0,direction="forward",E=[x,zero]),
+             return_y=dict(plane=0,direction="backward",E=[zero,x]))
+data = receive(maps=gate,index=1.,modes=modes)
+ratios = transfer(signal=data,reference=data,incident="launch",floor=0.)
+~~~
+
+Use the homogeneous lossless domain and periodic FFT aperture of directions.
+Each named E is an arbitrarily scaled complex tangential spatial template
+on that plane, [2,nu,nv,2] in cyclic axes with real/imaginary pairs.
+Optionally prepend a wavelength dimension. Zero pixels can shape a window.
+Keep the phase of each template. In propagating s,t bins multiply E by
+pitch in metres times sqrt(2Y) for positive-frequency pulse transforms,
+or sqrt(Y/2) for peak phasors. Normalize each template to unit norm there.
+With phasor=True supply colocated E_V_m and H_A_m in place of E_V_s_m
+and H_A_s_m using the same shapes, exp(−iωt), spatial origin and basis.
+
+The conjugated unit template dotted into the directional wave gives
+amplitude. Its squared modulus gives power in W or spectral energy
+in J/Hz. Overlapping channels are alternative observations. Do not add
+their powers. Each direction reports a least-squares span projection,
+orthogonal remainder, and singular values for requested channels.
+Dependent modes have no unique coefficient. The signed nonpropagating
+term stays separate. Budget one gate of spectral maps plus one plane
+and line of templates and dense least-squares workspace.
+
+Normalize each study separately with the corresponding matched incident
+wave, optionally from an independent empty run. Match exact wavelengths.
+Missing or weak references at or below floor in the study unit give no
+ratio. Compare dimensionless complex ratios across domains only after
+matching source, mode phases, planes, and gates. A ratio can exceed one
+with multiple drives or a weak reference. A finite pulse may still include
+transients. Keep inputs with results to reproduce template and phase choices.
+
+限同一均匀无损介质、周期窗和传播谱。模板按截面循环切向轴、两维网格、
+实虚对排列，可在最前加谱线维，零值可定义接收窗。保留模板相位，按导纳
+加权归一。脉冲正频复谱取两倍通量，峰值相量取半倍。后者给 phasor=True
+并换成同位置的 E_V_m、H_A_m。重叠模逐项匹配功率不可相加，每方向另报
+子空间捕获、余量和奇异值，线性相关时不报唯一系数。非传播有符号项另列。
+逐窗流读，仅需当前窗组及单截面单谱线模板、最小二乘工作区。分别用同域
+入射参考按相同波长归一，参考缺失或功率不超过 floor 不给比值。核对源、
+参考面、窗与相位后比较无量纲复比值，保留原始输入。tests/yee_modes.py
+以合成正反波、整周期实载波和 Yee 原始流复核。多源下比值可超过一。
