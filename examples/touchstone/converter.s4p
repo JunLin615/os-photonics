@@ -1,0 +1,10 @@
+! Synthetic L0 L1 a0 a1. Forward rotation and reverse attenuator.
+# GHz S RI R 50
+193000 0 0 0 0 .5 0 0 0
+       0 0 0 0 0 0 .5 0
+       .8 0 -.6 0 0 0 0 0
+       .6 0 .8 0 0 0 0 0
+195000 0 0 0 0 .5 0 0 0
+       0 0 0 0 0 0 .5 0
+       .8 0 -.6 0 0 0 0 0
+       .6 0 .8 0 0 0 0 0

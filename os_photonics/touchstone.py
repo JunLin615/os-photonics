@@ -1,4 +1,4 @@
-"""Offline optical modal S2P import and exact-frequency circuit assembly."""
+"""Offline optical modal S-parameter import and exact-frequency circuit assembly."""
 import argparse
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -42,20 +42,29 @@ def _pair(a, b, fmt, direction, line):
     return [a*cos(phase), direction*a*sin(phase)]
 
 
-def read_s2p(*, text, channels, reference_planes_nm, source, kind, phase, basis):
+def read_s2p(*, channels, **kwargs):
     """Read explicit Touchstone 1.x S, one complete two-port row per frequency."""
+    if not isinstance(channels, list) or len(channels) != 2:
+        raise ValueError("read_s2p requires exactly two channels")
+    return read_snp(channels=channels, **kwargs)
+
+
+def read_snp(*, text, channels, reference_planes_nm, source, kind, phase, basis):
+    """Read complete modal matrices with N determined by the caller's labels."""
     if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured", "simulated", "fitted", "calculated")
-            or not isinstance(channels, list) or len(channels) != 2
-            or not all(isinstance(k, str) and k.strip() for k in channels) or channels[0] == channels[1]
-            or not isinstance(reference_planes_nm, list) or len(reference_planes_nm) != 2
+            or not isinstance(channels, list) or not 1 <= len(channels) <= 32
+            or not all(isinstance(k, str) and k.strip() for k in channels) or len(set(channels)) != len(channels)
+            or not isinstance(reference_planes_nm, list) or len(reference_planes_nm) != len(channels)
             or not all(type(x) in (int, float) and isfinite(x) for x in reference_planes_nm)):
-        raise ValueError("require source, kind, two channel labels and both reference planes in nm")
+        raise ValueError("require source, kind, 1..32 distinct channel labels and corresponding reference planes in nm")
     if phase not in ("exp(+iwt)", "exp(-iwt)") or basis != "orthogonal_power_waves":
         raise Unsupported("require explicit exp(+iwt) or exp(-iwt) and orthogonal_power_waves")
     raw = text.encode("utf8") if isinstance(text, str) else text
     if not isinstance(raw, bytes):
-        raise ValueError("expected S2P text or bytes")
+        raise ValueError("expected Touchstone text or bytes")
     direction = -1 if phase == "exp(+iwt)" else 1
+    n = len(channels)
+    entries = []
     rows = []
     fmt = None
     for line, raw_line in enumerate(raw.decode("utf-8-sig").splitlines(), 1):
@@ -76,19 +85,31 @@ def read_s2p(*, text, channels, reference_planes_nm, source, kind, phase, basis)
         if not fmt:
             raise Unsupported(f"line {line}: missing option line")
         fields = data.split()
-        if len(fields) != 9:
-            raise Unsupported(f"line {line}: require frequency and four S pairs, no noise block")
-        f, *values = [_number(t, line) for t in fields]
-        if f <= 0 or not isfinite(f*_UNITS[unit]):
-            raise ValueError(f"line {line}: expected positive finite frequency")
-        hz = Fraction(fields[0])*_UNITS[unit]
-        wavelength = float(299792458000000000/hz)
-        if not isfinite(wavelength) or wavelength <= 0 or (rows and wavelength >= rows[-1]["wavelength_nm"]):
-            raise ValueError(f"line {line}: frequencies must increase and resolve distinct wavelengths")
-        s11, s21, s12, s22 = [_pair(a, b, fmt, direction, line)
-                              for a, b in zip(values[::2], values[1::2])]
-        rows.append(dict(line=line, frequency_Hz=str(hz), wavelength_nm=wavelength,
-                         S=[[s11, s12], [s21, s22]]))
+        if not entries:
+            start = line
+            token = fields.pop(0)
+            f = _number(token, line)
+            if f <= 0 or not isfinite(f*_UNITS[unit]):
+                raise ValueError(f"line {line}: expected positive finite frequency")
+            hz = Fraction(token)*_UNITS[unit]
+            wavelength = float(299792458000000000/hz)
+            if not isfinite(wavelength) or wavelength <= 0 or (rows and wavelength >= rows[-1]["wavelength_nm"]):
+                raise ValueError(f"line {line}: frequencies must increase and resolve distinct wavelengths")
+        # Two ports have the special column order. For N >= 3 each row starts
+        # a separate line, with up to four pairs before continuation.
+        pairs = 4 if n == 2 else min(4, n - len(entries) % n)
+        if len(fields) != 2*pairs:
+            raise Unsupported(f"line {line}: expected {pairs} S pairs for {n} channels")
+        values = [_number(t, line) for t in fields]
+        entries.extend(_pair(a, b, fmt, direction, line) for a, b in zip(values[::2], values[1::2]))
+        if len(entries) == n*n:
+            if n == 2:
+                entries[1], entries[2] = entries[2], entries[1]
+            rows.append(dict(line=start, frequency_Hz=str(hz), wavelength_nm=wavelength,
+                             S=[entries[i:i+n] for i in range(0, n*n, n)]))
+            entries = []
+    if entries:
+        raise ValueError(f"line {start}: incomplete {n}-port matrix")
     if not rows:
         raise ValueError("no network data")
     return dict(source=source, kind=kind, sha256=hashlib.sha256(raw).hexdigest(),
@@ -104,7 +125,7 @@ def _hz(token):
 
 
 def _component(*, shift=None, **component):
-    table = read_s2p(**component)
+    table = read_snp(**component)
     if shift is None:
         return table
     common = {"propagation_source", "target_planes_nm", "outward_sign", "tolerance"}
@@ -156,7 +177,15 @@ def _decimal(ratio):
 
 
 def export_s2p(report, *, phase="exp(-iwt)"):
-    """Return a reusable component with only available samples, plus inline S2P text."""
+    """Export only a two-port response."""
+    component = export_snp(report, phase=phase)
+    if len(component["channels"]) != 2:
+        raise ValueError("need a solved two-port response")
+    return component
+
+
+def export_snp(report, *, phase="exp(-iwt)"):
+    """Return a reusable component with only available samples, plus inline Touchstone text."""
     if phase not in ("exp(-iwt)", "exp(+iwt)"):
         raise ValueError("choose exp(-iwt) or exp(+iwt)")
     tables = report["tables"]
@@ -168,16 +197,21 @@ def export_s2p(report, *, phase="exp(-iwt)"):
     else:
         samples = [r for r in report["samples"] if r["status"] == "solved"]
         model = samples[0] if samples else {}
-    if not samples or len(model["channels"]) != 2:
-        raise ValueError("need a solved two-port response")
+    if not samples:
+        raise ValueError("need at least one solved response")
     lines = [f"! OS Photonics {phase}, orthogonal power waves, sampled frequencies only",
              "# Hz S RI R " + _decimal(tables[0]["reference_ohm"])]
     for row in reversed(samples):
         s = row["S"]
-        fields = [_decimal(row["frequency_Hz"])]
-        for x, y in (s[0][0], s[1][0], s[0][1], s[1][1]):
-            fields.extend((str(x), str(y if phase == "exp(-iwt)" else -y)))
-        lines.append(" ".join(fields))
+        lines_at_hz = [[s[0][0], s[1][0], s[0][1], s[1][1]]] if len(s) == 2 else s
+        prefix = [_decimal(row["frequency_Hz"])]
+        for matrix_row in lines_at_hz:
+            for j in range(0, len(matrix_row), 4):
+                fields = prefix.copy()
+                for x, y in matrix_row[j:j+4]:
+                    fields.extend((str(x), str(y if phase == "exp(-iwt)" else -y)))
+                lines.append(" ".join(fields))
+                prefix = []
     return dict(text="\n".join(lines)+"\n", source="OS Photonics export of " +
                 ", ".join(t["source"] for t in tables), kind="calculated", phase=phase,
                 channels=model["channels"], reference_planes_nm=model["reference_planes_nm"],
@@ -259,8 +293,8 @@ def solve(*, components, links=None, incident=None, frequencies_Hz=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("files", nargs="*", type=Path, help="one .s2p per component, replacing omitted text")
-    parser.add_argument("--export", type=Path, help="write available response to a new .s2p")
+    parser.add_argument("files", nargs="*", type=Path, help="one .sNp per component, replacing omitted text")
+    parser.add_argument("--export", type=Path, help="write available response to a new .sNp")
     parser.add_argument("--phase", choices=("exp(+iwt)", "exp(-iwt)"), default="exp(-iwt)",
                         help="export phase convention")
     args = parser.parse_args()
@@ -274,7 +308,10 @@ def main():
                 component["text"] = path.read_bytes()
         report = solve(**request)
         if args.export:
-            exported = export_s2p(report, phase=args.phase)
+            exported = export_snp(report, phase=args.phase)
+            suffix = f".s{len(exported['channels'])}p"
+            if args.export.suffix.lower() != suffix:
+                raise ValueError(f"expected export suffix {suffix}")
             with args.export.open("x", encoding="ascii") as output:
                 output.write(exported.pop("text"))
             report["export"] = exported
