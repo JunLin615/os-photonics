@@ -188,3 +188,57 @@ The test also covers a lossy dispersive bilayer with oblique p and normal s.
 限正面常数或表格膜料、实常数外介质和 R、T、总 A。合成例 532 nm
 设计厚度 66.5 nm，独立 Airy 公式核对端点与内部极值。补测后透射样本
 上限下降，但 800 nm 留出不符，不能据此验收。
+
+## Shared film and instrument errors / 共用膜料和仪器响应误差
+
+Run `python -I tests/process_index.py` after installation. For transparent
+reflection-method devices add the following optional job fields.
+
+```python
+job["error_axes"] = [dict(id=k, source="synthetic", resolution=.125)
+                     for k in ("film", "tilt")]
+for device in job["stacks"]:  # one film per device here
+    device["index_errors"] = [dict(axis="film", delta_n=.04)]
+row = job["rows"][0]  # two-color fit observation
+row["response_axis"] = "tilt"
+for sample, slope in zip(row["samples"], [.5, -.5]):
+    sample["relative_response"] = slope
+```
+
+Each named source defines a dimensionless coordinate z in [−1,1].
+Reuse its id across rows or layers only for physically linked errors.
+Box and receiver coordinates append these axes in input order after
+thickness offsets. Resolution gives maximum requested coordinate width,
+subject to the box budget. Supply one index_errors entry per coating
+layer in the same order as axes. Use null for known films. The model adds
+z × delta_n to the nominal real index at every sampled wavelength.
+All media must stay propagating. Reflection disks bound both phase and
+interface admittance changes, including the interior p admittance minimum.
+Fixed exterior and substrate indices, rear coherence rules and the
+receiver's front-only limitation still apply.
+
+For fit, verify, holdout or probe, use nominal detected weights including
+instrument response. Each ray weight is multiplied by 1 + z × relative_response
+before normalization, with slopes strictly between −1 and 1. This assumes
+a reference taken with the same illumination and response. Raw dark and
+gain apply after normalization. Target rows retain physical beam weights.
+For fixed optical intervals each weighted endpoint is a linear fractional
+function of z with positive denominator. Checking both ends encloses the
+whole interval. Correlations within each box are relaxed. The bounds use
+floating arithmetic and can be loose. Diagonal receiver samples can miss
+extrema. A separately measured calibration is still needed for real use.
+
+每个 error_axes 变量覆盖 [−1,1]，按输入顺序接在膜厚偏差后。resolution
+为要求的最大无量纲盒宽，受盒数预算限制。仅在有物理依据时跨行、跨层共用
+同一变量。每层按顺序指定 index_errors，已知层用 null。名义实折射率逐波长
+加上 z × delta_n。限透明传播区，外介质与基底已知。反射圆盘同时覆盖相位和
+导纳变化，含 p 导纳内部极小值。独立接收器仍只支持正面膜。
+
+观测或探针的名义权重已含仪器响应，再乘 1 + z × relative_response 后归一化，
+每条光线斜率严格介于 −1 与 1。假设参考读数共用照明和响应，暗计数与增益
+作用于归一化结果，整机目标仍按实际入射功率加权。固定光学区间后，两端
+加权值均为正分母线性分式，检查 z 两端可包住连续变化。盒内关联放宽，
+浮点包络可能偏宽，对角样本可能漏掉极值。上述合成双色例中，补测后保留
+177 → 100 盒，1 mW 入射的 800 nm 透射外包络从 627.273–667.094 µW
+收至 627.273–652.797 µW。独立 Airy 和特征矩阵检查，留出冲突仍在。
+实际应用需另有标定和膜料误差依据。

@@ -34,15 +34,27 @@ function plan(boxes,probes) {
 }
 
 module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_range=[1,1],
-                                        layer_radius_nm,resolution_nm,max_boxes=1023,instruments=[]}){
+                                        layer_radius_nm,resolution_nm,max_boxes=1023,instruments=[],error_axes=[]}){
   check(named(source)&&['synthetic','measured'].includes(kind)&&Array.isArray(stacks)&&stacks.length&&
     Array.isArray(rows)&&rows.length&&pair(scale_range)&&scale_range[0]>0&&
     Number.isFinite(resolution_nm)&&resolution_nm>0&&Number.isInteger(max_boxes)&&max_boxes>0&&
     max_boxes<=16383&&Array.isArray(layer_radius_nm)&&layer_radius_nm.length<=1024&&layer_radius_nm.every(x=>Number.isFinite(x)&&x>=0),
     'Check provenance and process bounds')
   const devices=new Map(),units=new Map()
+  check(Array.isArray(error_axes)&&error_axes.length<=128,'Check error axes')
+  const coordinates=new Map(),used=new Set()
+  error_axes.forEach(({id,source,resolution},i)=>{
+    check(named(id)&&named(source)&&!coordinates.has(id)&&Number.isFinite(resolution)&&
+      resolution>0&&resolution<=2,'Supply unique error axis, source and resolution in (0,2]')
+    coordinates.set(id,1+layer_radius_nm.length+i)
+  })
+  function coordinate(id){
+    check(coordinates.has(id),'Unknown error axis')
+    used.add(id)
+    return coordinates.get(id)
+  }
   let longest=0
-  for(const {id,stack,axes,unit,method='reflection'} of stacks){
+  for(const {id,stack,axes,unit,index_errors,method='reflection'} of stacks){
     check(['reflection','taylor'].includes(method),'Use reflection or taylor')
     if(method==='taylor')check(['back_layers','exit_n','coherence','alpha_power_m_inv',
       'substrate_thickness_nm'].every(k=>stack[k]===undefined),'Taylor requires a front stack only')
@@ -61,7 +73,17 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
         'Entire thickness range must meet manufacturing limits')
       longest=Math.max(longest,d)
     })
-    devices.set(id,{stack,axes,unit,method})
+    let errors
+    if(index_errors!==undefined){
+      check(method==='reflection'&&Array.isArray(index_errors)&&index_errors.length===axes.length,
+        'Map each transparent layer to an index error or null')
+      errors=index_errors.map(e=>{
+        if(e===null)return null
+        check(Number.isFinite(e.delta_n),'Supply a signed index shift')
+        return {coordinate:coordinate(e.axis),delta_n:e.delta_n}
+      })
+    }
+    devices.set(id,{stack,axes,unit,method,errors})
   }
   check(Number.isInteger(min_pass)&&min_pass>0&&min_pass<=units.size,'Check required lot count')
   const ids=new Set(),probes=[],fit=[],verify=[],held=[]
@@ -73,7 +95,7 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     check(named(id)&&!ids.has(id)&&devices.has(device)&&
       Array.isArray(samples)&&samples.length,'Check row id, device, quantity and samples')
     ids.add(id)
-    const {stack,axes,unit,method}=devices.get(device)
+    const {stack,axes,unit,method,errors}=devices.get(device)
     const loss=method==='taylor'
     check((loss?['R','T','A','selected_A']:['R','T']).includes(quantity),'Unsupported power quantity')
     check(quantity==='selected_A'?pair(span)&&span.every(Number.isInteger)&&span[0]>=0&&
@@ -98,12 +120,20 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     check(work<=2e6,'Reduce sample count or box budget')
     const total=samples.reduce((s,r)=>s+r.weight,0)
     check(Number.isFinite(total)&&total>0,'Check weight sum')
+    const response=rows[index].response_axis
+    const channel=response===undefined?null:coordinate(response)
+    check(channel===null||(!loss&&['fit','verify','holdout','probe'].includes(role)),
+      'Response error requires a transparent measurement row')
     const terms=samples.map(r=>{
       check(Number.isFinite(r.weight)&&r.weight>0&&['s','p'].includes(r.polarization)&&
         Number.isFinite(r.wavelength_nm)&&r.wavelength_nm>0&&Number.isFinite(r.angle_deg)&&
         Math.abs(r.angle_deg)<90&&(r.coherence===undefined||stack.substrate_thickness_nm!==undefined),
         'Check ray data')
-      return {weight:r.weight/total,range:loss?null:compile(stack,r)}
+      const slope=r.relative_response
+      check(channel===null?slope===undefined:Number.isFinite(slope)&&Math.abs(slope)<1,
+        'Provide relative_response in (-1,1) with response_axis only')
+      return {weight:r.weight/total,slope,range:loss?null:errors?
+        require('./process_index.cjs')(stack,r,errors,axes):compile(stack,r)}
     })
     if(loss){
       const power=require('./batchloss.cjs')(stack,samples,total,span)
@@ -120,10 +150,28 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     return box=>{
       const local=[box[0],...axes.map(k=>k===null?[0,0]:box[k+1])]
       let lo=0,hi=0
-      for(const {range,weight} of terms){
-        const [a,b]=range(local)
-        lo+=weight*a
-        hi+=weight*b
+      if(channel===null){
+        for(const {range,weight} of terms){
+          const [a,b]=range(errors?box:local)
+          lo+=weight*a
+          hi+=weight*b
+        }
+      }else{
+        // For fixed optical bounds both weighted ratios are linear
+        // fractional in the shared response coordinate, hence monotone.
+        const values=terms.map(t=>t.range(errors?box:local))
+        lo=1
+        for(const z of box[channel]){
+          let a=0,b=0,sum=0
+          terms.forEach(({weight,slope},i)=>{
+            const u=weight*(1+z*slope)
+            a+=u*values[i][0]
+            b+=u*values[i][1]
+            sum+=u
+          })
+          lo=Math.min(lo,a/sum)
+          hi=Math.max(hi,b/sum)
+        }
       }
       check(Number.isFinite(lo+hi)&&lo<=hi,'Invalid optical range')
       lo=Math.max(0,lo-1e-12)
@@ -134,6 +182,11 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
   check([...units.values()].every(v=>v.length)&&probes.length<=12,'Need targets per unit and at most 12 probes')
   const size=[longest,...layer_radius_nm.map(()=>1)]
   const queue=[[scale_range,...layer_radius_nm.map(v=>[-v,v])]],boxes=[]
+  check(used.size===coordinates.size,'Unused error axis')
+  for(const axis of error_axes){
+    queue[0].push([-1,1])
+    size.push(resolution_nm/axis.resolution)
+  }
   let visited=0,budget=false
   while(visited<queue.length){
     const box=queue[visited++],ranges=evaluate.map(f=>f(box))
@@ -178,6 +231,6 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     return {status,decision,inside:count,retained:active.length,pass_count:active.length?[low,high]:null,
       holdouts,plan:plan(active,probes)}
   }
-  return {source,kind,visited,budget,row_ids:[...ids],boxes,initial:summary(boxes,false),
+  return {source,kind,visited,budget,row_ids:[...ids],...(error_axes.length?{error_axes}:{}),boxes,initial:summary(boxes,false),
     ...(hasVerify?{conditioned:summary(boxes.filter(v=>v.verification!=='excluded'),true)}:{})}
 }

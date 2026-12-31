@@ -47,6 +47,7 @@ def _table(n):
 
 def _point(job, coords, roles):
     f, *delta = coords
+    factors = {a["id"]:z for a,z in zip(job.get("error_axes",[]),delta[len(job["layer_radius_nm"]):])}
     devices = {}
     for device in job["stacks"]:
         stack = device["stack"]
@@ -54,6 +55,11 @@ def _point(job, coords, roles):
             raise ValueError("receiver requires front layers only")
         layers = [(layer["thickness_nm"]*f+(0 if axis is None else delta[axis]), _table(layer["n"]))
                   for axis, layer in zip(device["axes"],stack["layers"])]
+        for i, error in enumerate(device.get("index_errors", [])):
+            if error is not None:
+                shift = factors[error["axis"]]*error["delta_n"]
+                d, table = layers[i]
+                layers[i] = d, [(w,n+shift) for w,n in table]
         devices[device["id"]] = stack, layers
     powers, readings = {}, {m["id"]:[] for m in job.get("instruments",[])}
     for row in job["rows"]:
@@ -68,7 +74,9 @@ def _point(job, coords, roles):
                 raise ValueError("receiver supports R, T or total A")
             return rt[row["quantity"]]
         samples = row["samples"]
-        value = math.fsum(ray(r)*r["weight"] for r in samples)/math.fsum(r["weight"] for r in samples)
+        z = factors.get(row.get("response_axis"),0)
+        weights = [r["weight"]*(1+z*r.get("relative_response",0)) for r in samples]
+        value = math.fsum(ray(r)*a for r,a in zip(samples,weights))/math.fsum(weights)
         if not math.isfinite(value):
             raise ValueError("nonfinite characteristic matrix result")
         powers[row["id"]] = value
@@ -125,6 +133,7 @@ def solve(*, job, incident_W, conditioned=False):
         bands[name] = dict(incident_W=w, outer_W=outer, minimum_sample=low, maximum_sample=high,
                            sampled_W=[p["fractions"][name]*w for p in (low,high)] if feasible else None)
     return dict(source=result["source"], kind=result["kind"], conditioned=conditioned,
+                **({"error_axes":result["error_axes"]} if "error_axes" in result else {}),
                 process_summary=result[key], budget=result["budget"], bands=bands,
                 points_checked=checked, feasible_samples=feasible, max_outside_fraction=discrepancy)
 
