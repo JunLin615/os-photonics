@@ -1,4 +1,4 @@
-"""Prescribed native surface chains with specular ghosts and tilted pupils."""
+"""Discovered and prescribed native surface chains with specular ghosts and tilted pupils."""
 import json
 import sys
 
@@ -33,7 +33,7 @@ def ghosts(faces, max_reflections):
     return result
 
 
-def _surface(component, key, point, d):
+def _surface(component, key, point, d, minimum=0.):
     f = next((f for f in component.surfaces if f.surface_id == key), None)
     if not f or f.profile_edge is not None:
         raise ValueError("unknown or profiled face")
@@ -55,9 +55,13 @@ def _surface(component, key, point, d):
         for length in (h@d-np.sqrt(square), h@d+np.sqrt(square)):
             hit = point+length*d
             normal = _unit(hit-center)
-            if length > 0 and normal@axis > 0:
+            if length > minimum and normal@axis > 0:
                 return f, hit, normal, center, axis, f.aperture_radius_mm, 1/f.radius_mm
     raise ValueError("chief misses spherical cap")
+
+
+class _Nonpropagating(ValueError):
+    pass
 
 
 def _scatter(f, choice, d, frame, normal, medium, dispersion, wave):
@@ -86,10 +90,12 @@ def _scatter(f, choice, d, frame, normal, medium, dispersion, wave):
             cp = (m*ci-n*ct)/(m*ci+n*ct)
         else:
             if ct.imag or ct.real < 1e-10:
-                raise ValueError("no propagating transmitted chief")
+                raise _Nonpropagating("no propagating transmitted chief")
             out = tangent+ct.real*inward
             factor = 2*np.sqrt(n*m*ci*ct)
             cs, cp = factor/(n*ci+m*ct), factor/(m*ci+n*ct)
+    elif a.kind == "aperture_stop" and not reflected and before == after:
+        cs = cp = 1.
     elif a.kind == "mirror" and reflected and not (a.phases or a.scatter):
         if a.reflective_side != ("positive" if d@normal < 0 else "negative"):
             raise ValueError("wrong side of mirror")
@@ -124,7 +130,47 @@ def _sample(field, xy, pitch):
                      for v in field.transpose(2, 0, 1)], axis=-1)
 
 
-def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, field_sqrt_W):
+def _tilt(field, offset, d, frame, axes, pitch, k):
+    """Synthesize propagating Fourier orders at actual tilted pixel positions."""
+    ny, nx = field.shape[:2]
+    freq = np.stack(np.meshgrid(np.fft.fftfreq(nx, pitch),
+                                np.fft.fftfreq(ny, pitch)), axis=-1)
+    spectrum = np.fft.fft2(field, axes=(0, 1), norm="ortho")
+    valid = (freq**2).sum(axis=-1) < k*k
+    f = freq[valid]
+    ci = np.sqrt(np.maximum(0., 1-(f*f).sum(axis=1)/k**2))
+    rays = f@frame.T/k+ci[:, None]*d
+    co = rays@axes[:, 2]
+    keep = (co > 1e-10) & (ci > 1e-10)
+    excluded = _power(spectrum[valid][~keep])
+    rays, ci, co = rays[keep], ci[keep], co[keep]
+    src = _transport(rays, np.column_stack((frame, d)), ci)
+    dst = _transport(rays, axes, co)
+    rot = dst.swapaxes(1, 2)@src
+    v = (rot@spectrum[valid][keep, :, None])[..., 0]
+    # Remove FFT's first-pixel reference before synthesizing about the hit.
+    origin = pitch*np.array([nx-1, ny-1])/2
+    v *= (np.sqrt(co/ci/(nx*ny))*np.exp(2j*np.pi*(f[keep]@origin)))[:, None]
+    flat = np.empty((ny*nx, 2), complex)
+    points = offset.reshape(-1, 3)
+    tile = max(1, 262144//max(len(v), 1))
+    for i in range(0, len(flat), tile):
+        flat[i:i+tile] = np.exp(2j*np.pi*k*(points[i:i+tile]@rays.T))@v
+    alias = np.any(abs(k*(rays@axes[:, :2])) > .5/pitch, axis=1)
+    return flat.reshape(field.shape), excluded, _power(spectrum[valid][keep][alias])
+
+
+def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, field_sqrt_W,
+          vector=False, pixel_delays=False):
+    if observation is None:
+        raise ValueError("need observation")
+    return _trace(project=project, source=source, observation=observation, branch=branch,
+                  wavelength_nm=wavelength_nm, pitch_nm=pitch_nm, field_sqrt_W=field_sqrt_W,
+                  vector=vector, pixel_delays=pixel_delays)
+
+
+def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, field_sqrt_W,
+           vector=False, pixel_delays=False, previous=None):
     """Transport one paraxial envelope, with carrier referred to detector origin."""
     from os_optics.contracts import ProjectSnapshot
     from os_optics.config import NumericalConfig
@@ -152,6 +198,9 @@ def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, fiel
     freq2 = sum(q**2 for q in np.meshgrid(*[np.fft.fftfreq(k, pitch) for k in (nx, ny)]))
     path = []
     cfg = NumericalConfig()
+    if previous is not None:
+        point, d, medium, field, frame, prior = previous
+        path = prior.copy()
 
     def dispersion(name):
         model = materials[name]
@@ -185,7 +234,8 @@ def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, fiel
         return row
 
     for key, face, choice in branch:
-        f, hit, normal, center, axis, radius, curvature = _surface(entries[key], face, point, d)
+        f, hit, normal, center, axis, radius, curvature = _surface(
+            entries[key], face, point, d, cfg.ray_min_advance_mm if previous else 0.)
         row = march(hit, [key, face, choice])
         out, dest, jones, after = _scatter(f, choice, d, frame, normal, medium, dispersion, wave)
         offset = xy@frame.T
@@ -211,6 +261,8 @@ def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, fiel
                    jones=_pairs(jones))
         d, frame, medium = out, dest, after
 
+    if observation is None:
+        return point, d, medium, field, frame, path
     obs = {o.observation_id: o for o in scene.observations}[observation]
     pose = obs.pose.to_pose()
     center, axes = pose.translation, pose.rotation
@@ -226,9 +278,13 @@ def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, fiel
     row = march(hit, observation)
     offset = xy@axes[:, :2].T+(center-hit)
     before = _power(field)
-    field = _sample(field, offset@frame, pitch)@(frame.T@_transport(d, axes, cosine))
     g = dispersion(medium)
-    field *= (np.sqrt(cosine)*np.exp(2j*np.pi*g.n*1e6/wave*(offset@d)))[..., None]
+    if vector:
+        field, lost, alias = _tilt(field, offset, d, frame, axes, pitch, g.n*1e6/wave)
+        row.update(backward_or_grazing_W=lost, above_nyquist_W=alias)
+    else:
+        field = _sample(field, offset@frame, pitch)@(frame.T@_transport(d, axes, cosine))
+        field *= (np.sqrt(cosine)*np.exp(2j*np.pi*g.n*1e6/wave*(offset@d)))[..., None]
     row["remap_deficit_W"] = before-_power(field)
     radius = _circle(obs.aperture)
     before = _power(field)
@@ -236,13 +292,106 @@ def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, fiel
         field[np.linalg.norm(xy, axis=-1) > radius] = 0
     row.update(clipped_W=before-_power(field), output_W=_power(field))
     extra = (center-hit)@d
-    return dict(path=path, input_W=incident, retained_W=_power(field),
+    result = dict(path=path, input_W=incident, retained_W=_power(field),
                 field_sqrt_W=_pairs(field), detector_axes=axes.tolist(),
                 delay_s=sum(r["delay_s"] for r in path)+extra*g.n_group/C,
                 material_gdd_s2=sum(r["material_gdd_s2"] for r in path)+extra*g.k2/C**2,
                 optical_length_mm=sum(r["optical_length_mm"] for r in path)+extra*g.n)
+    if pixel_delays:
+        result["pixel_delay_s"] = (result["delay_s"]+(xy@axes[:, :2].T@d)*g.n_group/C).tolist()
+    return result
+
+
+def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqrt_W,
+             max_hits, max_reflections, vector=False, pixel_delays=False):
+    """Find specular routes to one terminal plane by nearest native chief hit."""
+    from os_optics.contracts import ProjectSnapshot
+    from os_optics.config import NumericalConfig
+    from os_optics.optics.materials.library import MaterialLibrary
+    from os_optics.optics.surfaces.geometry import intersect, aperture_inside
+    from os_optics.scene.lower import lower_scene
+
+    if any(type(x) is not int or x < 0 for x in (max_hits, max_reflections)):
+        raise ValueError("need nonnegative integer limits")
+    model = ProjectSnapshot.model_validate(project)
+    if observation not in {o.observation_id for o in model.observations}:
+        raise ValueError("unknown terminal plane")
+    cfg = NumericalConfig()
+    scene, _ = lower_scene(model, cfg, MaterialLibrary(model.materials, cfg))
+    job = dict(project=model, source=source, wavelength_nm=wavelength_nm, pitch_nm=pitch_nm,
+               field_sqrt_W=field_sqrt_W, vector=vector, pixel_delays=pixel_delays)
+    initial = _trace(**job, observation=None, branch=[])
+    incident = _power(initial[3])
+    total = np.zeros_like(initial[3])
+    branches, terminals, arrivals = [], [], []
+    pending = [([], 0, initial)]
+    while pending:
+        branch, reflections, current = pending.pop()
+        point, d, medium, field, _, _ = current
+        prefix = dict(branch=branch, prefix_W=_power(field), medium=medium,
+                      point_mm=point.tolist(), direction=d.tolist())
+        if reflections > max_reflections:
+            terminals.append(dict(prefix, reason="reflection_limit"))
+            continue
+        candidates = []
+        for face in scene.surfaces:
+            a = face.interaction
+            target = a.kind == "observe" and a.observation_id == observation
+            if a.kind == "observe" and not target and not a.absorbing:
+                continue
+            hit = intersect(face, point[None], d[None], cfg)
+            if not np.isfinite(hit.t[0]):
+                continue
+            if a.kind == "observe":
+                if target and face.normal@d <= 0:
+                    continue
+                if a.active_aperture and not aperture_inside(
+                        a.active_aperture, hit.u, hit.v, cfg.aperture_edge_tol_mm)[0]:
+                    continue
+            candidates.append((hit.t[0], face, hit, target))
+        if not candidates:
+            terminals.append(dict(prefix, reason="escaped"))
+            continue
+        candidates.sort(key=lambda x: x[0])
+        dist, face, hit, target = candidates[0]
+        if len(candidates) > 1 and candidates[1][0]-dist <= cfg.ray_min_advance_mm:
+            raise ValueError("ambiguous coincident surfaces")
+        prefix.update(next_surface=face.surface_id, hit_mm=hit.point[0].tolist())
+        if target:
+            row = _trace(**job, observation=observation, branch=[], previous=current)
+            total += _complex(row.pop("field_sqrt_W"), field.shape)
+            arrivals.append(row)
+            branches.append(branch)
+            continue
+        kind = face.interaction.kind
+        if not hit.inside[0] or kind in ("absorber", "observe"):
+            terminals.append(dict(prefix, reason="blocked" if not hit.inside[0] else "absorber"))
+            continue
+        if len(branch) >= max_hits:
+            terminals.append(dict(prefix, reason="hit_limit"))
+            continue
+        choices = {"mirror": "R", "refract": "RT", "beam_splitter": "RT",
+                   "aperture_stop": "T"}.get(kind)
+        if not choices:
+            raise ValueError("unsupported interaction "+face.surface_id)
+        for choice in choices:
+            name = face.surface_id[len(face.owner_id)+1:]
+            extended = branch+[[face.owner_id, name, choice]]
+            try:
+                state = _trace(**job, branch=extended[-1:], observation=None, previous=current)
+            except _Nonpropagating:
+                terminals.append(dict(prefix, branch=extended, reason="nonpropagating",
+                                      prefix_W=0.))
+                continue
+            pending.append((extended, reflections+int(choice == "R"), state))
+    return dict(input_W=incident, branches=branches, arrivals=arrivals, terminals=terminals,
+                field_sqrt_W=_pairs(total), coherent_W=_power(total),
+                sum_arrival_W=sum(r["retained_W"] for r in arrivals),
+                limits=dict(max_hits=max_hits, max_reflections=max_reflections))
 
 
 if __name__ == "__main__":
     action = ghosts if sys.argv[1:] == ["--ghosts"] else solve
+    if sys.argv[1:] == ["--discover"]:
+        action = discover
     print(json.dumps(action(**json.load(sys.stdin)), allow_nan=False))

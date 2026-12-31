@@ -712,3 +712,79 @@ may lose beat phase precision.
 热膜共用温度和时钟，各谱功率相加，不含拍频加热。接收检偏复向量用
 共轭内积，明确共同零时刻与相位，按延迟节点分段积分相干平方律读数。
 有序频对含正反两项，长时间拍频相位与步长误差需另验。全部示例为合成数据。
+
+### Discover native routes and resolve the detector / 原生寻路与面内延迟
+
+With the same route, field and modes as above, replace the explicit list
+by finite exploration limits. Both limits count encounters along one path.
+
+```python
+limits = dict(max_hits=8, max_reflections=5)
+options = dict(vector=True, pixel_delays=True)
+packet = space_paths.discover(**route, **limits, **options, field_sqrt_W=field)
+channel = dict(**route, **options, discovery=limits, launch=U, collect=V, routing=C)
+bench = space_comb.bench(channels=[channel])
+```
+
+Run `python -I -m os_photonics.space_paths --discover` with the same JSON
+arguments. See tests/space_discover.py for synthetic projects. The installed
+OS Optics lower_scene and intersect select the nearest forward chief hit
+in global mm, including mount rings and finite supports. Separate faces
+beyond the native minimum advance (tested with 1e−7 mm). Near ties fail.
+All supported bare refracting faces branch even if the native ray tracer's
+optional ghost flag is off. Centered circular stops transmit with clipping.
+The named forward observation terminates collection. Other passive planes
+are ignored and active absorbing planes stop the chief. A clear unsupported
+interaction fails. Check that the chief represents the beam. An off-chief
+dump, partial shadow of an unrelated optic, light skirting a mount,
+component envelope solids and scattering into new directions are outside
+this model. Cost can grow exponentially.
+
+Inspect branches, arrivals and terminals before using the bench. No arrivals
+gives a zero packet and cannot compile into a bench. Each terminal reports
+escape, blocking, absorption, no propagating transmission or a limit.
+prefix_W is power at the last processed plane before further propagation
+(zero for an excluded nonpropagating transmission), not measured heat or
+a bound on coherent leakage. A hit limit excludes the next optical face.
+A reflection limit reports the outgoing rejected prefix after scattering.
+coherent_W uses the complex sum at this carrier. sum_arrival_W omits
+interference. Neither measures total energy across all possible exits.
+
+With vector enabled, the **last** periodic angular spectrum is evaluated
+directly at the tilted detector pixels. Rotate transverse bases to each
+order by shortest rotation and multiply by √(cos_out/cos_in) in the
+pixel power convention. Cost is quadratic in pixel count with tiled
+phase evaluation. The final path row reports excluded backward/grazing
+power (included in remap deficit) and incident power in orders above
+detector Nyquist (still sampled). Periodic copies and projection can
+increase sampled power. For example the synthetic oblique plane wave
+gives 0.936/0.8 = 1.17 over equal areas. Keep the passive routing check.
+
+With pixel_delays enabled the delay offset from the observation origin is
+n_group d·Δr/c using the final chief d. This is a common local envelope
+slope across Fourier orders. It excludes angular dispersion and group
+delay variation from focusing or material gradients across the pupil.
+Each group of equal pixel times contributes a separate coherent tap.
+path_index points to the shared path_reports in that channel. The norm
+test may reject a sum of many delayed projections. Inspect discovery per
+launch mode and refine the time steps and limits. Both switches also
+work on prescribed paths and default to false.
+
+用两个上限代替指定支路。只读原生工程按主光线每次取最近正向交点，
+识别支架、吸收面、圆形光阑与有限支撑。裸折射面即使未开启原生鬼像
+标志也追踪反射。指定正向观测面终止收集，其他非吸收观测面不截光。
+相距过近的面或不支持的相互作用报错。路径数量可能指数增长。未命中
+主光线的局部遮挡、绕过支架的边光、外壳和散射支路未计。无到达时
+返回零场，不能编译。检查每个发射模的逃逸、遮挡、吸收、不可传播、
+超遇面次数与超反射次数记录。前缀功率指最后已处理面处的功率，
+不可传播透射记零，不能当作热量或相干漏光上界。超反射次数记录
+散射后被截断的反射，超遇面次数在下一面之前停止。相干场和的功率
+与各路功率直接相加分别输出。
+
+vector 只在末段逐级次旋转矢量并在倾斜面实际像元位置合成，按出入
+方向余弦比的平方根归一。周期复制和投影可能增大有限窗功率。末行列出
+舍弃的背向和掠射功率以及仍被采样的超奈奎斯特级次入功率。计算量随
+像元数平方增长。pixel_delays 在观测原点时延上叠加末段主光线的
+面内群延迟，等时像元共用一项相干传递。各级次包络采用相同斜率，
+未计聚焦、面内材料变化及角散引起的时延变化。按 path_index 查阅
+共用路径报告，检查保守的无源判据，逐步加密时步与路径上限。

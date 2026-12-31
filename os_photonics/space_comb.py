@@ -11,7 +11,7 @@ from .space_guide import _complex, _pairs, _real
 
 
 def _channel(*, project, source, observation, wavelength_nm, pitch_nm, launch, collect,
-             routing, branches):
+             routing, branches=None, discovery=None, vector=False, pixel_delays=False):
     def basis(modes):
         return _window([0, 0, 0], np.eye(3), pitch_nm, modes)["basis"]
 
@@ -23,18 +23,46 @@ def _channel(*, project, source, observation, wavelength_nm, pitch_nm, launch, c
     splitter = _complex(routing, (n+m, m))
     if np.linalg.norm(splitter, 2) > 1+1e-12:
         raise ValueError("active routing")
-    taps = []
+    base = dict(project=project, source=source, observation=observation, pitch_nm=pitch_nm,
+                wavelength_nm=wavelength_nm, vector=vector, pixel_delays=pixel_delays)
+    if (branches is None) == (discovery is None):
+        raise ValueError("choose explicit branches or native discovery")
+    result = dict(wavelength_nm=wavelength_nm, taps=[], pitch_nm=pitch_nm)
+    if discovery is not None:
+        audit = []
+        for mode in launch:
+            found = space_paths.discover(**base, field_sqrt_W=mode, **discovery)
+            branches = found.pop("branches")
+            found.pop("field_sqrt_W")
+            found.pop("arrivals")
+            audit.append(found)
+        if not branches:
+            raise ValueError("no arrivals, inspect space_paths.discover terminals")
+        result.update(discovery=audit, branches=branches)
     for branch in branches:
         columns, paths = [], []
         for mode in launch:
-            row = space_paths.solve(project=project, source=source, observation=observation,
-                    branch=branch, pitch_nm=pitch_nm, wavelength_nm=wavelength_nm, field_sqrt_W=mode)
-            overlap = output.conj().T@_complex(row.pop("field_sqrt_W"), np.shape(mode)[:-1]).ravel()
-            columns.append(overlap)
+            row = space_paths.solve(**base, branch=branch, field_sqrt_W=mode)
+            field = _complex(row.pop("field_sqrt_W"), np.shape(mode)[:-1]).ravel()
+            overlap = output.conj().T@field
+            columns.append(field if pixel_delays else overlap)
             paths.append(dict(row, uncollected_W=row["retained_W"]-float(np.vdot(overlap, overlap).real)))
-        taps.append(dict(matrix=_pairs(splitter@np.stack(columns, axis=1)),
-                         delay_s=row["delay_s"], columns=paths))
-    return dict(wavelength_nm=wavelength_nm, taps=taps, pitch_nm=pitch_nm)
+        fields = np.stack(columns, axis=1)
+        if not pixel_delays:
+            result["taps"].append(dict(matrix=_pairs(splitter@fields),
+                                       delay_s=row["delay_s"], columns=paths))
+            continue
+        # Group equal detector times before projection. Store column reports once.
+        reports = result.setdefault("path_reports", [])
+        index = len(reports)
+        reports.append(paths)
+        times = np.repeat(np.asarray(row["pixel_delay_s"]).ravel(), 2)
+        order = np.argsort(times)
+        for group in np.split(order, np.flatnonzero(np.diff(times[order]))+1):
+            matrix = splitter@(output[group].conj().T@fields[group])
+            result["taps"].append(dict(matrix=_pairs(matrix), delay_s=times[group[0]],
+                                       path_index=index))
+    return result
 
 
 def bench(*, channels):
