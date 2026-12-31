@@ -111,11 +111,17 @@ def _project_waves(reference,current,groups,signature,waves,anchor):
         m,n = sum(original),sum(available)
         if count:
             launch = np.asarray(waves[side])
-            if (launch.shape!=(count,m) or launch.dtype.kind not in "fiu" or
-                    not np.isfinite(launch).all() or
-                    not np.allclose(launch.astype(float) @ launch.astype(float).T,
-                                    np.eye(count),rtol=0,atol=1e-12)):
-                raise ValueError("supply real orthonormal rows over the anchor ports on each end")
+            if launch.dtype.kind not in "fiu" or not np.isfinite(launch).all():
+                raise ValueError("expected finite real coefficients or [real,imag] pairs")
+            if launch.shape==(count,m,2):
+                launch = launch[:,:,0]+1j*launch[:,:,1]
+                if not np.iscomplexobj(result):
+                    result = result.astype(complex)
+            else:
+                launch = launch.astype(float)
+            if (launch.shape!=(count,m) or not np.allclose(
+                    launch @ launch.conj().T,np.eye(count),rtol=0,atol=1e-12)):
+                raise ValueError("supply orthonormal rows over the anchor ports on each end")
             if n<count:
                 return "insufficient_guided_rank"
             target = np.column_stack(reference[old:old+m]) @ launch.T
@@ -132,7 +138,7 @@ def _project_waves(reference,current,groups,signature,waves,anchor):
                 u,_,vt = np.linalg.svd(coefficients,full_matrices=False)
                 transform = u @ vt
                 a,b = (np.linalg.qr(v)[0] for v in (target,basis @ transform))
-                score = float(np.linalg.svd(a.T @ b,compute_uv=False)[-1])
+                score = float(np.linalg.svd(a.conj().T @ b,compute_uv=False)[-1])
             result[new:new+n,start:start+count] = transform
             scores.append(score)
         old += m
@@ -145,7 +151,7 @@ def _residual_outputs(trial,rotation):
     """Express the orthogonal guided remainder in the original power basis."""
     matrix = np.array([[complex(*z) for z in row] for row in trial["S"]])
     outgoing = matrix @ rotation
-    residual = outgoing-rotation @ (rotation.T @ outgoing)
+    residual = outgoing-rotation @ (rotation.conj().T @ outgoing)
     return [dict(native_index=i,side=p["side"],S=list(map(_pair_complex,row)))
             for i,(p,row) in enumerate(zip(trial["ports"],residual))]
 
@@ -161,7 +167,7 @@ def _other_outputs(trial,rotation,order):
 
 def _rotate(matrix, transform):
     values = np.array([[complex(*z) for z in row] for row in matrix])
-    return [list(map(_pair_complex, row)) for row in transform.T @ values @ transform]
+    return [list(map(_pair_complex, row)) for row in transform.conj().T @ values @ transform]
 
 
 def _materials(parameters, waves):
@@ -341,7 +347,12 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             continue
         else:
             rotation, scores = _align(reference, current, sum(groups, []))
-        row.update(min_cosines=scores, local_from_reference=rotation.tolist())
+        row["min_cosines"] = scores
+        if np.iscomplexobj(rotation):
+            row.update(local_from_reference=[list(map(_pair_complex,r)) for r in rotation],
+                       local_from_reference_format="real_imag_pairs")
+        else:
+            row["local_from_reference"] = rotation.tolist()
         if min(scores) < min_overlap:
             row.update(status="weak_overlap")
             continue

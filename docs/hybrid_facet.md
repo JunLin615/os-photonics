@@ -731,7 +731,7 @@ order, skipping holes. Material assignment in the host is caller input.
 Call hybrid_band.solve with e.g.
 `project_waves={"left":[[0.6,0.8]],"right":[[-0.8,0.6]]}` when each end
 has two guided inputs at the highest frequency. Each row specifies one
-real unit power-wave combination in that end's **native anchor gauge**.
+unit power-wave combination in that end's **native anchor gauge**.
 Rows on each side must be orthogonal. Use [] to omit one end. Omit
 assignment_gap and retain. Supply complex drives in this projected
 basis. Save the anchor ports and terms, scale and local_from_reference.
@@ -744,8 +744,8 @@ matrix as a power isometry U. Require full projected rank and minimum
 principal trace cosine at least min_overlap. This tests the span, not
 the fidelity of each channel's field. Even a changing degenerate block
 can supply a smaller receiver. Unstable port counts under grid refinement
-remain unresolved. Unselected input is zero. Output is Uᵀ S U and
-other_guided stores (I−U Uᵀ) S U in native coordinates. Sum squared
+remain unresolved. Unselected input is zero. Output is Uᴴ S U and
+other_guided stores (I−U Uᴴ) S U in native coordinates. Sum squared
 moduli **after** coherent drive. Keep the full record for heat and
 other_guided_W when exporting the reduced matrix.
 
@@ -754,10 +754,29 @@ multiplicity algebra, a square guide with two input polarizations per end
 and a separate four-to-two port cutoff against direct native drives.
 The standalone port_receiver reads the heat and the guided remainder.
 
-在最高频两端的原生功率基内分别指定实正交单位行，可留一端为空。
+在最高频两端的原生功率基内分别指定正交单位行，可留一端为空。
 接收组合按参考面定义，跨传播常数时没有单一有效折射率。逐端将参考
 磁场迹向局部全部导模最小二乘投影，以系数矩阵极分解得到功率等距映射。
 检查秩和子空间最小主夹角余弦，不能由此保证逐通道场形。允许简并块变维，
 加密时端口数不稳仍未决。未选入射置零，补空间复振幅按原生基保存，
 相干叠加后再计功率。导出降维方阵时另存原报告以复核余量和热源。
 上述脚本区分合成变维代数、方芯偏振对及实际求解的四端口到两端口截止。
+
+
+For elliptic combinations use e.g.
+`project_waves={"left":[[[0.96,0],[0,0.28]]],"right":[[[0,0.96],[0.28,0]]]}`.
+Within an end supply all coefficients as [real,imag] pairs or all as
+real numbers. Each launch row is transposed directly into a column of
+U at the anchor. Both propagation directions use the same local
+coefficients. Receive with the Hermitian adjoint Uᴴ, including for
+radiation, volume loss and total absorption forms Uᴴ G U. A symmetric
+native S need not appear symmetric in this convention. If either end
+uses pairs, the entire local_from_reference matrix uses pairs with
+local_from_reference_format = real_imag_pairs. Real inputs keep the
+original real matrix format.
+
+同一端统一使用实数或 [实部,虚部]，两端可不同。锚点行直接转置成列，
+入射与出射用相同基，接收时取共轭转置，复基下散射矩阵未必对称。
+只要一端用了复数对，输出映射矩阵全部使用复数对，保留格式标志。
+上述脚本在合成 280、250 THz 截止算例上用独立标准库接收端核对
+复出射、补空间功率、辐射、吸收及逐体素热量，数值对照为原生端口直接驱动。
