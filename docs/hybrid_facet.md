@@ -182,3 +182,25 @@ thermal mapping, not Maxwell discretization.
 不强制归一。grid 要求台架原点和方向等同波导坐标，仅覆盖所选芯区，
 原点取下角，单位米。热化率由调用者指定，逐格瓦与 W/m³ 分列。示例只在
 入口恒温，其余面绝热，深度矩仅核对热映射，未验证实际材料或光场精度。
+
+## Sampled aligned ports / 跨频端口
+
+Run `python -I -m os_photonics --python-example hybrid_band | python -I -m os_photonics.hybrid_band`.
+Use hybrid_band.solve with positive decimal strings in Hz and fixed nondispersive
+facet parameters excluding wavelength. The highest frequency fixes the fine
+projection gauge, left then right by decreasing effective index. A real
+orthogonal Procrustes fit of transverse H coefficients preserves the local
+flux metric within each repeated eigenspace. Each minimum principal cosine
+must meet min_overlap. S and the two radiation forms and section losses all
+use the resulting coordinates. Check the three trial counts, subspace changes,
+sampling and convergence separately. This cannot identify arbitrary crossings.
+
+Pass the report to port_receiver.solve or touchstone.export_snp. Only solved
+guided samples enter the file. Keep the report with the file for lost power,
+coverage and basis information. Reference ohms label the power-wave format.
+Use names scoped to this device when connecting components.
+
+最高频率固定参考基，按两端各自的有效折射率排序。简并组内用实正交变换对齐，
+不交换非简并支。端口数不稳定、重数变化或重叠不足时不补值。接收机按精确
+频点记未覆盖输入。导出文件只含可用导模矩阵，需另存报告以保留参考面、
+辐射和吸收。见 tests/hybrid_band.py，不能由对齐推断辐射精度。

@@ -43,7 +43,7 @@ unless marked public. No device qualification follows from a match.
 | Mode conversion / 模式转换 | partial 部分 | open_facet.solve | tests/open_facet.py | Scalar weak guidance, even-even radiation projection / 弱导双偶扇区，非矢量端口 |
 | Vector junction / 矢量端面 | partial 部分 | hybrid_facet.solve | tests/hybrid_facet.py | Centered, one symmetry. Radiation unresolved under refinement / 居中单扇区，辐射未收敛 |
 | Offset junction / 错位端面 | partial 部分 | hybrid_facet.solve | tests/hybrid_offset.py | Full parity, port count unstable / 错位全扇区，通道数未决 |
-| Degenerate facets / 简并端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive | tests/hybrid_drive.py | Local flux basis and coherent radiation / 待接跨频简并追踪 |
+| Degenerate facets / 简并端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive, hybrid_band.solve | tests/hybrid_drive.py, tests/hybrid_band.py | Sampled aligned ports and receiver / 跨频简并对齐，未处理任意支交叉 |
 | Open cascade / 开放级联 | partial 部分 | hybrid_facet.solve layers | tests/hybrid_cascade.py | Projected continuum and decay, long path returns unresolved / 长距离回返待核 |
 | Absorbing junction / 吸收端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive, hybrid_heat.grid | tests/hybrid_absorption.py, tests/hybrid_heat.py, examples/hybrid_heat.py | Internal core loss only / 芯区局部吸收，待接包层热传导 |
 | Bends / 弯曲导波 | missing 缺失 | open_path.solve, hybrid_facet.solve | tests/open_path.py, tests/hybrid_offset.py | Rectilinear sections only / 暂无连续弯曲辐射 |
