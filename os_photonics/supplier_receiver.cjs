@@ -1,4 +1,5 @@
 "use strict";
+const scale = require("./receiver_scale.cjs");
 const beam = require("./beam.cjs");
 const {checkBand,grade} = require("./coating_batch.cjs");
 const {key,prepare,assess} = require("./coating_detector.cjs");
@@ -7,7 +8,8 @@ function joint(states) {
   return states.includes("fail") ? "fail" : states.includes("unresolved") ? "unresolved" : "pass";
 }
 
-module.exports = function receiver({source,spectrum,bands}) {
+module.exports = function receiver({source,spectrum,bands,source_scale}) {
+  scale.validate(source_scale);
   if (spectrum?.passive_bounds!==true || spectrum.comparison!==undefined ||
       !Array.isArray(bands) || !bands.length || new Set(bands.map(b=>b.id)).size!==bands.length)
     throw new RangeError("supply passive spectrum without comparison and distinct bands");
@@ -55,6 +57,7 @@ module.exports = function receiver({source,spectrum,bands}) {
     return {id,quantity,incident_W,uncovered_W,absent_condition_W:optical.uncovered_W,
       power_W,fraction,power_status,detector:reading,status:joint([reading.status,power_status])};
   });
-  return {source,spectrum_source:spectrum.source,kind:spectrum.kind,bands:reports,
+  return {...scale.plan(source_scale,bands,[{id:spectrum.specimen??null,bands:reports}]),
+    source,spectrum_source:spectrum.source,kind:spectrum.kind,bands:reports,
     status:joint(reports.map(r=>r.status))};
 };
