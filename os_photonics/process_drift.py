@@ -156,11 +156,12 @@ class LPBudget:
     """Charge tableau sizes and pivots across one entire process study."""
     def __init__(self, limits):
         if (not isinstance(limits,dict) or not limits or
-                set(limits)-{"max_cells","max_total_cells","max_pivots","max_solves"} or
+                set(limits)-{"max_cells","max_total_cells","max_pivots","max_solves",
+                             "max_bits","max_table_bytes"} or
                 any(type(v) is not int or v<1 for v in limits.values())):
             raise ValueError("supply positive integer LP limits")
         self.limits = limits
-        self.used = dict(cells=0,total_cells=0,pivots=0,solves=0)
+        self.used = dict(cells=0,total_cells=0,pivots=0,solves=0,bits=0,table_bytes=0)
 
     def _charge(self,key,value):
         name = "max_"+key
@@ -168,10 +169,27 @@ class LPBudget:
             raise ValueError(f"LP {key} {value} exceeds {name} {self.limits[name]}")
         self.used[key] = value
 
-    def solve(self,cells):
+    def solve(self,m,n):
+        cells = m*(n+1)
+        self._width = 0
+        self._cells = cells
+        self._lists = 64*(m+1)+8*m
+        self.observe(Fraction(1))
         self._charge("solves",self.used["solves"]+1)
         self._charge("cells",max(cells,self.used["cells"]))
         self._charge("total_cells",self.used["total_cells"]+cells)
+
+    def observe(self,value):
+        """Uniform storage model per tableau, rounded up to 30-bit limbs."""
+        width = max(value.numerator.bit_length(),value.denominator.bit_length())
+        if width>self._width:
+            self._width = width
+            self._charge("bits",max(width,self.used["bits"]))
+            # One reference, Fraction, and two unshared integer objects.
+            size = 8+48+2*(24+4*((width+29)//30))
+            estimate = self._lists+self._cells*size
+            self._charge("table_bytes",max(estimate,self.used["table_bytes"]))
+        return value
 
     def pivot(self):
         self._charge("pivots",self.used["pivots"]+1)
@@ -180,8 +198,10 @@ class LPBudget:
 def _feasible(n, constraints, objective=None, *, lp=None):
     """Rational dual feasibility then optional primal maximization. x>=0 and A x <= b."""
     if lp:
-        lp.solve(len(constraints)*(n+1))
-    rows = [[Fraction(b)]+[Fraction(a.get(i,0)) for i in range(n)] for a,b in constraints]
+        lp.solve(len(constraints),n)
+    def cell(x):
+        return lp.observe(x) if lp else x
+    rows = [[cell(Fraction(b))]+[cell(Fraction(a.get(i,0))) for i in range(n)] for a,b in constraints]
     basic = list(range(n,n+len(rows)))
     free = list(range(n))
     # basic = RHS - row @ free. Bland's rule resolves degeneracy.
@@ -210,11 +230,13 @@ def _feasible(n, constraints, objective=None, *, lp=None):
             lp.pivot()
         basic[i],free[j] = free[j],basic[i]
         pivot,rows[i][j+1] = rows[i][j+1],Fraction(1)
-        rows[i] = [v/pivot for v in rows[i]]
+        for col,v in enumerate(rows[i]):
+            rows[i][col] = cell(v/pivot)
         for k,row in enumerate(rows):
             if k!=i and row[j+1]:
                 scale,row[j+1] = row[j+1],Fraction(0)
-                rows[k] = [v-scale*u for v,u in zip(row,rows[i])]
+                for col,u in enumerate(rows[i]):
+                    row[col] = cell(row[col]-scale*u)
 
 
 def _scaled(n,constraints,start):
