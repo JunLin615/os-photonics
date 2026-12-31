@@ -1,16 +1,21 @@
 """Independent calibration files and blind follow-up choices for process_lots."""
+import csv
 from fractions import Fraction
 from itertools import combinations
-from math import isfinite
+from math import fsum, isfinite
 
 from .coating_manifest import _rows, _digest
 
 
-def _file(file, columns):
+def _file(file, columns, optional_angle=False):
     if (not isinstance(file,dict) or set(file)!={"kind","source","text"}
             or file["kind"] not in ("synthetic","measured")
             or not isinstance(file["source"],str) or not file["source"].strip()):
         raise ValueError("cite calibration file source and kind")
+    if optional_angle and isinstance(file["text"],str):
+        header = next(csv.reader(file["text"].removeprefix("\ufeff").splitlines()),[])
+        if "angle_deg" in header:
+            columns += ",angle_deg"
     rows = list(_rows(file["text"],columns))
     if not rows:
         raise ValueError("empty calibration file")
@@ -30,21 +35,27 @@ def certificates(file):
     return records,evidence
 
 
-def profiles(job,file):
-    """Expand independent angular/polarization rays by integrated spectral bins."""
-    rows,evidence = _file(file,"profile,wavelength_nm,weight,relative_response")
+def profiles(job,file,*,system=False):
+    """Expand integrated spectral bins or joint wavelength/incidence samples."""
+    rows,evidence = _file(file,"profile,wavelength_nm,weight,relative_response",optional_angle=True)
+    joint = "angle_deg" in rows[0][1]
+    if joint:
+        evidence["joint_angle"] = True
     spectra = {}
     for line,item in rows:
         name = item["profile"]
         wave,weight = float(item["wavelength_nm"]),float(item["weight"])
+        angle = float(item["angle_deg"]) if joint else None
         bins = spectra.setdefault(name,{})
-        if (not name.strip() or not isfinite(wave) or wave<=0 or wave in bins
-                or not isfinite(weight) or weight<=0):
+        if (not name.strip() or not isfinite(wave) or wave<=0 or (wave,angle) in bins
+                or (joint and not abs(angle)<90) or not isfinite(weight) or weight<=0):
             raise ValueError(f"invalid spectral bin at line {line}")
         evidence["lines"].setdefault(name,[]).append(line)
-        bins[wave] = dict(wavelength_nm=wave,weight=weight)
+        sample = bins[wave,angle] = dict(wavelength_nm=wave,weight=weight)
+        if joint:
+            sample["angle_deg"] = angle
         if item["relative_response"]:
-            bins[wave]["relative_response"] = float(item["relative_response"])
+            sample["relative_response"] = float(item["relative_response"])
     expanded,used = [],{}
     for row in job["rows"]:
         if "profile" not in row:
@@ -52,15 +63,22 @@ def profiles(job,file):
             continue
         row = row.copy()
         name = row.pop("profile")
-        if name not in spectra or row["role"] not in ("observe","prospective"):
-            raise ValueError("use a declared profile for a measurement")
+        if name not in spectra or (not system and row["role"] not in ("observe","prospective","target")):
+            raise ValueError("use a declared profile for a measurement or power target")
+        samples = spectra[name].values()
+        if (system or row["role"]=="target") and any("relative_response" in s for s in samples):
+            raise ValueError("a beam profile must not include a meter response slope")
+        total = fsum(s["weight"] for s in samples) if system else 1
+        field = "power_W" if system else "weight"
         rays = []
         for ray in row["samples"]:
-            if (ray.keys() & {"wavelength_nm","relative_response"}
-                    or type(ray["weight"]) not in (float,int)):
-                raise ValueError("profile supplies wavelengths and relative response")
-            for sample in spectra[name].values():
-                rays.append({**ray,**sample,"weight":sample["weight"]*ray["weight"]})
+            if (ray.keys() & {"wavelength_nm","relative_response"} or joint==("angle_deg" in ray)
+                    or type(ray.get(field)) not in (float,int) or (system and "weight" in ray)):
+                raise ValueError("give beam strength and specify each wavelength and angle only once")
+            for sample in samples:
+                result = {**ray,**sample}
+                result[field] = (result.pop("weight")/total)*ray[field]
+                rays.append(result)
         used[row["id"]] = name
         expanded.append(dict(row,samples=rays))
     if set(used.values())!=set(spectra):

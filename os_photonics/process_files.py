@@ -43,7 +43,7 @@ def receiver(filename, name, system):
     jobs = saved["input"]["arguments"].get("systems") or []
     for job,report in zip(jobs,saved["result"].get("systems",[])):
         if job["id"]==report["id"]==system and "table" in report:
-            return dict(table=report["table"],rows=job["rows"])
+            return dict(table=report["table"],rows=report.get("expanded_rows",job["rows"]))
     raise ValueError("no exported table for that system")
 
 
