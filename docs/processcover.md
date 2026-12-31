@@ -892,3 +892,24 @@ ray.polarization 设为 "jones"。非相干混合用多条路径按瓦数加权�
 逐样本检查所有偏振的两端口总功率，不能据此证明互易或双侧同时激励无源。
 `python -BI tests/process_jones.py` 在 23° 换基下两种圆偏振分别得
 ±500 µA，两个端口若错误地重复选通同一圆偏振则拒绝建表。
+
+### Independent standard file / 独立标准件文件
+
+For raw acquisition, optionally put source and text under raw_csv.standards
+and omit readings from every transfer_standards entry. Freeze the id, source
+and fraction range separately. The following synthetic rows measure grey on
+two meters. Acquisition ids must be unique across all files. Each repeat
+constrains the same fraction. Archive the original text for replay against
+raw_csv.standards.sha256 and lines in the result.
+
+```csv
+acquisition,instrument,time_s,standard,counts,error_counts
+m,M,2,grey,522,0
+n,N,4,grey,1018,5
+```
+
+在 raw_csv.standards 内给出独立标准件文件的 source 和原始 text，
+transfer_standards 只填编号、来源和预先确定的比例区间。跨文件采集编号
+唯一，重复采集分别约束同一比例。保留原文以核对摘要和行号。
+`python -BI tests/process_transfer.py` 以合成三文件复算，第二台表的
+标准件误差 ±5 计数对应增益 1990–2010，独立预报 741.4–748.6 计数。

@@ -49,3 +49,40 @@ transfer["fraction"] = [.2,.8]
 for i,lot in enumerate(study["lots"]):
     lot["readings"] = dict(witness=counts("N",i,730-2*i+i*i,1))
 assert run()[0]=="feasible"
+
+# Replay the same experiment from three separately sourced acquisition files.
+from hashlib import sha256
+for lot in study["lots"]:
+    del lot["readings"]
+for meter in study["shared_instruments"]:
+    del meter["references"]
+del transfer["readings"]
+header = "acquisition,instrument,time_s,lot,row,power,counts,error_counts\n"
+train = header+"""zero,M,0,,,0,20,0
+open,M,0,,,1,1020,0
+black,N,0,,,0,10,0
+a,M,0,A,witness,,380,1
+b,M,1,B,witness,,381,1
+"""
+csv = "acquisition,instrument,time_s,standard,counts,error_counts\r\nm,M,2,grey,522,0\r\nn,N,4,grey,1018,0\r\n"
+raw = study["raw_csv"] = dict(source="fit",text=train,
+    holdout=dict(source="blind",text=header+"c,N,5,C,witness,,745,1\n"),
+    standards=dict(source="cal",text=csv))
+assert run()==("feasible",posterior,witness)
+assert "readings" not in transfer
+assert process_lots.solve(**study)["raw_csv"]["standards"]==dict(
+    source="cal",sha256=sha256(csv.encode()).hexdigest(),lines={"m":2,"n":3})
+# ±5 counts on N means gain 1990..2010 for power .5, predicting
+# 25+0.36*g at t=5. The reserve lot does not narrow this prediction.
+raw["standards"]["text"] = csv.replace("1018,0","1018,5")
+_,band,_ = run()
+print(band)
+assert abs(band[0]-741.4)<1e-5 and abs(band[1]-748.6)<1e-5
+for bad in (csv.replace("grey","red"),csv.replace("n,N","c,N"),
+            csv.replace("N,4","N,11"),csv.replace("1018,0","1018,-1"),csv.replace("n,N","n,M")):
+    raw["standards"]["text"] = bad
+    try:
+        run()
+    except ValueError:
+        continue
+    raise AssertionError(bad)
