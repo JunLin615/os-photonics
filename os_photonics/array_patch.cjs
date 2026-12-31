@@ -11,7 +11,7 @@ module.exports = function patch({
   task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[],
   background_n=1, angle_deg=0, azimuth_deg=0, jones=[[1,0],[0,0]],
   irradiance_W_m2, harmonics=1, subdivision=1, nodes=5, polar_nodes=8, rtol=1e-5,
-  export_models=false, ...unknown
+  export_models=false, operation="compare", ...unknown
 }) {
   check(!Object.keys(unknown).length,'Unknown patch option: '+Object.keys(unknown).join(', '))
   check(typeof source==='string' && source.trim() && typeof export_models==='boolean',
@@ -24,6 +24,9 @@ module.exports = function patch({
   check(Array.isArray(jones) && jones.length===2 && jones.every(z=>
     Array.isArray(z) && z.length===2 && z.every(Number.isFinite)) &&
     Math.abs(abs2(jones[0])+abs2(jones[1])-1)<=1e-12,'Expected normalized complex [p,s]')
+  check(['compare','finite','build'].includes(operation),'Use compare, finite or build')
+  check(Number.isFinite(angle_deg) && Math.abs(angle_deg)<90 && Number.isFinite(azimuth_deg),
+    'Use finite angles and |angle_deg| < 90')
   const [nx,ny]=periods
   const count=nx*ny
   check(Number.isSafeInteger(count),'Out of range tile count')
@@ -39,7 +42,8 @@ module.exports = function patch({
     check(profile && Object.keys(profile).every(k=>['indices','depth_pixels'].includes(k)),
       'Each layer accepts only indices and depth_pixels')
     const {indices,depth_pixels:d=1}=profile
-    check(Array.isArray(indices) && indices.length===sy && indices[0]?.length===sx,
+    check(Array.isArray(indices) && indices.length===sy && sx>0 && sx<=128 && sy<=128 &&
+      indices.every(row=>Array.isArray(row) && row.length===sx),
       'Use a common pixel grid for all layers')
     check(Number.isSafeInteger(d) && d>0 && Number.isSafeInteger((depth+d)*subdivision),
       'Use positive integer depth_pixels within lattice range')
@@ -62,39 +66,50 @@ module.exports = function patch({
   const unit={task:'crossed',wavelength_nm,period_nm,period_y_nm,harmonics,
     ...(layers===undefined?geometry[0]:{layers:geometry}),angle_deg,azimuth_deg,
     incident_n:background_n,substrate_n:background_n}
-  const periodic=crossed(unit)
-  const {direction,p_axis,s_axis}=periodic.incident
+  const periodic=operation==='compare'?crossed(unit):null
+  // The finite branch also works at a periodic order cutoff.
+  const theta=angle_deg*Math.PI/180, phi=(azimuth_deg%360)*Math.PI/180
+  const s=Math.sin(phi), c=Math.cos(phi), st=Math.sin(theta), ct=Math.cos(theta)
+  const incident=periodic?.incident??{direction:[c*st,s*st,ct],
+    p_axis:[c*ct,s*ct,-st],s_axis:[-s,c,0]}
+  const {direction,p_axis,s_axis}=incident
   const polarization=p_axis.map((p,i)=>add(mul([p,0],jones[0]),mul([s_axis[i],0],jones[1])))
-  const orders=periodic.orders.map(o=>{
-    const amplitude=o.jones.map(([a,b])=>add(mul(a,jones[0]),mul(b,jones[1])))
-    const fraction=abs2(amplitude[0])+abs2(amplitude[1])
-    return {...o,amplitude,fraction}
-  })
-  const total=side=>orders.reduce((v,o)=>v+(o.side===side ? o.fraction : 0),0)
-  const R=total('R'),T=total('T'),A=1-R-T
   const cell_W=period_nm*period_y_nm*direction[2]*irradiance_W_m2*1e-18
   check(positive(cell_W*count),'Out of range projected footprint')
   const pitch_nm=pixel_nm/subdivision
   let cubes=0
   for (const {indices,d,active,omitted} of stack) {
     indices.forEach((row,y)=>row.forEach((n,x)=>{
+      check(positive(n) || (Array.isArray(n) && n.length===2 && positive(n[0]) &&
+        Number.isFinite(n[1]) && n[1]>=0),'Expected passive n or [n,k]')
       const [real,imag]=Array.isArray(n)?n:[n,0]
       if (real!==background_n || imag!==0) active.push({x,y,n})
     }))
     cubes+=active.length*d*(count-omitted.size)*subdivision**3
   }
   check(Number.isSafeInteger(cubes),'Cube count out of range')
-  const result={source,period_nm,period_y_nm,front_nm:0,back_nm:depth*pixel_nm,missing,
-    cell_W,footprint_W:cell_W*count,cubes,pitch_nm,incident:periodic.incident,
-    periodic:{R,T,A,orders,harmonics,minimum_loss:periodic.minimum_loss,
-      absorption_W:A*cell_W*count,warnings:periodic.warnings},
-    warnings:['harmonic_refinement_required','cube_refinement_required','finite_cross_sections_only']}
-  if (missing.length) result.warnings.push('periodic_reference_ignores_missing_tiles')
-  if (export_models) result.periodic_model=unit
+  const result={source,operation,period_nm,period_y_nm,front_nm:0,back_nm:depth*pixel_nm,missing,
+    cell_W,footprint_W:cell_W*count,cubes,pitch_nm,incident,
+    warnings:['cube_refinement_required','finite_cross_sections_only']}
+  if (periodic) {
+    const orders=periodic.orders.map(o=>{
+      const amplitude=o.jones.map(([a,b])=>add(mul(a,jones[0]),mul(b,jones[1])))
+      const fraction=abs2(amplitude[0])+abs2(amplitude[1])
+      return {...o,amplitude,fraction}
+    })
+    const total=side=>orders.reduce((v,o)=>v+(o.side===side ? o.fraction : 0),0)
+    const R=total('R'),T=total('T'),A=1-R-T
+    result.periodic={R,T,A,orders,harmonics,minimum_loss:periodic.minimum_loss,
+      absorption_W:A*cell_W*count,warnings:periodic.warnings}
+    result.warnings.unshift('harmonic_refinement_required')
+  }
+  if (export_models || operation==='build') result.periodic_model=unit
+  if (missing.length && (periodic || result.periodic_model))
+    result.warnings.push('periodic_reference_ignores_missing_tiles')
   const fail=reason=>({...result,status:'over_budget',reason})
   if (cubes>64 || count>64) return fail('Reduce patch size or subdivision to 64 occupied cubes and 64 tiles')
   const kd=2*Math.PI*background_n/wavelength_nm*pitch_nm
-  if (cubes && (kd<1e-4 || kd>2)) return {...result,status:"unsupported",reason:"Require .0001 ≤ host kd ≤ 2"}
+  if (operation!=='build' && cubes && (kd<1e-4 || kd>2)) return {...result,status:"unsupported",reason:"Require .0001 ≤ host kd ≤ 2"}
   const cells=[],owners=[]
   for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
     const tile=j*nx+i
@@ -117,7 +132,13 @@ module.exports = function patch({
   const origin_nm=[(pitch_nm-nx*period_nm)/2,(pitch_nm-ny*period_y_nm)/2,pitch_nm/2]
   const finite={task:'cubewave',wavelength_nm,background_n,pitch_nm,cells,origin_nm,
     direction,polarization,nodes,polar_nodes,rtol}
-  if (export_models) result.finite_model=cubes?finite:null
+  if (export_models || operation==='build') result.finite_model=cubes?finite:null
+  if (operation==='build') {
+    const voxel_model=cubes?{task:'voxel',wavelength_nm,background_n,pitch_nm,cells,
+      origin_nm,direction,polarization}:null
+    return {...result,status:'built',voxel_model,owners,
+      warnings:[...result.warnings,'solver_limits_unchecked']}
+  }
   const solved=cubes ? cubewave(finite) : {status:'computed',moments:[],scattering_nm2:0,
     extinction_nm2:0,absorption_nm2:0,balance_error_nm2:0,diagnostics:{empty:true}}
   if (solved.status==='over_budget') return fail('Too many distinct cube displacements')
@@ -145,5 +166,5 @@ module.exports = function patch({
   return {...result,status:solved.status,finite:{...summary,absorption_W,tiles,layer_W,sites,
     mean_edge_W:mean(true),mean_interior_W:mean(false),scattering_W:scale*solved.scattering_nm2,
     extinction_W:scale*solved.extinction_nm2,balance_error_W:scale*solved.balance_error_nm2},
-    finite_minus_periodic_W:absorption_W-result.periodic.absorption_W}
+    ...(periodic?{finite_minus_periodic_W:absorption_W-result.periodic.absorption_W}:{})}
 }

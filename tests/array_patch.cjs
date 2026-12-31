@@ -72,3 +72,26 @@ for (const missing of [[[2,0]],[[1,0,3]],[[0,0,0],[0,0]],[[1,.2]]])
   assert.throws(()=>patch({...stack,missing}))
 assert.throws(()=>patch({...stack,indices}))
 assert.throws(()=>patch({...stack,layers:[{indices},{indices:[[1,1]]}]}))
+
+// A grazing periodic order has no bearing on an isolated device.
+const cutoff={...spec,pixel_nm:133,indices:[[n,1,1,1]]}
+assert.throws(()=>patch(cutoff),/grazing|cutoff/i)
+const standalone=patch({...cutoff,operation:'finite'})
+assert.equal(standalone.status,'computed')
+assert(!('periodic' in standalone || 'finite_minus_periodic_W' in standalone))
+const device=patch({...cutoff,operation:'build'})
+assert.equal(device.status,'built')
+assert.deepEqual(device.finite_model,standalone.finite_model)
+assert.deepEqual(device.owners,[{tile:0,layer:0,pixel:[0,0]}])
+const field=require('../os_photonics/nearfield.cjs')({device:device.voxel_model,
+  points_nm:[[0,0,500]]})
+assert.equal(field.samples.length,1)
+const offAxis={...sample,background_n:1.33,indices:[[1.5]],angle_deg:-31,azimuth_deg:425,
+  jones:[[Math.SQRT1_2,0],[0,Math.SQRT1_2]]}
+const combined=patch(offAxis),isolated=patch({...offAxis,operation:'finite'})
+close(combined.finite.absorption_W,isolated.finite.absorption_W,1e-25)
+close(combined.finite.scattering_W,isolated.finite.scattering_W,1e-25)
+for (const key of ['p_axis','s_axis','direction'])
+  combined.incident[key].forEach((v,i)=>close(v,isolated.incident[key][i]))
+for (const bad of [{indices:[[[1,-.01]]]},{indices:[[1],[2,3]]},{angle_deg:90}])
+  assert.throws(()=>patch({...cutoff,...bad,operation:'build'}))
