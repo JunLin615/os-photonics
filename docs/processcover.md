@@ -1284,3 +1284,33 @@ shared_training（训练）、shared_before_followup（有补测时单列加入�
 [−4,4]、[2.6,3.4] 和 [2.9,3.1] 计数/秒。把补采改为 500 计数则排除。
 `tests/process_transfer.py` 共享半功率标准在第二台仪器 ±5 计数对应增益
 [1990,2010]。均为合成数据。
+
+### Offline optical work reservation / 离线批量光学预算
+
+```sh
+python -BI -m os_photonics.process_files estimate plan.json
+python -BI -m os_photonics.process_files write batch.zip --study A plan.json --study B next.json --source synthetic --max-work 150000 --batch-work 210000
+python -BI -m os_photonics.process_files estimate later.json --previous batch.zip --name A
+```
+
+`process_files.estimate` counts the same optical work units as the
+processcover guard, before expanding sample products or launching Node.
+For each row multiply max_boxes (default 1023), one plus front and rear
+layer count, sample count and referenced bin count. Sum across all lots,
+models and scan alternatives. Add each fresh system over all models even
+if training could exclude some, counting rays twice for table export.
+This is a scheduling bound. Input validity, the per-case kernel cap, LP
+runtime, actual memory use and evidence archive size remain separate.
+
+`process_files.write` accepts optional max_work per study and batch_work
+per invocation. Rejected rows reserve nothing. Once admitted a row keeps
+its full reservation even if a later solve fails. Use max_bytes separately
+for new descriptor and CSV data.
+
+estimate 在无 Node 时也可预估。逐行按最大盒数（默认 1023）×（前后膜层数
+加一）× 样本数 × 引用线型格数，累加全部批次、材料和候选扫描。整机按全
+材料预留，导表再计逐光线工作量。max_work 限单项，batch_work 按顺序限
+本次整批。超限行不占额度，获准后即使失败也不退款。补采按归档原任务重估。
+合成联合谱角例含 73,656 批次和 24,552 整机单位，合计 98,208，整批预算
+196,415 只够一份。该量不含校准优化、内存、耗时与档案大小。max_bytes
+另限本次新输入，预估不替代数据校验及内核单例上限。

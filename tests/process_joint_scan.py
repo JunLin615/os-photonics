@@ -53,10 +53,25 @@ with TemporaryDirectory() as work:
     csv.write_text(scan,encoding="utf-8-sig")
     first = folder/"plan.zip"
     second = folder/"held.zip"
-    process_files.write(first,[("one",path)],source="synthetic")
+    # 3 lots, 2 models, 2 rows, 3 bins, 1 layer plus boundary.
+    # Fresh system uses 1 row for both aggregate and single-ray tables.
+    expected = dict(lots=72*1023,systems=24*1023,total=96*1023)
+    cli = [sys.executable,"-BI","-m","os_photonics.process_files"]
+    assert json.loads(subprocess.check_output(cli+["estimate",path],env={"PATH":""}))==expected
+    big = folder/"large.json"
+    study["raw_csv"] = dict(source="synthetic",text="unused",profile_set=dict(a=file,b=file))
+    big.write_text(json.dumps(study))
+    assert process_files.estimate(big)["total"]==168*1023
+    work = expected["total"]
+    entries = process_files.write(first,[("large",big),("one",path),("two",path)],
+                                  source="synthetic",max_work=work,batch_work=2*work-1)["entries"]
+    assert "max_work" in entries[0]["error"] and entries[1]["ok"]
+    assert "batch_work" in entries[2]["error"]
     csv.unlink()
     path.write_text(json.dumps(dict(holdout=dict(source="synthetic",text=header+"c,M,2,C,witness,,614,1\n"))))
-    process_files.write(second,[("one",path)],source="synthetic",previous=first)
+    assert process_files.estimate(path,name="one",previous=first)==expected
+    subprocess.check_call(cli+["write",second,"--study","one",path,"--source","synthetic",
+                               "--previous",first,"--batch-work",str(work),"--max-work",str(work)])
     out = archive.read(second,"one")["result"]
     assert out["retained"]==["2"] and out["acceptance"]=={"fresh":"pass"}
     assert out["systems"][0]["profiles"]["sha256"]==out["raw_csv"]["profiles"]["sha256"]
