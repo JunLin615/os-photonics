@@ -84,7 +84,31 @@ def shift_origin(c,depth):
     return out
 
 
-def _blend(materials,parts):
+def _columns_z(entries,background):
+    """Partition a cut cell at every footprint edge before combining normal paths."""
+    def intervals(axis):
+        points = {0.,1.}
+        for box,_ in entries:
+            i,a,b = box[axis]
+            points.update([a-i,b-i])
+        edges = sorted(points)
+        return zip(edges,edges[1:])
+    paths = []
+    for x,u in intervals(0):
+        for y,v in intervals(1):
+            lengths = {}
+            for box,name in entries:
+                (i,a,b),(j,c,d),(_,lo,hi) = box
+                if a-i<=x and u<=b-i and c-j<=y and v<=d-j:
+                    lengths[name] = lengths.get(name,0.)+(hi-lo)
+            fill = 1-sum(lengths.values())
+            if fill>1e-14:
+                lengths[background] = lengths.get(background,0.)+fill
+            paths.append(((u-x)*(v-y),tuple(sorted(lengths.items()))))
+    return tuple(paths)
+
+
+def _blend(materials,parts,paths=None):
     """Volume mixing on common piecewise-linear temperature intervals."""
     from csv import DictReader
     from io import StringIO
@@ -112,11 +136,18 @@ def _blend(materials,parts):
         def interp(t,y,x):
             i = min(len(t)-1,bisect_right(t,x))
             return y[i-1]+(x-t[i-1])/(t[i]-t[i-1])*(y[i]-y[i-1])
-        text = f"T_K,{key}\n"
+        normal = paths and key=="k_W_mK"
+        text = "T_K,kx_W_mK,ky_W_mK,kz_W_mK\n" if normal else f"T_K,{key}\n"
         for x in knots:
             value = fsum(w*interp(t,y,x) for w,(t,y) in zip(weights,tables))
-            text += f"{x},{value}\n"
-        return dict(source="volume mixture of "+repr([(name,f,materials[name][key]["source"])
+            if normal:
+                k = {name:interp(t,y,x) for (name,_),(t,y) in zip(parts,tables)}
+                kz = fsum(area/fsum(length/k[name] for name,length in path)
+                          for area,path in paths)
+                text += f"{x},{value},{value},{kz}\n"
+            else:
+                text += f"{x},{value}\n"
+        return dict(source=(f"z series {paths} " if normal else "volume mixture of ")+repr([(name,f,materials[name][key]["source"])
                                                      for name,f in parts]),csv_text=text)
     storage = {"density_kg_m3","cp_J_kgK"}
     if any(set(materials[name]) not in ({"k_W_mK"},{"k_W_mK"}|storage) for name,_ in parts):
@@ -132,7 +163,7 @@ def _blend(materials,parts):
 
 
 def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,background,
-                 finite_support=None,support_names=(),membrane=None,membrane_names=(),mix_cells=False):
+                 finite_support=None,support_names=(),membrane=None,membrane_names=(),mix_cells=False,series_z=False):
     """Assign finite backing and remaining planar layers to Physics material tables."""
     from itertools import product
     from math import prod
@@ -237,13 +268,15 @@ def thermal_grid(grid,*,voxel_backing=None,support_layers,materials,layer_names,
             if label not in groups:
                 groups[label] = dict(materials[label],nodes=[])
         else:
-            if parts not in labels:
+            paths = _columns_z(occupied[i],background) if series_z else None
+            signature = parts,paths
+            if signature not in labels:
                 label = "mixed_"+str(len(labels))
                 while label in materials or label in groups:
                     label += "_"
-                labels[parts] = label
-                groups[label] = dict(_blend(materials,parts),nodes=[])
-            label = labels[parts]
+                labels[signature] = label
+                groups[label] = dict(_blend(materials,parts,paths),nodes=[])
+            label = labels[signature]
         groups[label]["nodes"].append(i)
     return dict(grid,materials=groups)
 
