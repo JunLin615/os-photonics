@@ -10,17 +10,19 @@ from .lot_files import _load
 def _prepare(name,descriptor,max_bytes,previous):
     data = _load(descriptor,max_bytes)
     if previous is None:
-        if set(data)&{"plan_only","protocol_sha256"}:
+        if set(data)&{"plan_only","protocol_sha256","recheck"}:
             raise ValueError("the initial descriptor must contain only process_lots inputs")
         return dict(data,plan_only=True)
-    if "holdout" not in data or set(data)-{"holdout","followup"}:
-        raise ValueError("supplement the frozen plan with holdout and optional followup only")
+    if "holdout" not in data or set(data)-{"holdout","followup","recheck"}:
+        raise ValueError("supplement the frozen plan with holdout and optional followup or recheck")
     saved = archive.read(previous,name)
     prior = saved["input"]
     if (prior.get("utility")!="process_lots" or not prior["arguments"].get("plan_only")
             or saved["result"]["status"]!="awaiting_holdout"):
         raise ValueError("expected a pre-acquisition process study with retained models")
     args = dict(prior["arguments"],plan_only=False,protocol_sha256=saved["result"]["protocol_sha256"])
+    if "recheck" in data:
+        args["recheck"] = data.pop("recheck")
     args["raw_csv"] = dict(args["raw_csv"],**data)
     return args
 
@@ -115,7 +117,7 @@ def receiver(filename, name, system, *, conditioning=None):
 
 def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None):
     """Predict new or repeated counts on archived lots without the optics backend."""
-    from .process_drift import LPBudget, remeasure as project, _number, _pair, _valid, ProfileMix
+    from .process_drift import LPBudget, remeasure as project, count_queries, add_recheck, ProfileMix
     from .process_lots import _acquire, posterior
     from .process_protocol import followup
 
@@ -132,29 +134,12 @@ def remeasure(filename,name,queries,*,stage="joint",lp_limits=None,windows=None)
     raw.pop("profile_set",None)
     lots,meters,evidence,repeats,standards = _acquire(
         raw,args["lots"],args["shared_instruments"],args.get("transfer_standards",()))
-    if follow and stage=="joint":
+    if follow and stage!="before_followup":
         followup(follow,args["count_options"],lots,evidence,repeats)
-    ids = {lot["id"] for lot in lots}
     rows = {row["id"] for row in args["job"]["rows"] if row["role"]!="target"}
-    instruments = {meter["id"] for meter in meters}
-    if not isinstance(queries,list) or not queries:
-        raise ValueError("supply a nonempty list of queries")
-    for q in queries:
-        if (not isinstance(q,dict) or set(q)!={"lot","row","instrument","time_s"}
-                or q["lot"] not in ids or q["row"] not in rows or q["instrument"] not in instruments):
-            raise ValueError("use a declared lot, measurement row, shared instrument and time_s")
-        _number(q["time_s"])
-    if windows is not None:
-        by_id = {m["id"]:m for m in meters}
-        if not isinstance(windows,list) or len(windows)!=len(queries) or all(w is None for w in windows):
-            raise ValueError("align windows to queries and constrain at least one expected count")
-        for q,w in zip(queries,windows):
-            if w is not None:
-                if not isinstance(w,list) or not _valid(by_id[q["instrument"]],q):
-                    raise ValueError("constrain expected counts only inside valid_s with [low,high]")
-                _pair(w)
-                if mixture:
-                    mixture.at(_number(q["time_s"]))
+    if stage=="recheck":
+        add_recheck(args["recheck"],lots,repeats,rows,meters,mixture)
+    count_queries(queries,windows,lots,rows,meters,mixture)
     lp = LPBudget(lp_limits) if lp_limits is not None else None
     results,excluded = [],[]
     for case in view.get("process_regions",[]):
@@ -203,11 +188,11 @@ if __name__=="__main__":
     export.add_argument("filename")
     export.add_argument("name")
     export.add_argument("system")
-    export.add_argument("--conditioning",choices=("joint","before_followup"))
+    export.add_argument("--conditioning",choices=("joint","before_followup","recheck"))
     predict = commands.add_parser("remeasure")
     predict.add_argument("filename")
     predict.add_argument("name")
-    predict.add_argument("--stage",choices=("joint","before_followup"),default="joint")
+    predict.add_argument("--stage",choices=("joint","before_followup","recheck"),default="joint")
     args = parser.parse_args()
     try:
         if args.command=="estimate":

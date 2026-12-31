@@ -56,7 +56,55 @@ def check_windows(meters,lots,repeats,standards):
                     check(by_id[sample["instrument"]],sample)
 
 
+class _Window(dict):
+    """An exact interval with no midpoint rounding."""
+
+
+def count_queries(queries,windows,lots,rows,meters,mixture):
+    by_id = {m["id"]:m for m in meters}
+    ids = {lot["id"] for lot in lots}
+    if not isinstance(queries,list) or not queries:
+        raise ValueError("supply a nonempty list of queries")
+    for q in queries:
+        if (not isinstance(q,dict) or set(q)!={"lot","row","instrument","time_s"}
+                or q["lot"] not in ids or q["row"] not in rows or q["instrument"] not in by_id):
+            raise ValueError("use a declared lot, measurement row, shared instrument and time_s")
+        _number(q["time_s"])
+    if windows is None:
+        return
+    if not isinstance(windows,list) or len(windows)!=len(queries) or all(w is None for w in windows):
+        raise ValueError("align windows to queries and constrain at least one expected count")
+    for q,w in zip(queries,windows):
+        if w is not None:
+            if not isinstance(w,list) or not _valid(by_id[q["instrument"]],q):
+                raise ValueError("constrain expected counts only inside valid_s with [low,high]")
+            _pair(w)
+            if mixture:
+                mixture.at(_number(q["time_s"]))
+
+
+def add_recheck(request,lots,repeats,rows,meters,mixture):
+    if (not isinstance(request,dict) or set(request)!={"source","kind","queries","windows"}
+            or request["kind"] not in ("synthetic","measured")
+            or not isinstance(request["source"],str) or not request["source"].strip()
+            or request["windows"] is None):
+        raise ValueError("cite recheck source, kind, queries and expected count windows")
+    count_queries(request["queries"],request["windows"],lots,rows,meters,mixture)
+    readings = {lot["id"]:lot["readings"] for lot in lots}
+    for q,w in zip(request["queries"],request["windows"]):
+        if w is None:
+            continue
+        sample = _Window(instrument=q["instrument"],time_s=q["time_s"],_window=w)
+        lot,row = q["lot"],q["row"]
+        if row in readings[lot]:
+            repeats.setdefault((lot,row),[]).append(sample)
+        else:
+            readings[lot][row] = sample
+
+
 def _strip(row, span):
+    if isinstance(row,_Window):
+        return (*_pair(row["_window"]),_number(row["time_s"]),_pair(span))
     t, c, e = map(_number, (row["time_s"], row["counts"], row["error_counts"]))
     if e < 0:
         raise ValueError("negative count error")

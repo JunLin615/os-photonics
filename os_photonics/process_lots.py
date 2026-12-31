@@ -105,7 +105,7 @@ def _acquire(raw, lots, meters, standards):
 def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None,
           forecast_counts=None, forecast_steps=32, transfer_standards=(),
           count_options=None, count_budget=None, plan_only=False, protocol_sha256=None, calibration_ranges=False,
-          lp_limits=None, process_regions=False):
+          lp_limits=None, process_regions=False, recheck=None):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
@@ -221,6 +221,12 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 for row,item in lot["readings"].items():
                     for sample in [item]+repeats.get((lot["id"],row),[]):
                         mixture.at(_number(sample["time_s"]))
+    if recheck is not None:
+        from .process_drift import add_recheck
+        if not process_regions or plan_only:
+            raise ValueError("recheck requires a completed process_regions study")
+        checked_lots,checked_repeats = deepcopy((lots,repeats))
+        add_recheck(recheck,checked_lots,checked_repeats,readings|prospective,shared_instruments,mixture)
     cases = []
     scenarios = ([(model,k,case) for model in models for k,(case,_) in variants.items()]
                  if variants else [(model,None,job) for model in models])
@@ -291,6 +297,10 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             status = fit["status"]
             extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if plan_only or status=="excluded" else
                          assess(shared_instruments, records, max_groups, repeats, transfer_standards, calibration_ranges,**settings))
+            if recheck is not None and status!="excluded":
+                checked = [(lot,r) for lot,(_,r) in zip(checked_lots,records)]
+                extra["shared_recheck"] = assess(shared_instruments,checked,max_groups,
+                                                 checked_repeats,transfer_standards,True,**settings)
             if calibration_ranges and acquired and status!="excluded":
                 prior = [(lot,r) for lot,(_,r) in zip(prior_lots,records)]
                 extra["shared_before_followup"] = assess(shared_instruments,prior,max_groups,
@@ -326,6 +336,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     result = dict(source=job["source"],kind=job["kind"],models=reports,
                 retained=[r["id"] for r in retained],status=transfer)
 
+    if recheck is not None:
+        result["recheck"] = deepcopy(recheck)
     if lp:
         result["lp_usage"] = lp.used
     if count_options is not None:
@@ -405,8 +417,10 @@ def posterior(result, *, stage="joint"):
     """Condition fresh systems on a completed raw study, preserving the blind result."""
     from .process_table import _digest
     if ("raw_csv" not in result or result["status"]=="awaiting_holdout"
-            or stage not in ("before_followup","joint")):
-        raise ValueError("choose joint or before_followup on a completed raw study")
+            or stage not in ("before_followup","joint","recheck")):
+        raise ValueError("choose joint, recheck or before_followup on a completed raw study")
+    if stage=="recheck" and "recheck" not in result:
+        raise ValueError("missing recheck windows")
     key = "shared_"+stage
     retained = {}
     regions = []
@@ -434,6 +448,8 @@ def posterior(result, *, stage="joint"):
     status = ("feasible" if confirmed else "possible" if retained else
               "excluded" if result["retained"] else "no_training_model")
     info = dict(stage=stage,retained=retained)
+    if stage=="recheck":
+        info["recheck"] = deepcopy(result["recheck"])
     if "protocol_sha256" in result:
         info["protocol_sha256"] = result["protocol_sha256"]
     for field in ("fit","holdout","followup","standards","certificates","profiles"):

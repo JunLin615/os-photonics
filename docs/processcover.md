@@ -1569,3 +1569,36 @@ queries there return outside_profile_times_s without extrapolation.
 `python -BI tests/process_timed_profiles.py` checks synthetic quarter-
 and half-wave scans with weights .2 → .8 → .4, a blind 262.8 count
 and a 241 count conditioned midpoint. 合成四分之一波与半波膜按解析值核对。
+
+### Carry repeat windows into the instrument / 把复测窗口传至温变整机
+
+For a completed process_regions study, supply a separate `recheck`
+argument to process_lots.solve or put it next to holdout in the
+process_files completion descriptor. For example:
+
+```json
+{"kind":"synthetic","source":"example repeat",
+ "queries":[{"lot":"C","row":"witness","instrument":"M","time_s":5}],
+ "windows":[[200.428,212.428]]}
+```
+
+Use the same queries and expected count windows as remeasure. Cite
+the actual kind and source. Select `posterior(result,stage="recheck")`
+or `process_film.bind(...,conditioning="recheck",enclose=True)` before
+process_feedback.solve. The receiver and remeasure archive commands
+also accept this stage. Only this stage uses these windows. It recomputes
+inner witnesses and outer projections from the original optical cells,
+including any prior followup. Regional indices belong to this stage.
+The blind protocol, joint report and independent validation split remain
+unchanged. The windows are post-validation evidence and are carried in
+conditioning. An empty surviving set leaves acceptance unresolved.
+
+在 process_regions 研究完成时，给 solve 传 recheck，或在完成归档描述文件
+中与 holdout 并列给出。标明实测或合成及来源，查询和期望计数区间同
+remeasure。选择 recheck 阶段后，按原始工艺盒、已有补采和新增窗口重算
+内层见证、外层投影和同批成品。区域编号限于本阶段。归档 receiver、
+remeasure 及连续膜系 bind 支持此阶段。复测窗口属于验证后证据，随
+conditioning 传递，盲算协议和联合验证保持原样。无保留盒时验收未决。
+`python -BI tests/process_recheck.py` checks synthetic time-dependent
+scans and same-lot thermal replay against an independent Airy calculation.
+合成双锚线型在 5 秒复测后保留 4 盒中的 2 盒，独立热平衡电流 512.600 µA。
