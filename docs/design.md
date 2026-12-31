@@ -278,6 +278,30 @@ fails, overlap without containment stays unresolved.
 工艺误差约束。局部宽度未达标仍保留记录，总电流与门限不相交才
 判失败。合成示例约 6.54–10.09 µA，见 tests/film_readout.py。
 
+#### Retarders before the analyzer / 检偏前延迟片组
+
+For a wavelength-dependent mixer supply retarders in optical order
+after the film and before the analyzer in each analyzed band. Example
+for a quarter-wave and half-wave pair near 600 nm
+
+    retarders = [dict(axis_deg=[19.9,20.1],opd_nm=[149.5,150.5]),
+                 dict(axis_deg=[59.9,60.1],opd_nm=[299.5,300.5])]
+
+Each ideal plate advances the field phase along the given axis from s
+toward p by 2π opd_nm/λ relative to the orthogonal component. Give signed
+optical path and local axis ranges covering all rays in the bin. No walkoff,
+loss or internal reflections are modeled in these external elements.
+For each unitary use the phase chord plus the nominal phasor difference
+from one times the sine bound on axis error. Sum these operator deviations
+because intervening factors have unit norm. Film output power is at most
+one, so this sum also bounds the added projection error.
+
+延迟片按膜后到检偏器的光路顺序列出。轴向从 s 向 p 计角，沿该轴
+相对正交轴加相位 2π 光程差/波长。角度和有符号光程差区间须覆盖
+分区内全部光线，理想无损片忽略走离及内部回返。合成 1 mA 满量程下，
+先四分之一波片再半波片约 159–200 µA，倒序约 632–711 µA。
+见 tests/film_retarders.py 中逐片正向换基对照。
+
 ### Group delay and dispersion / 群延迟与色散
 
 For signed pointwise limits use r_gd_fs, t_gd_fs, r_gdd_fs2 or t_gdd_fs2
