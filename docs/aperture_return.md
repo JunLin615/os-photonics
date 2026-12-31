@@ -185,3 +185,28 @@ sensor as another sheet. The probe alone introduces no absorption or return.
 探测面 gap 为前方已有屏数，先相加两个方向的复电磁场，再积分有符号
 通量。驻波净通量可为零。探测本身无反作用，反射传感面需另建一屏。
 同时迭代两向入射，超限保持未决。薄屏近似不解析边缘电流。
+
+### Faceted terminal sensor / 分片传感面回返
+
+Run `python -I tests/sensor_return.py`. Pass a nonempty sensor list to
+aperture_patches.solve. Give each facet a screen with the usual local
+frame and scattering data, and a detector in its local u,v coordinates.
+Keep all active rectangles inside that screen. Use the front drive only.
+screens now lists the upstream patches. probes may be empty or refer
+to gaps up to and including the one just before the sensor. The sensor
+can also run alone with empty screens and probes.
+
+Every facet receives the primary and all upstream forward differences.
+Its reflection participates in all upstream sweeps. The supplied facets
+form a single boundary with no mutual illumination, self-shadowing,
+or edge currents. Supply separate nonoverlapping visible patches with
+consistent normals. The solver checks the upstream propagation half-spaces
+but does not test facet intersections. Screen arrays append facets from
+first_sensor_index. Inspect status before reading sensor_incident in
+facet order. These are signed incident flux pixels with all upstream
+returns, before the local reflection. They do not measure absorbed power.
+
+前侧入射，传感面按给定位置和倾角分片。每片用独立薄屏和局部像元，反射回到
+各上游面参与迭代。仅报告该片入射能流，不能直接当作发热。调用方须保证各片
+互不重叠且无遮挡。未计片间传播、边缘电流和传感面自遮挡。测试将整屏拆成两片，
+核对上游回波与探针复场，再移动并倾斜一片，核对无上游反射时的开放探针。

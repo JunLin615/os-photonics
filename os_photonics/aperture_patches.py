@@ -36,9 +36,15 @@ def _observe(source, emitters, probe):
     return data
 
 
-def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None):
+def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None,sensor=None):
     """Each probe gives a gap index, counting the number of preceding screens."""
-    if (type(max_sweeps) is not int or max_sweeps<1 or not screens or not probes
+    count = len(screens)
+    if sensor is not None:
+        if (rear is not None or not isinstance(sensor,list) or not sensor or
+                any(set(facet)!={"screen","detector"} for facet in sensor)):
+            raise ValueError("use a front drive and nonempty sensor facets with screen and detector")
+        screens = [*screens,*(facet["screen"] for facet in sensor)]
+    if (type(max_sweeps) is not int or max_sweeps<1 or not screens or (not probes and not sensor)
             or not _number(tolerance_V_m) or tolerance_V_m<0 or "ex" not in plane):
         raise ValueError("require vector drive, patches, probes and valid sweep limits")
     if rear is not None:
@@ -75,7 +81,8 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
         plus,minus = scatter()
         next_f,next_b = front.copy(),back.copy()
         for i in range(n):
-            for j in range(i):
+            # Facets form one terminal boundary. No propagation within it.
+            for j in range(min(i,count)):
                 next_f[i] = _mix(next_f[i],1,hop(plus[j],i),1)
                 next_b[j] = _mix(next_b[j],1,hop(minus[i],j),1)
         change = max(abs(complex(*p)) for a,b in zip(forward+reverse,next_f+next_b)
@@ -88,13 +95,28 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
     observations = []
     for probe in probes:
         i = probe["gap"]
-        if type(i) is not int or not 0<=i<=n:
+        if type(i) is not int or not 0<=i<=count:
             raise ValueError("invalid probe gap")
         emitters = [primary]+plus[:i]+minus[i:]+([rear] if rear else [])
         observations.append(_observe(source,emitters,{k:v for k,v in probe.items() if k!="gap"}))
     result = dict(source=source,status="converged" if change<=tolerance_V_m else "unresolved",
                   residual_V_m=history,tolerance_V_m=tolerance_V_m,films=films,
                   incident_front=forward,incident_back=reverse,observations=observations)
+    if sensor is not None:
+        emitters = [primary]+plus[:count]
+        readings = []
+        for geometry,facet in zip(geometries[count:],sensor):
+            obs = _observe(source,emitters,dict(geometry,detector=facet["detector"]))
+            d = obs["detector"]
+            rows,cols = d["shape"]
+            for k,size,num,cells in ((0,geometry["dx_nm"],cols,geometry["shape"][1]),
+                                     (1,geometry["dy_nm"],rows,geometry["shape"][0])):
+                radius = ((num-1)*d["pitch_nm"][k]+d["active_nm"][k])/2
+                center = d["center_nm"][k]
+                if center-radius < -.5*size or center+radius > (cells-.5)*size:
+                    raise ValueError("active pixels must lie on their sensor facet")
+            readings.append(obs)
+        result.update(sensor_incident=readings,first_sensor_index=count)
     json.dumps(result,allow_nan=False)
     return result
 
