@@ -721,3 +721,20 @@ fit, verification and acceptance to the main workflow.
 复算减存档。支持实常数半空间、正面膜、单一标称设计、覆盖完整的各离散
 标定和工艺方案。强吸收厚膜可能溢出。未重算拟合、连续混合、补测或验收。
 缺成品返回 partial。安装后运行 `python -I tests/lot_receiver.py`。
+
+For feasible shared_rows records the same command also emits operating.
+It reads saved rational calibration points at both count bounds, checks
+weights sum to one, dark drift and response intervals, reports residuals
+against raw exposure CSVs and compares reconstructed mixed currents.
+To preserve the exact boundary rule it evaluates current thresholds using
+the original rounded ray powers. Counts at these points reuse saved
+design, witness, holdout, site and optical band grades. The check covers
+neither extremality nor joint feasibility of fitted references or shared
+error groups. No operating rows means no feasible shared_rows points were
+checked. An exposure discrepancy may be a verified failure of the device.
+
+可行 shared_rows 档另列 operating，读回合格数两端的有理数标定点，
+检查归一、暗底与响应区间，对原始曝光表输出残差，并核对独立复算混合电流。
+为保持原阈值判定，用存档光线功率判读电流，沿用设计、见证、留出、测点
+与光学波段各项等级复核合格数。未证明极值或独立参考与分组误差的联合
+可行性。无 operating 行表示未校验此类参数点。复核相符可包含不合格件。

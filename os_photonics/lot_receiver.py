@@ -3,6 +3,7 @@ import argparse
 import cmath
 import csv
 from hashlib import sha256
+from fractions import Fraction as Q
 import io
 import json
 import math
@@ -94,8 +95,98 @@ def _meter(spec):
         if i+di < dark or i+di >= spec["saturation_A"]:
             continue
         key = float(r["wavelength_nm"]),float(r["angle_deg"]),r["polarization"].strip()
-        response[key] = max(0,i-dark-di)/(p+dp),(i-dark+di)/(p-dp)
+        response[key] = max(0,i-di-dark)/(p+dp),(i+di-dark)/(p-dp)
     return response
+
+
+def _blend(shapes, point, band):
+    weights = {k:Q(v) for k,v in point["weights"].items()}
+    if weights.keys() != shapes.keys() or sum(weights.values()) != 1 or min(weights.values()) < 0:
+        raise ValueError("invalid shape weights")
+    z = {(r["shape"],r["instrument"],r["dark_A"],r["raw_sha256"],r["line"]):
+         Q(r["weighted_A_per_W"]) for r in point["weighted_rows"]}
+    curve = {}
+    for name, files in shapes.items():
+        spec = files[band]
+        digest = sha256(spec["text"].encode()).hexdigest()
+        limits = _meter(spec)
+        reader = _rows(spec["text"])
+        for row in reader:
+            k = float(row["wavelength_nm"]),float(row["angle_deg"]),row["polarization"].strip()
+            if k not in limits:
+                continue
+            lo,hi = (weights[name]*Q(v) for v in limits[k])
+            value = lo if lo == hi else z[name,spec["instrument"],spec["dark_A"],digest,reader.line_num]
+            if not lo <= value <= hi:
+                raise ValueError("weighted response outside raw interval")
+            curve[k] = curve.get(k,0)+value
+    return curve
+
+
+def _operating(case, shapes, material, args, rays):
+    """Evaluate the saved shared-row witnesses, never infer a new calibration."""
+    info = case.get("continuous",{})
+    if not info.get("shared_rows") or "minimum_at" not in info:
+        return []
+    config = args["continuous"]
+    exposures = {(r["unit"],r["band"]):r for file in args.get("exposure_files") or []
+                 for r in _rows(file)}
+    bands = {b["id"]:b for b in args["protocol"]["receiver"]["bands"]}
+    outputs = []
+    for endpoint,expected in zip(("minimum_at","maximum_at"),case["pass_count"]):
+        root = info[endpoint]
+        drift = Q(root["drift_A"])
+        if not config["drift_A"][0] <= drift <= config["drift_A"][1]:
+            raise ValueError("dark drift outside bounds")
+        count, readings = 0,[]
+        for unit in case["shapes"]["baseline"]["units"]:
+            name = unit["id"]
+            report = unit.get("report",{})
+            if not report.get("checks") or unit["reason"] == "repeated_unit_spectrum":
+                count += endpoint == "maximum_at"
+                continue
+            check, = report["checks"]
+            product, = report["batch"]["result"]["products"]
+            grades = [v for k,v in check["grades"].items() if k != "receiver"]
+            if any((name,b) not in exposures for b in args.get("required_holdouts") or []):
+                grades.append("unresolved")
+            point = root["units"][name] if "units" in root else root
+            for saved in product["bands"]:
+                band = saved["id"]
+                grades.append(saved.get("power_status",saved["status"]))
+                if "detector" not in saved:
+                    continue
+                curve = _blend(shapes,point,band)
+                spec = shapes["baseline"][band]
+                settings = bands[band].get("detector",{})
+                flux = rays[name,band]
+                # Use original rounded sample powers for exact threshold checks.
+                samples = saved["detector"]["samples"]
+                signal = sum(Q(s["output_W"])*curve[s["wavelength_nm"],s["angle_deg"],s["polarization"]]
+                             for s in samples)
+                reconstructed = sum(Q(power)*curve[key] for key,power in flux)
+                dark = Q(spec["dark_A"])+drift
+                raw = signal+dark
+                held = exposures.get((name,band))
+                ok = (raw < spec["saturation_A"] and signal >= settings.get("min_A",0)
+                      and signal <= settings.get("max_A",math.inf))
+                residual = None
+                if held:
+                    if held["saturated"] == "true":
+                        ok = False
+                    else:
+                        residual = raw-Q(float(held["raw_A"]))
+                        ok &= abs(residual) <= float(held["tolerance_A"])
+                grades.append("pass" if ok else "fail")
+                readings.append(dict(unit=name,band=band,raw_A=float(raw),
+                                     rebuilt_raw_A=float(reconstructed+dark),
+                                     delta_A=float(reconstructed-signal),detector_pass=ok,
+                                     residual_A=None if residual is None else float(residual)))
+            count += "fail" not in grades and (endpoint == "maximum_at" or
+                                               set(grades) <= {"pass","ungraded"})
+        outputs.append(dict(material=material,endpoint=endpoint,count=count,
+                            expected=expected,readings=readings))
+    return outputs
 
 
 def compare(record, *, atol_W, atol_A, rtol):
@@ -110,9 +201,10 @@ def compare(record, *, atol_W, atol_A, rtol):
     settings = args["deposition"]["spec"]["conditions"]
     protocol = args["protocol"]
     shapes = {"baseline":protocol.get("detector_files",{}), **(args.get("response_shapes") or {})}
-    rows, skipped = [], []
+    rows, skipped, operating = [], [], []
     for material, case in result.get("materials",{"baseline":result}).items():
         override = (args.get("material_tables") or {}).get(material,{})
+        rays = {}
         sites = _maps(dict(args["deposition"], **override))
         for shape, group in case.get("shapes",{"baseline":case}).items():
             meters = {k:_meter(spec) for k,spec in shapes[shape].items()}
@@ -141,6 +233,9 @@ def compare(record, *, atol_W, atol_A, rtol):
                                 outputs[f"known_{key}_W"] += power*v
                             if name in meters:
                                 key = ray["wavelength_nm"],ray["angle_deg"],state
+                                if shape == "baseline":
+                                    rays.setdefault((unit["id"],name),[]).append(
+                                        (key,power*values[band["quantity"]]))
                                 if key not in meters[name]:
                                     raise ValueError("missing detector coverage")
                                 for k,q in zip(("low_A","high_A"),meters[name][key]):
@@ -152,9 +247,14 @@ def compare(record, *, atol_W, atol_A, rtol):
                     matches = all(math.isclose(v,expected[k],rel_tol=rtol,
                                   abs_tol=atol_W if k.endswith("_W") else atol_A) for k,v in outputs.items())
                     rows.append(dict(label, band=name, values=outputs, errors=errors, matches=matches))
-    status = ("mismatch" if any(not r["matches"] for r in rows) else
+        operating.extend(_operating(case,shapes,material,args,rays))
+    for row in operating:
+        row["matches"] = row["count"] == row["expected"] and all(
+            math.isclose(r["raw_A"],r["rebuilt_raw_A"],abs_tol=atol_A,rel_tol=rtol)
+            for r in row["readings"])
+    status = ("mismatch" if any(not r["matches"] for r in rows+operating) else
               "partial" if skipped or not rows else "match")
-    return dict(status=status,rows=rows,skipped=skipped,kind=args["kind"],source=args["source"])
+    return dict(status=status,rows=rows,operating=operating,skipped=skipped,kind=args["kind"],source=args["source"])
 
 
 if __name__ == "__main__":
