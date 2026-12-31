@@ -495,3 +495,14 @@ a separately segmented 4 by 4 detector.
 按像元行、列、子行、子列展开细网格，保留有符号中点积分瓦和台架坐标。
 局部反向通量单独列出，即使像元总功率为正也不给出完整热源。
 每小格内部均匀，材料比例仍全片统一。用加密检查热源矩。
+
+To deduplicate paths use aperture_tiles.write(..., reuse=True, share_paths=True).
+This opts into archive/2. Each aperture_tiles record replaces input.arguments.path
+with {"sha256":digest} matching the manifest entry path_sha256. Read the JSON
+bytes at paths/<digest>.json after checking both digests. archive.read and
+replay expand the original study automatically. Damage to a common boundary
+affects all dependent tiles. The default remains archive/1.
+
+启用 share_paths 时相同路径只存一次，适用于重复的大场边界。新格式需用支持
+archive/2 的读取器。逐块校验路径与记录后还原原输入。共享边界损坏时所有
+引用块均不可用，独立上游仍可复算。默认格式和旧档读取不变。
