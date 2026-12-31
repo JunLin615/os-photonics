@@ -36,6 +36,8 @@ def normal_sections(*, guide, knots, axis, slices, scale_nm, terms, material=Non
     z, x, slopes = zip(*knots)
     if z[0]!=0 or slopes[0]!=0 or slopes[-1]!=0 or any(a>=b for a,b in zip(z,z[1:])):
         raise ValueError("start at z=0, increase strictly and use parallel leads")
+    if guide.get("angle_rad"):
+        raise ValueError("normal sections require axis-aligned cores")
     params = sections(guide=guide,offset_nm=[0,0],length_nm=z[-1],slices=slices,
                       scale_nm=scale_nm,terms=terms,material=material)
     index = int(axis=="y")
@@ -81,14 +83,22 @@ def normal_sections(*, guide, knots, axis, slices, scale_nm, terms, material=Non
     return params
 
 
-def solve(*, wavelength_nm, slices, **geometry):
+def solve(*, wavelength_nm, slices, twist_rad=0, **geometry):
     """Separate axial partition changes from transverse projection changes."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
+    if type(twist_rad) not in (float,int) or not math.isfinite(twist_rad) or (twist_rad and "knots" in geometry):
+        raise ValueError("use a finite twist with fixed projected widths")
     runs = []
     for count in (slices,2*slices):
         builder = normal_sections if "knots" in geometry else sections
         parameters = builder(**geometry,slices=count)
+        if twist_rad:
+            angle = parameters["left"].get("angle_rad",0)
+            parameters["right"]["angle_rad"] = angle+twist_rad
+            for i,layer in enumerate(parameters["layers"]):
+                t = (i+.5)/count
+                layer["guide"]["angle_rad"] = angle+twist_rad*t*t*(3-2*t)
         runs.append(facet(wavelength_nm=wavelength_nm,**parameters))
     low, high = runs
     result = dict(coarse=low,refined=high,refined_parameters=parameters,

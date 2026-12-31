@@ -294,3 +294,20 @@ below one. This may reject paths that are actually regular.
 沿 xz 或 yz 平面的曲线保持法向等宽，另一轴固定。两边分别求交，禁止可能折返
 的偏移，步进仍用台架横截面。tests/hybrid_normal.py 用斜直段解析投影宽度、
 折返拒绝和镜面对称复反射矩阵核对。暂不支持三维扭转和旋转截面。
+
+## Rotated cores and twist / 旋转截面和扭转
+
+With polarization="both", specify angle_rad on any guide. Positive
+rotation takes x toward y around the core centre. Widths are local,
+field components and Hermite scales stay in bench axes. Evaluate
+the full coupled xy overlap by 80×80 Gauss quadrature in the local
+rectangle. In hybrid_bend.solve add twist_rad to the fixed projection
+model to advance the starting angle by twist_rad times 3t²−2t³.
+Use zero offset for a straight twisted guide. Do not combine twist
+with normal_sections. Section absorption is retained, local thermal
+grids for rotated sections are unsupported.
+
+全扇区支持绕芯中心转角，坐标按 x 朝 y 为正。沿轴向三次函数扭转，
+固定台架展开基。tests/hybrid_twist.py 核对四分之一转与宽高交换及镜像扭转。
+合成 ±0.7 rad、四项展开仍为 unstable_port_count，不能给出器件定值。
+旋转段可读总吸收，暂不能直接输出逐格热源。
