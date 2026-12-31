@@ -647,3 +647,7 @@ mapping overrides. Sample coherence still takes precedence.
 见证片按步骤映射时，可按上述格式把成品指向每个候选本身，保留各自的双面膜、
 入射和出射介质、基板及相干条件。成品映射不允许另设膜系参数，样本相干度
 仍优先。探针也适用。见[文件工作流](coating_batch.md)。
+
+For local product checks supply [site_map](coating_batch.md) and set
+site on use_product mappings. Explicit process limits then cover all
+sites. 按测点校验时用 site_map 和 site，工艺筛选也检查各测点。

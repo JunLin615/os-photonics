@@ -27,13 +27,14 @@ function checkBand({id, rays, uncovered_W=0, quantity, min, max}) {
   }
 }
 
-function evaluate(stack, {id, quantity, min=0, max=1, rays, uncovered_W=0}) {
-  const finite = stack.substrate_thickness_nm !== undefined;
-  check(finite || ["back_layers","coherence","alpha_power_m_inv","exit_n"]
-    .every(key => stack[key] === undefined), "rear optics require a finite substrate");
-  const run = finite ? backside : film;
+function evaluate(sites, {id, quantity, min=0, max=1, rays, uncovered_W=0}) {
   let incident_W = uncovered_W, reflected_W = 0, transmitted_W = 0;
   for (const ray of rays) {
+    const stack=sites.get(ray.site);
+    const finite = stack.substrate_thickness_nm !== undefined;
+    check(finite || ["back_layers","coherence","alpha_power_m_inv","exit_n"]
+      .every(key => stack[key] === undefined), "rear optics require a finite substrate");
+    const run = finite ? backside : film;
     const {wavelength_nm, angle_deg, coherence=stack.coherence, power_W} = ray;
     check(finite || coherence === undefined, "ray coherence requires a finite substrate");
     const states = ray.polarization === "unpolarized" ? ["s","p"] : [ray.polarization];
@@ -76,7 +77,8 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
   const products = fitted.retained.map(index => {
     const {id,stack} = candidates[index];
     const score = scores.get(index);
-    const limits = bands.map(b => evaluate(stack,b));
+    const sites=require('./coating_sites.cjs')(stack,calibration.site_map);
+    const limits = bands.map(b => evaluate(sites,b));
     const failed = limits.filter(b => b.status === "fail").map(b => b.id);
     const unknown = limits.filter(b => b.status === "unresolved").map(b => b.id);
     const status = failed.length ? "fail" : unknown.length ? "unresolved" : "pass";
@@ -88,7 +90,9 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
     const fit = grade(score.fit_chi2, max_fit_chi2);
     const holdout = grade(score.holdout_chi2, max_holdout_chi2);
     const model = {...stack,task:stack.substrate_thickness_nm === undefined ? "film" : "backside"};
-    return {id,index,fit,holdout,status,failed,unknown,bands:limits,model};
+    const site_models=Array.from(sites.models,([site,local])=>({site,model:{...local,task:model.task}}));
+    return {id,index,fit,holdout,status,failed,unknown,bands:limits,model,
+      ...(site_models.length ? {site_models} : {})};
   });
   const ids = status => products.filter(x => x.status === status).map(x => x.id);
   const pass = ids("pass"), fail = ids("fail"), unresolved = ids("unresolved");
