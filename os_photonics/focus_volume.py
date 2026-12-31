@@ -42,7 +42,7 @@ def _registration(np, case, grid):
 
 
 def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tolerance_W,
-           max_steps=20,relaxation=1):
+           max_steps=20,relaxation=1,mechanics=None):
     """Map layer midpoint density and integrated cube losses to Physics, x fastest."""
     try:
         import numpy as np
@@ -71,9 +71,18 @@ def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_to
     history = []
     for step in range(max_steps):
         rise = weights@(state-reference_K)
+        projection = None
+        if mechanics is not None:
+            from .focus_solid import cubes
+            if not case[0].get("cells"):
+                raise ValueError("mechanics needs front cubes")
+            projection = cubes(case[0],grid,state,reference_K,source=source,**mechanics)
         hot,results,lines,differences = [],[],[],[]
         for c,laws in zip(case,line_laws):
             current = deform(c,laws,rise.tolist())
+            if projection:
+                for cell,site in zip(current["cells"],projection["displacement_field"]["sites"]):
+                    cell["center_nm"] = [x+d for x,d in zip(cell["center_nm"],site["delta_nm"])]
             current["near_nm"] = points+list(c.get("near_nm",()))
             result = solve(**current)
             hot.append(current)
@@ -98,6 +107,9 @@ def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_to
                           [r["total_W"] for r in o.get("receivers",[])] for o in results])
         history.append(record)
         out = dict(source=source,history=history,case=hot,optical=results)
+        if projection:
+            out["mechanics"] = projection
+            record["centers_nm"] = [c["center_nm"] for c in hot[0]["cells"]]
         if any(o["status"]!="computed" for o in results):
             return dict(out,status="quadrature_unresolved")
         generation = total/prod(grid["spacing_m"])

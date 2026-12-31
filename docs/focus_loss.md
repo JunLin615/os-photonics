@@ -375,3 +375,16 @@ No local lateral scattering from the film temperature gradient is modeled.
 平膜只取窗内分层体平均。整层与窗内差值含截断和求积误差，不补入热网格。
 需另做扩窗与加密。合成例 15 格热源约 16.20 µW，温度 305.31–318.83 K，
 以独立六邻点热平衡复核。径向 20 点未决，32 点通过同一角谱判据。
+
+Pass mechanics={solid, tolerance_m} as in `python -I tests/focus_volume_solid.py`
+to solve a linear bench tetrahedral body at each thermal iterate. Nodal
+temperatures use trilinear interpolation with constant edge extension.
+Integrate displacement over every reference cube and translate its
+dipole before recomputing every line. The film stays planar. The grid,
+thermal overlaps and cube sizes remain in the reference configuration.
+Use small displacements and check that the solid covers each cube once.
+
+可附加受约束四面体实体，逐轮由非均匀温度计算位移，按交叠体积平均，
+将每个偶极的平移同步用于全部光束。限小变形，膜层仍平行，热网格不随动。
+合成双点竖向位移 22.362 和 22.426 pm，固定相同温变折射率而移除位移，
+两路接收变化约 9.10 和 2.23 pW。未评估连续体加密误差。

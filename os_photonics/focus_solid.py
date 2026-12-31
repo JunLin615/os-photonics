@@ -15,6 +15,23 @@ def project(packet, solid, result, origin_m, axes_bench, tolerance_m, source):
             or not isinstance(source,str) or not source.strip()):
         raise ValueError("expected reference focused packet, linear bench solid and provenance")
 
+    reference = None
+    for row in packet["rows"]:
+        if row["status"]!="computed":
+            return dict(status="optical_unresolved")
+        geometry = [(s["ijk"],s["center_nm"]) for s in row["local"]["sites"]]
+        if reference is None:
+            reference = geometry
+        if reference!=geometry:
+            raise ValueError("require common occupied lattice across wavelengths")
+    pitch = packet["rows"][0]["local"]["pitch_nm"]*1e-9
+    return _project(reference,pitch,solid,result,origin_m,axes_bench,tolerance_m,source)
+
+
+def _project(reference,pitch,solid,result,origin_m,axes_bench,tolerance_m,source):
+    if (any(r.get("kind")!="solid" or r.get("frame")!="bench" for r in (solid,result))
+            or solid.get("order",1)!=1):
+        raise ValueError("expected linear bench solid")
     def finite(value,shape):
         a = np.asarray(value,dtype=float)
         if a.shape!=shape or not np.isfinite(a).all():
@@ -35,16 +52,6 @@ def project(packet, solid, result, origin_m, axes_bench, tolerance_m, source):
                         for c in cells):
         raise ValueError("invalid linear tetrahedra")
     sites,trace = [],[]
-    reference = None
-    for row in packet["rows"]:
-        if row["status"]!="computed":
-            return dict(status="optical_unresolved")
-        geometry = [(s["ijk"],s["center_nm"]) for s in row["local"]["sites"]]
-        if reference is None:
-            reference = geometry
-        if reference!=geometry:
-            raise ValueError("require common occupied lattice across wavelengths")
-    pitch = packet["rows"][0]["local"]["pitch_nm"]*1e-9
     spans = np.full(3,pitch)
     points = (xyz-origin)@axes
     for ijk,center in reference:
@@ -88,6 +95,21 @@ def thermal(packet, optical, grid, temperature_K, reference_K, solid, tolerance_
     """Interpolate cell temperatures at linear solid nodes with constant edge extension."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
+    body,result,nodal = _thermal(grid,temperature_K,reference_K,solid,tolerance_m)
+    projection = project(packet,body,result,optical["origin_m"],optical["axes_bench"],tolerance_m,source)
+    return dict(projection,solid=body,result=result,nodal_K=nodal.tolist())
+
+
+def cubes(case, grid, temperature_K, reference_K, solid, tolerance_m, source):
+    """Project onto arbitrary reference dipoles in the common optical/bench frame."""
+    body,result,nodal = _thermal(grid,temperature_K,reference_K,solid,tolerance_m)
+    geometry = [(i,c["center_nm"]) for i,c in enumerate(case["cells"])]
+    report = _project(geometry,case["pitch_nm"]*1e-9,body,result,[0.]*3,
+                      np.eye(3).tolist(),tolerance_m,source)
+    return dict(report,solid=body,result=result,nodal_K=nodal.tolist())
+
+
+def _thermal(grid,temperature_K,reference_K,solid,tolerance_m):
     from os_physics import solve
     from itertools import product
     if (grid.get("frame")!="bench" or "delta_K" in solid or "cell_mean_K" in solid
@@ -110,5 +132,4 @@ def thermal(packet, optical, grid, temperature_K, reference_K, solid, tolerance_
         nodal += np.prod(np.where(corner,part,1-part),axis=1)*values[tuple(ids.T)]
     body = dict(solid,delta_K=(nodal-reference_K).tolist())
     result = solve(body)
-    projection = project(packet,body,result,optical["origin_m"],optical["axes_bench"],tolerance_m,source)
-    return dict(projection,solid=body,result=result,nodal_K=nodal.tolist())
+    return body,result,nodal
