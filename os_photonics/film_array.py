@@ -1,4 +1,4 @@
-"""Laterally coupled coating patches and discrete hot-state transfer tests."""
+"""Laterally coupled coating patches and hot-state transfer tests."""
 import argparse
 import json
 import sys
@@ -12,7 +12,7 @@ from . import film_feedback as ff
 from . import film_instrument, film_tensor
 
 
-def _network(cells, parts, patches, conduction, lateral_W_mK, edges):
+def _network(cells, parts, patches, conduction, lateral_W_mK, edges, storage=None):
     """Condense the through-plane Green blocks with a lateral graph Laplacian."""
     n = len(parts)
     k = film_instrument._array(lateral_W_mK, (cells[-1][0]+1,))
@@ -47,22 +47,26 @@ def _network(cells, parts, patches, conduction, lateral_W_mK, edges):
     resistance = sparse.block_diag(blocks, format="csr")
     # q = absorbed - L @ rise. Each axial block sees this net source.
     system = sparse.eye(size) + resistance @ laplacian
+    if storage is not None:
+        system += resistance @ sparse.diags(storage.ravel())
     factor = splu(system.tocsc())
 
     cooling = sparse.block_diag(fractions, format="csr")
 
-    def target(power):
-        rise = factor.solve(resistance @ power.ravel())
+    def target(power, prior):
+        source = power if storage is None else power + storage*prior
+        rise = factor.solve(resistance @ source.ravel())
         flow = g*(incidence @ rise)
         net = power.ravel() - incidence.T @ flow
-        faces = cooling @ net
-        return rise.reshape(power.shape), flow.reshape(-1, n), faces.reshape(-1, 2)
+        stored = np.zeros_like(power) if storage is None else storage*(rise.reshape(power.shape)-prior)
+        faces = cooling @ (net-stored.ravel())
+        return rise.reshape(power.shape), flow.reshape(-1, n), faces.reshape(-1, 2), stored
 
     return target
 
 
 def solve(*, layers, patches, conduction, lateral_W_mK, edges, reference_K,
-          valid_K, tolerance_K, max_steps, process=None, bath_shift_K=0., relaxation=1.):
+          valid_K, tolerance_K, max_steps, process=None, bath_shift_K=0., relaxation=1., transient=None):
     """Iterate tensor film absorption in registered patches at a shared bath."""
     low, high = valid_K
     bath = reference_K + bath_shift_K
@@ -72,13 +76,58 @@ def solve(*, layers, patches, conduction, lateral_W_mK, edges, reference_K,
             or not 0 < relaxation <= 1):
         raise ValueError("check reference, bath, domain and iteration controls")
     cells, parts = zip(*ff._segments(layers, {} if process is None else process))
-    target = _network(cells, parts, patches, conduction, lateral_W_mK, edges)
+    network = cells, parts, patches, conduction, lateral_W_mK, edges
     for patch in patches.values():
         for state in patch["states"]:
             if (set(state) != {"angle_deg", "wavelength_nm", "incident"}
                     or np.ndim(state["angle_deg"]) or np.ndim(state["wavelength_nm"])):
                 raise ValueError("use discrete illumination states")
     t = np.full((len(patches), len(parts)), bath, float)
+    def advance(target, illumination, previous):
+        return _advance(target, illumination, previous, parts, cells, edges, reference_K, bath,
+                        low, high, max_steps, tolerance_K, relaxation, transient is not None)
+
+    if transient is None:
+        return advance(_network(*network), patches, t)
+    frames = transient["frames"]
+    c = film_instrument._array(transient["capacity_J_m3K"], (len(layers),))
+    if not frames or np.any(c <= 0) or set(transient)-{"frames", "capacity_J_m3K", "initial_K"}:
+        raise ValueError("use positive volumetric heat capacities and a nonempty schedule")
+    if "initial_K" in transient:
+        initial = transient["initial_K"]
+        if initial.keys() != patches.keys():
+            raise ValueError("supply initial temperatures for all patches")
+        t = film_instrument._array([initial[name] for name in patches], t.shape)
+        if np.any((t < low) | (t > high)):
+            raise ValueError("initial temperature outside domain")
+    heat_capacity = np.outer([p["area_m2"] for p in patches.values()],
+                             [c[i]*p["thickness_nm"]*1e-9 for (i, j), p in zip(cells, parts)])
+    history = []
+    time = 0.
+    for frame in frames:
+        dt, count, scale = frame["step_s"], frame["steps"], frame["power_scale"]
+        if (set(frame) != {"step_s", "steps", "power_scale"} or not 0 < dt < np.inf
+                or type(count) is not int or count <= 0 or scale.keys() != patches.keys()
+                or any(not 0 <= x < np.inf for x in scale.values())):
+            raise ValueError("positive step and count with nonnegative power per patch")
+        illumination = {
+            name: dict(p, states=[dict(state, incident=(np.asarray(state["incident"])
+                                   *np.sqrt(scale[name])).tolist()) for state in p["states"]])
+            for name, p in patches.items()}
+        target = _network(*network, storage=heat_capacity/dt)
+        for _ in range(count):
+            result = advance(target, illumination, t)
+            time += dt
+            history.append(dict(result, time_s=time, step_s=dt))
+            if result["status"] != "converged":
+                return dict(result, history=history)
+            t = np.array([x["target_K"] for x in result["patches"].values()])
+    return dict(result, history=history)
+
+
+def _advance(target, patches, previous, parts, cells, edges, reference_K, bath,
+             low, high, max_steps, tolerance_K, relaxation, dynamic):
+    t = previous.copy()
     residuals = []
     status = "unresolved"
     for step in range(max_steps):
@@ -94,7 +143,7 @@ def solve(*, layers, patches, conduction, lateral_W_mK, edges, reference_K,
                 fields[name].append(dict(state, outgoing=optical["outgoing"],
                                          slice_W=optical["layer_W"],
                                          balance_W=optical["balance_W"]))
-        rise, flow, faces = target(power)
+        rise, flow, faces, stored = target(power, previous-bath)
         goal = bath + rise
         delta = goal-t
         residual = float(np.max(abs(delta)))
@@ -112,16 +161,20 @@ def solve(*, layers, patches, conduction, lateral_W_mK, edges, reference_K,
     return dict(status=status, bath_K=bath, cells=[list(c) for c in cells],
                 patches={name: dict(temperature_K=t[i].tolist(), target_K=goal[i].tolist(),
                                     slice_W=power[i].tolist(), face_W=faces[i].tolist(),
-                                    fields=fields[name]) for i, name in enumerate(patches)},
+                                    fields=fields[name],
+                                    **(dict(storage_W=stored[i].tolist()) if dynamic else {}))
+                         for i, name in enumerate(patches)},
                 edges=edges, edge_slice_W=flow.tolist(), residuals_K=residuals,
-                balance_W=float(power.sum()-faces.sum()))
+                balance_W=float(power.sum()-faces.sum()-stored.sum()))
 
 
 def _read(result, setup, model, drift):
     if result["status"] != "converged":
         return dict(status=result["status"])
+    if "step" in setup:
+        result = result["history"][setup["step"]]
     start = {"reflection": 0, "transmission": 2}[model["port"]]
-    # One tagged coherent component for phase. Sum the intensity receiver's
+    # Coherent pickoffs are separate. Sum the intensity receiver's
     # full footprint incoherently, applying the dark current only once.
     rays = []
     for name in setup["footprint"]:
@@ -131,6 +184,17 @@ def _read(result, setup, model, drift):
     readout = film_instrument.read(model, rays)
     if readout["current_A"] is None:
         return readout
+    if "references" in setup:
+        readings = {}
+        for key, ref in setup["references"].items():
+            field = result["patches"][ref["patch"]]["fields"][ref["state"]]
+            z = [complex(*x) for x in field["outgoing"][start:start+2]]
+            oscillator = [complex(*x) for x in ref["jones"]]
+            overlap = np.vdot(oscillator, z)*np.exp(1j*drift["bias_rad"])
+            readings[key] = [float(overlap.real), float(overlap.imag)]
+        return dict(status="covered", complex_sqrt_W=readings,
+                    current_A=readout["current_A"]*drift["gain"]+drift["offset_A"],
+                    sigma_A=readout["calibration_sigma_A"]*drift["gain"])
     phase = setup["phase"]
     field = result["patches"][phase["patch"]]["fields"][phase["state"]]
     z = complex(*field["outgoing"][start+"sp".index(phase["component"])])
@@ -150,12 +214,29 @@ def _compare(prediction, limits, margin):
     a, b = limits["interval_A"]
     if value+pad < a or value-pad > b:
         return "outside"
+    if "complex_sqrt_W" in prediction:
+        for k, pair in prediction["complex_sqrt_W"].items():
+            disk = limits["disks"][k]
+            if abs(complex(*pair)-complex(*disk["center_sqrt_W"])) > disk["radius_sqrt_W"]:
+                return "outside"
+        return "inside" if a <= value-pad and value+pad <= b else "overlap"
     phase = prediction["phase_rad"]
     if phase is None:
         return "unknown"
     if abs(remainder(phase-limits["center_rad"], 2*pi)) > limits["radius_rad"]:
         return "outside"
     return "inside" if a <= value-pad and value+pad <= b else "overlap"
+
+
+def _predict(k, scenario, thermal, readings, setups, models, exposures):
+    if k not in readings:
+        spec = setups[k]
+        e, r = spec["exposure"], spec["receiver"]
+        if e not in thermal:
+            thermal[e] = solve(**exposures[e], process=scenario["process"],
+                               bath_shift_K=scenario["bath_shift_K"])
+        readings[k] = _read(thermal[e], spec, models[r], scenario["drifts"][r])
+    return readings[k]
 
 
 def screen(*, models, scenarios, exposures, setups, observations, requirements, sigma_margin=0.):
@@ -172,13 +253,29 @@ def screen(*, models, scenarios, exposures, setups, observations, requirements, 
                 raise ValueError("invalid joint drift")
     for s in setups.values():
         patches = exposures[s["exposure"]]["patches"]
-        footprint, phase = s["footprint"], s["phase"]
+        footprint = s["footprint"]
         if (s["receiver"] not in models or len(set(footprint)) != len(footprint)
-                or not set(footprint) <= patches.keys() or phase["patch"] not in footprint
-                or phase["component"] not in ("s", "p") or type(phase["state"]) is not int
-                or not 0 <= phase["state"] < len(patches[phase["patch"]]["states"])
-                or not isfinite(phase["reference_rad"]) or not 0 <= phase["floor_W"] < np.inf):
-            raise ValueError("register distinct patches and one coherent channel")
+                or not set(footprint) <= patches.keys() or ("phase" in s) == ("references" in s)):
+            raise ValueError("register distinct patches and one coherent readout type")
+        if "step" in s:
+            frames = exposures[s["exposure"]]["transient"]["frames"]
+            if type(s["step"]) is not int or not 0 <= s["step"] < sum(f["steps"] for f in frames):
+                raise ValueError("expected zero-based step endpoint")
+        refs = s.get("references", {"phase": s.get("phase")})
+        if not refs:
+            raise ValueError("need at least one coherent reference")
+        for ref in refs.values():
+            if (ref["patch"] not in footprint or type(ref["state"]) is not int
+                    or not 0 <= ref["state"] < len(patches[ref["patch"]]["states"])):
+                raise ValueError("register coherent channel within the footprint")
+            if "phase" in s:
+                if (ref["component"] not in ("s", "p") or not isfinite(ref["reference_rad"])
+                        or not 0 <= ref["floor_W"] < np.inf):
+                    raise ValueError("invalid phase pickoff")
+            else:
+                vec = film_instrument._array(ref["jones"], (2, 2))
+                if abs(np.linalg.norm(vec)-1) > 1e-12:
+                    raise ValueError("use a unit Jones reference")
     used = {row["id"].strip() for m in models.values() for row in m["observations"]}
     split = {"hot": {}, "blind": {}, "system": requirements}
     roles = {}
@@ -196,9 +293,19 @@ def screen(*, models, scenarios, exposures, setups, observations, requirements, 
     for rows in split.values():
         for row in rows.values():
             a, b = row["interval_A"]
-            if (row["setup"] not in setups or not -np.inf < a <= b < np.inf
-                    or not isfinite(row["center_rad"]) or not 0 <= row["radius_rad"] <= pi):
-                raise ValueError("check current interval and phase arc")
+            spec = setups[row["setup"]]
+            if not -np.inf < a <= b < np.inf:
+                raise ValueError("check current interval")
+            if "phase" in spec:
+                if not isfinite(row["center_rad"]) or not 0 <= row["radius_rad"] <= pi:
+                    raise ValueError("check phase arc")
+            else:
+                if row["disks"].keys() != spec["references"].keys():
+                    raise ValueError("supply one disk per coherent channel")
+                for disk in row["disks"].values():
+                    film_instrument._array(disk["center_sqrt_W"], (2,))
+                    if not 0 <= disk["radius_sqrt_W"] < np.inf:
+                        raise ValueError("invalid complex radius")
     reports = {}
     pool = []
     for key, scenario in scenarios.items():
@@ -208,15 +315,8 @@ def screen(*, models, scenarios, exposures, setups, observations, requirements, 
         for role, rows in split.items():
             checks = {}
             for name, row in rows.items():
-                k = row["setup"]
-                spec = setups[k]
-                e, r = spec["exposure"], spec["receiver"]
-                if e not in thermal:
-                    thermal[e] = solve(**exposures[e], process=scenario["process"],
-                                       bath_shift_K=scenario["bath_shift_K"])
-                if k not in readings:
-                    readings[k] = _read(thermal[e], spec, models[r], scenario["drifts"][r])
-                checks[name] = _compare(readings[k], row, sigma_margin)
+                prediction = _predict(row["setup"], scenario, thermal, readings, setups, models, exposures)
+                checks[name] = _compare(prediction, row, sigma_margin)
             report[role] = checks
             if role == "hot":
                 if "outside" in checks.values():
@@ -272,6 +372,94 @@ def example():
                                               center_rad=1.9, radius_rad=.2)))
 
 
+def _affine(center, axes, values):
+    """Apply shared latent coordinates to explicitly named scenario leaves."""
+    from copy import deepcopy
+    result = deepcopy(center)
+    if not axes or len(axes) != len(values):
+        raise ValueError("supply one coordinate per drift axis")
+    for terms, x in zip(axes.values(), values):
+        if not terms or not -1 <= x <= 1:
+            raise ValueError("use nonempty axes with coordinates in [-1,1]")
+        seen = set()
+        for term in terms:
+            *path, change = term
+            if (tuple(path) in seen or not isfinite(change) or
+                    not (path == ["bath_shift_K"] or
+                         len(path) == 3 and path[0] in ("process", "drifts"))):
+                raise ValueError("use distinct scenario paths with finite slopes")
+            seen.add(tuple(path))
+            obj = result
+            for name in path[:-1]:
+                obj = obj[name]
+            obj[path[-1]] += change*float(x)
+    return result
+
+
+def _span(axes, *path):
+    return sum(abs(term[-1]) for terms in axes.values() for term in terms
+               if list(term[:-1]) == list(path))
+
+
+def fit(*, scenarios, drift_axes, starts, max_nfev, observations, requirements, **kwargs):
+    """Bounded local fits on hot records only, with a frozen blind evaluation."""
+    from scipy.optimize import least_squares
+
+    if (len(scenarios) != 1 or not starts or type(max_nfev) is not int or max_nfev < 1
+            or not requirements):
+        raise ValueError("need one center, named starts, evaluation limit and requirements")
+    center, = scenarios.values()
+    for r, d in center["drifts"].items():
+        if d["gain"] <= _span(drift_axes, "drifts", r, "gain"):
+            raise ValueError("gain must stay positive over the whole drift domain")
+    for group, params in center["process"].items():
+        if params.get("scale", 1.) <= _span(drift_axes, "process", group, "scale"):
+            raise ValueError("scale must stay positive over the whole drift domain")
+    observations = list(observations)
+    hot = [row for row in observations if row["split"] == "hot"]
+    if not hot:
+        raise ValueError("need hot observations")
+    for row in hot:
+        a, b = row["interval_A"]
+        if not b > a or not row.get("disks") or any(d["radius_sqrt_W"] <= 0 for d in row["disks"].values()):
+            raise ValueError("fit needs positive current widths and complex radii")
+        if "references" not in kwargs["setups"][row["setup"]]:
+            raise ValueError("fit needs coherent reference setups")
+    # Never solve blind specimens or score the system while fitting.
+    def residual(x):
+        case = _affine(center, drift_axes, x)
+        thermal, readings = {}, {}
+        errors = []
+        for row in hot:
+            pred = _predict(row["setup"], case, thermal, readings, kwargs["setups"],
+                            kwargs["models"], kwargs["exposures"])
+            if pred["status"] != "covered":
+                raise ValueError("hot fit left the thermal or receiver domain")
+            a, b = row["interval_A"]
+            errors.append((2*pred["current_A"]-a-b)/(b-a))
+            for k, disk in row["disks"].items():
+                delta = complex(*pred["complex_sqrt_W"][k])-complex(*disk["center_sqrt_W"])
+                errors.extend([delta.real/disk["radius_sqrt_W"], delta.imag/disk["radius_sqrt_W"]])
+        return errors
+
+    local = {}
+    trials = {}
+    for name, start in starts.items():
+        if start.keys() != drift_axes.keys():
+            raise ValueError("each starting point must name every drift axis")
+        sol = least_squares(residual, [start[key] for key in drift_axes],
+                            bounds=(-1., 1.), max_nfev=max_nfev)
+        trials[name] = _affine(center, drift_axes, sol.x)
+        local[name] = dict(coordinates=dict(zip(drift_axes, sol.x.tolist())),
+                           cost=float(sol.cost), reason=sol.message, evaluations=sol.nfev,
+                           terminated=bool(sol.success), singular_values=np.linalg.svd(
+                               sol.jac, compute_uv=False).tolist())
+    result = screen(scenarios=trials, observations=observations,
+                    requirements=requirements, **kwargs)
+    return dict(result, fits=local, center=center, drift_axes=drift_axes,
+                point_status=result["status"], status="local_candidates")
+
+
 def design(*, seed, thermal, assignments, study):
     """Build air-port phase recipes, then apply paired process and hot screens."""
     from . import film_seed
@@ -299,11 +487,14 @@ def design(*, seed, thermal, assignments, study):
             low, high = layer["bounds_nm"]
             for key, scenario in study["scenarios"].items():
                 scale = scenario["process"][attrs["group"]].get("scale", 1.)
-                if not low <= d*scale <= high:
-                    violations.append(dict(exposure=name, layer=i, scenario=key, thickness_nm=d*scale))
+                span = _span(study.get("drift_axes", {}), "process", attrs["group"], "scale")
+                for extreme in sorted({scale-span, scale+span}):
+                    if not low <= d*extreme <= high:
+                        violations.append(dict(exposure=name, layer=i, scenario=key, thickness_nm=d*extreme))
         exposures[name] = dict(spec, layers=layers)
     feasible = set(assignments.values()) <= set(cold["design"]["result"]["feasible"])
-    report = screen(**dict(study, exposures=exposures))
+    operation = fit if "drift_axes" in study else screen
+    report = operation(**dict(study, exposures=exposures))
     status = ("outside_process" if violations else "cold_failed" if not feasible else report["status"])
     return dict(status=status, cold=cold, assignments=assignments, violations=violations,
                 exposures=exposures, hot=report)
@@ -327,18 +518,55 @@ def design_example():
                 study=study)
 
 
+def transient_example():
+    """Pulsed witness and part with two quadratures per analyzer."""
+    job = design_example()
+    study = job["study"]
+    del study["scenarios"]["warm"]
+    study.update(drift_axes=dict(run=[["process", "batch", "scale", .03],
+                                      ["bath_shift_K", 2.], ["drifts", "T", "gain", .02]],
+                                 clock=[["drifts", "T", "bias_rad", .2],
+                                        ["drifts", "T", "offset_A", 1e-5]]),
+                 starts=dict(nominal=dict(run=0., clock=0.)), max_nfev=15)
+    for exp in study["exposures"].values():
+        exp["transient"] = dict(capacity_J_m3K=[2e6], frames=[
+            dict(step_s=3e-6, steps=2, power_scale=dict(left=1., right=1.)),
+            dict(step_s=2e-6, steps=1, power_scale=dict(left=.1, right=0.))])
+        exp["patches"]["left"]["states"][0]["incident"][1] = [0, .01]
+    for spec in study["setups"].values():
+        del spec["phase"]
+        spec.update(step=1, references=dict(
+            linear=dict(patch="left", state=0, jones=[[1., 0], [0, 0]]),
+            elliptic=dict(patch="left", state=0, jones=[[.6, 0], [0, .8]])))
+    # Synthetic injected run=.4, clock=-.35. Save rounded observations
+    # explicitly so a later solver change cannot regenerate its own targets.
+    data = {"coupon": (.00234882676558, [.00218852836, .02971696421], [.00175082269, .02377357136]),
+            "part": (.00240204238025, [-.00596047999, .02954056953], [-.00476838399, .02363245563])}
+    for row in study["observations"] + list(study["requirements"].values()):
+        del row["center_rad"], row["radius_rad"]
+        current, linear, elliptic = data[row["setup"]]
+        if "id" in row:
+            row.update(interval_A=[current-2e-5, current+2e-5])
+        else:
+            linear, elliptic = [-.006, .03], [-.005, .024]
+        row.update(disks={k: dict(center_sqrt_W=z, radius_sqrt_W=.0001 if "id" in row else .001)
+                          for k, z in (("linear", linear), ("elliptic", elliptic))})
+    return job
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--example", action="store_true")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--solve", action="store_true", help="single thermal exposure")
     group.add_argument("--design", action="store_true", help="synthesize and screen phase recipes")
+    group.add_argument("--transient", action="store_true", help="design and fit a pulsed study")
     args = parser.parse_args()
     if args.example:
-        job = design_example() if args.design else example()
+        job = transient_example() if args.transient else design_example() if args.design else example()
         if args.solve:
             job = dict(job["exposures"]["part"], process=job["scenarios"]["base"]["process"])
     else:
-        operation = design if args.design else solve if args.solve else screen
+        operation = design if args.design or args.transient else solve if args.solve else screen
         job = operation(**json.load(sys.stdin))
     print(json.dumps(job, allow_nan=False))

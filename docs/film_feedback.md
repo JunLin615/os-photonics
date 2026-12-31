@@ -199,3 +199,87 @@ thermal common and differential modes, blind failure and process limits.
 在标定前覆盖全部情景，冷态指标与热态报告分列。600 nm 合成例得到 75 和
 90 nm，后者入射 2 mW，左右温度为 308.481 和 305.457 K，横流 54.436 µW。
 两个标定电流均合格，仅相位排除偏暖情景。无实测验收含义。
+
+## Pulsed films and continuous joint drift / 瞬态膜系与连续关联漂移
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -BI -m os_photonics.film_array --transient --example | python -BI -m os_photonics.film_array --transient
+python -BI tests/film_transient.py
+```
+
+Use `film_array.design(**film_array.transient_example())` after installation.
+The synthetic example makes the same two recipes, exposes each to two
+3 µs steps then 2 µs of reduced illumination, and reads both at 6 µs.
+For a single exposure use `film_array.solve` or --solve. Add transient to
+the steady arguments. Supply capacity_J_m3K per physical layer and optionally
+initial_K per patch in slice order (default bath). Each frame repeats steps
+intervals of step_s. Its power_scale multiplies every state's power per patch,
+preserving relative phases. Zero switches off a patch's illumination.
+
+安装后可按上例从设计、工艺、标定、留出算到整机。合成例按 3 µs 两步加热，
+再减光 2 µs，在 6 µs 读数。单独求解在稳态参数上增加 transient，按物理层
+给体积热容，默认初温为浴温，也可逐区逐段给初温。每帧按指定步长重复，
+逐区缩放所有状态的功率，保留相对相位，零表示该区无入射光。
+
+Use fixed fabricated volumes and conductances. With C the diagonal heat
+capacity in J/K, D = C / step_s and u the rise above the common bath, solve
+`(I + R (L + D)) u = R (absorbed + D u_previous)` by backward Euler,
+iterating absorbed power at the new temperature. history stores all
+endpoints including a failed attempt, then stops. Only converged steps
+advance with target_K. storage_W is signed C times the target temperature
+change per second. balance_W subtracts storage and both outward face flows
+from absorption. A setup's zero-based step selects an endpoint (default
+last). A failed schedule invalidates all its readings. Fields are
+quasi-steady at the last evaluated temperature. Refine the time grid,
+slices and patches independently. In the synthetic dark decay test the
+largest final thermal mode error versus exact exponentials drops from
+0.615 K to 0.165 K going from 4 to 16 steps over 6 µs.
+
+用工艺后固定体积和热导，后向欧拉迭代步末吸热。history 保留每步和首个
+失败尝试，只有收敛才按目标温度推进。储热功率带符号，平衡差从吸热扣除
+储热和两面外流。按从零起算的步号选步末，默认最后一步，整段失败则读数
+未知。光场取最后求值温度的准稳态，须分别加密时间、深度和横向分区。
+无光双区解析衰减对照中，6 µs 分 4 和 16 步的末端最大模态误差分别为
+0.615 K 和 0.165 K。
+
+For coherent data replace phase with named references in a setup. Each
+selects one patch and state and supplies a unit Jones vector h in s,p
+order as real/imaginary pairs, including reference phase. At the same
+hot port and input clock as above, read h†E exp(i bias_rad) in √W.
+These projections may overlap. Do not add their powers. Compare each
+complex value to a disk with center_sqrt_W and radius_sqrt_W alongside
+the separate current interval. The example's isotropic film gives
+proportional channels. The test checks both against an independent Airy
+series. A near-zero field can constrain amplitude without assigning phase.
+
+相干复读数用具名 references 取代 phase。逐通道选区和状态，给出含参考相位的
+单位琼斯矢量，按 s、p 顺序列实虚对。在热态面按上述时钟取共轭内积，再加
+相位偏置。通道可重叠，不能相加功率。以 √W 为单位逐通道给复平面容许圆盘，
+另核电流区间。合成各向同性例两通道成比例，另用独立多次反射公式核对。
+近零时可限制振幅而无需指定相位。
+
+Use `film_array.fit` with the study and explicit layers, or supply drift_axes
+to design. Provide one center scenario. Each axis in [−1,1] shifts all
+listed parameters by its coordinate times each final number. Paths name
+existing leaves. Give each named start every coordinate. Bounded SciPy
+least squares uses hot rows only, scaling current residuals by half-width
+and both quadratures by disk radius. Use positive widths. Invalid thermal
+or detector coverage aborts the fit. sigma_margin affects screening only.
+Keep the complete inputs. Inspect termination, cost and Jacobian singular
+values per start. max_nfev excludes numerical Jacobian calls. All final
+points are screened together, even if an optimizer stopped early.
+point_status covers those points only. local_candidates gives no global
+feasible set, confidence, uniqueness or production guarantee. Manufacturing
+thickness checks cover the affine box extrema. The rounded synthetic
+targets recover injected coordinates (0.4, −0.35) within 1e−7. Changing
+the blind elliptic disk leaves both estimates unchanged and fails validation.
+
+已知叠层可直接用 fit，设计可在 study 加 drift_axes。给一个中心情景，每轴
+在 [−1,1] 内按各路径末项系数联动已有参数。每个起点列出所有坐标。局部最小
+二乘只用热态标定，电流按区间半宽、两正交分量按圆盘半径缩放，宽度须正。
+求解或仪器越域则中止拟合，标准差余量仅用于筛选。保留输入，检查每起点的
+终止条件、代价和雅可比奇异值，数值差分调用另计。包括提前停止在内的全部
+终点一起筛选，point_status 仅适用于这些点，不能推出完整可行域、置信度、
+唯一性或量产保证。制造厚度检查覆盖仿射盒极值。合成注入坐标 (0.4, −0.35)
+恢复差小于 1e−7，改动盲测椭圆偏振通道后估计不变，验证失败。
