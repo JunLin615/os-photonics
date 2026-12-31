@@ -576,3 +576,39 @@ CSV 日志，允许与推荐不同。共用时钟，训练后按时采集，读�
 同刻及更早候选过期。每批保留非盲固定记录，独立编号与曝光，盲测只在
 最后评估。合成示例先选 i1 再选 r2，用完三单位预算。热态 Airy 输入和
 独立热网见 tests/film_campaign.py。未使用真实标定、成本或成品数据。
+
+### Coherent multicarrier lots / 多谱共同时间窗
+
+For a transient feedback exposure with a compiled space_comb bench,
+supply detector.plane and detector.analyzers for each gated record.
+Give one passive complex projection vector per carrier, in collect mode
+order. Keep all collect ports free. Set the receiver model's source,
+observations (empty for a supplied synthetic response), dark_A and comb.
+The latter holds plane, source and three aligned arrays, wavelengths_nm
+in exact bench order, nonnegative responsivity_A_W and phase_rad.
+See tests/film_comb.py for a native OS Optics project, API and CLI.
+
+The coherent square-law model projects by the conjugate analyzer,
+multiplies each field by √R exp(+i phase), sums at the named plane on
+the shared exp(−iωt) clock, squares and integrates with space_comb.gates.
+Phase includes receiver transfer after the simulated paths. Supply the
+relative phases independently. Power calibration alone cannot set them.
+The exposure clock starts at zero, while clock_s selects slow meter
+drift. Tables give comb_nodes in mesh order before inverse gain and
+offset. Add carrier_C entries, beat_C and dark_C for charge_C. pair_C
+includes both symmetric cross terms and the diagonal, excluding dark.
+The fit uses charge divided by gate duration. State uncertainty in the
+current budgets. This assumes phase lock, one coherent output mode and
+instantaneous response across beat frequencies. No separate reference,
+arbitrary electrical filter or inferred phase. Film heating still sums
+optical states incoherently.
+
+多谱回馈曝光用 space_comb 编译的台架。逐行给 detector.plane 与每载频
+一个复投影向量 analyzers，收集端口必须空闲。接收模型给来源、观测列表、
+暗电流及 comb，含同名平面、标定来源、严格按台架顺序的波长 nm、响应度
+A/W 和相位 rad。投影取共轭，各路再乘 √R exp(+i 相位)，共同零时刻和
+exp(−iωt) 约定下合场平方积分。标定相位只含模拟路径之后的响应，须独立
+给定。clock_s 用于慢漂移。comb_nodes 为仪表漂移前节点量，载频、拍频与
+暗电荷之和除窗长参与拟合。pair_C 含对角和两侧交叉项，未含暗电荷。
+限锁相、单一相干输出、瞬时平方律，无额外参考和任意电子滤波。
+热源仍按光态非相干求和。示例为合成，误差预算需另给。
