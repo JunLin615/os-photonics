@@ -381,3 +381,34 @@ Run `python -BI tests/process_walkoff.py` for synthetic oblique s/p and
 explicit walkoff path pairs. 合成斜入射双偏振与逐路径求和差小于 2e−12。
 补测使保留盒 128 → 10，1 mW 入射透射外包络 560.020–609.027 →
 581.235–587.817 µW。无实测标定。
+
+### Finite slit in the process study / 连续工艺中的有限狭缝
+
+Set `ray.update(waist_nm=125000, slit_nm=[-50000,85000])` for R or T on a
+Taylor plate. Give increasing limits in surface nm along the signed
+incidence direction (positive x for positive angle). Measure from the
+incident center projected normally onto the relevant face. Each row now
+predicts power through its specified windows relative to **total incident**
+power. Omit slit_nm for full-face rays. Never count rejected light as heat.
+Use separate full-face absorption rows. No slit diffraction is modeled.
+
+For step s the reflected and transmitted paths start at 0 and s/2.
+Each Gaussian pair has intensity width w/2 (standard deviation) about
+its midpoint. Bound the captured fraction by the two extreme midpoints
+and the one closest to the slit center. Include signed interference,
+coherence and a geometric amplitude remainder after at most 64 paths.
+Loose reflection disks can give [0,1]. The point receiver independently
+uses characteristic amplitudes and erf, with a 512 path cap. Large
+feedback can leave that calculation unresolved.
+
+沿板面有符号坐标给出递增的狭缝边界，正角走向正 x，原点为入射中心
+沿法线投影到相应板面的位置。R、T 均以总入射功率归一化，裁去的光
+不算吸收。热计算另用无狭缝的吸收行。反射、透射路径从零、半步开始，
+每对高斯光束按中点相对狭缝中心的最近、最远位置包住通过比例，保留
+干涉与相干因子。最多 64 路并包住几何余尾，独立接收器用特征矩阵
+和误差函数，最多 512 路。无狭缝衍射模型。
+
+Run `python -BI tests/process_slit.py`. 合成斜入射双偏振与 walkoff 逐路径
+求和差小于 2e−12，法向另对照标准正态积分。补测使保留盒 128 → 7，
+1 mW 入射狭缝透射外包络 359.276–382.750 → 365.764–368.813 µW。
+无实测标定。

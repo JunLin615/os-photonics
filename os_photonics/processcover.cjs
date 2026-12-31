@@ -144,6 +144,8 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     const rays=samples.map(r=>{
       if(r.waist_nm!==undefined)check(loss&&stack.substrate_thickness_nm!==undefined&&
         Number.isFinite(r.waist_nm)&&r.waist_nm>0,'Specify positive Gaussian radius on a Taylor plate')
+      if(r.slit_nm!==undefined)check(r.waist_nm!==undefined&&['R','T'].includes(quantity)&&
+        pair(r.slit_nm)&&r.slit_nm[0]<r.slit_nm[1],'Specify an increasing slit for Gaussian R or T only')
       if(r.coherence_error===undefined)return r
       const e=r.coherence_error
       check(loss&&stack.substrate_thickness_nm!==undefined&&Number.isFinite(e?.delta),
