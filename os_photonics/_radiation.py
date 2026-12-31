@@ -104,3 +104,20 @@ def open_power(drive, differences, *, polar, azimuth):
     front,back = map(float,powers)
     return dict(drive_W=incident,forward_W=front,reverse_W=back,
                 difference_W=fsum([incident,-front,-back]),polar=polar,azimuth=azimuth)
+
+
+def local_sheet(front, back, forward, reverse):
+    """Signed two-port loss under a local normal plane-wave approximation."""
+    import numpy as np
+
+    def watts(plane):
+        raw = np.array([plane["ex"],plane["ey"]])
+        area = plane["dx_nm"]*plane["dy_nm"]*1e-18
+        return (np.sum(raw**2,axis=(0,3))*area*plane["field_unit_v_m"]**2
+                *plane.get("n",1)/(2*376.730313))
+
+    f,b,t,r = map(watts,(front,back,forward,reverse))
+    loss = (f-t)+(b-r)
+    return dict(front_W=float(f.sum()),back_W=float(b.sum()),
+                forward_W=float(t.sum()),reverse_W=float(r.sum()),
+                signed_loss_W=float(loss.sum()),pixel_loss_W=loss.tolist())

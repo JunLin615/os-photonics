@@ -99,3 +99,7 @@ print(energy)
 assert isclose(energy["heat_W"],result["joint_heat"]["total_W"])
 assert isclose(energy["drive_W"],sum(energy[k] for k in (
     "forward_W","reverse_W","heat_W","nonthermal_W","unassigned_W")))
+assert energy["screen_loss_W"]>0
+assert isclose(energy["unassigned_W"],energy["screen_loss_W"]+energy["open_residual_W"])
+assert isclose(energy["screen_loss_W"],
+               result["returns"]["green"]["radiation"]["upstream"][0]["signed_loss_W"])
