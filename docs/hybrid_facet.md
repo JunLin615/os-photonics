@@ -640,3 +640,30 @@ Use port_receiver separately for the returned optical state.
 迭代残差。逐格体积热源、环境散热、网格转移和积分差按瓦分别报告。
 窗外吸收功率乘热化比例才是排除的热量。核算使用可信档案的权重及温度，
 不重新求解固体、温度场或证明稳定性。
+
+### Patterned sections / 非矩形芯区
+
+Use polarization="both" and supply a finite isotropic layer with shape
+[nx,ny,nz]. Optional core_mask contains ny rows of nx booleans in
+increasing local y then x. True selects core, false selects cladding.
+At least one core cell is required. core_nm spans the unpadded mask.
+Padding is additional cladding. Center and rotation refer to the original
+box. Set column_index to a flat x-fast array of [n,k] per **padded**
+column to override both material indices within the window at all z.
+Region names still follow the mask. The infinite exterior uses n_clad
+and k_clad. Explicit pairs are constant across the band. Start thermal
+feedback with the original core and cladding materials, without overrides.
+
+The Maxwell solve projects permittivity and its reciprocal separately.
+Loss is integrated with the same local materials. Refine shape for the
+boundary and vary terms and scale for field resolution. The synthetic
+check in `python -I tests/guide_mask.py` compares a half mask with an
+offset rectangle and a rotated L with its exact subdivision. Agreement
+tests representation, not convergence of the electromagnetic solution.
+
+有限各向同性段选择双扇区。core_mask 按局部 y 递增排列，行内 x 递增，
+真值选择芯区，假值选择包层，至少有一个芯格。core_nm 为未加边框的外框，
+中心和转角相对于外框。column_index 可给出含边框、x 最快的逐列 [n,k]，
+覆盖窗内两种材料数值，区域名称不变，整段及各频点共用；窗外仍取无限包层。
+热反馈从未覆盖的冷态材料出发。介电常数与其倒数分别投影，吸收以相同材料
+积分。上例核对平移矩形和旋转 L 形精确分割，仍须分别检查边界及场基加密。
