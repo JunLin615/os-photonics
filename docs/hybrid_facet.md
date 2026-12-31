@@ -741,7 +741,7 @@ cladding. The scalar loss correction is local. Eliminate longitudinal E
 inside each column before projecting onto the common Hermite basis.
 The same local shear enters the Joule integral. Translation, stretch
 and optional spin still fit a single frame per axial slice. No local
-boundary warping or cladding photoelasticity is inferred.
+boundary warping is inferred. Cladding photoelasticity is optional below.
 
 With Physics 07801e7 and one BLAS thread run
 `python -I tests/guide_column_motion.py`. Uniform shear on a synthetic
@@ -754,8 +754,34 @@ clamped thermal solve checks the heat balance and full-grid residual.
 采用台架坐标，x 最快，跳过孔洞与边框。弹性应变扣除各四面体平均自由热应变。
 每列用自身温变折射率叠加光弹不可透率变化，先消去纵向电场再投影，
 焦耳积分使用同一局部剪切。每个轴向分段仍共用平移、伸缩和可选转角，
-未模拟局部边界翘曲或包层光弹。上方合成测试核对均匀剪切、相反正应变、
+未模拟局部边界翘曲，包层光弹选项见下。上方合成测试核对均匀剪切、相反正应变、
 约束自热平衡和全格收敛。
+
+### Cladding strain / 包层局部光弹
+
+Set `settings.mechanics.laws[i]["clad"]` to a second source and samples
+coefficient table in the same bench convention as the core. Use
+transverse=True and clip=True. This option requires holes or padding and
+host tetrahedra covering the complete window. For a saved solid result
+use hybrid_solid.return_band with column_index. Each cladding column
+uses its own volume mean strain and optical index. Its thermal law in
+settings.materials is independent and optional. The fitted section frame
+still uses only core columns. The infinite exterior remains isotropic.
+
+Read clad_strain, clad_center_local_m and clad_volume_m3 under each
+solid_projection field in x-fast order skipping the core. For per-line
+evidence see clad_photoelastic entries under materials. Missing spectrum
+coverage makes that line unavailable. Run `python -I tests/guide_clad_motion.py`
+with Physics 07801e7 and one BLAS thread to compare a synthetic uniform
+hydrostatic strain to an independently adjusted scalar cladding index,
+reject an incomplete host and run a clamped thermal solve.
+
+各段 mechanics.laws 可另给 clad 系数表，沿用芯区台架坐标与应变约定。
+开启 transverse 与 clip，宿主四面体须覆盖孔洞及全部边框，逐柱独立求
+包层应变及折射率。包层温变律仍单独选配。截面运动只按芯区拟合，窗口
+以外保持各向同性。投影结果的 clad_strain、clad_center_local_m 和
+clad_volume_m3 跳过芯区，按 x 最快排列。逐频证据见 clad_photoelastic。
+上例合成均匀体应变与独立标量折射率对照，另验覆盖不足及约束自热。
 
 ### Projected receiver waves / 变维导模子空间接收
 

@@ -54,21 +54,36 @@ def resolve(parameters, wave, evidence):
             from .hybrid_facet import _inside
             width = item["shape"][0]+2*item.get("padding",[0,0])[0]
             strains = item.pop("column_strain",None)
-            j = 0
+            law = dict(law)
+            clad = law.pop("clad",None)
+            if clad is not None:
+                clad = dict(clad)
+                other = clad.pop("strains")
+            j = m = 0
             tensors = []
             for k,value in enumerate(item["column_index"]):
-                if not _inside(item,k%width,k//width):
+                core = _inside(item,k%width,k//width)
+                if core:
+                    if strains is not None and j>=len(strains):
+                        raise ValueError("one strain per occupied column")
+                    local = law if strains is None else dict(law,strain=strains[j])
+                    j += 1
+                elif clad is None:
                     tensors.append(None)
                     continue
-                if strains is not None and j>=len(strains):
-                    raise ValueError("one strain per occupied column")
-                local = law if strains is None else dict(law,strain=strains[j])
+                else:
+                    if m>=len(other):
+                        raise ValueError("one strain per cladding column")
+                    local = dict(clad,strain=other[m])
+                    m += 1
                 tensor = _tensor(local,wave,value[0])
                 if tensor is None:
                     return None
-                evidence.append(dict(layer=i,column=k,field="photoelastic",sample=tensor))
+                evidence.append(dict(layer=i,column=k,field="photoelastic" if core else "clad_photoelastic",
+                                     sample=tensor))
                 tensors.append(tensor["epsilon_lossless"])
-                j += 1
+            if clad is not None and m!=len(other):
+                raise ValueError("one strain per cladding column")
             if strains is not None and len(strains)!=j:
                 raise ValueError("one strain per occupied column")
             item["column_epsilon"] = tensors

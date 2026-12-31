@@ -28,6 +28,11 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
     used = set()
     z = prior = 0.
     for layer,ids,law in zip(layers,groups,laws):
+        law = dict(law)
+        clad = law.pop("clad", None)
+        if clad is not None and (not clip or "column_index" not in layer or
+                                 set(clad)!={"source","samples"}):
+            raise ValueError("cladding requires clip=True, column_index and a separate coefficient table")
         if not ids or set(law)!={"source","samples"}:
             raise ValueError("supply solid cell indices and unstrained coefficient table per section")
         g = layer["guide"]
@@ -56,6 +61,15 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
                 raise ValueError("tolerance cannot distinguish masked columns")
             centers = np.array([[(i+.5)*pitch[0]-spans[0]/2,(j+.5)*pitch[1]-spans[1]/2,0.]
                                 for j,i in np.argwhere(mask)])
+            occupied = len(centers)
+            if clad is not None:
+                px,py = layer.get("padding",[0,0])
+                other = np.argwhere(~np.pad(mask,((py,py),(px,px))))
+                if not len(other):
+                    raise ValueError("cladding requires holes or padding")
+                extra = [[(i+.5-px)*pitch[0]-spans[0]/2,(j+.5-py)*pitch[1]-spans[1]/2,0.]
+                         for j,i in other]
+                centers = np.vstack((centers,extra))
             boxes = np.zeros(len(centers))
             side_areas = np.zeros((len(centers),3,2))
             gradient = np.zeros((3,3))
@@ -101,6 +115,8 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
                             strains[j] += part*strain
                         boxes[j] += part
                         side_areas[j] += area
+                        if j>=occupied:
+                            continue  # The cladding must not move the fitted core frame.
                         areas += area
                         offsets += integral
                         v += part
@@ -146,7 +162,7 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
             # Fit a single translating, stretching frame over occupied columns.
             # Remove the affine motion due to the off-centre mask centroid.
             local_grad = axes.T @ (gradient/volume) @ axes
-            shift = offsets[:2].mean(axis=1) - (centers.mean(axis=0) @ local_grad)[:2]
+            shift = offsets[:2].mean(axis=1) - (centers[:occupied].mean(axis=0) @ local_grad)[:2]
             extension = spans[:2]*local_grad.diagonal()[:2]
             offsets[:2] = shift[:,None]+extension[:,None]*[-.5,.5]
         else:
@@ -167,11 +183,17 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         fields.append(dict(volume_m3=float(volume),face_m=raw,total=total.tolist(),elastic=elastic.tolist(),
                            stress_Pa=(sigma/volume).tolist(),free_thermal_strain=float(thermal/volume)))
         if masked:
-            fields[-1].update(column_volume_m3=boxes.tolist(),column_center_local_m=centers.tolist())
+            fields[-1].update(column_volume_m3=boxes[:occupied].tolist(),
+                              column_center_local_m=centers[:occupied].tolist())
         if columns:
             strains /= boxes[:,None,None]
             strains[(abs(strains)<zero_shear_below) & ~np.eye(3,dtype=bool)] = 0
-            records[-1]["column_strain"] = fields[-1]["column_strain"] = strains.tolist()
+            records[-1]["column_strain"] = fields[-1]["column_strain"] = strains[:occupied].tolist()
+            if clad is not None:
+                local = strains[occupied:].tolist()
+                fields[-1].update(clad_strain=local,clad_volume_m3=boxes[occupied:].tolist(),
+                                  clad_center_local_m=centers[occupied:].tolist())
+                records[-1]["photoelastic"]["clad"] = dict(clad,strains=local)
         if spin:
             records[-1]["spin_rad"] = fields[-1]["spin_rad"] = float(rotation/volume)
         if clip:
