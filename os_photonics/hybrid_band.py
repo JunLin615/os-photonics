@@ -525,6 +525,9 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         trial = report["fine"]
         row.update(status=report["status"], ports=trial["ports"], diagnostics=trial["diagnostics"])
         if report["status"] != "computed":
+            if report["status"]=="unstable_port_count":
+                row["trial_counts"] = {name:[sum(p["side"]==s for p in report[name]["ports"])
+                                              for s in ("left","right")] for name in ("base","fine","wide")}
             continue
         planes = report["reference_planes_nm"]
         if exterior_planes_nm is not None:
