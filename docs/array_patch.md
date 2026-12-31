@@ -703,3 +703,42 @@ or nonlinear material response is implied.
 缩放，参考臂在暗曝光时仍保留。总通量与各接收机分列曝光覆盖和入射功率
 覆盖。上例覆盖 75% 时间，平均入射 1.5 mW 中覆盖 1 mW。
 限线性响应，不进行波长插值。
+
+### Return a bench temperature / 台架温度回传
+
+With the focused spectral packet above and prescribed temperatures,
+run the following after installing OS Photonics. See
+[volumegrid](volumegrid.md) for the bench grid and optional rotate flag.
+
+```python
+from os_photonics.cubepolar import return_focus
+optical = dict(source="synthetic",origin_m=[0,0,0],axes_bench=[[0,1,0],[-1,0,0],[0,0,1]])
+grid = dict(frame="bench",shape=[1,2,2],origin_m=[-15e-9,-30e-9,0],
+            spacing_m=[30e-9,30e-9,15e-9])
+args = dict(packet=packet,exposures=[dict(exposures[0],weight=1)],optical=optical,
+            grid=grid,temperature_K=[300,304,302,310],source="synthetic",
+            reference_K=300,valid_K=[290,320],slopes_per_K=[[.001,.002]])
+returned = return_focus(**args)
+if returned["status"] == "mapped":
+    hot = build(returned["request"],wavelengths_nm=[532,550])
+    print(returned["pairing_error_W_K"],hot["rows"][0]["thermal_sites"])
+```
+
+The installed cubepolar CLI also accepts {"return_focus": args}.
+Supply cell kelvin, x fastest, registered to exactly this grid. Overlap
+fractions return each cube's mean and standard deviation. The power
+pairing compares sums of heat watts times temperature rise before
+and after mapping. Only means in valid_K produce an updated request.
+The update adds [dn/dK,dk/dK] times the temperature increment to each
+cold dispersive index, with one slope pair per layer. The heated sites
+must stay passive and occupied at each rebuilt wavelength. Read line
+status again. Reapplying a temperature field replaces the previous
+field. Geometry, support, host and slopes remain fixed. No thermal
+equilibrium or expansion follows from a prescribed field.
+
+给定相同台架网格的绝对温度，x 方向变化最快。按体积交叠回传每个光学
+立方体的均温与标准差，用转热瓦数乘相对参考温升核对离散配对。
+覆盖不全或均温越界不提供更新请求。每层一对折射率、消光系数温度
+斜率，在各波长的冷态色散值上加一次修正。热态必须保留无源性和原有
+占用格，重建时逐波长查状态。几何、基底和背景不变，未求自热平衡。
+运行 python -I tests/focus_temperature.py 核对手工构造的热态器件。

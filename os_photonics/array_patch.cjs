@@ -9,9 +9,39 @@ const abs2 = ([x,y]) => x*x+y*y
 const mul = ([x,y],[u,v]) => [x*u-y*v,x*v+y*u]
 const add = ([x,y],[u,v]) => [x+u,y+v]
 
+// Temperature and slopes refer to the original lattice, before rotation
+// into substrate coordinates. Always start from the cold dispersive index.
+function thermalSites(field,cells,owners,depth,background) {
+  const {source,reference_K,valid_K,slopes_per_K,sites}=field
+  check(typeof source==='string' && source.trim() && Array.isArray(valid_K) && valid_K.length===2 &&
+    valid_K.every(positive) && Number.isFinite(reference_K) && valid_K[0]<=reference_K && reference_K<=valid_K[1] &&
+    Array.isArray(slopes_per_K) && slopes_per_K.length===depth &&
+    slopes_per_K.every(a=>Array.isArray(a) && a.length===2 && a.every(Number.isFinite)) &&
+    Array.isArray(sites) && sites.length===cells.length,
+    'Use sourced temperature data, one pair of slopes per layer and a temperature for each occupied site')
+  const data=new Map()
+  for(const {ijk,temperature_K} of sites) {
+    check(Array.isArray(ijk) && ijk.length===3 && ijk.every(Number.isSafeInteger) &&
+      Number.isFinite(temperature_K) && valid_K[0]<=temperature_K && temperature_K<=valid_K[1] &&
+      !data.has(ijk.join()),'Expected unique temperature within material range')
+    data.set(ijk.join(),temperature_K)
+  }
+  return cells.map((cell,i)=>{
+    const temperature_K=data.get(cell.ijk.join())
+    const [n,k]=Array.isArray(cell.n)?cell.n:[cell.n,0]
+    const [dn,dk]=slopes_per_K[owners[i].layer]
+    const dt=temperature_K-reference_K
+    const a=n+dn*dt,b=k+dk*dt
+    check(positive(a) && Number.isFinite(b) && b>=0 && (a!==background || b!==0),
+      'Check site registration and passive, occupied hot indices')
+    cell.n=[a,b]
+    return {ijk:cell.ijk,temperature_K,n:cell.n}
+  })
+}
+
 module.exports = function patch({
   task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[], overrides=[],
-  background_n=1, angle_deg, azimuth_deg, jones,
+  background_n=1, temperature_field, angle_deg, azimuth_deg, jones,
   irradiance_W_m2, harmonics=1, subdivision=1, nodes, polar_nodes, rtol, iterative, support,
   export_models=false, operation="compare", materials={}, receivers, ...unknown
 }) {
@@ -252,6 +282,10 @@ module.exports = function patch({
     if (Math.max(...pos)-Math.min(...pos)>256) return fail('Cube span exceeds 256 pitches')
   }
   const origin_nm=[(pitch_nm-nx*period_nm)/2,(pitch_nm-ny*period_y_nm)/2,pitch_nm/2]
+  if (temperature_field!==undefined) {
+    check(focused,'Temperature return requires focused finite operation')
+    result.thermal_sites=thermalSites(temperature_field,cells,owners,stack.length,background_n)
+  }
   const lattice={wavelength_nm,background_n,pitch_nm,cells,origin_nm,direction,polarization}
   const finite=supported?
     require('./patch_support.cjs')(lattice,support,result.interface_z_nm,angle_deg,azimuth_deg,jones,depth*subdivision):
