@@ -511,6 +511,33 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "timing":
+        job = example("contacts")
+        step = job["steps"][-1]
+        study = step["arguments"]["study"]
+        lot = study["lots"]["A"]
+        del lot["axes"]["mean"], lot["knots"]["mean"]
+        model = study["models"]["D"]
+        model["comb"]["contacts"]["minus"]["calibration"] = "diode"
+        calibration = dict(references=study["calibration"]["references"],
+            timing=dict(trigger=dict(delay_s=0., source="synthetic trigger"),
+                        diode=dict(scale=1., tau_shift_s=0., source="synthetic RC standard")),
+            axes=dict(jitter=[["timing","trigger","delay_s",2e-14]],
+                      sensitivity=[["timing","diode","scale",.05],
+                                   ["timing","diode","tau_shift_s",1e-14]]),
+            knots=dict(jitter=[-1.,1.], sensitivity=[-1.,1.]))
+        rows = study["records"][-2:]
+        for row, start in zip(rows, (4e-13, 7e-13)):
+            row.update(trigger="trigger",gate_s=[start,9e-13])
+            row["detector"]["contacts"]["minus"]["gate_s"] = [start+4e-14,9.4e-13]
+        for row, role in zip(rows[:], ("hot","blind")):
+            rows.append(dict(row,id=role,split=role,kind="synthetic",exposure=role,
+                             source="synthetic current interval",interval_A=[113e-6,115e-6] if role == "hot" else [130e-6,200e-6]))
+        exposures = {k:study["exposures"]["assembled"] for k in ("hot","blind","assembled")}
+        step.update(call="film_lots.solve", arguments=dict(lots=study["lots"], models=dict(D=model),
+            calibration=calibration, records=rows, meters=dict(D=study["meters"]["D"]),
+            exposures=exposures, max_cells=6))
+        return job
     if operation == "contacts":
         job = example("drift")
         spec = job["steps"][-1]["arguments"]["study"]
