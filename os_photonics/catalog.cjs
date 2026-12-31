@@ -610,7 +610,7 @@ module.exports = {
   },
   "substrate2d": {
     "group": "Scattering / 散射",
-    "description": "2D scatterers above a substrate / 基底上方二维散射",
+    "description": "2D scatterers above a coated substrate / 镀膜基底上方二维散射",
     "guide": "docs/substrate2d.md"
   },
   "angularpair": {

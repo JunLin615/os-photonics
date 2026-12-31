@@ -49,6 +49,49 @@ function directCorrection(dx,dz,step) {
   return [-re,im,im,re];
 }
 
+// Unit Ey (TE) or host-impedance-scaled Hy (TM). Positive flux points
+// toward the substrate. Keep forward traversals and decaying returns only.
+function coating(layers,k,host,m,tm,wavelength) {
+  if (!Array.isArray(layers)||!layers.length) throw Error("Provide coating layers")
+  const media=layers.map(({thickness_nm:d,n})=>{
+    const index=require("./materials.cjs").indexAt(n,wavelength)
+    const z=scale(index,1/host)
+    if (!positive(d)) throw Error("Expected positive layer thickness_nm")
+    return {eps:mul(z,z),depth:k*d}
+  })
+  if (!media.some(a=>a.eps[1]>0)) throw Error("Require at least one absorbing coating layer")
+  return (q,w,v)=>{
+    const Y=[w],phaseStep=[]
+    for (const {eps,depth} of media) {
+      const [a,b]=sub(eps,[q*q,0])
+      const r=Math.sqrt((Math.hypot(a,b)+Math.abs(a))/2)
+      if (!r) throw Error("Layer exactly at cutoff")
+      const z=a>=0?[r,b/(2*r)]:[b/(2*r),r]
+      Y.push(tm?div(z,eps):z)
+      phaseStep.push(scale(phase(z[0]*depth),Math.exp(-z[1]*depth)))
+    }
+    Y.push(scale(v,tm?1/(m*m):1))
+    const count=media.length,reflection=[],enter=[],back=[]
+    for (let i=count;i>=0;i--) {
+      const sum=add(Y[i],Y[i+1]),diff=sub(Y[i],Y[i+1])
+      back[i]=i===count?zero():mul(mul(phaseStep[i],phaseStep[i]),reflection[i+1])
+      const denom=add(sum,mul(diff,back[i]))
+      reflection[i]=div(add(diff,mul(sum,back[i])),denom)
+      enter[i]=div(scale(Y[i],2),denom)
+    }
+    let wave=one
+    const loss=media.map((_,i)=>{
+      const flux=(a,b)=>mul(conj(add(a,b)),mul(Y[i+1],sub(a,b)))[0]
+      const left=mul(wave,enter[i])
+      wave=mul(left,phaseStep[i])
+      return flux(left,mul(left,back[i]))-flux(wave,mul(wave,reflection[i+1]))
+    })
+    const exit=mul(wave,enter[count])
+    const transfer=scale(mul(div(v,w),exit),tm?1/m:1)
+    return {r:reflection[0],loss,transfer,exit}
+  }
+}
+
 // Interface at z=0, finite cells in z<0. w,v are longitudinal
 // wave numbers in units of host k, Im >= 0 on both sides.
 function interfaceKernel(input,m,gap,panels,beam) {
@@ -56,6 +99,10 @@ function interfaceKernel(input,m,gap,panels,beam) {
     const rule=input.tm_cell===undefined?"point":input.tm_cell;
     if (!["point","image","square"].includes(rule)||(!tm&&rule!=="point"))
       throw Error("tm_cell requires point, or image/square for TM");
+    const stack=input.layers===undefined?null:
+      coating(input.layers,k,input.background_n??1,m,tm,input.wavelength_nm)
+    if (stack&&(rule!=="point"||beam||input.incidence_side==="substrate"))
+      throw Error("Coated substrate requires host plane incidence and point cells")
     const U=Math.sqrt((m-1)*(m+1)),M=m*m;
     const rho=(M-1)/(M+1);
     const correctImage=rule!=="point"&&U>0;
@@ -77,7 +124,10 @@ function interfaceKernel(input,m,gap,panels,beam) {
         Object.assign(node,{q,v,w,r:div(sub([v,0],Y),add([v,0],Y))})
       }else{
         node.v=Math.hypot(U,node.c)
-        node.r=reflect([node.c,0],[node.v,0])
+        if (stack) {
+          node.spec=stack(node.s,[node.c,0],[node.v,0])
+          node.r=node.spec.r
+        } else node.r=reflect([node.c,0],[node.v,0])
       }
     }
     const drive=cells.flatMap((a,i)=>{
@@ -102,7 +152,8 @@ function interfaceKernel(input,m,gap,panels,beam) {
     // the propagating branch and du/(4π q) for w = i u.
     const modes=[],staticModes=[];
     function append(q,w,v,dqOverW,propagating,lowerWeight) {
-      const reflection=reflect(w,v);
+      const response=stack?.(q,w,v)
+      const reflection=response?response.r:reflect(w,v);
       if (correctImage&&!propagating) {
         // Subtract the exact electrostatic image spectrum u exp(-u H)
         // over the entire imaginary-w axis. Both signs are combined.
@@ -113,7 +164,8 @@ function interfaceKernel(input,m,gap,panels,beam) {
       for (const sign of [-1,1]) {
         const p=sign*q;
         const tensor=tm?[scale(mul(w,w),-1),scale(w,p),scale(w,-p),[p*p,0]]:[one];
-        modes.push({p,w,v,reflection,propagating,lowerWeight,
+        modes.push({p,w,v,reflection,propagating,lowerWeight,response,
+          lossWeight:dqOverW/Math.hypot(...w),
           upperWeight:propagating?dqOverW:0,block:tensor.map(t=>mul(factor,t))});
       }
     }
@@ -134,10 +186,17 @@ function interfaceKernel(input,m,gap,panels,beam) {
         append(q,[0,u],[0,v],W*v/q,false,0);
       });
     }
+    else if (stack) {
+      // Equal exterior indices still allow evanescent coupling to the coating.
+      integrate(Math.asinh(44/(2*k*gap+step)),4*panels,(t,W)=>{
+        const u=Math.sinh(t)
+        append(Math.cosh(t),[0,u],[0,u],W,false,0)
+      })
+    }
     // Horizontal translation and the sum of the depths fix each block.
     const cache=new Map();
     function image(i,j) {
-      if (!U) return null;
+      if (!U&&!stack) return null;
       const key=(Math.floor(i/nx)+Math.floor(j/nx))*2*nx+i%nx-j%nx;
       if (!cache.has(key)) {
         const dx=cells[i].x-cells[j].x,H=depth[i]+depth[j];
@@ -174,7 +233,7 @@ function interfaceKernel(input,m,gap,panels,beam) {
     function finish({field,sources,loss}) {
       const spectrum=[];
       let upper_nm=0,ordinary_nm=0,supercritical_nm=0;
-      function radiation(p,w,v,reflection,propagating){
+      function radiation(p,w,v,reflection,propagating,response){
         let down=zero(),up=zero();
         cells.forEach((a,i)=>{
           const A=sources[i*dim],B=sources[i*dim+1];
@@ -187,13 +246,18 @@ function interfaceKernel(input,m,gap,panels,beam) {
           }
         });
         // Saddle-point Jacobian v/w times forward transmission.
-        const transfer=div(scale(v,tm?2*m:2),add(v,scale(w,tm?M:1)));
+        const transfer=response?response.transfer:div(scale(v,tm?2*m:2),add(v,scale(w,tm?M:1)));
         const lower=mul(transfer,down),upper=propagating?add(up,mul(reflection,down)):null;
-        return {upper,lower,transfer}
+        return {upper,lower,transfer,down}
       }
-      for (const {p,w,v,reflection,propagating,upperWeight,lowerWeight} of modes) {
+      const layerLoss=stack?input.layers.map(()=>0):[]
+      for (const {p,w,v,reflection,propagating,upperWeight,lowerWeight,response,lossWeight} of modes) {
+        if (!lowerWeight&&!response) continue;
+        const {upper,lower,down}=radiation(p,w,v,reflection,propagating,response)
+        if (response) response.loss.forEach((x,i)=>{
+          layerLoss[i]+=norm(down)*x*lossWeight/(8*pi*k)
+        })
         if (!lowerWeight) continue;
-        const {upper,lower}=radiation(p,w,v,reflection,propagating)
         const L=norm(lower)*lowerWeight/(8*pi*k);
         if (propagating) ordinary_nm+=L;
         else supercritical_nm+=L;
@@ -236,9 +300,27 @@ function interfaceKernel(input,m,gap,panels,beam) {
           supercritical:supercritical_nm*factor,center_z_nm:-height/k,
           cells:grid(loss.map(v=>v*factor)),balance:1-upper.total-lower.total-absorbed}
       }
-      return {field,...components,spectrum,upper_nm,ordinary_nm,supercritical_nm,lower_nm,scattering_nm,
+      const coating_nm=layerLoss.reduce((a,b)=>a+b,0)
+      const spec=illumination[0].spec
+      const coated=stack?{coating_nm,layer_scattered_absorption_nm:layerLoss,
+        specular:{R:norm(spec.r),T:norm(spec.exit)*illumination[0].v/(c*(tm?M:1)),
+          layer_absorption:spec.loss.map(x=>x/c)}}:{}
+      if (spec) {
+        // Integrating the plane-wave cross term over x selects q=s.
+        // The downward scattered field has Fourier amplitude i down/(2 k c).
+        const out=radiation(s,[c,0],[illumination[0].v,0],spec.r,true,spec)
+        const upper=-mul(conj(spec.r),out.upper)[1]/k
+        const lower=-mul(conj(spec.exit),out.lower)[1]/(k*(tm?m:1))
+        const layer=spec.loss.map(x=>-out.down[1]*x/(k*c))
+        const excess=layer.map((x,i)=>x+layerLoss[i])
+        coated.interference_nm={upper,lower,layer}
+        coated.layer_excess_absorption_nm=excess
+        coated.excess_balance_nm=upper+lower+scattering_nm+absorption_nm+
+          excess.reduce((a,b)=>a+b,0)
+      }
+      return {field,...components,...coated,spectrum,upper_nm,ordinary_nm,supercritical_nm,lower_nm,scattering_nm,
         extinction_nm,absorption_nm,cell_absorption_nm:grid(loss),
-        balance_error_nm:extinction_nm-absorption_nm-scattering_nm,
+        balance_error_nm:extinction_nm-absorption_nm-scattering_nm-coating_nm,
         center_z_nm:-height/k,reflection:illumination[0].r,
         ...(below?{incidence_side:"substrate",host_kz_over_k:illumination[0].w}:{}),self_reflected:reflected(cells.length-1,cells.length-1)};
     }
@@ -259,9 +341,16 @@ module.exports=function substrate2d(input) {
   const change={};
   for (const key of ["upper_nm","ordinary_nm","supercritical_nm","extinction_nm","absorption_nm"])
     change[key]=fine[key]-coarse[key];
-  const power_scale=Math.max(fine.scattering_nm+fine.absorption_nm,
+  if (input.layers!==undefined) {
+    change.coating_nm=fine.coating_nm-coarse.coating_nm
+    fine.layer_scattered_absorption_nm.forEach((x,i)=>{
+      change["layer_"+i+"_nm"]=x-coarse.layer_scattered_absorption_nm[i]
+      change["excess_"+i+"_nm"]=fine.layer_excess_absorption_nm[i]-coarse.layer_excess_absorption_nm[i]
+    })
+  }
+  const power_scale=Math.max(fine.scattering_nm+fine.absorption_nm+(fine.coating_nm??0),
     Math.abs(fine.extinction_nm),Number.MIN_VALUE);
-  const power_relative=Math.max(Math.abs(fine.balance_error_nm),
+  const power_relative=Math.max(Math.abs(fine.balance_error_nm),Math.abs(fine.excess_balance_nm??0),
     ...Object.values(change).map(Math.abs))/power_scale;
   const field_change=Math.max(...field.map((v,i)=>Math.hypot(...sub(v,coarse.field[i]))));
   const metric=Math.max(power_relative,field_change);
