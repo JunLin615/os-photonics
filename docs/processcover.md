@@ -1551,9 +1551,15 @@ variable per scan, and each projected weight costs two optimizations.
 Optical work is unchanged. Check lp_limits for the additional work.
 
 Repeated readings and joint count windows reuse a common power per
-lot, row and knot. The outer LP bounds each knot separately within the
-optical cell, so a common exact optical response across knots may still
-be unresolved. The inner witness covers the entire interpolated interval.
+lot, row and knot. Across multiple active knots including repeat queries,
+the outer LP shares a static optical fraction per lot, row and profile.
+For each uncertain fraction normalized to x in [0,1] it adds one common
+variable and a product variable z per active knot of weight w, with
+max(0,w+x−1) ≤ z ≤ min(x,w). These McCormick bounds enforce exact
+products for pure profiles but can leave ambiguous mixtures unresolved.
+With pure scan a at both knots, 250 counts forces 250 at the second
+knot under constant known calibration, excluding 251. A switch to pure
+b restores the full 0–1000 range in the synthetic control. The inner witness covers the entire interpolated interval.
 Model gain, dark drift and reference counts separately. Sample readings
 and count windows outside the knot span are invalid. Forecasts and repeat
 queries there return outside_profile_times_s without extrapolation.
@@ -1562,8 +1568,11 @@ queries there return outside_profile_times_s without extrapolation.
 递增时刻。每锚点求一组归一权重，所有批次、仪表及测量行共用，锚点间
 按同一时钟线性插值。默认仍为常量。时变模式按 time_s 和 weights 列出
 各锚点边际范围及见证。每个锚点每条线型增加一个变量，每个权重投影
-求两次极值，光学工作量不变。按批、行和锚点共享复测功率，外层分别
-包住各锚点，跨时同一真实光学响应仍可能未决。内层见证覆盖完整插值
+求两次极值，光学工作量不变。按批、行和锚点共享复测功率。
+多个有效锚点（含复测查询）对同批同行同线型共用一个归一光学响应 x，
+每锚点增加一个乘积变量，用上述 McCormick 外包络约束与权重的乘积。
+纯线型时乘积精确，混合情形仍可未决。合成恒定标定下两锚均为纯 a 时，
+首锚 250 计数排除次锚 251；次锚改纯 b 则仍允许 0–1000。内层见证覆盖完整插值
 区间。增益、暗漂移及参考计数单独建模。域外样品读数和约束窗口拒收，
 预测域外标记 outside_profile_times_s。
 `python -BI tests/process_timed_profiles.py` checks synthetic quarter-

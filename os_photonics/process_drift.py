@@ -355,6 +355,34 @@ class ProfileMix:
         return [dict(time_s=float(a),weights=values[a]) for a in self.times]
 
 
+def _correlate(n,constraints,powers,weights,optical):
+    """Outer McCormick relaxation for one static response per scan and specimen."""
+    for key,spans in optical.items():
+        knots = [t for t in weights if (t,key) in powers]
+        if len(knots)<2:
+            continue
+        shared = {}
+        for time in knots:
+            # P(t) = sum_k w(t,k) * [a(k) + (b(k)-a(k))*x(k)].
+            balance = {powers[time,key]:1}
+            for name,w in weights[time].items():
+                a,b = spans[name]
+                balance[w] = -a
+                if a==b:
+                    continue
+                if name not in shared:
+                    shared[name] = n
+                    constraints.append(({n:1},1))
+                    n += 1
+                x,z = shared[name],n
+                n += 1
+                # max(0,w+x-1) <= z <= min(w,x). All LP variables >= 0.
+                constraints.extend([({z:1,w:-1},0),({z:1,x:-1},0),({w:1,x:1,z:-1},1)])
+                balance[z] = a-b
+            constraints.extend([(balance,0),({k:-v for k,v in balance.items()},0)])
+    return n
+
+
 def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=None,remeasure=None):
     """Normalize all count inequalities by positive gains, retaining one
     unknown power per common sample. Scale dark coefficients from minima."""
@@ -368,6 +396,7 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
             constraints.extend([({u:sign for u in block.values()},sign) for sign in (-1,1)])
             offset_col += len(block)
     powers = {}
+    optical = {}
     origins = {}
     names = ("dark_counts","drift_counts_s","quadratic_counts_s2")
     for j,meter in enumerate(meters):
@@ -400,6 +429,7 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
                         u = powers[token] = offset_col+len(powers)
                         top,bottom = {u:1},{u:-1}
                         if mixed:
+                            optical[common] = span
                             for k,v in weights[time].items():
                                 top[v],bottom[v] = -span[k][1],span[k][0]
                         constraints.extend([(top,right),(bottom,-left)])
@@ -424,7 +454,20 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
                 observe(strip,None if inner else sample)
         if query and query[0]==key:
             observe(query[1])
+    if optical and len(weights)>1:
+        # Include forecast knots of previously observed rows even when no
+        # reading was taken there. Other rows still use direct interval bounds.
+        if remeasure:
+            for item in remeasure[0]:
+                key = item["lot"],item["row"]
+                t = _number(item["time_s"])
+                if key in optical and mixture.covers(t):
+                    for time,_ in mixture.at(t):
+                        powers.setdefault((time,key),offset_col+len(powers))
+
     n = offset_col+len(powers)
+    if optical and len(weights)>1:
+        n = _correlate(n,constraints,powers,weights,optical)
     if remeasure:
         queries,lots,conditional = remeasure
         if conditional and _feasible(n,constraints,lp=lp) is None:

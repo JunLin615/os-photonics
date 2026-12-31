@@ -63,3 +63,22 @@ with TemporaryDirectory() as work:
     # The midpoint shares both knot powers, including their optical uncertainty.
     assert out["predictions"][1]["counts"]==[241,241]
     assert out["predictions"][3]["reason"]=="outside_profile_times_s"
+
+# Calibration row fixes both mixtures to pure a. A second row has wide
+# optical uncertainty, but the same response at both knots. No repeat at
+# t=1 is needed to predict its calibrated count there.
+from os_photonics.process_drift import ProfileMix,remeasure
+meters = [dict(id="M",gain_counts=[1000]*2,dark_counts=[0,0],references=[])]
+def read(t,c):
+    return dict(instrument="M",time_s=t,counts=c,error_counts=0)
+lots = [dict(id="C",readings=dict(cal=read(0,1000),witness=read(0,250)))]
+repeat = {("C","cal"):[read(1,1000)]}
+region = dict(lots=dict(C=dict(profile_fractions=dict(
+    cal=dict(a=[1,1],b=[0,0]),witness=dict(a=[0,1],b=[0,1])))))
+args = meters,lots,repeat,[],region,[dict(q,time_s=1)],ProfileMix(["a","b"],[0,1]),None
+prediction, = remeasure(*args)
+print(prediction)
+assert prediction["counts"]==[250,250]
+assert remeasure(*args,windows=[[251,251]]) is None
+repeat["C","cal"] = [read(1,0)]
+assert remeasure(*args)[0]["counts"]==[0,1000]
