@@ -391,6 +391,33 @@ def return_band(**request):
     return report
 
 
+def _joint_laws(params,profile,body,result,projection):
+    """Clip reference columns once, then follow their material owners across slabs."""
+    from copy import deepcopy
+    original = deepcopy(params)
+    active = []
+    for layer in original["layers"]:
+        nx,ny,_ = layer["shape"]
+        px,py = layer.get("padding",[0,0])
+        mask = np.asarray(layer.get("core_mask",np.ones((ny,nx),bool)))
+        ids = np.flatnonzero(np.pad(mask,((py,py),(px,px))).ravel())
+        active.append(ids)
+        # project uses column_index presence to request local column strains.
+        layer["column_index"] = [None]*((nx+2*px)*(ny+2*py))
+    if any("clad" in law for law in projection["laws"]):
+        raise ValueError("joint photoelasticity requires core-only laws")
+    evidence = project(band=dict(parameters=original),solid=body,result=result,
+                       clip=True,**projection)
+    laws = []
+    for row,ids in zip(evidence["sections"],active):
+        laws.append({int(k):dict(row["photoelastic"],strain=e)
+                     for k,e in zip(ids,row["column_strain"])})
+    for slab,owners in zip(profile["layers"],profile["column_sections"]):
+        slab["photoelastic"] = dict(core_laws=[laws[owner][k] for k,owner in enumerate(owners)
+                                                if owner>=0])
+    return evidence
+
+
 def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, relief_snap_nm=None, relief_sweep=False, **projection):
     """Sample bench cell temperatures at reference or moved vertices and solve a linear solid."""
     from os_physics import solve as physics
@@ -422,16 +449,22 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_no
     else:
         from .hybrid_band import solve as scatter
         params = band["parameters"]
-        if (set(projection)!={"tolerance_m"} or not params["layers"]
-                or params["polarization"]!="both"):
-            raise ValueError("relief requires both-sector layers and tolerance_m without strain projection")
+        strain = set(projection)!={"tolerance_m"}
+        if (not params["layers"] or params["polarization"]!="both"
+                or (strain and (not relief_sweep or set(projection)-{"zero_shear_below"}!=
+                                {"tolerance_m","groups","laws","strain_kind"}))):
+            raise ValueError("use both sectors and tolerance_m, optionally groups, laws and strain_kind with relief_sweep")
         profile = relief_stack(layers=params["layers"],solid=body,result=result,
                          tolerance_m=tol,snap_nm=relief_snap_nm,sweep=relief_sweep)
         if profile["planes_nm"][0]!=0:
             raise ValueError("relief requires first occupied entrance at bench z=0 after snapping")
+        if strain:
+            evidence = _joint_laws(params,profile,body,result,projection)
         sections = profile.pop("layers")
         report = scatter(**dict(band,parameters=dict(params,layers=sections)))
         report["relief"] = profile
+        if strain:
+            report["solid_projection"] = evidence
     return dict(report=report,solid=body,mechanical=result,nodal_K=nodal.tolist(),
                 **({"sample_nodes_m":nodes} if sample_nodes_m is not None else {}))
 

@@ -55,6 +55,9 @@ def resolve(parameters, wave, evidence):
             width = item["shape"][0]+2*item.get("padding",[0,0])[0]
             strains = item.pop("column_strain",None)
             law = dict(law)
+            core_laws = law.pop("core_laws",None)
+            if core_laws is not None and (law or strains is not None):
+                raise ValueError("core_laws supplies complete occupied column laws")
             clad = law.pop("clad",None)
             if clad is not None:
                 clad = dict(clad)
@@ -66,7 +69,12 @@ def resolve(parameters, wave, evidence):
                 if core:
                     if strains is not None and j>=len(strains):
                         raise ValueError("one strain per occupied column")
-                    local = law if strains is None else dict(law,strain=strains[j])
+                    if core_laws is not None:
+                        if j>=len(core_laws):
+                            raise ValueError("one law per occupied column")
+                        local = core_laws[j]
+                    else:
+                        local = law if strains is None else dict(law,strain=strains[j])
                     j += 1
                 elif clad is None:
                     tensors.append(None)
@@ -82,6 +90,8 @@ def resolve(parameters, wave, evidence):
                 evidence.append(dict(layer=i,column=k,field="photoelastic" if core else "clad_photoelastic",
                                      sample=tensor))
                 tensors.append(tensor["epsilon_lossless"])
+            if core_laws is not None and j!=len(core_laws):
+                raise ValueError("one law per occupied column")
             if clad is not None and m!=len(other):
                 raise ValueError("one strain per cladding column")
             if strains is not None and len(strains)!=j:

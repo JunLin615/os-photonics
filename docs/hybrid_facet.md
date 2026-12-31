@@ -1263,3 +1263,27 @@ sweep=True。四面体域须覆盖含外圈的所有顶点。逐原段采 nz+1 �
 Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_sweep.py`
 with OS Physics 51155b9. Synthetic affine shear and independent
 shoelace/Simpson volume checks / 合成仿射剪切及独立鞋带公式、辛普森体积检验。
+
+### Strain across shared joints / 共面两侧光弹
+
+With relief_sweep add groups, laws and strain_kind under mechanics.
+Supply one tetrahedron list and one core photoelastic spectrum per
+original layer, in the same bench convention as hybrid_solid.project.
+Clipping is automatic. A host tetrahedron can straddle a joint.
+Choose total or elastic strain and optionally zero_shear_below.
+solid_projection retains the reference-column volume averages.
+Each occupied column in each slab receives its owner's law and
+strain in photoelastic.core_laws (x fastest, skip cladding). Material
+evidence in each spectral sample includes the evaluated tensor after
+temperature and dispersion. An unavailable law leaves the line uncovered.
+Strain is uniform along each original column. The cladding remains
+unstrained and the thermo-optic temperature is one mean per layer.
+
+启用 relief_sweep 后，在 mechanics 提供 groups、laws 和 strain_kind。
+按原始段给四面体索引、芯材光弹谱，自动裁剪跨段单元，可选总应变或弹性
+应变。solid_projection 保存原始柱体积平均应变，各薄片内按材料归属携带
+应变与各自系数，x 最快，跳过包层。逐谱线先算温度和色散，再计算介电张量，
+系数越界保留未覆盖。原柱轴向应变均匀，每段一个热光均温，包层不计光弹。
+Run / 运行 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_strain.py`
+with OS Physics 51155b9 for synthetic mixed laws and diagonal inverse
+permittivity comparisons / 合成异材混合柱、独立对角逆介电率对照。
