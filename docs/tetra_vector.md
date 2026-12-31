@@ -164,14 +164,14 @@ JSON keywords. Supply two semi-infinite leads and any number of uniform
 interior sections in +z order, each a modes request at one common frequency.
 Only interior sections have lengths, in nm, nonnegative. Register x,y as for
 junction. The first seam defines z=0, overriding the mesh face heights.
-Adjacent apertures must be nested. Retain at least one trace per section
+Adjacent apertures default to nested matching. See apertures below. Retain at least one trace per section
 and a propagating channel on at least one external lead. For a below-cutoff
 barrier request positive evanescent_count. A section with all its open
 channels truncated does not model a physical cutoff.
 
 以上参数也可用 JSON 传给上述命令行。sections 沿 +z 排列，各为同频 modes 请求。
 首尾为半无限引线，仅中间的均匀段按序给非负长度（nm）。首缝 z=0，忽略各截面原 z，
-xy 配准及逐缝嵌套条件同 junction。每段至少保留一个迹，外侧至少有一个传播通道。
+xy 配准同 junction，默认逐缝嵌套，非嵌套见下节。每段至少保留一个迹，外侧至少有一个传播通道。
 截止段需留倏逝模，不能将人为截掉传播模当作物理截止。
 
 The global linear system uses the two weak equations above at every seam.
@@ -201,3 +201,75 @@ trace count. Singular systems can fail at trapped modes.
 合成 TE10 截止隧穿测试使用上述单频理想折射率，透射复振幅与标量连续条件对照。
 适用限制同上，需检查全局条件数、残差、幺正及逐缝跳量。稠密存储随总迹数平方增长，
 局域束缚态处可能奇异。未含开放辐射。
+
+## Offset sections and open ends / 偏心接头与开放端
+
+~~~python
+from os_photonics import tetra_vector as tv
+def box(x, width, decay=5):
+    return dict(rectangle=dict(width_nm=width, height_nm=325, cells_xy=[8,3],
+                               origin_nm=[x,0]), n=1.5, frequency_Hz=200e12,
+                count=4, evanescent_count=decay)
+
+splice = tv.cascade(sections=[box(0,750),box(180,750)], lengths_nm=[],
+                    apertures=[box(180,570,3)])
+end = tv.radiate(section=box(0,750), exterior_n=1., incident_sqrt_W=[[1,0]])
+print(splice["S"], end["radiated_W"], end["truncation"])
+~~~
+
+Any modes request can use rectangle and scalar n in place of mesh, boundary
+and regional n. origin_nm is the lower left xy corner (default zero), z=0.
+The two calls above are separate experiments. For non-nested cascade seams,
+supply one entry per seam in apertures, null for nested matching or a modes
+request for the exact xy intersection. Its E modes are independent test
+functions on a zero-thickness window. Its index sets a trial basis only.
+For H coupling matrices C₁ and C₂ from the window E to each lead H, set
+C=[C₁ C₂] and D to the combined diagonal self pairing. Enforce
+C(out−in)=0 and D(out+in) ∈ range(Cᵀ) by a complete QR factorization.
+Refine the leads to support all window traces. Rank loss is rejected.
+Outside the opening the wall remains PEC.
+
+所有 modes 请求均可改用矩形尺寸、左下角 xy（默认原点）、网格数与标量折射率，
+参考面 z=0。上述两个计算相互独立。级联逐缝给 apertures，嵌套缝可填 null，
+非嵌套缝填两截面交集的独立 modes 请求。零厚孔的折射率仅用于构造电场测试基。
+以上式在公共孔匹配磁场，并将两侧电场约束到同一个孔径迹空间，孔外为理想导体。
+两侧分别需要足够多的迹，耦合阵缺秩会拒算。
+
+Use `python -BI -m os_photonics.tetra_vector --radiate` with the JSON
+keywords of radiate. One guide ends flush with an infinite PEC flange at
+its reference face, opening into a nonmagnetic homogeneous lossless +z
+half-space of index exterior_n. Excite propagating modes from −z as above.
+Let F be the tangential modal E Fourier integral with exp(−iq·x), computed
+on each triangle by tensor Gauss quadrature after a Duffy map (triangle_order
+3). In the azimuthal TE and radial TM frame the outward admittances are
+n/(μ₀c) times b and 1/b, where b=kz/k, k=2πfn/c, Im b≥0. Integrate
+Y=∫ F† diag(Y_TE,Y_TM) F d²q / [2(2π)²]. Use azimuth_count evenly spaced
+directions (32, even), and radial_order Gauss points (12) on each of
+b∈[0,1] and b=i[0,evanescent_limit] (default limit 4).
+Solve (D+Y)(in+out)=2D in. S retains the propagating reflection rows,
+outgoing appends the decaying rows. angular_bins contains integrated W per
+node, in azimuth_rad order from +x toward +y, with θ from +z.
+
+命令行参数与 radiate 相同。波导齐平终止于无限大理想导体法兰，从 −z 侧入射，
++z 外侧为给定实折射率的无损非磁半空间。对三角形切向电场作傅里叶积分，按上述
+方位 TE、径向 TM 导纳同时求解开放端反射和孔口场。径向使用传播与倏逝两段高斯积分。
+S 只含传播反射，outgoing 另附倏逝行。角格输出为各积分点贡献的瓦数，
+方位从 +x 向 +y，极角从 +z 起算。
+
+Imaginary powers use E×H* along +z. guide_evanescent_imag_W excludes
+standing-wave interference of incident and reflected propagating modes.
+balance_W checks real power in the retained system only. residual_E2_V2
+is aperture ∫|Eₜ|² dA minus the sampled Fourier norm by Parseval. This
+signed diagnostic includes quadrature error. Omitted power remains unknown.
+Compare mesh, modal counts, spectral cutoff and quadrature independently.
+No edge correction, open lateral walls or feedback through a cascade.
+
+虚功率取 +z 方向 E×H*，波导倏逝项不含传播驻波干涉。实功率余额只核保留系统。
+截断项中的电场平方积分差用帕塞瓦尔关系估计未积分部分，带符号且含求积误差，
+未知功率留空。应分别加密网格、模数、谱截断与求积。未含棱边修正、开放侧壁或
+级联反灌。跨算例比较复振幅需先按模场配相。
+
+Run `python -BI tests/tetra_vector_open.py`. At the synthetic dimensions
+above on 12×5 cells with only TE10 retained, r≈0.55494+0.10221i against
+0.55254+0.10260i from an independent cosine aperture transform with the
+same cutoff. 合成单模对照使用同一谱截断的连续余弦孔径独立积分，非实测。
