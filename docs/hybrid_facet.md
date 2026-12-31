@@ -1287,3 +1287,23 @@ unstrained and the thermo-optic temperature is one mean per layer.
 Run / 运行 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_strain.py`
 with OS Physics 51155b9 for synthetic mixed laws and diagonal inverse
 permittivity comparisons / 合成异材混合柱、独立对角逆介电率对照。
+
+### Nonuniform axial stations / 非等距轴向分段
+
+For hybrid_loop pass `axial_slices=[{"cuts_nm":[130,390]},2]` for
+a first layer longer than 390 nm and a second layer split in half.
+Each list of cuts increases strictly inside its own undeformed layer
+from the local entrance. This also works with moving joints, with
+or without core strain. Keep the original material laws and host
+groups in the input. The solver repeats them for each new interval
+and evaluates temperature and optional clipped strain independently.
+Read section means and column_sections in the resulting expanded
+order. Choose a snap spacing small enough to preserve all intervals.
+
+hybrid_loop 的 axial_slices 可逐原段混合使用等分数和相对原入口的
+cuts_nm（nm），切点需严格递增且在段内。兼容共面横移及可选光弹。
+仍按原段给定材料与宿主组，内部复制后独立求均温与裁剪应变。输出
+段号按细分后顺序，注意避免取整合并短段。合成例在 130、390 nm
+细分，独立核对原体积及端面伸长与分段体平均轴向应变。
+Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_slices.py`
+with OS Physics 51155b9 for the volume and net extension checks.

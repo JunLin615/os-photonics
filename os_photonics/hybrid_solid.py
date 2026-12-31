@@ -485,20 +485,38 @@ def slices(*, band, mechanics, counts, materials=None):
     from copy import deepcopy
     model = deepcopy(band)
     layers = model["parameters"]["layers"]
-    if (not isinstance(counts,list) or len(counts)!=len(layers)
-            or any(type(n) is not int or n<1 for n in counts)):
-        raise ValueError("positive slice count required per original section")
+    if not isinstance(counts,list) or len(counts)!=len(layers):
+        raise ValueError("supply an axial partition per original section")
+    refined,owners = [],[]
+    for i,(layer,partition) in enumerate(zip(layers,counts)):
+        length = layer["length_nm"]
+        if type(partition) is int and partition>0:
+            spans = [length/partition]*partition
+        elif (isinstance(partition,dict) and set(partition)=={"cuts_nm"}
+              and isinstance(partition["cuts_nm"],list)):
+            cuts = [0.,*partition["cuts_nm"],length]
+            if (any(type(z) not in (int,float) or not math.isfinite(z) for z in cuts)
+                    or any(a>=b for a,b in zip(cuts,cuts[1:]))):
+                raise ValueError("cuts_nm must increase strictly inside the original section")
+            spans = [b-a for a,b in zip(cuts,cuts[1:])]
+        else:
+            raise ValueError("positive slice count or cuts_nm required per original section")
+        for span in spans:
+            refined.append(dict(deepcopy(layer),length_nm=span))
+            owners.append(i)
+    model["parameters"]["layers"] = refined
 
     def repeat(items):
         if len(items)!=len(counts):
             raise ValueError("one item per original section")
-        return [deepcopy(item) for item,n in zip(items,counts) for _ in range(n)]
+        return [deepcopy(items[i]) for i in owners]
 
-    for layer,n in zip(layers,counts):
-        layer["length_nm"] /= n
-    model["parameters"]["layers"] = repeat(layers)
-    projection = dict(mechanics,clip=True,spin=True,groups=repeat(mechanics["groups"]),
-                      laws=repeat(mechanics["laws"]))
+    projection = dict(mechanics)
+    if mechanics.get("relief_snap_nm") is None:
+        projection.update(clip=True,spin=True)
+    for key in ("groups","laws"):
+        if key in mechanics:
+            projection[key] = repeat(mechanics[key])
     result = dict(band=model,mechanics=projection)
     if materials is not None:
         result["materials"] = repeat(materials)

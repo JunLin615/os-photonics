@@ -77,7 +77,7 @@ def audit(run,settings):
             raise ValueError("inconsistent moving thermal layout")
     if settings.get("mechanics",{}).get("relief_snap_nm") is not None:
         names = ["entrance_nm","exit_nm"]
-        if len(settings["materials"])>1:
+        if len(sections)>1:
             names.append("joints_nm")
         if settings["mechanics"].get("relief_sweep"):
             names.append("swept_faces_nm")
