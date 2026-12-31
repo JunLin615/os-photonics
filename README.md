@@ -895,3 +895,16 @@ early exit. The temporary screened input and intermediate planes need disk.
 输入文件和逐面屏幕均可单次顺序读取。每行记录从零开始的行列位置及一条
 复数对或琼斯矩阵，右端允许短条。外置屏幕与同面的内置屏幕互斥。源文件、
 路径和暂存文件须妥善保管，外置迭代器不会把原始数据自动写入复算档。
+
+To preserve external files, call `field_archive.write(filename, **inputs)`
+with the same inputs and a new ZIP name. Pass binary files for byte-exact
+retention including line endings. Each iterable supplies physical JSONL
+lines including separators. The writer copies those streams, propagates
+from the saved bytes and adds one record per output tile. Keep the trusted
+manifest, source and runtime details private as needed. Run
+`python -I tests/field_archive.py` for a complete example.
+
+专用格式 os-photonics/field-strips/1 保存源与屏幕原文，可用上述 read_tiles.py
+独立读窗。用 `list(field_archive.replay(filename))` 逐块检查 matches，读取全流会
+核对原文摘要并精确比较重算结果。选窗读取只校验选中输出与任务描述。
+此格式用专用回放器，通用 archive.replay 不适用。中断时丢弃无清单的文件。
