@@ -10,8 +10,11 @@ _OPERATIONS = {
     "kernel": ("vectorchannel", "film", "supplier_receiver", "beam", "design", "coating_batch"),
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
-    "space_comb": ("bench", "solve", "gates"),
-    "hybrid_fiber": ("solve",),
+    "space_comb": ("bench", "solve", "gates", "echoes"),
+    "rcwa": ("conical",),
+    "rcwa_receiver": ("expose",),
+    "hybrid_loop": ("solve",),
+    "hybrid_fiber": ("solve","thermal_band"),
     "hybrid_band": ("solve",),
     "hybrid_facet": ("solve","drive"),
     "yee_assembly": ("transient","steady","refine"),
@@ -476,6 +479,51 @@ def campaign_example():
 
 def example(operation):
     """Build a runnable workflow for an installed API with a synthetic input."""
+    if operation == "hot_fiber":
+        from . import hybrid_fiber
+        return dict(steps=[dict(id="fiber",call="hybrid_loop.solve",
+                                arguments=hybrid_fiber.thermal_example())])
+    if operation == "conical":
+        case = dict(source="synthetic", period_nm=690, harmonics=[2,4], tolerance=1e-6,
+                    layers=[dict(thickness_nm=80, segments=[[213,1.1],[477,[2.1,.06]]]),
+                            dict(thickness_nm=49, segments=[[333,1.6],[357,1]])],
+                    substrate_n=1.22, azimuth_deg=35)
+        steps = []
+        beams = []
+        for j,(angle,wave,phase) in enumerate([(15,600,0.),(-21,600,.72),(17,605,-.83)]):
+            steps.append(dict(id=f"line{j}",call="rcwa.conical",
+                              arguments=dict(case,angle_deg=angle,wavelength_nm=wave)))
+            beams.append(dict(response=j,normal_W_m2=1000*(j+1),phase_rad=phase,
+                              jones=[[.6,0],[0,.8]]))
+        gate = dict(side="T",center_nm=[31,-48],size_nm=[325,240],distance_nm=300,
+                    start_fs=1.5,duration_fs=18,analyzer=[[.8,0],[0,-.6]])
+        args = dict(responses=[{"$result":[s["id"]]} for s in steps],beams=beams,
+                    windows=[gate,dict(gate,orders=[0]),dict(gate,side="R")])
+        steps.append(dict(id="camera",call="rcwa_receiver.expose",arguments=args))
+        return dict(steps=steps,outputs=dict(camera={"$result":["camera"]}),
+                    spool_bytes=5000000, select_spool=True)
+    if operation == "echo_meter":
+        from copy import deepcopy
+        job = example("balanced")
+        paths, plate, source, meter = job["steps"]
+        job["steps"] = [paths,plate]
+        job["outputs"] = {}
+        for n in (0,2):
+            name = f"loop{n}"
+            bench = {"$result":[name]}
+            heat = deepcopy(source)
+            heat["id"] = f"hot{n}"
+            heat["arguments"]["bench"] = bench
+            read = deepcopy(meter)
+            read["id"] = f"meter{n}"
+            read["arguments"].update(bench=bench, history={"$result":[heat["id"],"history"]},
+                                     feedback_status={"$result":[heat["id"],"status"]})
+            job["steps"].extend([dict(id=name,call="space_comb.echoes",arguments=dict(
+                bench={"$result":["plate"]},max_returns=n,max_products=10000,
+                loop_delays_s=[1e-14,2e-14])),heat,read])
+            job["outputs"][name] = dict(readout={"$result":[read["id"]]},
+                tails=[{"$result":[name,"comb",j,"omitted_gain_bound"]} for j in range(2)])
+        return job
     if operation == "fiber":
         from . import hybrid_fiber
         case = hybrid_fiber.example()

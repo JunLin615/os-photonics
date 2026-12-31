@@ -977,3 +977,34 @@ templates and a square matrix of dimension modes times lines.
 exposure 按请求行顺序给频宽和秒门，分别计算单通道项、同频异模干涉及
 异频拍频，保留有符号的逐对焦耳量。秩不足时未决。运行 tests/stack_channels.py
 核对异格、独立时间积分、低重叠拒绝和工程复算。
+
+### Installed coupled instruments / 安装版仪器联算
+
+With NumPy and SciPy installed, use the matching OS Optics for echo_meter
+and OS Physics for hot_fiber. Run tests/workflow_coupled.py outside
+the checkout to exercise the following synthetic requests.
+
+```sh
+for name in conical echo_meter hot_fiber
+do
+    python -BI -m os_photonics.workflow --example "$name" | python -BI -m os_photonics.workflow
+done
+```
+
+* conical sends three [modal responses](rcwa.md) to one finite detector.
+  Check camera.response_status even when all three gates produce a number.
+  The zeroth-order selection changes the field before forming the flux.
+* echo_meter evaluates zero and two [external returns](space_guide.md)
+  with separate carrier delays and identical input film and meter schedules.
+  Each launch return is consumed by the external loop. No returning field
+  is also fed to the film. tails bounds the omitted field gain of that
+  discrete loop only. It is neither a charge bound nor a geometry error.
+* hot_fiber feeds a fifth guided input into [a thermally constrained
+  two-section guide](hybrid_facet.md). Check convergence, thermal coverage,
+  flattening errors and optical power independently. Keep the peer revision
+  with the saved job.
+
+合成算例分别用三束跨频锥形级次求有限窗能量、双频原生回路比较零次与
+两次再注入的滤波电荷、第五导模接弯纤分材受约束热网。须另查谐波未决、
+热源漏映射和轴向压平残差。再注入占用全部返回端口，不重复施回膜层。
+尾项只界定离散回路省略的场增益。保存工程时另存依赖提交号。
