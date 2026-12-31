@@ -168,6 +168,7 @@ def _predict(candidates,system,confirmed,transfer,job):
     if type(export) is not bool:
         raise ValueError("expected boolean export_table")
     tables = []
+    n_layers = sum(len(device.get("layer_errors_nm",[])) for device in spec["stacks"])
     if not _named(name) or set(spec)-{"source","stacks","rows","scale_range","layer_radius_nm",
                                       "resolution_nm","max_boxes","error_axes"}:
         raise ValueError("expected named design, process settings and beam rows")
@@ -210,6 +211,8 @@ def _predict(candidates,system,confirmed,transfer,job):
         if export:
             tables.append(dict(id=model["id"],source=model["source"],budget=r["budget"],
                                ranges=[b["ranges"][len(channels):] for b in r["boxes"]]))
+            if n_layers:
+                tables[-1]["layer_boxes_nm"] = [b["box"][-n_layers:] for b in r["boxes"]]
         bounds = [[float("inf"),0] for _ in channels]
         grades = []
         for box in r["boxes"]:

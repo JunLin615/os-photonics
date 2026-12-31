@@ -598,3 +598,31 @@ intervals in total. Independent dimensions can exhaust the box budget.
 通过，第二层区间再偏移 15 nm 后泄漏从 638.983–641.316 µW 增至
 680.494–706.261 µW，独立读表判失败。另用 Airy 公式及独立特征矩阵
 核查双面膜的透射和有损背层吸收，未含实测。
+
+### Choosing layer controls / 逐层工差收窄决策
+
+For a table exported with independent layer tolerances, call
+`process_table.plan(table=table, rows=rows, options=options)` or add
+options to the standalone reader input. Give each option a unique id,
+device, zero-based layer (front then rear), limits_nm inside the original
+additive error interval, and positive integer cost in common units.
+Choose at most one control per layer, including the unmodified baseline
+in the search of at most 65536 combinations. Shared errors remain active.
+Use controls only where tighter process bounds are independently justified.
+
+The table adds layers and corresponding layer_boxes_nm per model.
+Keep cells intersecting the narrowed interval interior, including closed
+boundaries through adjacent retained cells. For point controls keep all
+incident boxes. Reuse their full bounds. Coarse boxes can hide gains.
+blind_pass gives the cheapest demonstrated pass and prediction gives
+its power bounds. accepted additionally requires feasible transfer.
+Compare lowest_unresolved before claiming cost optimality. A cheaper
+unresolved option could still work. No production yield estimates.
+
+用独立层区间导出的表可离线搜索。按器件和从零计的前后膜层给候选区间、
+唯一编号与同单位正整数成本，每层最多选一个，保留共用误差。使用相交盒
+的完整功率界，粗网格可能掩盖收益。blind_pass 仅在已证通过方案内比价，
+另看更低成本的未决方案与批次迁移。运行 `python -BI tests/process_tolerance.py`
+对照六次直接求解。合成双层各从 ±8 nm 收窄到 ±2 nm，成本 4+7，
+泄漏上界从 698.820 降至 644.103 µW，六种组合两种通过四种未决。
+改动留出批会阻止验收。真实成本与工艺能力需另给。
