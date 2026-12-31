@@ -1960,3 +1960,21 @@ budgets still control post-acquisition count extrema.
 400 reading in one split during assessment. tests/process_recheck.py
 carries this protocol through the heated receiver. 合成验证一次细分排除
 矛盾读数 400，另验冻结协议贯通回填与温变接收机。
+
+### Prioritize individual parts / 复测分件权重
+
+With per_system enabled, pass `system_weights={"part":4,"other":1}`
+to process_files.plan_counts or include the same map in plan-counts JSON.
+Give a positive integer for each distinct receiver system. Each separated
+region pair earns its system's weight once across the selected measurements.
+The optimizer maximizes that sum, then minimizes cost and test count.
+The plan keeps raw pair counts alongside total_weight and separated_weight.
+Weights enter the decision digest. They express user priorities per conflict,
+not probabilities. More finely partitioned systems can have more conflicts.
+
+启用 per_system 后可用 system_weights 对各系统的冲突赋正整数权重，须覆盖全部
+接收系统。同一冲突由多个选项区分只计一次。先最大化区分的总权重，再依次
+最小化开销和测量数。原始对数和加权总量并列保留，权重纳入决策摘要。
+这是逐对优先级，细分更多可能产生更多冲突，不能解释成概率。
+tests/process_decision_counts.py checks the synthetic choice switches from two
+unit conflicts to one worth three. 合成对照从两对等权冲突转选一对权重三的冲突。
