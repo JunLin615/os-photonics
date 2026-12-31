@@ -182,7 +182,7 @@ def _heat(grid,stops,states,normal,tangent):
     return cells,missing
 
 
-def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,**case):
+def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,_distributed=None,**case):
     """Reload optics and P1 flexibility on accepted states, with right-continuous tuning."""
     try:
         from os_physics import solve as evolve
@@ -200,7 +200,22 @@ def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,**cas
     levels = [s["face"] for s in stops]
     axes = np.asarray(carriage["block_axes"],float)
     params = dict(normal_mount)
-    z = np.asarray(params.pop("block_axes"),float)
+    if _distributed:
+        from . import hybrid_inertia as chain
+        tolerance,threshold = _distributed
+        history = {}
+        n = len(stops)+1
+        cells_z = params.pop("cells")
+        slope = np.asarray(params.pop("force_N_K"),float)
+        neutral = params.pop("neutral_K")
+        if (len(cells_z)!=n or any(type(j)!=int or not 0<=j<len(initial_K) for j in cells_z)
+                or slope.shape!=(n,) or not np.isfinite(slope).all() or not 0<neutral<math.inf
+                or not 0<carriage["neutral_K"]<math.inf or any(
+                    np.shape(i["normal_N"])!=(n,) for i in intervals)):
+            raise ValueError("one force, slope and thermal cell per guide block")
+        z = np.asarray(params["x_m"],float)
+    else:
+        z = np.asarray(params.pop("block_axes"),float)
     tang = {k:carriage[k] for k in ("mass_kg","spring_N_m","damping_Ns_m","x_m","velocity_m_s")}
     spring = dict(tangential)
     if (not intervals or z.shape!=(len(stops)+1,) or not np.isfinite(z).all()
@@ -222,7 +237,7 @@ def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,**cas
     while True:
         item = intervals[pending[-1][1]] if pending else intervals[-1]
         T = data["temperature_K"]
-        shared.update(block_z_m=(z*params["x_m"]).tolist(),lead_delta_n=item["lead_delta_n"])
+        shared.update(block_z_m=params["x_m"] if _distributed else (z*params["x_m"]).tolist(),lead_delta_n=item["lead_delta_n"])
         inputs = [{k:item[k] for k in ("duration_s","force_N","faces")}]
         result = dyn.solve(**case,intervals=inputs,carriage=dict(carriage,**tang),
             initial_K=T,capacity_J_K=data["capacity_J_K"],_observe_only=True)
@@ -234,6 +249,8 @@ def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,**cas
                     port_power=_ports(step,previous),capacity_J_K=data["capacity_J_K"],
                     k_W_mK=data["k_W_mK"],extension_m=spring["extension_m"])
         out["steps"].append(step)
+        if _distributed:
+            history = chain._track(step,history,threshold)
         previous = step["ports"]
         solid = step["returned"]["shared_solid"]
         states = solid["stops"]
@@ -241,6 +258,9 @@ def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,**cas
         contact = dict(free_gap_m=[v["free_gap_m"] for v in nodes],
             compliance_m_N=solid["compliance_m_N"],tolerance_m=shared["tolerance_m"],
             gap_slopes=[a for a,s in zip(np.diff(z),states) for v in s["nodes"]])
+        if _distributed:
+            contact["gap_slopes"] = [a for a,s in zip(np.diff(np.eye(n),axis=0),states)
+                                     for v in s["nodes"]]
         force = np.asarray([v["compression_N"] for v in nodes])
         compliance = np.asarray(contact["compliance_m_N"]).reshape(len(force),len(force))
         potential = float(force@compliance@force)/2
@@ -254,7 +274,13 @@ def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,**cas
             if h<=0:
                 return dict(out,status="unresolved_time")
             try:
-                normal = impact(**contact,**params,force_N=item["normal_N"],duration_s=h)
+                if _distributed:
+                    bias = slope*(np.asarray(T)[cells_z]-neutral)
+                    normal = chain.advance(**contact,**params,force_N=bias+item["normal_N"],duration_s=h)
+                    speed = max(map(abs,params["velocity_m_s"]+normal["velocity_m_s"]))
+                else:
+                    normal = impact(**contact,**params,force_N=item["normal_N"],duration_s=h)
+                    speed = max(abs(z))*max(abs(params["velocity_m_s"]),abs(normal["velocity_m_s"]))
             except Unresolved as exc:
                 return dict(out,status="unresolved_contact",reason=str(exc))
             pressure = iter(normal["mean_N"])
@@ -263,12 +289,19 @@ def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,**cas
             force = item["force_N"]+carriage["force_N_K"]*(T[carriage["cell"]]-carriage["neutral_K"])
             tangent = shear(**spring,**tang,force_N=force,duration_s=h,limit_N=limits)
             stroke = h*1e9*math.hypot(
-                max(abs(z))*max(abs(params["velocity_m_s"]),abs(normal["velocity_m_s"])),
+                speed,
                 max(np.linalg.norm(axes,axis=1))*max(abs(tang["velocity_m_s"]),abs(tangent["velocity_m_s"])))
             change = None
             if h<=case["max_dt_s"] and stroke<=case["max_move_nm"]:
                 cells,missing = _heat(grid,stops,states,normal,tangent)
                 heat = step["mapping"]["covered_heat_W"]+cells/h
+                if _distributed:
+                    reciprocal = np.zeros(len(T))
+                    np.add.at(reciprocal,cells_z,-slope*np.asarray(T)[cells_z]*normal["dx_m"])
+                    j = carriage["cell"]
+                    reciprocal[j] -= carriage["force_N_K"]*T[j]*tangent["dx_m"]
+                    drive = float(bias@normal["dx_m"]+(force-item["force_N"])*tangent["dx_m"])
+                    heat += reciprocal/h
                 net = dyn.track.network(grid=grid,k_W_mK=data["k_W_mK"],stops=stops,
                                         local_stops=states,faces=item["faces"])
                 thermal = evolve(dict(kind="thermal",integrator="exponential",initial_K=T,
@@ -278,6 +311,14 @@ def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,**cas
                     temperature_K=thermal["temperature_K"],materials=data["materials"],inlet_K=inlet)
                 change = max(abs(a-b) for values in (thermal,moved)
                              for a,b in zip(T,values["temperature_K"]))
+            if _distributed and change is not None and change<=case["max_step_K"]:
+                predicted_z = normal["start_J"]+normal["contact_change_J"]
+                offsets = np.asarray(case["offsets_nm"])+axes*tangent["x_m"]*1e9
+                try:
+                    reload = chain._reload(refined,offsets,normal["x_m"],T,moved,predicted_z,tolerance)
+                except Unresolved as exc:
+                    return dict(out,status="unresolved_contact",reason=str(exc))
+                change = max(change,max(abs(a-b) for a,b in zip(T,reload["temperature_K"])))
             if change is not None and change<=case["max_step_K"]:
                 break
             out["rejected"].append(dict(bracket_s=[t,end],stroke_nm=stroke,change_K=change))
@@ -291,6 +332,10 @@ def solve(*,normal_mount,tangential,materials,intervals,carriage,initial_K,**cas
             settings.update(x_m=state["x_m"],velocity_m_s=state["velocity_m_s"])
         spring.update(extension_m=tangent["extension_m"])
         predicted = normal["start_J"]+normal["contact_change_J"]
+        if _distributed:
+            step.update(reload=reload,ledger=chain._ledger(step,normal,tangent,thermal,moved,
+                        reload,reciprocal,drive,missing,h))
+            moved = dict(moved,temperature_K=reload["temperature_K"])
         t,data = end,moved
 
 
