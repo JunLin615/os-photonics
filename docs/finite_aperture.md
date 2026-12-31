@@ -1202,3 +1202,26 @@ caps still apply within each solve. No fine heat map on exhaustion.
 按固定段宽倍增尾段，按连续达标次数停止。总额度跨求解，原单例限额仍有效。
 绝对变化累计包含重叠观测，不能当成功率守恒残差或无限尾界。超限保留历史，
 不给末档热图。tests/sheet_budget.py 三档 10880 点，减一点保持未决。
+
+### Local spacer heat / 有限束间隔局部热源
+
+With beams and gap_k pass sheet_edges.solve a gap_window such as
+
+    dict(gap=0,source="synthetic",heat_fraction=.6,shape_xyz=[3,1,3],
+         corner_nm=[-90,-30,0],pitch_nm=[60,60,50])
+
+Count gaps from zero. Use local frame axes and absolute coordinates
+relative to its origin. All cells must lie within one spacer. Reconstruct
+the forward and backward fields from their nearest interfaces including
+the opposite longitudinal TM signs. Integrate k₀ Im(n²)|E|²/(2 Z₀)
+by cell midpoint. The returned background_W, scattered_W, cross_W and
+total_W arrays vary fastest along local x. Only total enters the heat
+fraction and bench point export. The window samples a subset of the
+already accounted infinite-plane loss. Never add both. Vary window,
+pitch, sheet mesh and spectrum separately. Angular work counts exclude
+the extra storage proportional to cell count times azimuth nodes.
+See tests/sheet_volume.py for an independent on-axis Airy check.
+
+以局部坐标给体元角点和间距，编号从零。前后行波含 TM 法向分量，按中心
+求积，局部 x 最快。仅总场损耗乘热化率转至台架米制点功率，不能再与
+全平面收支相加。须分别检查扩窗、体元间距、薄片网格和频谱截断。
