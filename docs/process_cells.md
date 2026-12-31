@@ -139,3 +139,40 @@ In tests/process_cells.py, nine independent two-layer transfer and flux
 calculations at 39° with partial coherence fall inside 54.038–54.744
 and 200.869–202.959 µW (rounded) for 1 mW combined power.
 合成部分相干双侧入射，九组膜厚以独立特征矩阵和面间净通量核对。
+
+### Change the incident fields offline / 离线更换入射场
+
+Set `heat_basis=True` on a selected **film** in bind and enable enclose.
+A sample may omit launch. Each selected sample consumes nine budget
+units (one ordinary sample plus eight additional probes). Use
+
+```python
+loads = process_table.reheat(bundle=bundle, illuminations=[
+    dict(device="part", sample_index=0, launch=launch)])
+```
+
+The same JSON works with the standalone reader. Select exact exported
+samples by zero-based index. Use the front and matched rear Jones
+vectors at their stored planes and the original coherence convention.
+Entries add incoherently by device. Combine mutually coherent beams
+into a single launch first. Read cells[].loads by device for center
+layer_W and layer_ranges_W. The result describes absorbed power only.
+Check the transfer status before using a prediction.
+
+For each s,p and each layer, a Hermitian form in the two input amplitudes
+describes dissipation. Unit front, unit rear, equal in-phase and equal
+quadrature (rear leads by π/2) probes determine it. For x,y at the
+front and rear, z = conj(x) μ y, weight the four probes by
+|x|² − Re z − Im z, |y|² − Re z − Im z, 2 Re z and 2 Im z.
+Signed interval sums can be wider than solving a known launch directly.
+
+在 bind 中打开 enclose，选定膜系条目加 heat_basis=True，每个样本
+占九份预算，可省略原入射。上方调用也可按 JSON 传给独立读出器。
+依原参考面、偏振和相干度约定，按从零开始的样本编号指定新入射。
+多条按器件非相干相加，相干光先合并成一条。逐盒按器件读取中心值
+和各层区间，另查迁移状态。对每一偏振，用正入、背入、等功率同相、
+等功率背面超前 π/2 四次模拟恢复双侧耗散二次型。有符号区间相加
+可能比直接求解更宽。tests/process_cells.py 在无原始入射的导出档上
+用标准库独立读出 0.4 和 0.6 mW 两条部分相干照明，复现上例
+54.390、201.912 µW。The same test recovers both original center loads
+with only the standard library and two new 0.4 and 0.6 mW entries.

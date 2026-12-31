@@ -788,9 +788,64 @@ def replay(*, bundle, rows, calibration_budget=False):
                 acceptance=decision if base["transfer"]=="feasible" else "unresolved")
 
 
+def _heat_weights(launch):
+    if not {"power_W","jones"}<=set(launch)<={"power_W","jones","counter_jones","coherence"}:
+        raise ValueError("use front Jones launch with optional rear and coherence")
+    power = _power(launch["power_W"])
+    front = tuple(map(_scalar,launch["jones"]))
+    rear = tuple(map(_scalar,launch.get("counter_jones",[[0,0],[0,0]])))
+    if (len(front)!=2 or len(rear)!=2
+            or abs(fsum(abs(z)**2 for z in front+rear)-1)>1e-14):
+        raise ValueError("use normalized two-component Jones vectors")
+    mu = _scalar(launch.get("coherence",[1,0]))
+    if abs(mu)>1 or "coherence" in launch and "counter_jones" not in launch:
+        raise ValueError("use two inputs for coherence with modulus at most one")
+    weights = []
+    for x,y in zip(front,rear):
+        # Q(x,y) has cross term 2 Re(conj(x) mu y H12).
+        z = x.conjugate()*mu*y
+        shift = z.real+z.imag
+        weights.extend((abs(x)**2-shift,abs(y)**2-shift,2*z.real,2*z.imag))
+    return power,weights
+
+
+def reheat(*,bundle,illuminations):
+    """Sum mutually incoherent launches on an exported layer absorption basis."""
+    data = bundle["data"]
+    if data["format"]!="process-films-2" or bundle["sha256"]!=_digest(data) or not illuminations:
+        raise ValueError("give intact continuous bundle and illuminations")
+    requests = []
+    for item in illuminations:
+        i = item["sample_index"]
+        if set(item)!={"device","sample_index","launch"} or type(i) is not int or i<0:
+            raise ValueError("give device, zero-based sample_index and launch")
+        requests.append((item["device"],i,*_heat_weights(item["launch"])))
+    cells = []
+    for cell in data["cells"]:
+        films = {f["converters"][0]["device"]:f for f in cell["films"]}
+        groups = {}
+        for device,i,power,weights in requests:
+            film = films.get(device,{})
+            if i>=len(film.get("heat_basis",())):
+                raise ValueError("missing heat_basis for selected device or sample")
+            probes = film["heat_basis"][i]
+            count = len(film["stack"]["layers"])
+            totals = groups.setdefault(device,dict(layer_W=[0]*count,layer_ranges_W=[[0,0] for _ in range(count)]))
+            for j in range(count):
+                terms = [(w,b["center"][j],b["ranges"][j]) for w,b in zip(weights,probes)]
+                center = fsum(w*v for w,v,_ in terms)
+                lo = fsum(w*(a if w>=0 else b) for w,_,(a,b) in terms)
+                hi = fsum(w*(b if w>=0 else a) for w,_,(a,b) in terms)
+                totals["layer_W"][j] += power*max(0,min(1,center))
+                totals["layer_ranges_W"][j][0] += power*max(0,min(1,lo))
+                totals["layer_ranges_W"][j][1] += power*max(0,min(1,hi))
+        cells.append(dict(model=cell["model"],index=cell["index"],loads=groups))
+    return dict(id=data["base"]["id"],transfer=data["base"]["transfer"],kind="simulated",cells=cells)
+
+
 if __name__=="__main__":
     request = json.load(sys.stdin)
     run = attach if "converters" in request or "observations" in request else plan if "options" in request else read
     if "bundle" in request:
-        run = replay
+        run = reheat if "illuminations" in request else replay
     json.dump(run(**request),sys.stdout,allow_nan=False)

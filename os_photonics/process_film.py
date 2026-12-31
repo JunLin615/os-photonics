@@ -11,7 +11,7 @@ def solve(*, device, source, stack, samples, distance_nm=(0,0)):
     return _solve(kernel,device,source,stack,samples,distance_nm)
 
 
-def _solve(run,device,source,stack,samples,distance_nm,widths=None):
+def _solve(run,device,source,stack,samples,distance_nm,widths=None,heat_basis=False):
     if (not samples or len(distance_nm)!=2 or set(stack)-{"incident_n","substrate_n","layers"}
             or any(set(layer)-{"n","thickness_nm"} for layer in stack.get("layers",[]))):
         raise ValueError("give bare film parameters, two plane distances and front samples")
@@ -82,8 +82,11 @@ def _solve(run,device,source,stack,samples,distance_nm,widths=None):
                 from ._film_box import heat
                 loads[-1]["layer_ranges_W"] = heat(*media[i],stack["layers"],widths,
                                                     jobs,weights,powers,total)
+    export = {}
+    if heat_basis:
+        export["heat_basis"] = _basis(run,stack,samples,converters,media,widths)
     return dict(status="computed",source=source,kind="simulated",stack=stack,samples=samples,
-                converters=converters,loads=loads,**(dict(process_radii=errors) if errors else {}))
+                converters=converters,loads=loads,**export,**(dict(process_radii=errors) if errors else {}))
 
 
 def _illumination(stack,path,refs):
@@ -104,6 +107,31 @@ def _illumination(stack,path,refs):
                              polarization=pol,incident=incident))
             weights.append(weight*path["power_W"])
     return jobs,weights
+
+
+def _basis(run,stack,samples,converters,media,widths):
+    """Four probes per polarization determine each Hermitian layer form."""
+    from ._film_box import heat
+    result = []
+    u = sqrt(.5)
+    for i,sample in enumerate(samples):
+        refs = [c["samples"][i]["reference"] for c in converters[::2]]
+        jobs = []
+        for p in (0,1):
+            for a,b in ((1,0),(0,1),(u,u),(u,1j*u)):
+                def vector(z):
+                    pair = [z.real,z.imag]
+                    return [[0,0],pair] if p else [pair,[0,0]]
+                path = dict(jones=vector(a),counter_jones=vector(b),power_W=1,
+                            steps=[dict(ray=sample)])
+                jobs.append(_illumination(stack,path,refs)[0][p])
+        probes = []
+        for job,out in zip(jobs,run(jobs)):
+            values = out["result"]["layer_W_m"]
+            spans = heat(*media[i],stack["layers"],widths,[job],[1],[values],1)
+            probes.append(dict(center=values,ranges=spans))
+        result.append(probes)
+    return result
 
 
 def _shift(n,error,axes):
@@ -162,7 +190,9 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False):
     selected = {f["device"]:f for f in films}
     if (type(enclose) is not bool or not system.get("export_process_boxes") or not films or len(selected)!=len(films)
             or not selected.keys()<={d["id"] for d in system["stacks"]}
-            or any(set(f)-{"distance_nm"}!={"device","samples"} or not f["samples"] for f in films)
+            or any(set(f)-{"distance_nm","heat_basis"}!={"device","samples"} or not f["samples"]
+                   or type(f.get("heat_basis",False)) is not bool or f.get("heat_basis") and not enclose
+                   for f in films)
             or type(max_samples) is not int or max_samples<1):
         raise ValueError("export process boxes and give distinct system films, samples and a positive budget")
     result = process_lots.solve(**study)
@@ -170,7 +200,7 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False):
     count = sum(len(m["process_boxes"]) for m in base["models"])
     if not count:
         raise ValueError("no retained material")
-    if count*sum(len(f["samples"]) for f in films)>max_samples:
+    if count*sum(len(f["samples"])*(9 if f.get("heat_basis") else 1) for f in films)>max_samples:
         raise ValueError("film sample budget exceeded")
     models = {m["id"]:m for m in study["models"]}
     evidence = {k:v for k,v in result.items() if k in (
@@ -187,7 +217,8 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False):
                 for name,stack,widths in _stacks(system,models[m["id"]]["indices"],point,selected,box):
                     f = selected[name]
                     outputs.append(_solve(run,name,system["source"],stack,f["samples"],
-                                          f.get("distance_nm",(0,0)),widths if enclose else None))
+                                          f.get("distance_nm",(0,0)),widths if enclose else None,
+                                          f.get("heat_basis",False)))
                 data["cells"].append(dict(model=m["id"],index=i,point=point,films=outputs))
     return dict(data=data,sha256=pt._digest(data))
 
