@@ -352,6 +352,26 @@ python -I -S examples/read_field.py new-fields.zip 480 --step 0
 按实虚分列输出选面的复场，首点为原点，指定电场标度后输出峰值 V/m，否则保留
 输入单位。省略 --step 取末面。请保留原档的来源和覆盖信息。
 
+
+### Replay a batch / 逐例复算整份归档
+
+```sh
+python -I -m os_photonics.archive replay cases.zip --atol 0 --rtol 0
+```
+
+Use `archive.replay(filename, atol=0, rtol=0)` to iterate in manifest
+order. The CLI emits one JSON line per entry and exits 1 if any row
+has ok=false. Optional `--tolerances rules.json` takes an object mapping
+saved IDs to study path rules, for example
+`{"plate":[{"path":["R"],"atol":1e-12,"rtol":0}]}`.
+A missing summary can still yield a full match but keeps ok=false.
+Inspect saved_status, outcome and changed_engine_fields separately.
+Only use trusted inputs. Each record reruns with the current installation.
+
+按清单顺序逐例输出。原求解失败记 no_record，摘要路径缺失仍复算完整结果，
+两种情况均保留失败。容差文件按已存 ID 分组，每个值为单例路径规则列表。
+单例损坏、依赖缺失或不一致不妨碍后续复算。原物理状态和数值复现分开判断。
+
 ### Single study / 单例复算
 
 

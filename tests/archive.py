@@ -63,3 +63,19 @@ with tempfile.TemporaryDirectory() as directory:
     assert [e["ok"] for e in result["entries"]] == [True, False, False, True, True]
     assert result["entries"][-1]["selected"][0]["value"] == "partial"
     assert replay(archive.read(target, "touchstone"), atol=0, rtol=0)["matches"]
+
+    # Failed solves are not skipped, missing summaries retain their records.
+    first = Path(directory) / "batch.zip"
+    reports = list(archive.replay(first, atol=0, rtol=0))
+    assert [r["outcome"] for r in reports] == ["match"] + ["no_record"]*3 + ["match"]*2
+    assert [r["ok"] for r in reports] == [e["ok"] for e in m["entries"]]
+    assert next(archive.replay(broken, atol=0, rtol=0))["outcome"] == "error"
+    rules = {"film": [dict(path=["R"], atol=1e-8, rtol=0)]}
+    with patch("os_photonics.study.solve", return_value=dict(kind="calculation", result={"R":0})):
+        assert next(archive.replay(first, atol=0, rtol=0))["outcome"] == "mismatch"
+    with patch.dict(os.environ, PATH=""):
+        reports = list(archive.replay(target, atol=0, rtol=0))
+        assert reports[0]["ok"] and reports[3]["outcome"] == "error"
+    rules["film"][0]["path"] = ["unknown"]
+    reports = list(archive.replay(first, atol=0, rtol=0, tolerances=rules))
+    assert reports[0]["outcome"] == "error" and reports[-1]["ok"]
