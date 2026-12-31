@@ -468,6 +468,48 @@ def _feedback(loop):
     return (((1-d)/det,b/det),(c/det,(1-a)/det)),r/lower/(lower-r)
 
 
+def _port_table(config,wave):
+    """Match optical power-wave ports in the caller's local s,p order."""
+    table = config["table"]
+    channels = config["channels"]
+    planes = config["reference_planes_nm"]
+    labels = table["channels"]
+    if (table["power_unit"]!="W" or table["phase"]!="exp(-iwt)"
+            or table["basis"]!="orthogonal_power_waves"
+            or table["kind"] not in ("measured","synthetic","simulated","calculated","fitted")
+            or any(not isinstance(s,str) or not s.strip() for s in (config["source"],table["source"],*labels))
+            or len(channels)!=len(labels) or len(set(labels))!=len(labels)
+            or set(channels)!=set(labels) or len(planes)!=len(labels)
+            or len(table["reference_planes_nm"])!=len(labels)):
+        raise ValueError("register distinct sourced orthogonal unit-watt channels and planes")
+    order = [labels.index(k) for k in channels]
+    if any(type(d) not in (float,int) or not isfinite(d) or d!=table["reference_planes_nm"][i]
+           for i,d in zip(order,planes)):
+        raise ValueError("align reference planes before connecting the network")
+    matches = [s for s in table["samples"] if s["wavelength_nm"]==wave]
+    if not matches:
+        return None
+    if len(matches)!=1:
+        raise ValueError("ambiguous interconnect wavelength")
+    sample, = matches
+    if sample.get("status","solved") not in ("solved","matched") or sample["S"] is None:
+        return None
+    matrix = sample["S"]
+    if len(matrix)!=len(labels) or any(len(row)!=len(labels) for row in matrix):
+        raise ValueError("supply complete interconnect matrices")
+    error = _power(config["error_norm"])
+    for record in (sample,sample.get("deembedding",{}),sample.get("alignment",{})):
+        error += _power(record.get("S_error_frobenius_bound",0))
+        for field in ("absolute_error_bounds","phase_only_error"):
+            bounds = record.get(field)
+            if bounds is not None:
+                if len(bounds)!=len(labels) or any(len(row)!=len(labels) for row in bounds):
+                    raise ValueError("supply complete interconnect error matrices")
+                error += sqrt(fsum(_power(v)**2 for row in bounds for v in row))
+    return dict(output=config["output"],error_norm=error,
+                matrix=[[matrix[i][j] for j in order] for i in order])
+
+
 def _mesh(config,elements,matrix,visits):
     """Compose a passive Jones interconnect with two-sided scattering blocks."""
     count = 2*len(elements)
@@ -477,11 +519,12 @@ def _mesh(config,elements,matrix,visits):
             or any(len(row)!=len(rows) for row in rows)):
         raise ValueError("give square s,p interconnect with an external output")
     rows = [[_scalar(pair) for pair in row] for row in rows]
-    if not _passive(rows,0):
+    error = config.get("error_norm",0)
+    if not _passive(rows,error):
         raise ValueError("require passive interconnect in joint power coordinates")
 
     def block(i,j):
-        return tuple(tuple(row[2*j:2*j+2]) for row in rows[2*i:2*i+2]),0
+        return tuple(tuple(row[2*j:2*j+2]) for row in rows[2*i:2*i+2]),error
 
     zero = (((0,0),(0,0)),0)
     # x_i = rhs_i + sum_j A_ij x_j, with the chosen output as a final sink.
@@ -530,7 +573,8 @@ def _cavity(path,row,converters,partners,calibrations,transmission,matrix,visits
     """Eliminate all coherent returns from the last device to the first."""
     config = path["cavity"]
     steps = path["steps"]
-    mesh = set(config)=={"matrix","output"}
+    imported = set(config)=={"table","channels","reference_planes_nm","source","error_norm","output"}
+    mesh = imported or set(config)=={"matrix","output"}
     if "counter_jones" in path or "jones" not in path:
         raise ValueError("give one external Jones input")
     if not mesh and (set(config)!={"output","links"} or config["output"] not in ("R","T")
@@ -561,6 +605,10 @@ def _cavity(path,row,converters,partners,calibrations,transmission,matrix,visits
         elements.append((name,key,converters[name][key],converters[t][key],
                          partners[name][key],partners[t][key]))
     zero = (((0,0),(0,0)),0)
+    if imported:
+        config = _port_table(config,wave)
+        if config is None:
+            return None
     if mesh:
         return _mesh(config,elements,matrix,visits)
     downstream = zero
