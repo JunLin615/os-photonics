@@ -118,9 +118,17 @@ def _operator(t, green, source, target):
     return apply
 
 
-def prepare(*,source,shape,pitch_nm,courant,steps,cells,drives,valid_nm,wavelength_nm,
-            nodes=24,backend="fft",linear_rtol=1e-10,max_iterations=200,rays=()):
+def prepare(*, wavelength_nm, **case):
     """Solve one frequency and return a summary and a reusable vacuum window reader."""
+    error, solve_line = _setup(**case)
+    if error:
+        return error, None
+    return solve_line(wavelength_nm)
+
+
+def _setup(*,source,shape,pitch_nm,courant,steps,cells,drives,valid_nm,
+           nodes=24,backend="fft",linear_rtol=1e-10,max_iterations=200,rays=()):
+    """Validate and discretize the common material once per spectral batch."""
     if open3d.np is None:
         return dict(status="missing_dependency",package="numpy"),None
     import numpy as np
@@ -134,6 +142,15 @@ def prepare(*,source,shape,pitch_nm,courant,steps,cells,drives,valid_nm,waveleng
     if data is None:
         return dict(status="missing_dependency",package="scipy"),None
     material,rays,dt = data
+    def solve_line(wavelength_nm, *, freeze=False):
+        return _line(wavelength_nm, source, pitch_nm, steps, cells, drives, valid_nm,
+                     nodes, backend, material, rays, dt, freeze)
+    return None, solve_line
+
+
+def _line(wavelength_nm, source, pitch_nm, steps, cells, drives, valid_nm,
+          nodes, backend, material, rays, dt, freeze):
+    import numpy as np
     yee3d._windows([wavelength_nm],None,steps,dt)
     dx = pitch_nm*1e-9
     angle = math.pi*C*dt/(wavelength_nm*1e-9)
@@ -189,6 +206,35 @@ def prepare(*,source,shape,pitch_nm,courant,steps,cells,drives,valid_nm,waveleng
     summary.update(log,all_edges=len(unique),source_edges=len(impressed),energy=energy,
                    status="computed" if log["converged"] else "unresolved")
     json.dumps(summary,allow_nan=False)
+    if freeze:
+        # Keep impressed and induced terms separate, even on coincident edges.
+        return summary, dict(t=float(t),center=float(center),edges=edges,
+                             impressed=list(impressed),direct=current._pairs(direct),
+                             induced=current._pairs(induced),field=current._pairs(field))
+    return summary, _reader(cells,t,center,green,unique,impressed,vectors)
+
+
+def _restore(remote, state):
+    """Rebuild only the outgoing Green function and source columns."""
+    import numpy as np
+    def unpack(keys, pairs):
+        if len(keys)!=len(pairs):
+            raise ValueError("inconsistent stored edge count")
+        return {(tuple(x),a):complex(*z) for (x,a),z in zip(keys,pairs)}
+    induced = unpack(state["edges"],state["induced"])
+    impressed = unpack(state["impressed"],state["direct"])
+    unique = dict.fromkeys((*induced,*impressed))
+    vectors = np.asarray([[impressed.get(k,0j),impressed.get(k,0j)+induced.get(k,0j)]
+                          for k in unique],complex)
+    t = state["t"]
+    green = _kernel(t,remote.get("nodes",24))
+    return _reader(remote["cells"],t,state["center"],green,unique,impressed,vectors)
+
+
+def _reader(cells,t,center,green,unique,impressed,vectors):
+    import numpy as np
+    xyz = np.array([k[0] for k in unique])
+    low,high = xyz.min(axis=0),xyz.max(axis=0)
     occupied = {tuple(c["ijk"]) for c in cells}
 
     def read(*,axis,index,first,shape):
@@ -222,7 +268,7 @@ def prepare(*,source,shape,pitch_nm,courant,steps,cells,drives,valid_nm,waveleng
             result[name] = dict(E_V_s_m=pack(center*e),H_A_s_m=pack(zh/(MU*C)))
         json.dumps(result,allow_nan=False)
         return result
-    return summary,read
+    return read
 
 
 def _cross(e,h):

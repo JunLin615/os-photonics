@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can I add planes after solving a spectrum? / 跨谱存档和离线增窗 | [current_store and workflow.bound](docs/workflow.md#spectral-current-checkpoints--跨谱材料解与离线增窗) | tests/current_store.py, vacuum background |
 | Can a pulsed coating drive an oblique splitter? / 脉冲热态与原生偏振分光 | [workflow.example instrument](docs/workflow.md#pulsed-film-to-a-native-splitter--热态膜系接原生分光) | tests/workflow_instrument.py with OS Optics and tests/film_transient.py |
 | Can separated finite sources and receivers share a solve? / 分离源、材料与远端接收面 | [yee_remote.prepare](docs/yee3d.md) and [receiver_store](docs/workflow.md#remote-receiver-tiles--远端接收面分块) | tests/yee_remote.py and tests/receiver_store.py |
 | How can I illuminate two-sided screens without a dense matrix? / 任意照明与矩阵自由回返 | [space_field.solve](docs/space_guide.md) | tests/space_iterative.py and tests/space_native.py |

@@ -339,3 +339,54 @@ using a full installation as the driver. The optional argument tests
 the read-only CLI with a separate installation on the same machine.
 第三块提交前退出子进程，保留前两块并续算其余十八块。参数可给同机最小安装，
 检查跨环境只读命令与完整环境的通量和复投影。
+
+## Spectral current checkpoints / 跨谱材料解与离线增窗
+
+With NumPy and SciPy installed, use fresh directories. The last command
+can run separately on a minimal installation with a copy of the closed map.
+
+~~~sh
+python -BI -m os_photonics.current_store --example | python -BI -m os_photonics.current_store write bank
+echo '{"line":0,"destination":"later","planes":[{"axis":"x","index":-20,"first":[0,31],"shape":[3,5]}],"tile_shape":[2,3],"limit":1}' | python -BI -m os_photonics.current_store receive bank
+echo '{}' | python -BI -m os_photonics.receiver_store resume later
+echo '{"steps":[{"id":"a","call":"receiver_store.detect","receiver":"saved","arguments":{"plane":0}}]}' | python -BI -m os_photonics.workflow --receivers '{"saved":"later"}'
+~~~
+
+Use current_store.prepare then resume(limit=...) instead of write for
+interrupted spectra. The remote object is the input of yee_remote.prepare
+without wavelength_nm. One batch shares material discretization and the
+drive histories. Each wavelength still needs its own dispersive operator
+and solve. Files use the receiver checksum and publication rules above.
+The job holds shared inputs and runtime. Each zero-based .line stores the
+job digest, line index, summary and state. Complete counts all requested
+records, including the example's out-of-band 450 nm with null state.
+Check status per line. Unresolved iterates remain unresolved when propagated.
+
+current_store.read("bank", line=0) needs only standard Python. Each edge
+key lists three half-pitch coordinates relative to cell zero's centre
+and a Cartesian axis numbered from zero. Pair arrays store real then
+imaginary parts. On impressed keys direct is i Ĵ/(ε₀ Ω), with the half-step
+Fourier integral of the drive and Ω = 2 sin(ω Δt/2)/Δt. On material edges
+induced stores the corresponding polarization divided by ε₀ and field
+the sampled electric spectrum, all in V s/m. Keep overlapping sources
+separate. t is Ω Δx/c and center is cos(ω Δt/2). The exp(−iωt) phase
+reference remains the pulse start.
+
+current_store.restore("bank", line=0) returns summary and window reader.
+It regenerates the vacuum propagator with NumPy, checking the relevant
+solver files. Keep the original runtime for exact comparisons. The receive
+command copies one line and its inputs into a standalone receiver-store/2
+job. Its resume skips material solves. Replay deliberately solves anew.
+Use workflow.bound({"saved":"later"}, **job) to bind existing maps for
+detect and project. Aliases occupy the same namespace as steps. External
+maps remain read-only, outside spool_bytes. Only accessed tiles are checked.
+Caller-selected paths stay separate from the workflow JSON.
+
+用新目录保存共同源和材料，按频点独立提交。prepare 后可分批 resume，未完成频点从头算，
+不保存迭代基。单批复用材料离散，不跨频复用色散矩阵。complete 含带外记录，逐频核对状态。
+read 用最小安装即可读取边坐标和复数对，外加与感应源重合时仍分存。restore 用 NumPy
+重建真空传播核，要求相关源码相同。仅适用于原开放真空背景和原有 256 格位移范围。
+receive 将单频解和输入复制到独立接收目录，后续分块续算无需重解材料，完整 replay 会重算。
+单频状态、格林核和目标块仍需内存。工作流通过外部别名读取既有接收面，目录只读且不计入暂存预算。
+沿用单写、可信目录、硬链接与已提交字节预算规则。跨环境浮点结果需另核。
+见 tests/current_store.py，可额外传入最小安装的 Python 路径。
