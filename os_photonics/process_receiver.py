@@ -98,10 +98,25 @@ def _plate(stack, layers, ray, span):
     g = -(B[0][0]+B[0][1]/y0)/(2*i0)
     D = abs(1-mu*g)**2
     variance = 0 if mu==1 else (1-mu**2)/((1-abs(g)**2)*D)
-    weight = P*(1/D+abs(g)**2*variance)/abs(i0)**2
+    moment = mu/(1-mu*g)
+    if "waist_nm" in ray and x:
+        # Correlate incident and returned characteristic fields at each lag.
+        step = 2*d*x/q/ray["waist_nm"]
+        moment = 0j
+        term = mu
+        for j in range(1,4097):
+            v = j*step
+            moment += term*math.exp(-.5*v*v)
+            term *= g*mu
+            if abs(g)<1 and abs(term)*math.exp(-.5*v*v)<1e-14*(1-abs(g)):
+                break
+        else:
+            raise ValueError("unresolved Gaussian return sum")
+        variance = (1+2*(g*moment).real)/(1-abs(g)**2)-abs(moment)**2
+    weight = P*(abs(1+g*moment)**2+abs(g)**2*variance)/abs(i0)**2
 
     def front(i):
-        mean = [(a+b*mu)/(i0*(1-mu*g)) for a,b in zip(A[i],B[i])]
+        mean = [(a+(b+a*g)*moment)/i0 for a,b in zip(A[i],B[i])]
         response = [(b+a*g)/i0 for a,b in zip(A[i],B[i])]
         return (flux(*mean)+variance*flux(*response))/y0
 
@@ -124,6 +139,10 @@ def _point(job, coords, roles):
     devices = {}
     for device in job["stacks"]:
         stack = device["stack"]
+        if "substrate_error" in device:
+            e = device["substrate_error"]
+            d = stack["substrate_thickness_nm"]+e["delta_nm"]*factors[e["axis"]]
+            stack = dict(stack,substrate_thickness_nm=d)
         coatings = stack["layers"]+stack.get("back_layers",[])
         layers = [(layer["thickness_nm"]*f+(0 if axis is None else delta[axis]), _table(layer["n"]))
                   for axis, layer in zip(device["axes"],coatings)]
