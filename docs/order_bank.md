@@ -465,3 +465,25 @@ and only calibrated, resolved lines. Inspect omissions before use.
 333.25–417.56 µA，刻蚀偏差后为 336.64–421.80 µA。窄条也满足电流范围，
 却未通过 620 nm 独立数值留出。程序不证明留出独立性，未检工况、
 制造连续域、实测标定和成本需另查。仅使用可信完整文件。
+
+### Incoherent spectrum on a split array / 双端阵列多波长读数
+
+Call `order_near.band(table, **job)` as in `python -BI tests/order_band.py`.
+Supply lines of distinct wavelength_nm. Each has front, rear, beams and
+calibration as for detect, with positive and negative contacts moved to the
+top level alongside all four tolerances. Group phase-related beams in the
+same line. Use identical cell centers, ordering and pitch across wavelengths.
+Cell indices, calibrated collection and responsivity can vary with wavelength.
+Use a registered pair of return banks at each wavelength knot.
+
+Line readings exclude dark current. Sum photocurrents across lines and add
+each dark current once. Inspect coarse and fine currents, overload and each
+optical check. Missing fields suppress totals. Limits apply to the combined
+load even when every line individually passes. This assumes linear response
+and time averaging over beats, without noise or calibration error bounds.
+
+同一波长先相干合场，各波长分别求双面耦合，再按电极累加电流，暗电流仅计一次。
+每个波长须在表节点上，几何固定，允许材料与标定色散。合成玻璃界面
+600/610 nm，独立 TE 两偶极方程核对正负端约 5.502、6.874 × 10⁻¹⁹ A。
+逐线都未超限仍可能总过载。单点横波数只检验离散方程，未验证连续积分、
+实测响应、拍频或噪声。

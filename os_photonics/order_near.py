@@ -370,7 +370,53 @@ def detect(table, *, front, rear, calibration, tolerance_A, **settings):
     ok = (result["status"]=="within_tolerance" and max(delta.values())<=tolerance_A
           and flags==overload(coarse))
     return dict(record,status=("overload" if any(flags) else "within_tolerance") if ok else "unresolved",
-                readings=fine,harmonic_change=delta,overload=flags)
+                readings=fine,coarse=coarse,harmonic_change=delta,overload=flags)
+
+
+def band(table, *, lines, positive, negative, tolerance_A, tolerance_V_m, tolerance_A_m, tolerance_W):
+    """Combine mutually incoherent wavelengths incident on the same split detector."""
+    if not lines or _real(tolerance_A)<0:
+        raise ValueError("require spectral lines and nonnegative current tolerance")
+    contacts = {"positive":positive,"negative":negative}
+    for contact in contacts.values():
+        if _real(contact["dark_A"])<0 or _real(contact["limit_A"])<=0:
+            raise ValueError("expected nonnegative dark and positive current limit")
+    settings = dict(tolerance_V_m=tolerance_V_m,tolerance_A_m=tolerance_A_m,
+                    tolerance_W=tolerance_W,tolerance_A=tolerance_A)
+    signal_only = {name:dict(contact,dark_A=0) for name,contact in contacts.items()}
+    results = []
+    seen = set()
+    for line in lines:
+        wave = _real(line["wavelength_nm"])
+        if wave in seen or contacts.keys() & line["calibration"].keys():
+            raise ValueError("group coherent beams by wavelength and supply contacts once")
+        seen.add(wave)
+        layout = [(line[key]["pitch_nm"],[c["center_nm"] for c in line[key]["cells"]])
+                  for key in ("front","rear")]
+        if results and layout!=first:
+            raise ValueError("spectral lines must use the same detector geometry")
+        first = layout
+        job = dict(line,calibration=dict(line["calibration"],**signal_only))
+        results.append(detect(table,**job,**settings))
+    record = dict(lines=results,settings=settings,**contacts)
+    if any(r["readings"] is None for r in results):
+        return dict(record,status="unresolved",readings=None,coarse=None)
+
+    def totals(key):
+        p,m = [math.fsum([contact["dark_A"]]+[r[key][name+"_A"] for r in results])
+               for name,contact in contacts.items()]
+        return dict(positive_A=p,negative_A=m,difference_A=p-m,sum_A=p+m)
+
+    def overload(values):
+        return [values[name+"_A"]>contact["limit_A"] for name,contact in contacts.items()]
+
+    fine,coarse = totals("readings"),totals("coarse")
+    changes = {k:abs(fine[k]-coarse[k]) for k in fine}
+    flags = overload(fine)
+    resolved = (all(r["status"]!="unresolved" for r in results)
+                and max(changes.values())<=tolerance_A and flags==overload(coarse))
+    status = ("overload" if any(flags) else "within_tolerance") if resolved else "unresolved"
+    return dict(record,status=status,readings=fine,coarse=coarse,harmonic_change=changes,overload=flags)
 
 
 def _prepare(np,table,wavelength_nm,beams,side,tolerance_V_m,tolerance_A_m,include_incident,
