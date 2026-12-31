@@ -231,3 +231,37 @@ saturation, missing measurements and calibration failures. Requires Node.
 5.1273 pW，预测 74.091 DN，留出读数 80 DN。缺响应或有响应的模式出现
 像元负通量时，受影响的预测保留空值。顶层状态仅反映光学预测覆盖，
 还应逐帧检查饱和、缺测和标定失败。需要 Node。
+
+## Finite-path interference / 有限光路干涉
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.aperture_fringe import solve, read
+result = solve(**guide("aperture_fringe")["example"])
+for gamma in ([0,0], [0,1], [0,-1]):
+    print(read(result["response"], gamma)["active_W"])
+```
+
+Supply two aperture_path requests under paths. Both need the same final
+medium, wavelength, frame, detector geometry and quadrature. Prescribe
+their relative phase reference in the inputs. For unit mean-square
+amplitude factors a,b, coherence is [real,imag] of γ = ⟨a* b⟩ with |γ| ≤ 1.
+A deterministic phase shift φ on path B means γ = exp(iφ). At every pixel
+integrate the local signed normal component of
+
+    Re[γ (Eb × Ha* + Ea* × Hb)] / 2
+
+and add the separate path powers. The response stores individual_W
+for both arms and real_W, imag_W for the contributions per unit real and
+imaginary part of γ. Save this JSON for new coherence queries at fixed
+inputs. Keep the full study for path provenance and coarse-to-fine
+changes. Cross terms can be negative. No beam splitter or backaction is
+implied. The synthetic second path already has a quarter-cycle shift.
+The three cases above give about 1.00745e−19, 0 and 2.01490e−19 W.
+
+两条路径末端介质、波长、坐标系、探测器和积分点须相同。输入须有共同相位
+参考。设两臂随机振幅因子均方为一，coherence 为 ⟨a* b⟩ 的实虚对，模不超过
+一。只给第二臂额外相移 φ 时取 exp(iφ)。按上式逐像元积分有符号法向交叉项，
+再加两臂独立瓦数。response 中 real_W、imag_W 分别乘相干度实、虚部。
+可另存 JSON 在固定光路下重算相干度，保留完整档案追溯采样变化。交叉项可负，
+未引入分束器或反作用。合成例第二路已有四分之一周期相移。
