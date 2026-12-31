@@ -153,3 +153,30 @@ after rejection of earlier channels, without free-space propagation between bend
 回扰再级联。给出 √W 激励后逐路扣除回送功率，分别合计 omitted_W、spot_W。
 unmatched_W 只代表剩余投影缺额。该近似无法分辨全部辐射、倏逝散射、吸收和真实
 尖角反射。截面模是否束缚需另验。光斑表示滤除前面通道后的接收，不含跨弯头自由传播。
+
+### Exclusive solids / 转角实体分区
+
+```python
+from os_photonics import space_grid
+p = space_grid.partition(boxes=grid["boxes"], materials=["core"], target=target)
+```
+
+For overlapping swept solids, pass one material label per box. Earlier boxes
+have priority. Each contested bench cell starts as an empty cube. Slice its
+remaining free polyhedra by each oriented box's six faces, reserving the
+interior for that box. material_fraction and free_fraction use target cell
+volume. Per-box weights use the original box volume. Uniform volumetric
+generation stays fixed. Reconcile input_W with owned_W, displaced_W in
+overlaps and outside_W beyond the grid. Supply temperature_K for means over
+owned covered volume only. As for project, add your own conductivities and
+boundary conditions to grid. No mixing law is assumed. Use project for
+independent additive sources. Convex splitting may be expensive in crowded
+cells. Check near coplanar cuts independently. tests/space_partition.py
+uses OS Physics 8555286 to check a synthetic elbow.
+
+每砖提供一个材料名，按列表先到先占。对重叠格按六面切割剩余自由多面体，
+内部归该砖。材料和空余占比按目标格体积计算，逐砖权重按原砖体积计算。
+保留体热源密度，输入功率分成归属、重叠扣除及格外三项。给出 temperature_K
+时只在覆盖且归属的部分求均温。须另给导热率和边界，不指定混合规则。独立
+叠加热源用 project。密集重叠切割较慢，近共面需另核。合成转角测试接入
+OS Physics 8555286。
