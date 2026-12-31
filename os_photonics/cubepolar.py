@@ -332,6 +332,8 @@ def _solve_probes(case, w):
 
 def _channels(case, wavelengths):
     support = case.get("support", {})
+    if "glass_pupil" in support:
+        raise ValueError("export requires a plane wave")
     if "collections" not in support:
         return _spectrum(case, wavelengths)
     settings = dict(support)
