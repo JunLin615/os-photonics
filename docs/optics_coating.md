@@ -42,3 +42,44 @@ project_coating 用于原生项目声明，engine_coating 用于底层追迹。�
 正向一次通过的功率，须匹配两侧介质。无相位或延迟，不能用整机默认相位
 推断干涉和后续偏振混合。越界追迹可能保持边界值，须另列未覆盖。
 上例为合成分光器，使用原生双支路追迹核对节点、插值和越界。
+
+## OS Optics LC mirror and field / 液晶镜与复场
+
+Run `python -I examples/lc_exchange.py` with Python 3.11+, NumPy, SciPy,
+Node and [OS Optics LC fa6ce19](https://github.com/JunLin615/os-optics-lc/tree/fa6ce19e0e9566a2868807d45358653381184bc0)
+installed. This path works independently of OS Optics.
+
+1. `lc_exchange.mirror(**stack)` samples [film](film.md) layers (n,
+   thickness_nm) and substrate_n at wavelength_nm, in order from LC down
+   to a semi-infinite substrate. The returned native Mirror uses µm.
+   Rebuild it at each wavelength. The accompanying normal-incidence complex
+   reflection check uses incident_n (default 1) as a **test** medium. The
+   actual cell supplies its own incident conditions.
+2. `lc_exchange.pack(table, source=note)` converts a native normal-incidence
+   LookupTable to JSON-compatible data, including cell parameters, selected
+   drive levels, RMS voltages and sampling diagnostics. Keep the original
+   solver inputs and revision. The active face is z=0, +Z outward, exp(−iωt).
+   The LC table assigns the perfect mirror +I, so reflection_xy stores its
+   negative to restore physical tangential E. No phase unwrapping is needed.
+3. After JSON transport, `lc_exchange.outgoing(record, pattern=levels,
+   incident_xy=field, dx_nm=5000, dy_nm=6000, z_nm=50000)` needs only NumPy
+   to prepare a [waves](waves.md) request. Use integer levels [y][x] and
+   complex (Ex,Ey), uniform or per pixel in the same device axes, arriving
+   from +Z. Increasing columns and rows follow +X and +Y. Pass the result
+   to solve. The outgoing periodic field starts at the first pixel centre.
+   Missing levels are rejected. Check sampling and window dependence.
+
+The synthetic example checks a dispersive stack against the native mirror,
+then a local Berreman pattern field against the saved matrices and the mean
+propagated field against the analytic zero order. Local pixels ignore gaps,
+lateral coupling and diffraction inside the device. Sample power ratios do
+not measure absorbed heat. No device measurements enter this example.
+
+安装后可把色散膜系按单个真空波长转换为 LC 原生镜层，顺序从液晶到基底，
+厚度从 nm 换成 µm。每个波长重建。复反射对照用指定透明介质，实际计算
+由液晶模型提供边界。把正入射查找表保存为 JSON，保留电压、层参数和
+采样诊断。原表以理想镜为单位矩阵，乘负号恢复切向电场的物理反射相位。
+原点在首个像素中心，列沿 +X，行沿 +Y，光从 +Z 入射并向 +Z 返回。
+可输入统一或逐像元复偏振矢量，按整数灰阶取矩阵，再以周期角谱传播。
+接收侧不需要 LC 库，可用 tests/lc_exchange.py 核对。上述合成例不计间隙、
+横向耦合和器件内部衍射，像素功率差不能直接当作热源。
