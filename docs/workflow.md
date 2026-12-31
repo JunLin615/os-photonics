@@ -725,3 +725,50 @@ intra-carrier dispersion or thermal beat response is modeled.
 分别积分再加权差分。首窗标定前后约 0.589664、0.708196 fC，保留截断路径。
 可用已知输入电流和训练读数正定协方差联合拟合共用增益和偏置，留出只算
 读数减预测。跨窗协方差仅含拟合误差。未计时钟抖动、饱和、单载波内色散和拍频热。
+
+## Stream external modes / 异格模板流读与工程复算
+
+```sh
+python -BI -m os_photonics.stack_experiment --loaded > request.json
+python -BI -m os_photonics.stack_experiment run < request.json
+python -BI -m os_photonics.stack_experiment --replay run
+```
+
+For a trusted external template, append a step like this to analysis.steps
+before creating the directory. Replace the digest with the full file SHA-256.
+Supply `--templates '{"probe":"field.bin"}'` to both run and replay.
+To reanalyze existing maps use workflow --receivers with both aliases,
+camera for the directory and probe for the file.
+
+```json
+{"id":"projection","call":"stack_templates.project","receiver":"camera",
+ "templates":{"u":"probe"},"arguments":{"line":0,"plane":0,"mixture":"loaded",
+ "strip_cells":512,"ports":{"u":{"source":"synthetic","index":14,"basis":["x","y"],
+ "phase":"exp(-iwt)","phase_rad":0,"wavelength_nm":550,"shape":[1024,1024],
+ "lower_nm":[-1,-2],"pitch_nm":[30,40],"sha256":"REPLACE"}}}}
+```
+
+Each file is headerless little-endian complex128 in C order [nx,ny,2,2],
+one cell containing Ex,Ey (V s/m), Hx,Hy (A s/m). The lower corner and
+positive steps are x,y in nm. Each coplanar grid must cover the receiver.
+Fields are constant on cells. Keep files immutable during use. Each run
+hashes all bytes in 1 MiB chunks then seeks into intersecting rows and
+integrates common strips by area-weighted joint QR. Memory includes a
+receiver tile, strip_cells common subcells per port and the QR factor.
+Rereads cost I/O. No solver memory reduction within one frequency.
+See tests/stack_templates.py for a complete writer and comparison.
+
+New experiments save an analysis record bound to request.json. Replay checks
+the request, recomputes every line and tile, then compares the workflow on the
+verified saved fields. Environment equality is separate. Bitwise data equality
+does not validate the physics. Older runs without analysis still support
+stack_store replay and workflow --receivers.
+
+运行及复算时均在命令行用 --templates 登记只读文件别名，工程只写摘要和
+参数。外模为小端 complex128 裸文件，按 x、y、场、分量排列，每格依次为
+Ex、Ey（V s/m）、Hx、Hy（A s/m）。同面矩形网格给出左下边界和正步长
+（nm），必须覆盖接收窗。读取期间保持文件不变。逐文件分块校验全部字节，
+相交行按共同细分带和面积权重联合 QR，内存含接收块、各端口窄带和 QR 因子。
+会重复读盘，单频求解仍需内存。新工程核对原请求、逐频重算和逐块比较后再
+用已核场重放分析，环境变化另列。旧工程可继续用 stack_store replay 和
+workflow --receivers。数值相同不证明物理正确。

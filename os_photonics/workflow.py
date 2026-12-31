@@ -18,6 +18,7 @@ _OPERATIONS = {
     "film_array": ("design", "solve", "screen", "fit"),
     "space_relay": ("register", "solve", "bench"),
     "film_readings": ("ingest",),
+    "stack_templates": ("project",),
     "stack_store": ("expose", "project", "summary", "detect", "external", "heat"),
     "stack_experiment": ("network",),
     "space_feedback": ("solve",),
@@ -128,6 +129,13 @@ def _run(steps, outputs, spool_bytes, select_spool, receivers):
             if spool_bytes is None:
                 raise ValueError("receiver maps require spool_bytes")
             store_last[name] = i
+        elif step["call"]=="stack_templates.project":
+            if not step.get("templates"):
+                raise ValueError("bind template aliases")
+            for alias in [step["receiver"],*step["templates"].values()]:
+                if alias not in receivers:
+                    raise ValueError("bind read-only receiver and template aliases")
+                store_last[alias] = i
         elif step["call"].startswith("stack_store."):
             if step.get("receiver") not in receivers:
                 raise ValueError("bind a read-only layered map alias")
@@ -222,6 +230,10 @@ def _run(steps, outputs, spool_bytes, select_spool, receivers):
                     stores[name] = dest, value["bytes"]
                     size += value["bytes"]
                     peak = max(peak, size)
+                elif step["call"]=="stack_templates.project":
+                    from . import stack_templates
+                    files = {k:stores[v][0] for k,v in step["templates"].items()}
+                    value = stack_templates.project(stores[step["receiver"]][0],files=files,**args)
                 elif step["call"].startswith("stack_store."):
                     from . import stack_store
                     operation = getattr(stack_store, step["call"].split(".")[1])

@@ -67,7 +67,11 @@ def loaded_example():
     return job
 
 
-def run(directory, *, spec, mapping, analysis, workers=1):
+def run(directory, **request):
+    return bound(directory, {}, **request)
+
+
+def bound(directory, templates, *, spec, mapping, analysis, workers=1):
     """Produce a new trusted archive and evaluate its read-only workflow."""
     root = Path(directory)
     root.mkdir(mode=0o700)
@@ -77,10 +81,53 @@ def run(directory, *, spec, mapping, analysis, workers=1):
     solved = store.write(bank,workers=workers,**spec)
     store.register(bank,destination=camera,**mapping)
     rendered = store.render(bank,destination=camera,workers=workers)
-    result = workflow.bound({"camera":camera},**analysis)
+    result = workflow.bound(dict(templates,camera=camera),**analysis)
+    store._put(root/"analysis",dict(request_sha256=_key(root),analysis=result,
+                                   runtime=store._runtime()),None)
     return dict(solved=solved,rendered=rendered,analysis=result)
 
 
+def _key(root):
+    from hashlib import sha256
+    return sha256((root/"request.json").read_bytes()).hexdigest()
+
+
+def replay(directory, templates=None):
+    """Verify the saved request, recompute all fields and compare analysis outputs."""
+    from .stack_reader import _load
+    root = Path(directory)
+    saved,_ = _load(root/"analysis")
+    if saved["request_sha256"]!=_key(root):
+        raise ValueError("changed experiment request")
+    request = json.loads((root/"request.json").read_bytes())
+    camera = root/"camera"
+    lines = store.replay(root/"bank",destination=camera,workers=request["workers"])
+    report = dict(lines=lines,same_environment=saved["runtime"]==store._runtime(),
+                  matches=False,analysis="skipped")
+    if all(row["matches"] for row in lines):
+        value = workflow.bound(dict(templates or {},camera=camera),**request["analysis"])
+        delta = store._difference(saved["analysis"],value)
+        report.update(matches=not delta,analysis=delta or "identical")
+    return report
+
+
 if __name__=="__main__":
-    json.dump(loaded_example() if sys.argv[1:]==["--loaded"] else example() if sys.argv[1:]==["--example"] else run(sys.argv[1],**json.load(sys.stdin)),
-              sys.stdout,allow_nan=False)
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory",nargs="?")
+    parser.add_argument("--templates",type=json.loads,default={})
+    actions = parser.add_mutually_exclusive_group()
+    for name in ("example","loaded","replay"):
+        actions.add_argument("--"+name,action="store_true")
+    args = parser.parse_args()
+    if args.example or args.loaded:
+        result = loaded_example() if args.loaded else example()
+    elif not args.directory:
+        parser.error("provide experiment directory")
+    elif args.replay:
+        result = replay(args.directory,args.templates)
+    else:
+        result = bound(args.directory,args.templates,**json.load(sys.stdin))
+    json.dump(result,sys.stdout,allow_nan=False)
+    if args.replay and not result["matches"]:
+        sys.exit(1)
