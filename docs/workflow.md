@@ -1092,3 +1092,37 @@ No continuous posterior or device yield follows. See tests/film_joint_jitter.py.
 边缘概率，逐节点求任意相关结构下达标概率的最小和最大值，给出联合
 概率表的非零项和边缘残差。独立抽样与完全同步另列。覆盖原网格所有
 节点，不筛后验，不反馈训练。保留原中点失败和预算未决，不代表量产良率。
+
+### Multiple simultaneous decisions / 多门联合判定
+
+Use --example multi_jitter for three gates. Supply two or more gate IDs
+and optional additional rules, each with weights in gate order and limits_C.
+The event is the intersection under one joint distribution per node.
+max_pairs limits the product of histogram lengths before allocation.
+Sparse storage scales as that product times gate count, plus solver memory.
+The numerical LP reports a dual gap after a uniform feasibility correction
+and checks marginal residuals separately. Neither is an exact certificate.
+See tests/film_joint_jitter.py for analytic three-event bounds.
+
+多门按同一联合分布同时满足主判据与 additional 中所有加权电荷闭区间。
+max_pairs 限制各直方图长度的乘积，稀疏矩阵非零数再乘门数。
+逐节点报告边缘残差与修正后的对偶间隙，浮点结果非严格证明。
+
+### Grouping external modes / 外模自动分组
+
+For stack_templates.spectrum set neff_gap instead of subspaces, keep
+min_overlap and supply real dimensionless n_eff per training port.
+All modes must share a wavelength grid. Join pairs if the absolute index
+gap is within the chosen tolerance at any knot or their ordering reverses
+between adjacent knots. group_edges records the evidence. Use connected
+components over the whole band for transport. This conservative grouping
+can combine unrelated branches and miss crossings between knots.
+Principal cosines still govern acceptance. The transported basis can mix
+modes with different propagation constants. Do not assign its channels
+individual eigenvalues or infer physical delays. Held samples contribute
+only to direct checks. See tests/stack_channels.py.
+
+指定 neff_gap 和 min_overlap，各训练模板给实数有效折射率 n_eff。
+同网格逐点近简并或邻点排序反转的模式按全带连通分量合并，
+group_edges 记录依据，留出模板不判组。仍检查主角余弦。
+可能过度合并或漏掉采样间交叉，混合后的基不能直接推定本征值和时延。

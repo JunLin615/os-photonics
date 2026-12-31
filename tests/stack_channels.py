@@ -75,3 +75,38 @@ with TemporaryDirectory() as tmp:
     with np.testing.assert_raises_regex(ValueError,"rank"):
         stack_templates.spectrum(run/"camera",files={**files,"d":files["b"]},
             **dict(spec,ports={**ports,"d":ports["b"]}))
+
+    # A spectral order reversal between samples forces a common group.
+    # Held data have no eigenvalue and cannot enter registration.
+    training = {k:dict(ports[k],n_eff=n) for k,n in zip("abcd",[1.4,1.4,1.6,1.6])}
+    raw = dict(args,modes=spec["modes"],ports=training,neff_gap=.001)
+    for k,base in zip("ef","ac"):
+        j = "ef".index(k)
+        x,y = polarization[j]*np.exp(1j*phases[2*j])
+        held = np.empty((5,5,2,2),dtype="<c16")
+        held[:] = [[x,y],[-y/377,x/377]]
+        files[k] = Path(tmp)/k
+        files[k].write_bytes(held.tobytes())
+        training[k] = dict(ports[base],wavelength_nm=550,shape=[5,5],pitch_nm=[48,48],
+                           sha256=sha256(held.tobytes()).hexdigest())
+    raw["holdouts"] = [dict(line=0,samples=dict(x="e",oblique="f"))]
+    auto = stack_templates.spectrum(run/"camera",files=files,**raw)
+    assert auto["subspaces"]==transported["subspaces"]
+    ungrouped = {k:dict(v) for k,v in training.items()}
+    ungrouped["b"]["n_eff"],ungrouped["d"]["n_eff"] = 1.6,1.4
+    with np.testing.assert_raises_regex(ValueError,"principal overlap"):
+        stack_templates.spectrum(run/"camera",files=files,**dict(raw,ports=ungrouped))
+    assert auto["group_edges"]==[dict(pair=["x","oblique"],close_nm=[],reversals_nm=[[500,650]])]
+    row = auto["results"][0]
+    for arm in ("signal","reference"):
+        np.testing.assert_allclose(row[arm]["coefficients"],row["holdout"]["direct"][arm]["coefficients"],
+                                   atol=1e-25,rtol=1e-10)
+    training["e"]["n_eff"] = 100
+    assert stack_templates.spectrum(run/"camera",files=files,**raw)["subspaces"]==auto["subspaces"]
+    with np.testing.assert_raises_regex(ValueError,"explicit"):
+        stack_templates.spectrum(run/"camera",files=files,**dict(raw,subspaces=spec["subspaces"]))
+    # Transitive closure across different near degeneracies.
+    samples = {k:dict(wavelength_nm=500+10*(i%2),n_eff=n)
+               for i,(k,n) in enumerate(zip("abcdef",[1,1,1.001,1.5,2,1.501]))}
+    groups,links = stack_templates._clusters(samples,dict(u=["b","a"],v=["c","d"],w=["e","f"]),.002)
+    assert groups==[["u","v","w"]] and len(links)==2

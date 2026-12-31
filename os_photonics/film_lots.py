@@ -743,54 +743,94 @@ def _solve(*, models, lots, meters, exposures, records, max_cells, cache, hypoth
 
 
 
-def joint_jitter(*, report, gates, weights, limits_C, max_pairs):
-    """Bound a two-gate acceptance probability over all couplings of the marginals."""
-    from scipy.sparse import eye, kron, vstack
-    lo,hi = _interval(limits_C)
-    w = film_instrument._array(weights,(2,))
+def joint_jitter(*, report, gates, weights, limits_C, max_pairs, additional=()):
+    """Bound simultaneous charge tests over couplings of fixed gate marginals."""
+    from math import prod
+    from scipy.sparse import csr_matrix
     records = {r["id"]:r for r in report["records"]}
-    if (len(gates)!=2 or len(set(gates))!=2 or not any(w)
-            or type(max_pairs)!=int or max_pairs<1
-            or any(records[k]["split"] not in ("system","blind") or "jitter" not in records[k]
-                   for k in gates) or len({records[k]["lot"] for k in gates})!=1):
-        raise ValueError("select two distinct jittered system or blind gates in one lot")
+    size = len(gates)
+    if (size<2 or len(set(gates))!=size or type(max_pairs)!=int or max_pairs<1
+            or any(k not in records or records[k]["split"] not in ("system","blind")
+                   or "jitter" not in records[k] for k in gates)
+            or len({records[k]["lot"] for k in gates})!=1):
+        raise ValueError("select distinct jittered system or blind gates in one lot")
+    tests = []
+    for rule in [dict(weights=weights,limits_C=limits_C),*additional]:
+        w = film_instrument._array(rule["weights"],(size,))
+        if not any(w) or set(rule)!={"weights","limits_C"}:
+            raise ValueError("use nonzero charge contrasts and limits")
+        tests.append((w,*_interval(rule["limits_C"])))
     lot = records[gates[0]]["lot"]
     mesh = report["meshes"][lot]
     columns = [report["tables"][k]["comb_nodes"] for k in gates]
-    if any(len(col)!=len(mesh["nodes"]) for col in columns):
+    if not mesh["nodes"] or any(len(col)!=len(mesh["nodes"]) for col in columns):
         raise ValueError("incomplete gate table")
     output = dict(gates=gates,weights=weights,limits_C=limits_C,lot=lot,labels=mesh["labels"],
                   study_status=report["status"],nodes=[])
+    if additional:
+        output["additional"] = additional
     laws = [records[k]["jitter"] for k in gates]
-    m,n = [len(d["probabilities"]) for d in laws]
-    if m*n>max_pairs:
-        return dict(output,status="unresolved_budget",pairs_per_node=m*n)
-    p,q = [np.asarray(d["probabilities"],float) for d in laws]
-    if any(a.ndim!=1 or not np.all(a>0) or not abs(a.sum()-1)<=1e-12 for a in (p,q)):
-        raise ValueError("invalid marginal probabilities")
-    p,q = p/p.sum(),q/q.sum()
-    constraints = vstack([kron(eye(m),np.ones((1,n))),kron(np.ones((1,m)),eye(n))],format="csr")
-    masses = np.r_[p,q]
+    probabilities = []
+    for law in laws:
+        n = len(law["offsets_s"])
+        p = film_instrument._array(law["probabilities"],(n,))
+        if not n or min(p)<=0 or abs(p.sum()-1)>1e-12:
+            raise ValueError("invalid marginal probabilities")
+        probabilities.append(p/p.sum())
+    shape = [len(p) for p in probabilities]
+    count = prod(shape)
+    if count>max_pairs:
+        return dict(output,status="unresolved_budget",pairs_per_node=count)
+    # Mixed radix indices avoid NumPy's limit on the rank of a tensor.
+    cols = np.arange(count)
+    stride = count
+    indices = []
+    independent = np.ones(count)
+    for p in probabilities:
+        stride //= len(p)
+        idx = cols//stride%len(p)
+        indices.append(idx)
+        independent *= p[idx]
+    rows = np.concatenate([idx+base for idx,base in zip(indices,np.cumsum([0]+shape))])
+    masses = np.concatenate(probabilities)
+    constraints = csr_matrix((np.ones(len(rows)),(rows,np.tile(cols,size))),
+                             shape=(len(masses),count))
+
     def extreme(event,sign):
-        opt = linprog(sign*event.ravel(),A_eq=constraints,b_eq=masses,method="highs")
+        objective = sign*event
+        opt = linprog(objective,A_eq=constraints,b_eq=masses,method="highs")
         if not opt.success:
             return None
         residual = max(abs(constraints@opt.x-masses))
-        if residual>1e-10 or min(opt.x)<0:
+        dual = opt.eqlin.marginals
+        # A uniform shift on one marginal repairs a small dual violation.
+        violation = max(0.,float(np.max(constraints.T@dual-objective)))
+        gap = abs(float(opt.fun-masses@dual+violation))
+        if residual>1e-10 or min(opt.x)<0 or gap>1e-10:
             return None
-        return dict(probability=float(event.ravel()@opt.x),max_mass_error=float(residual),
-                    coupling=[[int(i//n),int(i%n),float(opt.x[i])] for i in np.flatnonzero(opt.x)])
-    for node,a,b in zip(mesh["nodes"],*columns):
-        if [a["jitter"],b["jitter"]]!=laws:
+        return dict(probability=float(event@opt.x),max_mass_error=float(residual),
+                    dual_gap=gap,coupling=[[*[int(idx[i]) for idx in indices],float(opt.x[i])]
+                                          for i in np.flatnonzero(opt.x)])
+
+    shared = all(law["offsets_s"]==laws[0]["offsets_s"] and np.array_equal(p,probabilities[0])
+                 for law,p in zip(laws,probabilities))
+    for node,*entries in zip(mesh["nodes"],*columns):
+        if [a["jitter"] for a in entries]!=laws:
             raise ValueError("inconsistent node histogram")
-        x,y = [film_instrument._array([s["charge_C"] for s in d["samples"]],(size,))
-               for d,size in ((a,m),(b,n))]
-        value = w[0]*x[:,None]+w[1]*y
-        event = ((lo<=value)&(value<=hi)).astype(float)
-        row = dict(node=node,independent=float(p@event@q),minimum=extreme(event,1),
+        values = [film_instrument._array([s["charge_C"] for s in d["samples"]],(n,))
+                  for d,n in zip(entries,shape)]
+        event = np.ones(count,bool)
+        for w,lo,hi in tests:
+            value = sum(c*x[idx] for c,x,idx in zip(w,values,indices))
+            if not np.isfinite(value).all():
+                raise ValueError("nonfinite contrast")
+            event &= (lo<=value)&(value<=hi)
+        event = event.astype(float)
+        row = dict(node=node,independent=float(independent@event),minimum=extreme(event,1),
                    maximum=extreme(event,-1))
-        if laws[0]["offsets_s"]==laws[1]["offsets_s"] and np.array_equal(p,q):
-            row["shared_offset"] = float(p@event.diagonal())
+        if shared:
+            diagonal = np.arange(shape[0])*((count-1)//(shape[0]-1) if count>1 else 1)
+            row["shared_offset"] = float(probabilities[0]@event[diagonal])
         output["nodes"].append(row)
     ok = all(r["minimum"] and r["maximum"] for r in output["nodes"])
     return dict(output,status="computed" if ok else "unresolved_numerical")
