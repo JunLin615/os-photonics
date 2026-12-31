@@ -96,6 +96,7 @@ _OPERATIONS = {
     "film_tensor": ("solve", "transfer", "current_range"),
     "film_instrument": ("propagate", "read", "calibrate", "compare"),
     "film_screen": ("records", "screen"),
+    "supplier_band": ("solve",),
     "supplier_phase": ("records", "register", "receive", "joint"),
     "patch_table": ("reduce", "read", "receive", "expose"),
     "space_guide": ("frames", "heat", "solve"),
@@ -544,7 +545,8 @@ def example(operation):
     if operation == "tetra":
         from . import tetra_device
         return tetra_device.example()
-    physical = {"tetra_clock":("tetra_clock","tetra_clock.simulate"),
+    physical = {"supplier_band":("supplier_band","supplier_band.solve"),
+                "tetra_clock":("tetra_clock","tetra_clock.simulate"),
                 "tetra_vector":("tetra_vector","tetra_vector.modes"),
                 "spectral_camera":("space_spectrum","space_spectrum.solve"),
                 "tetra_network":("tetra_network","tetra_network.solve"),
