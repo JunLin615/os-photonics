@@ -327,3 +327,38 @@ edges_nm 为随测点平移的局部背面分区，q_range 为保留角谱。
 分区中心投影到台架横坐标后按同一行插值背膜，越界拒绝，前膜取测点值。
 辅助点仅用于插值。另存原 CSV 与返回摘要核对。合成宽容差留出通过时，
 两个系统通道的联合要求仍可在整个相干区间失败。
+
+### Diffraction on both faces / 双面变厚膜衍射
+
+Add the following to the rear strip example before solving. Either screen
+can also be used alone. An omitted face remains infinite and uniform.
+
+    job.update(layers=[dict(n=1.8,thickness_nm=80)],samples=256,
+               front_screen=dict(source="synthetic",edges_nm=[-43000,-3000,31000],
+                                 thickness_nm=[[103],[42]],q_range=[.175,.245]))
+
+Use front x in nm and layer order from the incident medium to glass.
+The glass boundaries remain fixed. In the local film calculation the
+external path offset equals nominal minus local stack depth. Apply its
+incident-direction axial phase twice to prompt reflection and once to
+each transmission. Reverse the front stack for illumination from glass.
+Each finite face projects both outgoing fields onto its own q_range on
+every visit, including the first. Use the same plate in wedge_system.
+For wedge_lot pass front_map in rear_map format, using front x directly
+and a complete batch CSV for auxiliary sites. Each map uses its own
+support and digest (front_map_sha256 or rear_map_sha256). As above,
+check both angular ranges independently. Edge currents, evanescent
+components and a global power bound remain outside this model.
+
+前膜分区坐标取正面 x，膜层顺序从入射侧到玻璃，回返时倒序求解。
+固定玻璃界面，标称膜厚减去当地膜厚作为外介质补偿距离，按当地
+入射角计算轴向相位，直接反射补两次，透射补一次。每次到达有限面
+都将两路出射场投影至该面的角谱窗。可只给一面，另一面均匀无限。
+批次 front_map 与 rear_map 格式一致，各自用完整辅助点 CSV 和摘要，
+前膜中心直接在台架横坐标上插值。仍需分别扩窗检查，未解边缘电流、
+倏逝场或证明整体功率界。
+
+Run `python -I tests/wedge_both.py` and `python -I tests/wedge_map.py`.
+合成双面各两区、两次回返，完全相干时反透狭缝分别为 32.780 和
+392.028 µW。三相干度六项与解析单层膜加独立空间积分相差均小于
+1 nW。双面批次宽容差留出通过，整机要求全区间失败。无实测。

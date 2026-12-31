@@ -97,67 +97,97 @@ def _exit(path,screen,k,n,pol):
     return h,np.concatenate(amps),_y(n,h/k,pol)
 
 
-def _diffract(run, screen, wavelength, pol, n, glass, out, front, rear, d, tilt,
-              b, a, reflected, count, slits, mu, exit_mask):
-    """Local plane films on finite rear strips. Carry integrated flux amplitudes."""
-    if (set(screen) != {"source", "edges_nm", "thickness_nm", "q_range"}
-            or not isinstance(screen["source"], str) or not screen["source"].strip()
-            or not _pair(screen["q_range"])):
-        raise ValueError("give sourced finite rear strips and output q interval")
-    edges = np.asarray(screen["edges_nm"], float)
-    depths = np.asarray(screen["thickness_nm"], float)
-    low, high = screen["q_range"]
-    if (edges.ndim != 1 or len(edges)<2 or not np.all(np.isfinite(edges))
-            or not np.all(np.diff(edges)>0) or min(d+edges*np.sin(tilt))<=0
-            or depths.shape != (len(edges)-1,len(rear))
-            or not np.all(np.isfinite(depths) & (depths>0))
-            or not -min(glass,out)<low<high<min(glass,out)):
-        raise ValueError("check rear strip coverage, thicknesses and propagating q range")
+def _face(run, screen, wavelength, pol, start, end, layers, d, slope, *,
+          reverse=False, launch=False):
+    """Return a local strip operator. Depths use deposition file order."""
+    if screen is not None:
+        if (set(screen) != {"source", "edges_nm", "thickness_nm", "q_range"}
+                or not isinstance(screen["source"], str) or not screen["source"].strip()
+                or not _pair(screen["q_range"])):
+            raise ValueError("give sourced finite strips and output q interval")
+        edges = np.asarray(screen["edges_nm"], float)
+        depths = np.asarray(screen["thickness_nm"], float)
+        low, high = screen["q_range"]
+        if (edges.ndim != 1 or len(edges)<2 or not np.all(np.isfinite(edges))
+                or not np.all(np.diff(edges)>0) or min(d+edges*slope)<=0
+                or depths.shape != (len(edges)-1,len(layers))
+                or not np.all(np.isfinite(depths) & (depths>0))
+                or not -min(start,end)<low<high<min(start,end)):
+            raise ValueError("check strip coverage, thicknesses and propagating q range")
+        reference = sum(layer["thickness_nm"] for layer in layers)
     k = 2*pi/wavelength
-    dq = (high-low)/len(b)
-    p = low+(np.arange(len(b))+.5)*dq
-    v = np.arcsin(p/glass)
-    c = v+tilt
-    if np.max(abs(c)) >= pi/2:
-        raise ValueError("rear diffraction misses front")
-    h = glass*np.sin(c)
-    rf, tf = _film(run,wavelength,pol,glass,n,front[::-1],h)
-    # Return from rear to front and rotate the transverse integration variable.
-    back = np.exp(1j*k*d*glass*np.cos(c))*np.sqrt(np.cos(c)/np.cos(v))
-    reference = sum(layer["thickness_nm"] for layer in rear)
+    previous = None
+
+    def apply(q, incoming):
+        nonlocal previous
+        if screen is None:
+            stack = layers[::-1] if reverse else layers
+            r,t = _film(run,wavelength,pol,start,end,stack,q)
+            return q,incoming*r,incoming*t
+        # After the first pass the incident grid repeats. Reuse the two
+        # complex angular operators, never a previously illuminated field.
+        if previous is None or not np.array_equal(previous[0],q):
+            dq = (high-low)/len(q)
+            p = low+(np.arange(len(q))+.5)*dq
+            delta = k*(q[None,:]-p[:,None])
+            R = np.zeros(delta.shape,complex)
+            T = np.zeros_like(R)
+            cache = {}
+            for left,right,row in zip(edges,edges[1:],map(tuple,depths)):
+                if row not in cache:
+                    stack = [dict(layer,thickness_nm=float(z)) for layer,z in zip(layers,row)]
+                    if reverse:
+                        stack.reverse()
+                    r,t = _film(run,wavelength,pol,start,end,stack,q)
+                    # Glass interfaces stay fixed. The entrance offset is
+                    # crossed twice by prompt reflection, once by transmission.
+                    external = start if launch else end
+                    phase = np.exp(1j*k*np.sqrt(external**2-q*q)*(reference-sum(row)))
+                    cache[row] = (r*phase**2 if launch else r),t*phase
+                r,t = cache[row]
+                width = right-left
+                kernel = (dq*width/wavelength*np.sinc(delta*width/(2*pi))
+                          * np.exp(.5j*delta*(left+right)))
+                R += kernel*r
+                T += kernel*t
+            previous = q,p,R,T
+        _,p,R,T = previous
+        return p,R@incoming,T@incoming
+    return apply
+
+
+def _diffract(run, front_screen, rear_screen, wavelength, pol, n, glass, out, front, rear,
+              d, tilt, q, a, count, slits, mu, exit_mask):
+    """Alternating apertures in each face's own tangent coordinates."""
+    k = 2*pi/wavelength
+    slope = np.tan(tilt)
+    launch = _face(run,front_screen,wavelength,pol,n,glass,front,d,slope,launch=True)
+    inward = _face(run,front_screen,wavelength,pol,glass,n,front,d,slope,reverse=True)
+    outward = _face(run,rear_screen,wavelength,pol,glass,out,rear,d,np.sin(tilt))
+
+    def cross(tangent, amplitude, returning=False):
+        v = np.arcsin(tangent/glass)
+        u = v+tilt
+        if np.max(abs(u)) >= pi/2:
+            raise ValueError("internal beam misses opposite face")
+        axial = np.cos(u if returning else v)
+        phase = np.exp(1j*k*d*glass*axial)
+        return glass*np.sin(u),amplitude*phase*np.sqrt(np.cos(u)/np.cos(v))
+
+    h,R,a = launch(q,a)
+    reflected = [(k*h,R,_y(n,h,pol))]
     transmitted = []
     for j in range(count+1):
-        u = b+tilt
-        if np.max(abs(u)) >= pi/2:
-            raise ValueError("internal beam misses rear")
-        q = glass*np.sin(u)
-        incoming = a*np.exp(1j*k*d*glass*np.cos(b))*np.sqrt(np.cos(u)/np.cos(b))
-        delta = k*(q[None,:]-p[:,None])
-        R = np.zeros_like(a)
-        T = np.zeros_like(a)
-        cache = {}
-        for left,right,row in zip(edges,edges[1:],map(tuple,depths)):
-            if row not in cache:
-                stack = [dict(layer,thickness_nm=float(z)) for layer,z in zip(rear,row)]
-                r,t = _film(run,wavelength,pol,glass,out,stack,q)
-                # Refer every strip to the same nominal exit plane.
-                t *= np.exp(1j*k*np.sqrt(out*out-q*q)*(reference-sum(row)))
-                cache[row] = r,t
-            r,t = cache[row]
-            width = right-left
-            kernel = (dq*width/wavelength*np.sinc(delta*width/(2*pi))
-                      * np.exp(.5j*delta*(left+right)))
-            R += kernel@(incoming*r)
-            T += kernel@(incoming*t)
-        transmitted.append(_exit((k*p,T,_y(out,p,pol)),exit_mask,k,out,pol))
+        p,r,t = outward(*cross(h,a))
+        transmitted.append(_exit((k*p,t,_y(out,p,pol)),exit_mask,k,out,pol))
         if j<count:
-            reflected.append((k*h,R*back*tf,_y(n,h,pol)))
-            b,a = c,R*back*rf
+            h,a,R = inward(*cross(p,r,returning=True))
+            reflected.append((k*h,R,_y(n,h,pol)))
     return np.array([_flux(paths,slit,mu) for paths,slit in
                      zip((reflected,transmitted),slits)])
 
 
-def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, profile, exit_mask, rear_screen, *,
+def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, profile, exit_mask, rear_screen, front_screen, *,
           wavelength_nm, angle_deg, polarization, waist_nm, power_W, x_nm=0):
     if (polarization not in ("s","p") or not -90 < angle_deg < 90
             or not all(isfinite(v) and v>0 for v in (wavelength_nm, waist_nm, power_W))
@@ -206,14 +236,14 @@ def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, prof
     def combine(field):
         return field if profile is None else field.sum(axis=0)
 
+    if rear_screen is not None or front_screen is not None:
+        return _diffract(run,front_screen,rear_screen,wavelength_nm,pol,n,glass,out,
+                         front,rear,d,tilt,q,a,count,slits,mu,exit_mask)
     r,t = coat(n,glass,front,q)
     reflected = [(k*q,combine(a*r),_y(n,q,pol))]
     transmitted = []
     b0 = np.arcsin(q/glass)
     a *= t
-    if rear_screen is not None:
-        return _diffract(run,rear_screen,wavelength_nm,pol,n,glass,out,front,rear,d,
-                         tilt,b0,a,reflected,count,slits,mu,exit_mask)
     # Guard the geometrical footprint against crossing the wedge apex.
     x = np.array([[x_nm-4*w],[x_nm+4*w]])
     if profile is not None:
@@ -272,7 +302,7 @@ def _media(run, beams, **specs):
 
 def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
-          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None, rear_screen=None):
+          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None, rear_screen=None, front_screen=None):
     """coherence=None requests polynomial coefficients for continuous studies."""
     slits = (slit_R_nm,slit_T_nm)
     mu = np.asarray([0] if coherence is None else coherence,dtype=float)
@@ -291,15 +321,15 @@ def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
         raise ValueError("slit crosses wedge apex")
     if coherence is None:
         mu = None
-    if rear_screen is not None and profile is not None:
-        raise ValueError("choose either a rear screen or beamlet profiles")
+    if (rear_screen is not None or front_screen is not None) and profile is not None:
+        raise ValueError("choose either screens or beamlet profiles")
     records = []
     with session() as run:
         media = _media(run, beams, incident_n=incident_n, substrate_n=substrate_n, exit_n=exit_n)
         for beam, row in zip(beams, media):
             fine, coarse = [_beam(run,m,returns,row["incident_n"],row["substrate_n"],row["exit_n"],layers,
                                   back_layers,substrate_thickness_nm,tilt,
-                                  slits,mu,profile,exit_mask,rear_screen,**beam) for m in (samples,samples//2)]
+                                  slits,mu,profile,exit_mask,rear_screen,front_screen,**beam) for m in (samples,samples//2)]
             records.append((fine[:,0],fine[:,0]-coarse[:,0],fine[:,0]-fine[:,1]))
     if not np.all(np.isfinite(records)):
         raise ValueError("nonfinite flux")
@@ -312,12 +342,15 @@ def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
     if rear_screen is not None:
         for row in media:
             row["rear_screen"] = rear_screen
+    if front_screen is not None:
+        for row in media:
+            row["front_screen"] = front_screen
     return np.asarray(records), media
 
 
 def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
-          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None, rear_screen=None):
+          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None, rear_screen=None, front_screen=None):
     """Sum mutually incoherent beam watts at each round-trip coherence."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -328,7 +361,7 @@ def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
                        beams=beams,slit_R_nm=slit_R_nm,slit_T_nm=slit_T_nm,coherence=coherence,
                        atol_W=atol_W,incident_n=incident_n,exit_n=exit_n,layers=layers,
                        back_layers=back_layers,samples=samples,returns=returns,profile=profile,exit_mask=exit_mask,
-                       rear_screen=rear_screen)
+                       rear_screen=rear_screen,front_screen=front_screen)
     records[:,1:] = abs(records[:,1:])
     mu = np.asarray(coherence,dtype=float)
     powers, grid, tail = np.sum(records,axis=0)
