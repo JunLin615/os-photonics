@@ -111,6 +111,11 @@ module.exports = {
     "description": "fabrication sensitivity / 制造偏差",
     "guide": "docs/tolerance.md"
   },
+  "supplier_receiver": {
+    "group": "Design and data / 设计和数据",
+    "description": "Receiver bounds from passive power spectra / 功率光谱接收判定",
+    "guide": "docs/supplier_receiver.md"
+  },
   "coating_batch": {
     "group": "Design and data / 设计和数据",
     "description": "Witness calibration and joint system limits / 见证片校验与整机联合判定",

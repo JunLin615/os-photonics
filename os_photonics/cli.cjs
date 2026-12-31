@@ -191,6 +191,7 @@ const kernels = {
   ports: () => require("./ports.cjs"),
   anisotropic: () => require("./anisotropic.cjs"),
   finite: () => require("./finite.cjs"),
+  supplier_receiver: () => require("./supplier_receiver.cjs"),
   coating_batch: () => require("./coating_batch.cjs"),
   calibrate: () => require("./calibrate.cjs"),
   filmbeat: () => require("./filmbeat.cjs"),
