@@ -822,3 +822,23 @@ are not covariance matrices to sample. Inspect rin_quadrature_change.
 未计带内求积误差。运行 python -BI tests/focus_tails.py，
 用四种标定端点和三条独立解析窄线核对。合成末电流方差标称
 1.287e−8 A²，条件上限 2.296e−8 A²。
+
+### Cut thermal cells / 非对齐体元
+
+For focus_membrane.thermal_grid use mix_cells=True to intersect film,
+front support, backing and planar regions with a Cartesian bench grid.
+The default still requires alignment. The thermal grid must contain all
+finite components and layer depths. Supply scalar k_W_mK tables in T_K
+and for transients density_kg_m3 and cp_J_kgK tables in T_K. Mixed
+tables use the union of knots within each shared temperature range.
+Conductivity uses parallel volume weighting, density volume weighting
+and specific heat mass weighting at a common cell temperature.
+This preserves local enthalpy at uniform temperature. Compare grid
+changes for through-thickness resistance and peak temperature.
+
+非对齐时按长方体交叠分配材料，余量用背景，重叠与超出窗口拒绝。
+混合格用各温度表共同区间内的全部结点，热导率与密度按体积分数，
+比热按质量加权。格内同温，未解析法向串联热阻。用 OS Physics
+e81b41c 运行 python -BI tests/focus_mixed.py，30 nm 光学体元与
+32×40×16 nm 热格、变密度和温变比热下，独立 1 nm 子格积分
+储热 2.898e−16 J。窗口和离散均改变，不能直接当作网格收敛检验。
