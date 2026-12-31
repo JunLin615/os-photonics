@@ -90,9 +90,9 @@ def _operator(side, scale, k, n, sector, loss, clad_loss):
     if "epsilon_lossless" in side:
         from .hybrid_mechanics import _array
         tensor = _array(tensor,(3,3))
-        if (not full or np.any(tensor[:2,2]) or not np.allclose(tensor,tensor.T,atol=1e-14,rtol=1e-14)
+        if (not full or not np.allclose(tensor,tensor.T,atol=1e-14,rtol=1e-14)
                 or np.linalg.eigvalsh(tensor)[0]<=0):
-            raise ValueError("use both sectors and a positive symmetric transverse block plus zz")
+            raise ValueError("use both sectors and a positive symmetric permittivity")
     if loss:
         a = complex(a,loss)
     if clad_loss:
@@ -105,6 +105,12 @@ def _operator(side, scale, k, n, sector, loss, clad_loss):
         # u = (Ey, -Ex) for H=(Hx,Hy) up to a global sign.
         J = np.array([[0,1],[-1,0]])
         Q += np.kron(J @ tensor[:2,:2] @ J.T-side["n_core"]**2*np.eye(2),curl_core)
+        if np.any(tensor[:2,2]):
+            # U=(-Ey,Ex), v dot U = epsilon_zt E_t. Eliminate Ez locally.
+            v = -J @ tensor[:2,2]
+            Q = Q-np.kron(np.outer(v,v)/longitudinal,curl_core)
+            coupling = 1j*np.kron(v[:,None],curl_core) @ D/longitudinal
+            return _directional(P,Q,coupling,D,v)
     if tensor is None and a == c and not clad_loss:
         # Homogeneous medium has repeated polarizations with a real symmetric product.
         values, h = np.linalg.eigh(c*c*np.eye(2*n*n)-D.T @ D-G.T @ G)
@@ -113,10 +119,38 @@ def _operator(side, scale, k, n, sector, loss, clad_loss):
     return values,h,P,Q,D
 
 
+def _directional(P,Q,coupling,curl,v):
+    """First-order Maxwell system for nonzero transverse-longitudinal shear."""
+    b,w = np.linalg.eig(np.block([[coupling,Q],[P,-coupling.T]]))
+    h,u = np.vsplit(w,2)
+    flux = np.sum(h.conj()*u,axis=0).real
+    propagating = abs(b.imag)<1e-11
+    if np.any(propagating & (abs(flux)<1e-11)):
+        raise ValueError("unresolved grazing tensor mode")
+    forward = np.where(propagating,flux>0,b.imag>0)
+    if forward.sum()!=len(P):
+        raise ValueError("unresolved tensor mode count")
+    def basis(mask,sign):
+        H = h[:,mask]
+        if np.linalg.cond(H)>1e10:
+            raise ValueError("unresolved directional basis")
+        return H,sign*u[:,mask],sign*b[mask],curl
+    return dict(plus=basis(forward,1),minus=basis(~forward,-1),v=v)
+
+
 def _admittance(side, scale, k, n, sector, length=None, loss=0, clad_loss=0):
     if length is None and "epsilon_lossless" in side:
         raise ValueError("tensor cores supported only inside finite sections")
-    values,h,P,Q,curl = _operator(side, scale, k, n, sector, loss, clad_loss)
+    operator = _operator(side, scale, k, n, sector, loss, clad_loss)
+    if isinstance(operator,dict):
+        def maps(modes):
+            h,u,b,_ = modes
+            inverse = np.linalg.inv(h)
+            return u @ inverse,(h*np.exp(1j*k*length*b)) @ inverse
+        z,t = maps(operator["plus"])
+        operator["reverse"] = maps(operator["minus"])
+        return z,t,operator
+    values,h,P,Q,curl = operator
     c = side["n_clad"]
     if np.min(abs(values)) < 1e-12 or np.linalg.cond(h) > 1e10:
         raise ValueError("unresolved grazing or defective basis")
@@ -181,6 +215,7 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
     eye = np.eye(len(z))
     A,D = np.zeros_like(z),np.zeros_like(z)
     B,C,T = eye,eye,eye
+    zb,Tb = z,T
     steps = []
     details = None
     for index,layer in enumerate([*layers,None]):
@@ -189,33 +224,40 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
         else:
             y,propagate,next_details = _admittance(layer["guide"],scale,k,n,sector,layer["length_nm"],
                                       layer.get("k_core",0),layer.get("k_clad",0))
-        F = np.linalg.solve(z+y,2*z)
+        yb,propagate_back = (next_details["reverse"] if isinstance(next_details,dict)
+                             else (y,propagate))
+        F = np.linalg.solve(zb+y,z+zb)
         R = F-eye
-        # Left and right reflections R, -R. Transmissions I+R and I-R.
+        L = eye-R if z is zb and y is yb else np.linalg.solve(zb+y,y+yb)
         forward = T @ C
-        back = B @ T
-        loop = T @ D @ T
-        response = np.linalg.solve(eye-loop @ R,np.hstack((forward,loop @ (eye-R))))
+        back = B @ Tb
+        loop = T @ D @ Tb
+        response = np.linalg.solve(eye-loop @ R,np.hstack((forward,loop @ L)))
         x,w = np.hsplit(response,2)
         if index:
-            steps.append((z,T,C,D,R,x,w,details,index-1))
+            steps.append((z,zb,Tb,C,D,R,L,x,w,details,index-1))
         details = next_details
-        A,B = A+back @ R @ x, back @ (eye-R+R @ w)
-        C,D = F @ x,F @ w-R
+        A,B = A+back @ R @ x, back @ (L+R @ w)
+        C,D = F @ x,F @ w+(L-eye if z is not zb or y is not yb else -R)
         T,z = propagate,y
+        Tb,zb = propagate_back,yb
     a,b = incident
     # Recover signed waves at both ends without propagating any evanescent
     # field backwards through its decay. Include standing-wave flux terms.
     incoming = -b
     losses = []
     volumes = [None]*len(layers)
-    for Z,T,previous,reflection,R,x,w,details,index in reversed(steps):
+    for Z,Zb,Tb,previous,reflection,R,L,x,w,details,index in reversed(steps):
         forward = x @ a+w @ incoming
-        reverse = R @ forward+(eye-R) @ incoming
-        incoming = T @ reverse
+        reverse = R @ forward+L @ incoming
+        incoming = Tb @ reverse
         start = previous @ a+reflection @ incoming
-        enter = (start+incoming).conj().T @ Z @ (start-incoming)
-        leave = (forward+reverse).conj().T @ Z @ (forward-reverse)
+        def flux_at(f,g):
+            if Z is Zb:
+                return (f+g).conj().T @ Z @ (f-g)
+            return (f+g).conj().T @ (Z @ f-Zb @ g)
+        enter = flux_at(start,incoming)
+        leave = flux_at(forward,reverse)
         flux = enter-leave
         gram = (flux+flux.conj().T)/2
         if np.linalg.eigvalsh(gram)[0] < -1e-7:

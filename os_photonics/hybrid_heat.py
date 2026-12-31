@@ -20,9 +20,11 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
         # The real transverse perturbation leaves Im(epsilon) isotropic.
         core += guide["epsilon_lossless"][2][2]-guide["n_core"]**2
     full = sector == "both"
-    h,u,b,curl = modes
+    directional = isinstance(modes,dict)
+    h,u,b,curl = modes["plus"] if directional else modes
+    hr,ur,br,_ = modes["minus"] if directional else modes
     a = np.linalg.solve(h,start)
-    d = np.linalg.solve(h,reverse)
+    d = np.linalg.solve(hr,reverse)
     terms = []
     for axis,count in enumerate((nx+2*px,ny+2*py)):
         terms.append([_basis(n,pitch[axis],scale[axis],k,origin[axis]+(i+.5)*pitch[axis],full)[0]
@@ -48,9 +50,14 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
         for t,w in zip(nodes,weights):
             z = (j+.5+.5*t)*pitch[2]
             f = np.exp(1j*k*b*z)[:,None]*a
-            g = np.exp(1j*k*b*(widths[2]-z))[:,None]*d
-            ux,uy = np.vsplit(u @ (f-g),2)
-            nodes_here.append((w*k*pitch[2]/2,ux,uy,curl @ (h @ (f+g))))
+            g = np.exp(1j*k*br*(widths[2]-z))[:,None]*d
+            if directional:
+                ux,uy = np.vsplit(u @ f-ur @ g,2)
+                ez = curl @ (h @ f+hr @ g)
+            else:
+                ux,uy = np.vsplit(u @ (f-g),2)
+                ez = curl @ (h @ (f+g))
+            nodes_here.append((w*k*pitch[2]/2,ux,uy,ez))
         if clad.imag:
             # Whole-plane Hermite products integrate to the identity.
             tail += sum(weight*(clad.imag*(ux.conj().T @ ux + uy.conj().T @ uy)
@@ -68,11 +75,16 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                     i = int(sector == "Ex")
                     xx,yy = np.kron(x[i],y[i]),np.kron(x[1-i],y[1-i])
                     zz = np.kron(x[i],y[1-i])
-                def integral(material):
+                def integral(material,in_core=False):
+                    def longitudinal(ez,ux,uy):
+                        if directional and in_core:
+                            xz,yz = modes["v"]
+                            return ez+1j*(xz*ux+yz*uy)
+                        return ez
                     return sum(weight*(material.imag*(ux.conj().T @ xx @ ux + uy.conj().T @ yy @ uy)
-                                   -(1/material).imag*(ez.conj().T @ zz @ ez))
+                                   -(1/material).imag*(longitudinal(ez,ux,uy).conj().T @ zz @ longitudinal(ez,ux,uy)))
                            for weight,ux,uy,ez in nodes_here)
-                gram = integral(eps)
+                gram = integral(eps,inside)
                 if clad.imag:
                     tail -= integral(clad) if inside else gram
                 cells.append([list(map(_pair_complex,row)) for row in gram])

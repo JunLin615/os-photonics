@@ -412,7 +412,7 @@ to obtain [xx,yy,zz,yz,xz,xy] changes of optical impermeability B.
 Invert I/n² + ΔB after resolving the real core index. Add the unchanged
 scalar loss correction (n+ik)²−n² to the permittivity diagonal. The transverse
 block enters Maxwell matching and the zz term enters longitudinal field and
-Joule integration. Nonzero Bxz or Byz is unsupported. No mechanical solve,
+Joule integration. Nonzero Bxz or Byz uses directional matching below. No mechanical solve,
 shape warping, changing loss law or cladding strain. Distinguish total face
 extension from the supplied optically active strain (e.g. elastic only if a
 thermal table includes free expansion). Avoid double counting thermal motion.
@@ -420,7 +420,7 @@ thermal table includes free expansion). Avoid double counting thermal motion.
 合成示例按段提供局部宽、高和台架 z 轴负面与正面的有符号位移（米），
 入口固定，轴向共面连续。应变为台架坐标下的对称张量，按上述顺序将工程
 剪应变映射到无倍数的逆介电张量变化。光弹表按真空波长线性插值，表外不补。
-仅处理横向耦合和独立 zz，损耗修正保持原值。输出分列几何总伸长、光学应变、
+允许纵横剪切耦合，损耗修正保持原值。输出分列几何总伸长、光学应变、
 介电张量和多频端口，接收与热源须用新参考面。受约束的物理场由调用方提供，
 未解弹性方程或局部翘曲，温变材料与位移需避免重复计入自由膨胀。
 
@@ -591,3 +591,19 @@ See `python -I tests/guide_retained.py` for two synthetic coherent drives.
 未选导模输出不在方阵中，需保留原报告，按频点从 other_guided_W 读取两端
 额外功率。归档热矩阵与辐射矩阵沿用同一输入投影。只匹配与最高频参考
 同维、过阈且唯一的整组，不跨简并拆分或外推。投影加密时通道数不稳仍未决。
+
+### Longitudinal coupling / 纵横光弹耦合
+
+For nonzero xz or yz permittivity use both sectors in each finite section.
+Let v=(-εyz,εxz) and d=εzz including the isotropic loss correction. Eliminate
+Ez/Z₀=(iDH−vᵀU)/d locally. Subtract [vvᵀ/d] from Q and form C=i[v/d]D
+using brackets for the core projection. Diagonalize the first-order
+operator [[C,Q],[P,−Cᵀ]] acting on (H,U). Select outgoing decay or real
+power separately in each direction. Match both tangential fields, keeping
+distinct forward and reverse propagation and admittance matrices.
+Use the reconstructed longitudinal field for isotropic Joule loss.
+
+有限芯区纵横耦合时，两个方向分别选取衰减波或按通量选传播波。
+正反向导纳与传递矩阵分开，切向场连续，芯区纵场含横向电场贡献。
+运行 `python -I tests/guide_shear.py` 核对剪切反号并交换两端、分段不变性、
+互易性与体积分。限实对称光弹变化与标量损耗，未证明横向投影收敛。

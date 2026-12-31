@@ -31,9 +31,7 @@ def _tensor(law, wave, index):
     if axis[i]!=wave:
         p = coeff[i-1]+(p-coeff[i-1])*((wave-axis[i-1])/(axis[i]-axis[i-1]))
     xx,yy,zz,yz,xz,xy = p @ [*e.diagonal(),2*e[1,2],2*e[0,2],2*e[0,1]]
-    if yz or xz:
-        raise ValueError("longitudinal photoelastic coupling unsupported")
-    change = np.array([[xx,xy,0],[xy,yy,0],[0,0,zz]])
+    change = np.array([[xx,xy,xz],[xy,yy,yz],[xz,yz,zz]])
     b = np.eye(3)/index**2+change
     if np.linalg.eigvalsh(b)[0]<=0:
         raise ValueError("require positive strained impermeability")

@@ -41,5 +41,6 @@ layer["guide"]["n_core"]=(3.48**-2+d)**-.5
 direct = hybrid_band.solve(**p["band"])
 assert np.allclose(scalar["samples"][0]["S"],direct["samples"][0]["S"],rtol=0,atol=1e-11)
 law["strain"][0][2]=law["strain"][2][0]=.001
-with np.testing.assert_raises_regex(ValueError,"longitudinal"):
-    hybrid_mechanics.solve(**p)
+tilted = hybrid_mechanics.solve(**p)["samples"][0]
+assert tilted["status"]=="solved"
+assert tilted["materials"][0]["sample"]["delta_B"][0][2] != 0
