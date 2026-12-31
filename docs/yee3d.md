@@ -392,3 +392,46 @@ record 从零场完整计算，使用新文件，仅保留成功结果。首个 
 散射和反向波。tests/yee_planes.py 三轴合成外存 PML 截面与逐步全场插值
 及逆 FFT 的复场相对差小于 1e−13，补直流项后有符号通量满足 Parseval
 对照。仍需单独检查插值、离散及时间窗。
+
+### Segments and directional spectra / 分段与方向谱
+
+~~~python
+from os_photonics.yee3d import record, project, directions
+planes = [dict(axis="z",index=1)]
+with open("a.bin","xb") as a, open("start.npz","xb") as state:
+    record(case, planes=planes, output=a, stop_step=5, checkpoint=state)
+with open("b.bin","xb") as b, open("start.npz","rb") as state:
+    result = record(case, planes=planes, output=b, resume=state)
+with open("a.bin","rb") as a, open("b.bin","rb") as b:
+    maps = project([a,b], wavelengths_nm=[600.])
+split = directions(maps, index=1.)
+~~~
+
+Use separate new files and the same request, planes and environment.
+Intermediate jobs take both resume and a fresh checkpoint. Schema
+yee-planes-2 adds zero-based start (inclusive) and stop (exclusive).
+Project requires all contiguous segments in order. The restored E level
+enters the first midpoint of each segment. Old complete files still work.
+
+Use a homogeneous isotropic lossless nonmagnetic region with the given
+constant real index. The periodic window uses an orthonormal negative-sign
+2D FFT in native order (cycles/m), referenced to the first sampled centre.
+For each propagating bin let t be the transverse wavevector unit direction
+(u at normal incidence), s = normal × t. E_V_s_m gives complex tangential
+amplitudes in [s,t] order for both directions. Split using half the sum
+or difference of E and (H × normal) divided by wave admittance
+n/(μ₀c) times cosθ for s or secθ for t. bins_J_Hz and total_J_Hz are
+positive magnitudes including area. Forward minus backward plus signed
+unresolved_J_Hz reconstructs the line flux. Outside the strict propagating
+mask (including grazing) directional arrays are placeholders of zero.
+This continuum estimate on averaged samples is sensitive to finite windows,
+aliasing, Yee dispersion and near grazing. It does not identify sources.
+
+每段独立新文件，输入与截面不变，中间段同时读旧断点并写新断点。
+新版头含从零起始的半开区间，必须按序给齐，恢复的电场参与首个中点。
+仅对均匀无损非磁介质使用常数折射率。周期窗正交归一负指数二维 FFT，
+以首格心为参考，空间频率单位周/米。取切向波矢单位向量 t（正入射取 u），
+s 为法向叉乘 t，正反向切向电场均按 s、t 排列。双向通量取幅值，正减反
+加未分离有符号项还原净通量。掠射及倏逝格点以掩码排除，零为占位。
+连续介质近似仍受截窗、插值、混叠及数值色散影响。tests/yee_planes.py
+三段合成 PML 记录与连续结果逐值一致，另用双向斜平面波核对两偏振与功率。

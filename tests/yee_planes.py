@@ -53,3 +53,60 @@ for i,p in enumerate(maps["planes"]):
     flux = (dc+sum(p["flux_J_Hz"]))/(n*dt)
     print(p["basis"],p["flux_J"],flux)
     assert abs(flux-p["flux_J"])<1e-13*abs(flux)
+
+# Restore E at both boundaries before forming midpoint samples.
+from io import BytesIO
+from os_photonics.yee3d import directions,MU
+files = []
+previous = None
+for stop in (1,6,None):
+    state = BytesIO() if stop else None
+    part = BytesIO()
+    out = record(case,planes=planes,output=part,resume=previous,stop_step=stop,checkpoint=state)
+    if state:
+        state.seek(0)
+    previous = state
+    files.append(part.getvalue())
+assert out==result
+assert project(list(map(BytesIO,files)),wavelengths_nm=C*1e9/freq)==maps
+for broken in (files[1:],files[:-1],files[::-1],files+files):
+    try:
+        project(list(map(BytesIO,broken)),wavelengths_nm=[500])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted incomplete or reordered record")
+
+for p,q in zip(maps["planes"],directions(maps,index=1.)["planes"]):
+    for expected,row in zip(p["flux_J_Hz"],q["lines"]):
+        positive,negative = (row[key]["total_J_Hz"] for key in ("forward","backward"))
+        assert abs(positive-negative+row["unresolved_J_Hz"]-expected)<1e-13*(positive+negative+abs(expected))
+
+# Independent Maxwell plane waves via 3D cross products, both polarizations.
+medium = 1.5
+nu,nv = 12,16
+x,y = np.indices((nu,nv))
+phase = np.exp(2j*np.pi*(x/nu-y/nv))
+tangent = np.array([.8,-.6,0])
+s = np.array([.6,.8,0])
+E,H = np.zeros((2,3,nu,nv),complex)
+for sign,te,tm in [(1,2j,1),(-1,-3,.5j)]:
+    k = .6*tangent+[0,0,.8*sign]
+    electric = te*s+tm*np.cross(s,k)*sign/.8
+    magnetic = np.cross(k,electric)*medium/(MU*C)
+    E += electric[:,None,None]*phase
+    H += magnetic[:,None,None]*phase
+
+def pairs(a):
+    return np.stack((a.real,a.imag),axis=-1)[None].tolist()
+
+wavelength = medium*.6*100/np.hypot(1/nu,1/nv)
+plane = dict(axis="z",index=0,basis=["x","y"],E_V_s_m=pairs(E[:2]),H_A_s_m=pairs(H[:2]))
+data = dict(request=dict(pitch_nm=100),planes=[plane],wavelengths_nm=[wavelength])
+row = directions(data,index=medium)["planes"][0]["lines"][0]
+for key,te,tm in [("forward",2j,1),("backward",-3,.5j)]:
+    f = np.asarray(row[key]["E_V_s_m"])[:,1,-1]
+    np.testing.assert_allclose((f[:,0]+1j*f[:,1])/np.sqrt(nu*nv),[te,tm],rtol=1e-13)
+    target = 2*nu*nv*1e-14*medium/(MU*C)*(.8*abs(te)**2+abs(tm)**2/.8)
+    assert abs(row[key]["total_J_Hz"]/target-1)<1e-13
+    print(key,target)

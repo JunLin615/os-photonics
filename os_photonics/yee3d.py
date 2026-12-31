@@ -136,7 +136,7 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
     return result
 
 
-def record(request, *, planes, output):
+def record(request, *, planes, output, resume=None, stop_step=None, checkpoint=None):
     """Stream cell-centred tangential E and H to a fresh binary file."""
     import numpy as np
     shape = request["shape"]
@@ -146,11 +146,16 @@ def record(request, *, planes, output):
         if (set(p)!={"axis","index"} or p["axis"] not in ("x","y","z")
                 or type(p["index"])!=int or not 0<=p["index"]<shape["xyz".index(p["axis"])]):
             raise ValueError("require normal axis and a cell index in the physical box")
+    segmented = resume is not None or stop_step is not None or checkpoint is not None
+    if output is checkpoint or output is resume or (resume is not None and resume is checkpoint):
+        raise ValueError("use separate files for records and checkpoints")
     previous = {}
 
     def sample(step,e,h,pad,dt):
-        if step==0:
+        if h is None:
             header = dict(schema="yee-planes-1",request=request,planes=planes,dt_s=dt)
+            if segmented:
+                header.update(schema="yee-planes-2",start=step,stop=stop_step or request["steps"])
             np.save(output,np.array(json.dumps(header,allow_nan=False)),allow_pickle=False)
         for number,p in enumerate(planes):
             i = "xyz".index(p["axis"])
@@ -167,22 +172,44 @@ def record(request, *, planes, output):
                 return np.mean(values,axis=0)
 
             end = np.stack([centre(e,j,True) for j in (u,v)])
-            mid = .5*(previous.get(number,0.)+end)
+            if h is None:
+                previous[number] = end
+                continue
+            mid = .5*(previous[number]+end)
             previous[number] = end
             fields = np.stack([*mid,centre(h,u,False),centre(h,v,False)])
             if not np.isfinite(fields).all():
                 raise ValueError("nonfinite plane sample")
             np.save(output,fields,allow_pickle=False)
 
-    return _solve(**request,observe=sample)
+    state = _checkpoint(request,resume,stop_step,checkpoint) if segmented else None
+    return _solve(**request,observe=sample,checkpoint=state)
 
 
 def project(stream, *, wavelengths_nm):
     """Recover complex pulse spectra and signed plane flux without replaying Yee."""
     import numpy as np
-    header = json.loads(np.load(stream,allow_pickle=False).item())
-    if header["schema"]!="yee-planes-1":
-        raise ValueError("unknown Yee plane archive")
+    streams = stream if isinstance(stream,(tuple,list)) else [stream]
+    start = 0
+    segments = []
+    for part in streams:
+        info = json.loads(np.load(part,allow_pickle=False).item())
+        version = info.pop("schema")
+        if version=="yee-planes-1":
+            lo,hi = 0,info["request"]["steps"]
+        elif version=="yee-planes-2":
+            lo,hi = info.pop("start"),info.pop("stop")
+        else:
+            raise ValueError("unknown Yee plane archive")
+        if start==0:
+            header = info
+        if (type(lo)!=int or type(hi)!=int or start!=lo or not lo<hi<=header["request"]["steps"]
+                or header!=info):
+            raise ValueError("mismatched or out-of-order Yee segments")
+        segments.append((part,range(lo,hi)))
+        start = hi
+    if not segments or start!=header["request"]["steps"]:
+        raise ValueError("incomplete Yee record")
     dt,request = header["dt_s"],header["request"]
     lines = np.asarray(wavelengths_nm)
     if (lines.ndim!=1 or not len(lines) or lines.dtype.kind not in "fiu"
@@ -196,17 +223,18 @@ def project(stream, *, wavelengths_nm):
         u,v = (i+1)%3,(i+2)%3
         planes.append(dict(p,basis=["xyz"[u],"xyz"[v]],flux_J=0.))
         accum.append(np.zeros((len(lines),4,request["shape"][u],request["shape"][v]),complex))
-    for step in range(request["steps"]):
-        weights = dt*np.exp(1j*(step+.5)*phase)
-        for plane,a in zip(planes,accum):
-            f = np.load(stream,allow_pickle=False)
-            if f.shape!=a.shape[1:] or f.dtype!=np.float64 or not np.isfinite(f).all():
-                raise ValueError("invalid Yee plane sample")
-            plane["flux_J"] += float(dt*area*np.sum(f[0]*f[3]-f[1]*f[2]))
-            for row,weight in zip(a,weights):
-                row += weight*f
-    if stream.read(1):
-        raise ValueError("unexpected data after plane archive")
+    for stream,steps in segments:
+        for step in steps:
+            weights = dt*np.exp(1j*(step+.5)*phase)
+            for plane,a in zip(planes,accum):
+                f = np.load(stream,allow_pickle=False)
+                if f.shape!=a.shape[1:] or f.dtype!=np.float64 or not np.isfinite(f).all():
+                    raise ValueError("invalid Yee plane sample")
+                plane["flux_J"] += float(dt*area*np.sum(f[0]*f[3]-f[1]*f[2]))
+                for row,weight in zip(a,weights):
+                    row += weight*f
+        if stream.read(1):
+            raise ValueError("unexpected data after plane archive")
 
     def pairs(a):
         return np.stack((a.real,a.imag),axis=-1).tolist()
@@ -220,8 +248,57 @@ def project(stream, *, wavelengths_nm):
     return result
 
 
+def directions(maps, *, index):
+    """Split projected tangential spectra in a homogeneous lossless dielectric."""
+    import numpy as np
+    if type(index) not in (int,float) or not math.isfinite(index) or index<=0:
+        raise ValueError("supply a real positive refractive index")
+    dx = maps["request"]["pitch_nm"]*1e-9
+    result = dict(index=index,pitch_nm=maps["request"]["pitch_nm"],planes=[])
+    for p in maps["planes"]:
+        def transform(key):
+            pairs = np.asarray(p[key])
+            return np.fft.fft2(pairs[...,0]+1j*pairs[...,1],norm="ortho")
+        E,H = transform("E_V_s_m"),transform("H_A_s_m")
+        ku,kv = [np.fft.fftfreq(n,dx) for n in E.shape[-2:]]
+        u,v = np.meshgrid(ku,kv,indexing="ij")
+        r = np.hypot(u,v)
+        a,b = u/np.where(r,r,1),v/np.where(r,r,1)
+        a[r==0] = 1
+        rows = []
+        plane = {key:p[key] for key in ("axis","index","basis")}
+        result["planes"].append(dict(plane,u_cycles_m=ku.tolist(),v_cycles_m=kv.tolist(),lines=rows))
+        for line,wavelength in enumerate(maps["wavelengths_nm"]):
+            # TE = (-b,a), TM tangent = (a,b). H rotated to (Hv,-Hu).
+            eu,ev = E[line]
+            hu,hv = H[line]
+            k = index/(wavelength*1e-9)
+            valid = r<k
+            cosine = np.sqrt(1-(r[valid]/k)**2)
+            adm = index/(MU*C)*np.stack((cosine,1/cosine))
+            e = np.stack((a*ev-b*eu,a*eu+b*ev))[:,valid]
+            g = np.stack((-b*hv-a*hu,a*hv-b*hu))[:,valid]
+            other = (eu*hv.conj()-ev*hu.conj()).real[~valid]
+            row = dict(wavelength_nm=wavelength,propagating=valid.tolist(),
+                       unresolved_J_Hz=float(2*dx**2*other.sum()))
+            for name,sign in (("forward",1),("backward",-1)):
+                field = np.zeros((2,*r.shape),complex)
+                field[:,valid] = (e+sign*g/adm)/2
+                flux = np.zeros_like(field.real)
+                flux[:,valid] = 2*dx**2*adm*abs(field[:,valid])**2
+                row[name] = dict(E_V_s_m=np.stack((field.real,field.imag),axis=-1).tolist(),
+                                 bins_J_Hz=flux.tolist(),total_J_Hz=float(flux.sum()))
+            rows.append(row)
+    json.dumps(result,allow_nan=False)
+    return result
+
+
 def advance(request, *, resume=None, stop_step=None, output=None):
     """Run a prefix to a caller-owned binary stream, or finish a saved solve."""
+    return _solve(**request,checkpoint=_checkpoint(request,resume,stop_step,output))
+
+
+def _checkpoint(request,resume,stop_step,output):
     import hashlib
     if stop_step is not None:
         if type(stop_step)!=int or not 0<stop_step<request["steps"] or output is None:
@@ -233,7 +310,7 @@ def advance(request, *, resume=None, stop_step=None, output=None):
         raise ValueError("supply binary file objects")
     payload = json.dumps(request,sort_keys=True,allow_nan=False,separators=(",",":"))
     digest = hashlib.sha256(payload.encode()).hexdigest()
-    return _solve(**request, checkpoint=(digest,resume,stop_step,output))
+    return digest,resume,stop_step,output
 
 
 def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False,
@@ -582,6 +659,8 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         x,y,z = oscillators[i][0]
         groups[i,b] = (indices,(x[indices]%width,y[indices],z[indices]))
 
+    if observe is not None:
+        observe(first,e,None,pad,dt)
     sampled = np.zeros(len(drives))
     for step in range(first,stop):
         for i in axes:
