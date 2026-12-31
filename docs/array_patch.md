@@ -278,3 +278,47 @@ common layer shifts.
 或占用格重叠。相位原点、投影面积、单元归属和边界仍以标称矩形
 为准，实际位置用 sites 中的 center_nm。上例替换后的吸收格位于
 [−67.5,45,22.5] nm。
+
+## Suspended above glass / 透明基底上方的悬空图案
+
+```python
+from os_photonics import solve
+q = dict(task="array_patch", source="synthetic", pixel_nm=45,
+         wavelength_nm=532, indices=[[[1.4,.04]]], periods=[1,1],
+         irradiance_W_m2=1000, export_models=True,
+         support=dict(n=1.5, gap_nm=60, collection=dict(na=1.4)))
+p = solve(q)["result"]
+if p["status"] == "computed":
+    print(p["periodic"]["A"], p["finite"]["absorption_W"],
+          p["finite"]["collection"]["status"])
+```
+
+Use support with transparent n (including material names, 1–4 times
+the host) and positive gap_nm between the nominal exit and half-space.
+The periodic model appends this host gap and uses glass as substrate.
+Its transmitted phase plane is interface_z_nm. At most 11 pattern layers
+in compare leave one layer for the gap. A vanishing gap or direct contact
+is unsupported. The finite solve switches to [subvoxel](subvoxel.md),
+with point dipoles and reflected interaction. Its height, lateral span
+and feedback restrictions apply to the occupied sites, up to 64.
+Use support controls panels, azimuth_nodes, feedback_steps, feedback_rtol,
+quadrature_rtol, rtol, max_iterations, restart and collection as needed.
+No cubewave receivers or iterative options. The direct voxel_model
+is null because it omits glass.
+
+The patch still uses +z incidence. In finite_model, finite.illumination,
+finite.jones and finite.collection use the subvoxel frame
+(x′,y′,z′)=(x,−y,D−z), D=interface_z_nm. Its incident Jones vector in
+transported x′,y′ includes the phase exp(i k D cos θ), with k in the host.
+The same transformation takes moments between frames by reversing the
+y and z components. finite.sites stays in the original patch frame.
+work_W uses the incident plus specular background. Scattered powers
+exclude the glass background. Inspect the collection status separately.
+Empty patches have zero scattered power and omit the collection report.
+
+设 support.n 为透明基底折射率，gap_nm 为末层与基底间的正间隙。
+周期模型追加背景间隙，透射参考面移至界面。有限片采用 subvoxel
+点偶极与界面反馈，最多 64 格，另受高度和横向跨度限制。不能模拟
+直接接触。出射收集用 support.collection，另查其状态。有限模型、
+入射参数与收集使用上式坐标系，入射相位已按界面位置换算。sites
+坐标仍属原阵列。work_W 含镜面背景场对散射体做功，散射不含背景。

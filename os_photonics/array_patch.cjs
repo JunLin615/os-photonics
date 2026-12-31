@@ -12,7 +12,7 @@ const add = ([x,y],[u,v]) => [x+u,y+v]
 module.exports = function patch({
   task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[], overrides=[],
   background_n=1, angle_deg=0, azimuth_deg=0, jones=[[1,0],[0,0]],
-  irradiance_W_m2, harmonics=1, subdivision=1, nodes, polar_nodes, rtol, iterative,
+  irradiance_W_m2, harmonics=1, subdivision=1, nodes, polar_nodes, rtol, iterative, support,
   export_models=false, operation="compare", materials={}, receivers, ...unknown
 }) {
   check(!Object.keys(unknown).length,'Unknown patch option: '+Object.keys(unknown).join(', '))
@@ -31,6 +31,21 @@ module.exports = function patch({
   check(positive(host) || (Array.isArray(host) && host.length===2 && host[1]===0),
     'Expected a transparent background')
   background_n=Array.isArray(host)?host[0]:host
+  const supported=support!==undefined
+  if (supported) {
+    const keys=['n','gap_nm','panels','azimuth_nodes','feedback_steps','feedback_rtol',
+      'quadrature_rtol','rtol','max_iterations','restart','collection']
+    check(support && typeof support==='object' && Object.keys(support).every(k=>keys.includes(k)) &&
+      positive(support.gap_nm) && [nodes,polar_nodes,rtol,receivers,iterative].every(v=>v===undefined),
+      'Use a positive gap_nm and subvoxel settings under support alone')
+    const glass=resolve(support.n)
+    const n=Array.isArray(glass) && glass.length===2 && glass[1]===0?glass[0]:glass
+    check(positive(n) && n>=background_n && n<=4*background_n,
+      'Use transparent support n from one to four times the background index')
+    check(!support.collection?.receive || support.collection.receive.irradiance_W_m2===irradiance_W_m2,
+      'Use the same irradiance for support collection and patch')
+    support={...support,n}
+  }
   const useDipoles=iterative!==undefined
   let maxCells=64
   if (useDipoles) {
@@ -135,9 +150,10 @@ module.exports = function patch({
   const pitch_nm=pixel_nm/subdivision
   const geometry=stack.map(({indices,d,offset:[x,y]})=>({indices,thickness_nm:d*pixel_nm,
     ...(x?{shift_x_nm:x*pitch_nm}:{}),...(y?{shift_y_nm:y*pitch_nm}:{})}))
+  if (supported) geometry.push({indices:[[background_n]],thickness_nm:support.gap_nm})
   const unit={task:'crossed',wavelength_nm,period_nm,period_y_nm,harmonics,
-    ...(layers===undefined?geometry[0]:{layers:geometry}),angle_deg,azimuth_deg,
-    incident_n:background_n,substrate_n:background_n}
+    ...(layers===undefined && !supported?geometry[0]:{layers:geometry}),angle_deg,azimuth_deg,
+    incident_n:background_n,substrate_n:support?.n??background_n}
   const periodic=operation==='compare'?crossed(unit):null
   // The finite branch also works at a periodic order cutoff.
   const theta=angle_deg*Math.PI/180, phi=(azimuth_deg%360)*Math.PI/180
@@ -158,8 +174,9 @@ module.exports = function patch({
   const result={source,operation,period_nm,period_y_nm,front_nm:0,back_nm:depth*pixel_nm,missing,
     cell_W,footprint_W:cell_W*count,cubes,pitch_nm,incident,
     warnings:['cube_refinement_required','finite_cross_sections_only']}
-  result.finite_solver=useDipoles?'voxeliter':'cubewave'
-  if (useDipoles) result.warnings.push('point_dipoles_require_small_kd')
+  if (supported) result.interface_z_nm=result.back_nm+support.gap_nm
+  result.finite_solver=supported?'subvoxel':useDipoles?'voxeliter':'cubewave'
+  if (useDipoles || supported) result.warnings.push('point_dipoles_require_small_kd')
   if (evaluated.size) result.indices_at_wavelength=Object.fromEntries(evaluated)
   if (periodic) {
     const orders=periodic.orders.map(o=>{
@@ -183,7 +200,7 @@ module.exports = function patch({
   if (cubes>maxCells || count>maxTiles)
     return fail(`Reduce patch size or subdivision to ${maxCells} occupied cubes and ${maxTiles} tiles`)
   const kd=2*Math.PI*background_n/wavelength_nm*pitch_nm
-  if (!useDipoles && operation!=='build' && cubes && (kd<1e-4 || kd>2)) return {...result,status:"unsupported",reason:"Require .0001 ≤ host kd ≤ 2"}
+  if (!supported && !useDipoles && operation!=='build' && cubes && (kd<1e-4 || kd>2)) return {...result,status:"unsupported",reason:"Require .0001 ≤ host kd ≤ 2"}
   const cells=[],owners=[],used=new Set()
   for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
     const tile=j*nx+i
@@ -210,25 +227,28 @@ module.exports = function patch({
   }
   const origin_nm=[(pitch_nm-nx*period_nm)/2,(pitch_nm-ny*period_y_nm)/2,pitch_nm/2]
   const lattice={wavelength_nm,background_n,pitch_nm,cells,origin_nm,direction,polarization}
-  const finite=useDipoles?{task:'voxeliter',...lattice,...iterative}:
+  const finite=supported?
+    require('./patch_support.cjs')(lattice,support,result.interface_z_nm,angle_deg,azimuth_deg,jones):
+    useDipoles?{task:'voxeliter',...lattice,...iterative}:
     {task:'cubewave',...lattice,nodes:nodes===undefined?5:nodes,
       polar_nodes:polar_nodes===undefined?8:polar_nodes,rtol:rtol===undefined?1e-5:rtol}
   if (export_models || operation==='build') result.finite_model=cubes?finite:null
   if (operation==='build') {
-    const voxel_model=cubes && cubes<=64?{task:'voxel',...lattice}:null
+    const voxel_model=!supported && cubes && cubes<=64?{task:'voxel',...lattice}:null
     return {...result,status:'built',voxel_model,owners,
       warnings:[...result.warnings,'solver_limits_unchecked']}
   }
-  const solveFinite=useDipoles?require('./voxeliter.cjs'):cubewave
+  const solveFinite=supported?require('./subvoxel.cjs'):useDipoles?require('./voxeliter.cjs'):cubewave
   const solved=cubes ? solveFinite(finite) : {status:'computed',moments:[],scattering_nm2:0,
-    extinction_nm2:0,absorption_nm2:0,balance_error_nm2:0,diagnostics:{empty:true}}
+    ...(supported?{work_nm2:0}:{extinction_nm2:0}),absorption_nm2:0,balance_error_nm2:0,diagnostics:{empty:true}}
   if (!solved.moments) {
     if (solved.status==='over_budget')
       return {...fail(useDipoles?'FFT workspace exceeded':'Too many distinct cube displacements'),
         finite_diagnostics:solved}
     return {...result,status:'unresolved',finite_diagnostics:solved}
   }
-  const status=useDipoles && cubes?(solved.status==='converged'?'computed':'unresolved'):solved.status
+  const status=supported?(solved.status==='computed'?'computed':'unresolved'):
+    useDipoles && cubes?(solved.status==='converged'?'computed':'unresolved'):solved.status
   const scale=irradiance_W_m2*1e-18
   const tiles=Array.from({length:count},(_,k)=>{
     const x=k%nx, y=Math.floor(k/nx)
@@ -242,6 +262,10 @@ module.exports = function patch({
     tiles[tile].absorption_W+=absorption_W
     tiles[tile].layer_W[layer]+=absorption_W
     layer_W[layer]+=absorption_W
+    if (supported) {
+      ijk=cells[i].ijk
+      center_nm=ijk.map((u,a)=>origin_nm[a]+u*pitch_nm)
+    }
     return {...owners[i],ijk,center_nm,absorption_W}
   })
   const mean=edge=>{
@@ -256,6 +280,7 @@ module.exports = function patch({
   const absorption_W=scale*solved.absorption_nm2
   return {...result,status,finite:{...summary,absorption_W,tiles,layer_W,sites,
     mean_edge_W:mean(true),mean_interior_W:mean(false),scattering_W:scale*solved.scattering_nm2,
-    extinction_W:scale*solved.extinction_nm2,balance_error_W:scale*solved.balance_error_nm2},
+    ...(supported?{work_W:scale*solved.work_nm2}:{extinction_W:scale*solved.extinction_nm2}),
+    balance_error_W:scale*solved.balance_error_nm2},
     ...(periodic?{finite_minus_periodic_W:absorption_W-result.periodic.absorption_W}:{})}
 }
