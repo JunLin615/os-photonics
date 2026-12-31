@@ -61,12 +61,13 @@ function angular(t) {
 
 // Cylindrical components for a target displaced from a source.
 // H=k(z_i+z_j), r=k|rho_i-rho_j|. Returned units k³.
-function green(m,H,r,N) {
+function green(m,H,r,N,stack) {
   let L=zero(),T=zero(),Z=zero(),C=zero();
   if(m===1) return [L,T,Z,C];
   const U=Math.sqrt((m-1)*(m+1));
   const tail={end:Math.acosh(1+40/(U*H)),panels:N*(2+Math.ceil(r/H))};
   contour(m,N,(w,v,q,W,kind,rs,rp)=>{
+    if(stack) ({rs,rp}=stack.at(w,v,q));
     const [a,b,c]=angular(q*r);
     const f=kind==="ordinary"?scale(mul([0,1],phase(w[0]*H)),W):
       [W*Math.exp(-w[1]*H),0];
@@ -146,7 +147,7 @@ function affine(blocks,sites,k,sphere,moments) {
   return {before,after};
 }
 
-function operator(sites,m,k,N,sphere,moments,uniform,linear) {
+function operator(sites,m,k,N,sphere,moments,uniform,linear,stack) {
   const cache=new Map();
   let error=0;
   function block(a,b) {
@@ -155,7 +156,7 @@ function operator(sites,m,k,N,sphere,moments,uniform,linear) {
       throw Error("pair outside supported height or lateral span");
     const key=r+","+H;
     if (!cache.has(key)) {
-      const fine=green(m,H,r,2*N),coarse=green(m,H,r,N);
+      const fine=green(m,H,r,2*N,stack),coarse=green(m,H,r,N,stack);
       const change=norm(fine.map((v,l)=>sub(v,coarse[l])))/(1+norm(fine));
       error=Math.max(error,change);
       cache.set(key,fine);
@@ -256,12 +257,13 @@ function aliasBudget(moments,k,M) {
   return {accumulate,bounds};
 }
 
-function radiate(spectrum,k,m,N,M,budget) {
+function radiate(spectrum,k,m,N,M,budget,stack) {
   let upper_nm2=0,ordinary_nm2=0,supercritical_nm2=0;
   const angles=array(M,j=>phase(2*pi*(j+.5)/M));
   contour(m,N,(w,v,q,W,kind,rs,rp)=>{
     const ordinary=kind==="ordinary";
-    const ts=divide(scale(w,2),add(v,w)),tp=divide(scale(w,2*m),add(v,scale(w,m*m)));
+    let ts=divide(scale(w,2),add(v,w)),tp=divide(scale(w,2*m),add(v,scale(w,m*m)));
+    if(stack) ({rs,rp,ds:ts,dp:tp}=stack.at(w,v,q));
     budget?.accumulate(q,w,v,rs,rp,ts,tp,W,ordinary);
     const factor=2*pi*k**4*W/M;
     for (const [a,b] of angles) {
@@ -295,10 +297,11 @@ function glassProbe(point,moments,pupil,k,m,N) {
   const rows={ordinary:array(3,zero),supercritical:array(3,zero),evanescent:array(3,zero)};
   let nearest_nm=Infinity,change=0;
   for(const {center_nm:[x,y,z],moment_nm3:p} of moments) {
-    const X=k*(point[0]-x),Y=k*(point[1]-y),r=Math.hypot(X,Y),H=k*z,D=-k*point[2];
+    const X=k*(point[0]-x),Y=k*(point[1]-y),r=Math.hypot(X,Y),H=k*z,D=-k*(point[2]+(pupil.stack?.depth??0));
+    if(D<0) throw Error("probe inside finite support layer");
     if(!(H>=.005&&H+D<=24&&r<=6&&r/H<=4))
       throw Error("glass probe outside supported height or lateral span");
-    nearest_nm=Math.min(nearest_nm,Math.hypot(r,H+D)/k);
+    nearest_nm=Math.min(nearest_nm,Math.hypot(r,H-k*point[2])/k);
     const A=r?X/r:1,B=r?Y/r:0,U=Math.sqrt((m-1)*(m+1));
     const radial=add(scale(p[0],A),scale(p[1],B)),tangent=sub(scale(p[1],A),scale(p[0],B));
     function evaluate(n) {
@@ -308,7 +311,9 @@ function glassProbe(point,moments,pupil,k,m,N) {
         const [a,b,c]=angular(q*r);
         const f=scale(phase(w[0]*H+v[0]*D+(kind==="ordinary"?pi/2:0)),
           W*k**3*Math.exp(-w[1]*H-v[1]*D));
-        const s=mul(f,add([1,0],rs)),t=scale(mul(f,add([1,0],rp)),1/(m*m));
+        const stack=pupil.stack?.at(w,v,q);
+        const s=mul(f,stack?stack.ds:add([1,0],rs));
+        const t=stack?scale(mul(f,stack.dp),1/m):scale(mul(f,add([1,0],rp)),1/(m*m));
         const vw=mul(mul(t,v),w),cross=mul(t,[0,q*c]);
         const L=add(mul(radial,add(scale(s,a-b),scale(vw,b))),mul(p[2],mul(cross,v)));
         const T=mul(tangent,add(scale(s,b),scale(vw,a-b)));
@@ -384,6 +389,7 @@ function solve(input,cache) {
     azimuth_nodes:M=12,sphere_gradient=false,feedback_steps:limit=sphere_gradient?24:12,feedback_rtol:tol=1e-7,
     quadrature_rtol=1e-5,sphere,cells,pitch_nm,origin_nm,polarization="x",sphere_feedback="point"}=input;
   const k=2*pi*host/wavelength_nm,m=g/host,R=(1-m)/(1+m);
+  const stack=require("./focus_stack.cjs")(input,k,m);
   const jones=jonesVector(polarization);
   const {angle_deg=0,incident_azimuth_deg=0,incident_side="upper"}=input;
   if(typeof sphere_gradient!=="boolean"||(sphere_gradient&&(!sphere||!(k*sphere.radius_nm<=2))))
@@ -462,7 +468,7 @@ function solve(input,cache) {
   if (result.status!=="converged") return failure();
   const sites=result.moments.map(x=>x.center_nm);
   const active=cache.active??=operator(sites,m,k,N,sphere,result.moments,
-    sphere_feedback==="uniform",sphere_gradient);
+    sphere_feedback==="uniform",sphere_gradient,stack);
   const external=sites.map(drive);
   const threshold=lower?tol*Math.max(...external.map(norm)):tol;
   const lookup=new Map(sites.map((v,i)=>[v.join(','),i]));
@@ -490,7 +496,7 @@ function solve(input,cache) {
   const {absorption_nm2,moments}=result;
   const spectrum=angularSpectrum(moments,k);
   const budget=aliasBudget(moments,k,2*M),old=aliasBudget(moments,k,M);
-  const fine=radiate(spectrum,k,m,2*N,2*M,budget),coarse=radiate(spectrum,k,m,N,M,old);
+  const fine=radiate(spectrum,k,m,2*N,2*M,budget,stack),coarse=radiate(spectrum,k,m,N,M,old,stack);
   const azimuth_error_nm2=budget.bounds;
   azimuth_error_nm2.scattering_nm2=Object.values(azimuth_error_nm2).reduce((s,x)=>s+x,0);
   if(!Number.isFinite(azimuth_error_nm2.scattering_nm2)) throw Error('nonfinite azimuth estimate');
@@ -522,7 +528,7 @@ function solve(input,cache) {
     beam.status=status!=="computed"?"source_unresolved":
       error>scale*quadrature_rtol?"flux_unresolved":"computed";
   }
-  const evaluate=p=>collect(p,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites,moments);
+  const evaluate=p=>collect(p,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites,moments,stack);
   const collection=pupil?evaluate(pupil):null;
   const collections=pupils?.map(evaluate);
   function totalPort(c) {
@@ -600,7 +606,7 @@ function projector(analyzer) {
   }
   return project;
 }
-function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites,moments) {
+function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites,moments,stack) {
   const {host,receive,...config}=pupil;
   const {side,na,inner_na,azimuth_deg,span_deg,analyzer}=config;
   const top=side==="upper",lo=inner_na/host,hi=na/host;
@@ -630,8 +636,13 @@ function collect(pupil,spectrum,k,m,N,M,total,sourceStatus,tol,sites,moments) {
     let amplitude_nm=zero();
     let s_nm2=0,p_nm2=0,ordinary_nm2=0,supercritical_nm2=0,selected_nm2=0;
     function ring(w,v,q,W,evanescent) {
-      const sFactor=top?[(w[0]-v)/(w[0]+v),0]:divide(scale(w,2),add(w,[v,0]));
-      const pFactor=top?[(m*m*w[0]-v)/(m*m*w[0]+v),0]:divide(scale(w,2*m),add(scale(w,m*m),[v,0]));
+      let sFactor=top?[(w[0]-v)/(w[0]+v),0]:divide(scale(w,2),add(w,[v,0]));
+      let pFactor=top?[(m*m*w[0]-v)/(m*m*w[0]+v),0]:divide(scale(w,2*m),add(scale(w,m*m),[v,0]));
+      if(stack) {
+        const f=stack.at(w,[v,0],q);
+        sFactor=top?f.rs:f.ds;
+        pFactor=top?f.rp:f.dp;
+      }
       const radial=k**4*W*(top?1:v/(w[0]+w[1]));
       if(estimate) {
         const magnitudes=weights.map(([p,z])=>p*Math.exp(-w[1]*z));

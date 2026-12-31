@@ -3,8 +3,9 @@ from math import sqrt,pi
 from os_photonics.cubepolar import build, focus_far,read_focus
 
 pupil = dict(source="synthetic",power_W=.001,na=1.4,inner_na=.8,origin_xy_nm=[9,15])
-for pupil in (pupil,dict(pupil,vortex=1,profile_na=[[.8,0,1],[1,1,0],[1.4,2,-1]])):
-    support = dict(n=1.5,gap_nm=0,feedback_rtol=1e-11,glass_pupil=pupil)
+layers=[dict(n=1.25,thickness_nm=110),dict(n=1.45,thickness_nm=40)]
+for pupil,extra in [(dict(pupil,radial=16),dict(support_layers=layers,panels=5)),(pupil,{}),(dict(pupil,vortex=1,profile_na=[[.8,0,1],[1,1,0],[1.4,2,-1]]),{})]:
+    support = dict(n=1.5,gap_nm=0,feedback_rtol=1e-11,glass_pupil=pupil,**extra)
     case = dict(task="array_patch",source="synthetic",periods=[2,1],indices=[[[1.4,.04]]],pixel_nm=30,
                 support=support,export_models=True)
     packet = build(case,wavelengths_nm=[532])
