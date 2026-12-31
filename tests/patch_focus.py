@@ -48,3 +48,24 @@ a,b = mixed["channels"]
 assert a["status"]=="computed" and b["status"]=="unavailable"
 assert a["covered_contribution"]["frames"][0]["balanced_W"]==0
 assert a["covered_contribution"]["signal_W"]>0
+
+# Power changes the incident and scattered amplitudes but leaves the
+# external reference fixed, including a dark dwell and an unmodeled line.
+variable = [dict(exposures[0],power_W=.004,weight=.25),
+            dict(exposures[1],power_W=0,weight=.5),
+            dict(exposures[2],power_W=.002,weight=.25)]
+scaled = read_focus(packet,variable)
+independent = solve(dict(case,wavelength_nm=532,operation="finite",
+                         support=dict(support,polarization=jones,glass_pupil=dict(pupil,power_W=.004))))["result"]["finite"]
+assert scaled["flux"]["covered_input_W"]==.001 and scaled["flux"]["missing_input_W"]==.0005
+assert abs(scaled["device"]["ledger"]["absorption_W"]-.25*independent["absorption_W"])<1e-16
+for i,channel in enumerate(scaled["channels"]):
+    assert channel["covered_input_W"]==.001 and channel["missing_weight"]==.25
+    mode = independent["beam"]["receivers"][i]
+    for k in ("empty_W","interference_W","signal_W","scattered_W"):
+        assert abs(channel["covered_contribution"][k]-.25*mode[k])<1e-16
+    dark = abs(complex(*receive["reference_sqrt_W"]))**2/2
+    for f,g in zip(channel["covered_contribution"]["frames"],mode["frames"]):
+        assert abs(f["balanced_W"]-.25*g["balanced_W"])<1e-16
+        for k in ("plus_W","minus_W"):
+            assert abs(f[k]-.25*g[k]-.5*dark)<1e-16

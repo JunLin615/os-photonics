@@ -694,15 +694,16 @@ def _focus_table(case, wavelengths):
                 status="computed" if complete else "partial" if valid else "unavailable")
 
 
-def _focus_receive(port, request, states):
+def _focus_receive(port, request, states, scale):
     if port["status"] != "computed":
         return dict(status=port["status"], diagnostics=port)
     scattered = replay(port, states)
     amplitudes = []
+    factor = sqrt(scale)
     for p,x,y in states:
         a = sum(complex(*z)*v for z,v in zip(port["empty_row_sqrt_W"],(x,y)))
         b = _response(port,x,y)[2]
-        amplitudes.append((p,a,b))
+        amplitudes.append((p,a*factor,b*factor))
     empty = fsum(p*abs(a)**2 for p,a,b in amplitudes)
     cross = fsum(p*2*(a.conjugate()*b).real for p,a,b in amplitudes)
     signal = fsum(p*abs(a+b)**2 for p,a,b in amplitudes)
@@ -713,17 +714,26 @@ def _focus_receive(port, request, states):
                            plus_W=fsum(p*abs(a+b+ref)**2/2 for p,a,b in amplitudes),
                            minus_W=fsum(p*abs(a+b-ref)**2/2 for p,a,b in amplitudes),
                            balanced_W=fsum(p*2*((a+b)*ref.conjugate()).real for p,a,b in amplitudes)))
-    return dict(status="computed", scattered_W=scattered["mode_W"], signal_W=signal,
-                empty_W=empty, interference_W=cross, change_W=cross+scattered["mode_W"],
+    return dict(status="computed", scattered_W=scale*scattered["mode_W"], signal_W=signal,
+                empty_W=empty, interference_W=cross, change_W=cross+scale*scattered["mode_W"],
                 mean_signal_sqrt_W=_pair(sum(p*(a+b) for p,a,b in amplitudes)), frames=frames,
-                scattered_collected_W=scattered["collected_W"], scattered_selected_W=scattered["selected_W"])
+                scattered_collected_W=scale*scattered["collected_W"],
+                scattered_selected_W=scale*scattered["selected_W"])
 
 
-def _focus_sum(rows, keys):
+def _focus_sum(samples, channel=None):
+    keys = _FLUX if channel is None else (
+        "signal_W","scattered_W","empty_W","interference_W","change_W",
+        "scattered_collected_W","scattered_selected_W")
+    rows = [(s["weight"],s if channel is None or "channels" not in s else s["channels"][channel])
+            for s in samples]
+    powers = [s["weight"]*s["power_W"] for s in samples]
     ok = [(w,r) for w,r in rows if w and r["status"]=="computed"]
     missed = fsum(w for w,r in rows if r["status"]!="computed")
     result = dict(status="unavailable" if not ok else "partial" if missed else "computed",
-                  covered_weight=fsum(w for w,r in ok), missing_weight=missed)
+                  covered_weight=fsum(w for w,r in ok), missing_weight=missed,
+                  covered_input_W=fsum(p for p,(_,r) in zip(powers,rows) if r["status"]=="computed"),
+                  missing_input_W=fsum(p for p,(_,r) in zip(powers,rows) if r["status"]!="computed"))
     if ok:
         totals = {k:fsum(w*r[k] for w,r in ok) for k in keys}
         if "frames" in ok[0][1]:
@@ -738,44 +748,48 @@ def _focus_sum(rows, keys):
 
 
 def read_focus(packet, exposures):
-    """Incoherent dwell mixtures of focused Jones ensembles at fixed pupil power."""
+    """Incoherent dwell mixtures of focused Jones ensembles at specified pupil powers."""
     if packet.get("kind") != "focused_patch":
         raise ValueError("expected focused patch")
     table = {r["wavelength_nm"]:r for r in packet["rows"]}
     if len(table)!=len(packet["rows"]):
         raise ValueError("duplicate wavelength")
     samples = []
+    power = packet["patch"]["support"]["glass_pupil"]["power_W"]
     for exposure in exposures:
         w, weight = exposure["wavelength_nm"], exposure["weight"]
+        incident = exposure.get("power_W",power)
+        if (type(incident) not in (float,int) or not isfinite(incident) or incident<0
+                or not _wavelength(power) or not isfinite(incident/power)):
+            raise ValueError("expected nonnegative pupil power with finite scale")
+        scale = incident/power
         if (not _wavelength(w) or type(weight) not in (float,int) or not isfinite(weight)
-                or weight<0 or set(exposure)!={"wavelength_nm","weight","ensemble"}):
+                or weight<0 or set(exposure)-{"power_W"}!={"wavelength_nm","weight","ensemble"}):
             raise ValueError("expected wavelength, nonnegative dwell fraction and ensemble")
         states = [(p,complex(*x),complex(*y)) for p,x,y in exposure["ensemble"]]
         _check_states(states)
         row = table.get(w,dict(status="outside_domain"))
-        sample = dict(wavelength_nm=w,weight=weight,status=row["status"])
+        sample = dict(wavelength_nm=w,weight=weight,power_W=incident,status=row["status"])
         if row["status"]=="computed":
             if w not in packet["valid_wavelengths_nm"] or len(row["channels"])!=len(packet["objectives"]):
                 raise ValueError("inconsistent focused domain")
-            sample.update({k:fsum(p*_power(row["flux"][k],x,y) for p,x,y in states) for k in _FLUX})
+            sample.update({k:scale*fsum(p*_power(row["flux"][k],x,y) for p,x,y in states) for k in _FLUX})
             ledger = row["ledger"]
-            sample["ledger"] = _sum_ledger([(p,_power(ledger["work_W"],x,y),_power(ledger["scattering_W"],x,y),
+            sample["ledger"] = _sum_ledger([(p*scale,_power(ledger["work_W"],x,y),_power(ledger["scattering_W"],x,y),
                                              [_power(H,x,y) for H in ledger["layer_W"]]) for p,x,y in states])
             if "local" in row:
                 local = row["local"]
                 sample["local"] = dict(status=local["status"], pitch_nm=local["pitch_nm"], sites=[
                     dict({k:v for k,v in site.items() if k!="holdout_error_W"},
-                         absorption_W=fsum(p*_power(site["absorption_W"],x,y) for p,x,y in states))
+                         absorption_W=scale*fsum(p*_power(site["absorption_W"],x,y) for p,x,y in states))
                     for site in local["sites"]])
-            sample["channels"] = [_focus_receive(port,c["receive"],states)
+            sample["channels"] = [_focus_receive(port,c["receive"],states,scale)
                                   for port,c in zip(row["channels"],packet["objectives"])]
         samples.append(sample)
     if abs(fsum(s["weight"] for s in samples)-1)>1e-12:
         raise ValueError("dwell fractions must sum to one")
-    flux = _focus_sum([(s["weight"],s) for s in samples],_FLUX)
-    channels = [_focus_sum([(s["weight"],s["channels"][i] if "channels" in s else s) for s in samples],
-                           ("signal_W","scattered_W","empty_W","interference_W","change_W",
-                            "scattered_collected_W","scattered_selected_W")) for i in range(len(packet["objectives"]))]
+    flux = _focus_sum(samples)
+    channels = [_focus_sum(samples,i) for i in range(len(packet["objectives"]))]
     return dict(status=_combined_status([flux,*channels]),flux=flux,channels=channels,rows=samples,
                 device=_focus_device(packet,samples,flux))
 
