@@ -863,3 +863,66 @@ fields=True 保留细算的入射和总复场。每次以同面入射模归一�
 脉冲另作归一，按波长和通道名求复差。请另核配准、模式、驱动和边界。
 算例腔体脉冲与开放平面波条件不同，复差不能直接当数值误差。450 nm 超材料域，
 550 nm 满足内部判据，600 nm 仍未决。读取振幅时须同时检查状态。
+
+## Finite current comparison / 有限电流同源对照
+
+With NumPy installed, run from any directory
+
+```sh
+python -I -m os_photonics.yee_current --example > sheet.json
+OPENBLAS_NUM_THREADS=1 python -I -m os_photonics.yee_current < sheet.json
+```
+
+Use `yee_current.solve(**yee_current.example())` or supply a new request.
+Set method to open, pulse or both (default). Pass the same finite drives as
+yee3d.solve, including the output of sheet_drives. The real J_A_m2 samples
+at each edge include all spatial and temporal tapering. Supply shape,
+pitch_nm, cells and valid_nm from yee_geometry.build or provide these
+directly. Use a common vacuum wavelength band for all constitutive data.
+The source label should identify the input provenance. Each voxel accepts
+scalar or real symmetric 3×3 epsilon_r and sigma_S_m in global xyz axes,
+with minimum eigenvalues 1 and 0 respectively. Isotropic Lorentz poles
+may coexist with both tensors. Each corner contributes one eighth of
+the constitutive quadratic form on its three incident edges. This preserves
+the scalar four-cell edge average. The pulse solver inverts the coupled
+electric mass including midpoint loss and pole response. cell_dissipated_J
+integrates Ohmic and oscillator loss in input order over the record.
+
+Use planes in vacuum and fixed yee_modes templates, one common incident
+name and a floor in J/Hz. fields=true returns [empty, loaded] maps.
+Both calculations integrate J at (m+½)dt from pulse start against
+exp(+iωt)dt. For a vacuum wavelength λ, let ω=2πc/λ and θ=ωdt/2.
+The infinite solver uses Ω=2sin(θ)/dt for the curl equations,
+Ω/cos(θ) for midpoint materials and iJ/(ε₀Ω) for the impressed moment.
+Both solvers centre E and H on the same voxel centres and half steps,
+so the harmonic E receiver includes cos(θ). The empty reference includes
+finite aperture diffraction. Every channel divides by the same empty
+incident mode in its own solve. A ratio above unity can result from
+redistribution. Check absolute reference and signal channels as well.
+
+The source record and spatial receiver windows match. The transient
+record ends at steps, while the outgoing lattice includes the full decay.
+Inspect pulse_minus_open, vary absorber and record length, and check
+fine_minus_coarse (nodes vs twice nodes). These differences are diagnostics.
+Computed means a value is available. Grid convergence and physical accuracy
+require separate evidence. The synthetic example at 550 and 600 nm gives
+x transfer differences of magnitude about 0.00069 and 0.00073. The earlier
+600 nm cavity comparison above remains unresolved. The dense material
+solve supports 640 edges. For open, require 8–48 nodes, 0.15 ≤ ΩΔx/c ≤ 1,
+at most 2048 source and material edges spanning 20 pitches per axis,
+and 21 pitches including the receiver. Use separate wavelength batches
+to limit retained field sizes.
+
+用上例生成可改写的 JSON。method 选 open、pulse 或默认 both。两法直接
+共用 yee3d 的有限边电流序列（含面源及加窗），从脉冲起点计时，电流在
+半步取样。shape、pitch_nm、cells、valid_nm 可由 yee_geometry.build
+提供，也可直接输入。各体元允许全局 xyz 下实对称介电张量和电导率张量，
+最小本征值分别不低于 1 和 0，可加各向同性洛伦兹极点。八个角点各取
+三条边的二次型等权组装，时域解耦合质量矩阵。cell_dissipated_J 按体元
+次序给出记录期间的欧姆及振子耗散。频域使用离散角频率及中点材料响应，
+电场乘半步余弦，电磁场在相同体元中心与半步配准。真空接收面、固定模式、
+相位原点和空间窗共用，各法用自身空场入射模归一，floor 单位 J/Hz。
+fields=true 保留空场和样品场。源时间窗一致，接收时域有截断，无限格点
+计入完整衰减。请改变吸收层、记录长度与积分节点检查复差，复差并非误差界。
+新合成输入不改变旧例 600 nm 未决状态。稠密材料上限 640 条边，频域
+源和材料合计最多 2048 条边，各轴跨度 20 格，含接收窗 21 格。
