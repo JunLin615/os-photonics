@@ -1793,3 +1793,31 @@ previous 仍用选点时的归档，首轮另给总预算。保留仪表、批�
 `tests/process_decision_counts.py` checks synthetic 167 ± 1 against
 [166,168], and rejects edited and stale tickets. 合成对照验证两种输入
 等价，篡改及过期的票据均被拒收。
+
+### Joint feasibility across finished designs / 多种成品同时达标
+
+Optionally pass `max_joins=4096` to plan_counts. In regions where
+individual decisions leave ambiguity, intersect nonfailing cell indices
+across configurations of each system. For distinct designs on the same
+lot, pull those cells back to the shared witness axes and check closed
+intersections with every retained witness box until a compatible choice
+exists. Independent product errors stay local. Distinct lots have
+independent process coordinates. If any required lot has no compatible
+choice, joint_cells="excluded" and the region fails before selecting
+repeats. A possible choice only preserves uncertainty. The study-wide cap
+counts tested combinations of witness and product cells. Exhaustion
+reports joint_cells="budget" and leaves the decision unresolved. Runtime
+can grow as the product of cell counts.
+
+plan_counts 可选 max_joins。对单项判定未能解决的区域，同一系统在各工况取
+未失败盒编号交集；不同同批成品将盒投回见证坐标，与保留见证盒按闭区间
+求交。独立成品误差和不同批次的坐标仍分开。任一必需批次无共同可行组合，
+选点前即判此区域失败。找到组合只保留可能性。join_usage 统计本次调用已查
+组合数，复杂度随盒数乘积增加，超限标 budget 并保持未决。
+
+`python -BI tests/process_cohort.py` checks two lossless synthetic
+400 nm systems with d1+d2=150 nm. Independent Airy thresholds requiring
+78 nm on each yield exclusion after 81 combinations. A budget of 1
+leaves it unresolved. Equal 75 nm thresholds retain the common boundary.
+合成无损双成品总厚 150 nm，各需 78 nm 时查 81 种组合排除，限额 1 时
+未决，各需 75 nm 时保留共同边界。
