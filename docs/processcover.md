@@ -1414,3 +1414,37 @@ predicts 276.8–291.2 counts before holdout. A conflicting reserved row
 excludes the model without changing the forecast.
 合成 Airy 与独立线性规划核对，两个端点均排除而连续混合可行，冲突留出
 排除模型且盲算不变。
+
+### Lot-linked posterior regions / 保留批次工艺盒关联的后验
+
+For raw counts, set `process_regions=True, calibration_ranges=True` at
+planning time. Read `models[i]["shared_training"]["regions"]`, the
+analogous shared_joint and shared_before_followup fields (per profile
+when using profile_set), or `posterior(result)["process_regions"]` for
+retained cases. Each region groups one list of processcover boxes per
+lot. Only combinations within that Cartesian product share its outer
+calibration, mixture weight and optical fraction bounds. Fraction ranges
+are optical hulls before meter filtering within each group. Extrema need
+not be jointly attainable. A witness proves existence for its listed
+boxes. Possible regions stay in the cover. A fresh system has its own
+independent process domain.
+
+The search continues past its first witness and reserves enough of
+max_groups to project every remaining branch. A coarse region retains
+multiple cells in at least one lot and sets the assessment budget flag.
+Even fine cells may have residual optical width or exhaust max_boxes.
+lp_limits also covers these extra projections. The root outer_calibration
+and outer_profile_weights still describe the original unsplit relaxation.
+
+原始计数冻结方案时同时启用 process_regions 和 calibration_ranges。
+训练、联合及补采前各阶段的 regions 逐组保留各批次工艺盒、光学份额、
+仪表和连续线型范围。posterior 的 process_regions 按保留材料及候选线型
+列出所选阶段的结果。每组只对应组内各批盒的笛卡尔积。光学份额取该组
+内部仪表筛选前的包络，各边际端点未必能同时实现。witness 仅证明所列盒
+存在可行解，possible 继续保留，新设计仍用独立工艺域。找到首个见证后
+继续分盒，max_groups 不足时给每个待查分支保留求解预算，多盒组标
+coarse 并置 budget。细组仍可能存在光学宽度或耗尽 max_boxes。
+根投影沿用初始整组松弛，额外投影计入 lp_limits。
+`python -BI tests/process_regions.py` checks four synthetic thickness
+combinations against an independent Airy point and a one-visit cover.
+合成四组厚度组合核对解析 Airy 点与单次访问的保守覆盖。

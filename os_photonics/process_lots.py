@@ -105,12 +105,14 @@ def _acquire(raw, lots, meters, standards):
 def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None,
           forecast_counts=None, forecast_steps=32, transfer_standards=(),
           count_options=None, count_budget=None, plan_only=False, protocol_sha256=None, calibration_ranges=False,
-          lp_limits=None):
+          lp_limits=None, process_regions=False):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
     if type(calibration_ranges)!=bool or (calibration_ranges and not shared_instruments):
         raise ValueError("calibration_ranges requires a boolean and shared instruments when enabled")
+    if type(process_regions)!=bool or (process_regions and (not calibration_ranges or raw_csv is None)):
+        raise ValueError("process_regions requires calibration_ranges and raw_csv")
     lp = LPBudget(lp_limits) if lp_limits is not None else None
     if lp and not shared_instruments:
         raise ValueError("lp_limits requires shared instruments")
@@ -128,6 +130,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                         transfer_standards=transfer_standards,count_options=count_options,count_budget=count_budget)
         if calibration_ranges:
             protocol["calibration_ranges"] = True
+        if process_regions:
+            protocol["process_regions"] = True
         if lp:
             protocol["lp_limits"] = lp_limits
         digest = _digest(json.dumps(protocol,sort_keys=True,separators=(",",":"),allow_nan=False))
@@ -272,14 +276,16 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         extra = {}
         if shared_instruments is not None:
             fit_records = [r for r in records if r[0]["role"]=="fit"]
-            fit = assess(shared_instruments, fit_records, max_groups, repeats, transfer_standards, calibration_ranges,lp=lp,mixture=mixture)
+            settings = dict(lp=lp,mixture=mixture,regions=process_regions)
+            fit = assess(shared_instruments, fit_records, max_groups, repeats,
+                         transfer_standards,calibration_ranges,**settings)
             status = fit["status"]
             extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if plan_only or status=="excluded" else
-                         assess(shared_instruments, records, max_groups, repeats, transfer_standards, calibration_ranges,lp=lp,mixture=mixture))
+                         assess(shared_instruments, records, max_groups, repeats, transfer_standards, calibration_ranges,**settings))
             if calibration_ranges and acquired and status!="excluded":
                 prior = [(lot,r) for lot,(_,r) in zip(prior_lots,records)]
                 extra["shared_before_followup"] = assess(shared_instruments,prior,max_groups,
-                                                        prior_repeats,transfer_standards,True,lp=lp,mixture=mixture)
+                                                        prior_repeats,transfer_standards,True,**settings)
             if count_options is not None and status!="excluded":
                 from .process_drift import forecast
                 extra["option_counts"] = forecast(shared_instruments,fit_records,repeats,
@@ -348,6 +354,7 @@ def posterior(result, *, stage="joint"):
         raise ValueError("choose joint or before_followup on a completed raw study")
     key = "shared_"+stage
     retained = {}
+    regions = []
     for model in result["models"]:
         if model["status"]=="excluded":
             continue
@@ -361,6 +368,8 @@ def posterior(result, *, stage="joint"):
             status = case[key]["status"]
             if status!="excluded":
                 eligible[name] = status
+                if "regions" in case[key]:
+                    regions.append(dict(model=model["id"],profile=name,regions=case[key]["regions"]))
         if eligible:
             entry = dict(status="feasible" if "feasible" in eligible.values() else "possible")
             if "profiles" in model:
@@ -403,6 +412,7 @@ def posterior(result, *, stage="joint"):
             view["table"] = dict(data=data,sha256=_digest(data))
         systems.append(view)
     return dict(status=status,conditioning=info,systems=systems,
+                **(dict(process_regions=regions) if regions else {}),
                 acceptance={s["id"]:s["decision"] for s in systems})
 
 
