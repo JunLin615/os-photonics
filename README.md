@@ -500,6 +500,8 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Scattering / 散射
 
+[Modal RCWA](docs/rcwa.md) · Unequal-width multilayer cells / 任意分段宽度多材料光栅
+
 [Vector shell in Python](docs/vector_shell.md) · Angular material variations and coupled spherical modes / 球壳角向非均匀性与球模耦合
 
 - [subcylinder](docs/subcylinder.md) · Cylinder above a substrate / 基底上方圆柱多极解
