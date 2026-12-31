@@ -346,3 +346,36 @@ hits 给出逐级交点与带符号边距，边界计入，背向、平行或交
 范围时为空。周期功率按标称投影面积给定，未加检偏或本振。specular_W
 为收入的零级，diffracted_W 为收入的其余级。有限片只收散射光，
 空片仍有周期透射而无有限散射。两者直接相减不能代表边缘损耗。
+
+## Portable polarization response / 可移植偏振响应
+
+From the checkout after installation, use a new output path.
+
+```sh
+python -I -m os_photonics --python-example cubepolar | python -I -m os_photonics.cubepolar > patch.json
+echo '{"ensemble":[[1,[0.6,0],[0,0.8]]]}' | python -I -S os_photonics/cubepolar.py patch.json
+python -I tests/patch_polar.py
+```
+
+In Python use `os_photonics.cubepolar.build(request=case)` on a default
+cubewave array_patch with exactly one receiver. Omit jones, operation,
+iterative, support and reference phase uncertainty. The builder uses
+only the finite geometry. It probes p,s inputs, checks a held-out complex
+polarization and retains the original patch, including its source and recipe.
+Store it privately if needed. For archives use a request with
+utility="cubepolar" and arguments={"request": case}.
+
+Transfer the JSON and cubepolar.py alone for standard-library replay.
+Use only computed packets. Input ensemble rows are probability and
+two unit-Jones components as [real,imag] in incident p,s order.
+For incomplete polarization information see the
+[coherency and aperture queries](cubereceiver.md). Rebuild for changed
+wavelength, direction, receiver, irradiance or geometry. The holdout tests
+polarization reduction at the same discretization. Check spatial error
+separately.
+
+默认完整立方体阵列只设一个接收面，省略入射 jones、operation、
+iterative、support 及参考相位不确定度。构建时只求有限片，保留原
+请求与配方。标准库单文件可离线读取 computed 响应。每行按概率、
+入射 p 和 s 复分量输入。独立留出只查同一离散下的偏振降阶，另验
+网格误差。波长、角度、接收面、辐照度或结构变化均需重建。
