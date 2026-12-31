@@ -72,3 +72,46 @@ spatial differences are substantial, especially for y polarization.
 
 合成介质条保持总体积逐级加密，每栏左为出射格点计算，右为独立体积分法。
 两者各自求积达标，但空间偏差仍大，尤其是 y 偏振。未作实测验证。
+
+## Exterior field probes / 外部近场接收
+
+~~~python
+from os_photonics import open3d
+from os_photonics.utilities import guide
+case = guide("open3d")["example"]
+out = open3d.solve(**case, probes=[[1,1,2],[2,-1,1],[0,0,-2]])
+print(out["fine"]["receiver"]["total"], out["receiver_change"])
+~~~
+
+Supply 1–256 empty cube centers as integer xyz triples. Each coordinate
+must lie within 12 pitches of the corresponding coordinate of every source
+center. The probes do not scatter. Both grids of quadrature return xyz_nm
+and complex E and Z0H in xyz order as [real, imaginary] pairs for incident,
+scattered and coherent total fields. The phase origin is unchanged.
+Use the same outgoing resolvent on all twelve electric edges of each
+empty cell. Average parallel edges to the center. For magnetic fields,
+take the oriented electric circulation on each face divided by i t and
+average opposite faces. flux is Re(E × (Z0H)*) relative to the reference
+incident intensity. This local estimate includes interference for total
+fields. It can point backward. It is neither integrated detector power
+nor an exact discrete energy balance. Even the +z direct wave has
+centered flux cos(q_z/2) due to interpolation. receiver_change is the
+largest absolute scattered E or Z0H component change across quadrature
+orders and enters max_change.
+
+用 probes 指定 1–256 个未占用整数格心，各轴距任一源格心不超过 12 格。
+接收无反作用，返回入射、散射及相干总场的 xyz 复电场、真空阻抗乘磁场，
+相位仍参考原点。电场取四条平行边平均，磁场由各面电场环流求得再对
+相对面平均。flux 为相对参考入射强度的局部能流估计，可能反向，包含
+交叉项，不作为积分接收功率或严格离散守恒量。正入射直达波经插值后
+亦有余弦因子。散射电磁分量求积加倍最大绝对变化计入 max_change。
+
+Run `OPENBLAS_NUM_THREADS=1 python -I tests/open3d_receiver.py`.
+For a synthetic 40 nm cube at the origin, n = 1.15+0.02i, λ = 532 nm,
+sample [40,40,80], [80,−40,40], [0,0,−80] nm. Compare scattered E
+and Z0H with independent cubewave polarization moments integrated using
+the continuum electric and magnetic Green functions (5³ Gauss nodes per
+cube). At 40 and 40/3 nm pitches the joint relative Euclidean differences
+are 0.3490 and 0.05732. Both lattice quadrature checks pass at 0.001.
+Spatial accuracy remains unresolved. 同一合成立方体、固定三个采样点，
+独立体积分对照联合相对差随加密下降，未验证空间收敛。
