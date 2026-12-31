@@ -3,7 +3,12 @@ import json
 import sys
 from math import isfinite, pi
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError as exc:
+    if exc.name != "numpy":
+        raise
+    np = None
 
 from . import session
 
@@ -131,6 +136,8 @@ def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
           layers=(), back_layers=(), samples=64, returns=6):
     """Sum mutually incoherent beam watts at each round-trip coherence."""
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
     if coherence is None:
         raise ValueError("expected coherence list")
     records = _records(source=source,substrate_n=substrate_n,
