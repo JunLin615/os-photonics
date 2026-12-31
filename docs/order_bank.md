@@ -394,3 +394,23 @@ T 侧将层序和介质反转，实验室系恢复时电场法向和磁场切向
 一侧放置偶极簇。保存复表后可离线更换簇和探针。分别检查求积范围、密度和
 谐波截断。python -BI tests/order_weyl.py 用三点离散玻璃解析解核对两侧，
 不能证明连续谱收敛。
+
+### Simultaneous exterior clusters / 双侧同时回扰
+
+Build one order_near.weyl_bank per face with both=True at a common
+wavelength knot. Call order_near.bilateral as in
+`python -BI tests/order_bilateral.py` (NumPy). Each of front and rear
+supplies cells, pitch_nm, points_nm and return_bank in its own outward
+distance coordinates. Use front-incident beams only. Both the incident
+and reflected drive are present in front. E and H keep laboratory axes.
+Each source spectrum drives both faces at each harmonic resolution.
+Only same-side pairs use the direct homogeneous Green tensor. Inspect
+faces.R and faces.T separately. The signed return_work_W includes
+transmission between clusters. The work balance tests the discrete system
+and gives no guarantee of quadrature convergence or far-field power.
+
+两侧分别建含透射的表，旧单侧表须重算。共用前向照明，前侧自动含入射场。
+距离从各自外表面向外量，场用同一实验室坐标。跨面只用透射格林张量，
+反射和透射同时进入两组偶极矩方程。合成玻璃界面三个横波数、两颗粒
+独立 TE 验算吸收约 6.799 和 9.657 × 10⁻¹⁹ W。分别加密两侧积分，
+仍受偶极近似和衍射截断限制，未验证连续积分或实物。
