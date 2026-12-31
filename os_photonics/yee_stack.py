@@ -1,0 +1,289 @@
+"""Open Yee lattice, finite tensor voxels and an infinite stratified support."""
+import json
+import math
+import sys
+
+from . import open3d, yee3d, yee_current as current, yee_modes, yee_remote
+from .yee3d import EPS, MU, C
+
+
+def _waves(t, rho2, layers):
+    """Tangential E reflection, referenced to the first tangential node."""
+    import numpy as np
+    def medium(eps):
+        p = np.sqrt(eps*t*t-rho2+0j)
+        q = 2*np.arcsin(p/2)
+        # Half of the nodal mass belongs to each neighbour. Eliminating
+        # normal E multiplies the TM longitudinal difference by eps*t²/p².
+        return p,q,np.stack((np.sin(q),np.sin(q)*eps*t*t/p**2))
+    _,_,load = medium(layers[-1]["epsilon_r"])
+    r = 0
+    for layer in reversed([dict(epsilon_r=1,cells=0),*layers[:-1]]):
+        p,q,y = medium(layer["epsilon_r"])
+        local = (y-load)/(y+load)
+        r = (local+r)/(1+local*r)*np.exp(2j*q*layer["cells"])
+        load = y
+    return p,q,r
+
+
+def _basis(x,y,p,t):
+    import numpy as np
+    rho = np.sqrt(x*x+y*y)
+    u,v = x/rho,y/rho
+    s = np.column_stack((-v,u,0*v))
+    d = np.column_stack((u*p,v*p,-rho))/t
+    return s,d
+
+
+def _amplitude(q, basis, keys, z):
+    import numpy as np
+    xyz,axes = map(np.array,zip(*keys))
+    positions = xyz/2
+    positions[:,2] -= z
+    return np.exp(-1j*(q@positions.T))*basis[:,axes]
+
+
+def _background(t, nodes, layers, z):
+    import numpy as np
+    # Integrate the reflected part on the deformed Brillouin torus.
+    a = np.pi*(np.arange(2*nodes)+.5)/nodes-np.pi
+    q = a-.42j*np.sin(a)
+    w = (1-.42j*np.cos(a))/(2*nodes)
+    x,y = (v.ravel() for v in np.meshgrid(q,q))
+    px,py = 2*np.sin(x/2),2*np.sin(y/2)
+    p,v,r = _waves(t,px**2+py**2,layers)
+    weights = np.outer(w,w).ravel()*1j*t*t/(2*np.sin(v))
+    inc = np.column_stack((x,y,v))
+    # Reverse normal coordinate in the output TM polarization.
+    receive = inc*[-1,-1,1]
+    basis = _basis(px,py,p,t)
+    green = yee_remote._kernel(t,nodes)
+
+    def link(source,target,columns):
+        result = yee_remote._operator(t,green,source,target)(columns)
+        keys = list(target)
+        for b,reflection in zip(basis,r):
+            incoming = _amplitude(inc,b,source,z)@columns
+            reflected = (weights*reflection)[:,None]*incoming
+            for i in range(0,len(keys),64):
+                out = _amplitude(receive,b*[1,1,-1],keys[i:i+64],z)
+                result[i:i+64] += out.T@reflected
+        return result
+    return link
+
+
+def _radiation(t,dx,center,nodes,layers,z,keys,columns):
+    """Real-axis propagating and supercritical substrate channels."""
+    import numpy as np
+    a,w = np.polynomial.legendre.leggauss(nodes)
+    phi = 2*np.pi*np.arange(2*nodes)/(2*nodes)
+    scale = 2*center/(MU*C)*dx**2*t**3/(8*np.pi*nodes)
+    top,bottom,high = np.zeros((3,columns.shape[1]))
+    # Integrate in p_z or Im(p_z), splitting at every critical circle.
+    cuts = sorted({0.,*(t*math.sqrt(row["epsilon_r"]-1) for row in layers)})
+    for lo,hi in [(-t,0.),*zip(cuts,cuts[1:])]:
+        theta = (a+1)*np.pi/4
+        h = lo+(hi-lo)*np.sin(theta)**2
+        dh = (hi-lo)*np.sin(2*theta)*np.pi/4*w
+        rho = np.sqrt(t*t+np.sign(lo or 1)*h*h)
+        radial = rho[:,None]*np.exp(1j*phi)
+        x,y = radial.real.ravel(),radial.imag.ravel()
+        p,q,r = _waves(t,np.repeat(rho**2,len(phi)),layers)
+        k = np.column_stack((2*np.arcsin(x/2),2*np.arcsin(y/2),q))
+        jac = scale*np.repeat(dh,len(phi))/np.cos(k/2).prod(axis=1).real
+        for j,b in enumerate(_basis(x,y,p,t)):
+            forward = _amplitude(k,b,keys,z)@columns
+            if lo<0:
+                reverse = _amplitude(k*[1,1,-1],b*[1,1,-1],keys,z)@columns
+                top += .5*jac@abs(reverse+r[j,:,None]*forward)**2
+                bottom += .5*(jac*(1-abs(r[j])**2))@abs(forward)**2
+            else:
+                # For imaginary p_z the reflected TM dyad is minus an
+                # outer product with its conjugate. Only Im(r) does work.
+                high += (jac*(-1)**j*r[j].imag)@abs(forward)**2
+    return top,bottom,high
+
+
+def project(*,window,pitch_nm,ports,rtol=1e-10):
+    """Joint signed-flux projection with dependent template detection."""
+    import numpy as np
+    if not 0<rtol<1 or not ports or not 0<pitch_nm<math.inf:
+        raise ValueError("give named ports, positive pitch and rank tolerance in (0,1)")
+    def field(data):
+        e,h = (yee_modes._complex(data[k]) for k in ("E_V_s_m","H_A_s_m"))
+        if e.shape!=h.shape or e.shape!=(2,*window["shape"]):
+            raise ValueError("use matching tangential port fields")
+        return np.stack((e.ravel(),(MU*C*np.stack((h[1],-h[0]))).ravel()))
+    def flux(a,b):
+        return (np.vdot(a[0],b[1])+np.vdot(a[1],b[0]))*(pitch_nm*1e-9)**2/(MU*C)
+    templates = np.array([field(p) for p in ports.values()])
+    norm = np.linalg.norm(templates,axis=(1,2))
+    if np.any(norm==0):
+        raise ValueError("zero template")
+    data = templates/norm[:,None,None]
+    u,s,vh = np.linalg.svd(data.reshape(len(data),-1).T,full_matrices=False)
+    rank = int((s>s[0]*rtol).sum())
+    basis = u[:,:rank].T.reshape(rank,*templates.shape[1:])
+    gram = np.array([[flux(a,b) for b in basis] for a in basis])
+    ev = np.linalg.eigvalsh(gram)
+    out = dict(names=list(ports),rank=rank,rtol=rtol,
+               metric_eigenvalues=(ev*(MU*C)/(pitch_nm*1e-9)**2).tolist())
+    if min(abs(np.asarray(out["metric_eigenvalues"])))<=rtol:
+        return dict(out,status="unresolved")
+    for label in ("signal","reference"):
+        f = field(window[label])
+        c = np.linalg.solve(gram,[flux(a,f) for a in basis])
+        coeff = (vh[:rank].conj().T@(c/s[:rank]))/norm
+        fit = np.einsum("i,ijk->jk",coeff,templates)
+        res = f-fit
+        out[label] = dict(coefficients=current._pairs(coeff),
+                          projected_J_Hz=float(flux(fit,fit).real),
+                          complement_J_Hz=float(flux(res,res).real),
+                          cross_J_Hz=float(2*flux(fit,res).real))
+    return dict(out,status="computed")
+
+
+def prepare(*,source,shape,pitch_nm,courant,steps,cells,excitations,valid_nm,wavelength_nm,
+            interface,layers,nodes=32):
+    """Solve all drive columns with one material matrix and return a window reader."""
+    if open3d.np is None:
+        return dict(status="missing_dependency",package="numpy"),None
+    import numpy as np
+    if (type(nodes)!=int or not 12<=nodes<=96 or not isinstance(source,str) or not source.strip()
+            or type(steps)!=int or steps<1 or not isinstance(excitations,dict) or not excitations
+            or any(not d or not isinstance(k,str) or not k for k,d in excitations.items())
+            or len(shape)!=3 or any(type(n)!=int or not 2<=n<=2**31 for n in shape)
+            or not 0<courant<1/math.sqrt(3) or not 0<pitch_nm<math.inf
+            or len(valid_nm)!=2 or not 0<valid_nm[0]<=valid_nm[1]<math.inf
+            or type(interface)!=int or not 1<=interface<=2**31 or not layers):
+        raise ValueError("invalid stratified lattice study")
+    epsilon = 1
+    for j,layer in enumerate(layers):
+        if (set(layer)!=({"epsilon_r","cells"} if j<len(layers)-1 else {"epsilon_r"})
+                or not epsilon<=layer["epsilon_r"]<math.inf
+                or type(layer.get("cells",1))!=int or not 1<=layer.get("cells",1)<=2**31):
+            raise ValueError("use nondecreasing real permittivities and a final half-space")
+        epsilon = layer["epsilon_r"]
+    drives = [d for col in excitations.values() for d in col]
+    material,_,dt = current._inputs(shape,steps,drives,"dense",1e-10,1,[],cells,courant,pitch_nm)
+    yee3d._windows([wavelength_nm],None,steps,dt)
+    dx = pitch_nm*1e-9
+    angle = math.pi*C*dt/(wavelength_nm*1e-9)
+    omega = 2*np.sin(angle)/dt
+    center = np.cos(angle)
+    t = omega*dx/C
+    z = interface-.5
+    summary = dict(source=source,pitch_nm=pitch_nm,wavelength_nm=wavelength_nm,dt_s=dt,
+                   time_origin="pulse_start",phase="exp(-iwt)",unit="J/Hz",nodes=nodes,
+                   interface=interface,layers=layers,grid_refinement_verified=False)
+    if not valid_nm[0]<=wavelength_nm<=valid_nm[1]:
+        return dict(summary,status="outside_common_band"),None
+    if not .15<=t<=1 or t*math.sqrt(epsilon)>=1.9:
+        return dict(summary,status="outside_lattice_band"),None
+    if any(g==0 and abs(w-omega/center)<=1e-14*w for _,_,w,g,_ in material.poles):
+        return dict(summary,status="singular"),None
+
+    keys = dict(material.edges)
+    def key(d):
+        return current._key(d["ijk"],"xyz".index(d["axis"]))
+    for d in drives:
+        keys.setdefault(key(d),len(keys))
+    xyz,axes = map(np.array,zip(*keys))
+    def check(points):
+        if (np.max(points[:,2])>=2*z or np.min(points[:,2])<2*z-48
+                or np.ptp(np.vstack((xyz[:,:2],points[:,:2])),axis=0).max()>48):
+            raise ValueError("keep edges strictly before support, within 24 pitches of it and 24 laterally")
+    check(xyz)
+    weights = dt*np.exp(2j*angle*(np.arange(steps)+.5))
+    direct = np.zeros((len(keys),len(excitations)),complex)
+    for i,col in enumerate(excitations.values()):
+        for d in col:
+            direct[keys[key(d)],i] += 1j*(weights@d["J_A_m2"])/(EPS*omega)
+    n = len(material.edges)
+    link = _background(t,nodes,layers,z)
+    raw = link(keys,keys,np.column_stack((np.eye(len(keys),n),direct)))
+    kernel,blank = raw[:,:n],raw[:,n:]
+    total,joint = blank.copy(),direct.copy()
+    residual = np.zeros(len(excitations))
+    if n:
+        chi = material.chi+1j*center/(EPS*omega)*material.sigma
+        freq = omega/center
+        for _,ids,w,g,strength in material.poles:
+            chi[ids,ids] += strength*w*w/(4*(w*w-freq**2-1j*g*freq))
+        left = np.eye(n)-kernel[:n]@chi
+        fields = np.linalg.solve(left,blank[:n])
+        moment = chi@fields
+        total += kernel@moment
+        joint[:n] += moment
+        residual = np.linalg.norm(fields-total[:n],axis=0)/np.where(
+            np.linalg.norm(blank[:n],axis=0)>0,np.linalg.norm(blank[:n],axis=0),1.)
+    top,bottom,high = _radiation(t,dx,center,nodes,layers,z,keys,joint)
+    factor = 2*center/(MU*C)*dx**2*t
+    work = factor*(direct.conj()*total).sum(axis=0).imag
+    heat = factor*(total.conj()*(joint-direct)).sum(axis=0).imag
+    report = {}
+    for i,name in enumerate(excitations):
+        report[name] = dict(relative_residual=residual[i],source_J_Hz=work[i],voxel_heat_J_Hz=heat[i],
+            vacuum_J_Hz=top[i],substrate_cone_J_Hz=bottom[i],substrate_supercritical_J_Hz=high[i],
+            balance_J_Hz=work[i]-heat[i]-top[i]-bottom[i]-high[i])
+    summary.update(status="computed",material_edges=n,all_edges=len(keys),energy=report)
+    json.dumps(summary,allow_nan=False)
+    occupied = {tuple(c["ijk"]) for c in cells}
+    driven = {key(d) for d in drives}
+
+    def read(*,index,first,shape,ports=None):
+        if (type(index)!=int or len(first)!=2 or len(shape)!=2
+                or any(type(n)!=int or not 1<=n<=24 for n in shape)
+                or any(type(n)!=int for n in first) or not interface-24<=index<interface-1):
+            raise ValueError("give a vacuum z window with integer origin and positive dimensions")
+        points,target = [],{}
+        for i in range(first[0],first[0]+shape[0]):
+            for j in range(first[1],first[1]+shape[1]):
+                if (i,j,index) in occupied:
+                    raise ValueError("place window in vacuum")
+                for k in open3d._edges([i,j,index]):
+                    if k in driven:
+                        raise ValueError("window touches impressed current")
+                    points.append(target.setdefault(k,len(target)))
+        check(np.array([k[0] for k in target]))
+        data = link(keys,target,np.column_stack((direct,joint)))
+        windows = {}
+        for i,name in enumerate(excitations):
+            window = dict(axis="z",index=index,first=list(first),shape=list(shape),basis=["x","y"])
+            for label,column in (("reference",i),("signal",i+len(excitations))):
+                e,zh = open3d._center(data[points,column],t)
+                def pack(f):
+                    return current._pairs(f[:,:2].T.reshape(2,*shape))
+                window[label] = dict(E_V_s_m=pack(center*e),H_A_s_m=pack(zh/(MU*C)))
+            receiver = yee_remote.receive(window=window,pitch_nm=pitch_nm,ports={})
+            if ports:
+                receiver["joint"] = project(window=window,pitch_nm=pitch_nm,ports=ports)
+            if 2*index+1<min(xyz[:,2]):
+                receiver["vacuum_minus_outward_window_J_Hz"] = top[i]+receiver["signal"]["signed_J_Hz"]
+            windows[name] = dict(window,receiver=receiver)
+        json.dumps(windows,allow_nan=False)
+        return windows
+    return summary,read
+
+
+def solve(*,windows,**case):
+    summary,read = prepare(**case)
+    if read is not None:
+        summary["windows"] = [read(**w) for w in windows]
+    return summary
+
+
+def example():
+    case = current.example()
+    drives = case.pop("drives")
+    for k in ("planes","modes","incident","absorber","wavelengths_nm"):
+        del case[k]
+    return dict(case,wavelength_nm=550,nodes=32,interface=6,
+                layers=[dict(epsilon_r=1.69,cells=2),dict(epsilon_r=2.25)],
+                excitations=dict(x=drives,y=[dict(d,axis="y",ijk=d["ijk"][1::-1]+[1]) for d in drives]),
+                windows=[dict(index=-2,first=[0,0],shape=[4,4])])
+
+
+if __name__=="__main__":
+    json.dump(example() if sys.argv[1:]==["--example"] else solve(**json.load(sys.stdin)),
+              sys.stdout,allow_nan=False)
