@@ -843,7 +843,9 @@ def reheat(*,bundle,illuminations):
                 totals["layer_ranges_W"][j][0] += power*max(0,min(1,lo))
                 totals["layer_ranges_W"][j][1] += power*max(0,min(1,hi))
         cells.append(dict(model=cell["model"],index=cell["index"],loads=groups))
-    return dict(id=data["base"]["id"],transfer=data["base"]["transfer"],kind="simulated",cells=cells)
+    base = data["base"]
+    return dict(id=base["id"],transfer=base["transfer"],kind="simulated",cells=cells,
+                **({"conditioning":base["conditioning"]} if "conditioning" in base else {}))
 
 
 if __name__=="__main__":

@@ -60,6 +60,17 @@ assert len(bundle["data"]["cells"])==1 and bundle["data"]["cells"][0]["model"]==
 cells = process_table.replay(bundle=bundle,rows=system["rows"])
 assert cells["conditioning"]==post["conditioning"] and cells["acceptance"]=="pass"
 assert len(out["systems"][0]["table"]["data"]["models"])==2
+for stage in ("joint","before_followup"):
+    film = dict(device="coating",samples=[sample],heat_basis=True)
+    thermal = process_film.bind(study=study,system_id="fresh",conditioning=stage,
+                                enclose=True,films=[film],max_samples=9)
+    illumination = dict(device="coating",sample_index=0,
+                        launch=dict(power_W=.001,jones=[[1,0],[0,0]]))
+    heat = json.loads(subprocess.check_output([sys.executable,"-IS",process_table.__file__],
+                      text=True,input=json.dumps(dict(bundle=thermal,illuminations=[illumination]))))
+    assert heat["conditioning"]==posterior(out,stage=stage)["conditioning"]
+    single, = heat["cells"]
+    assert single["model"]=="2" and single["loads"]["coating"]["layer_ranges_W"]==[[0,0]]
 raw["followup"]["text"] = raw["followup"]["text"].replace("435","500")
 bad = solve(**study)
 assert bad["status"]=="excluded" and bad["count_plan"]==out["count_plan"]

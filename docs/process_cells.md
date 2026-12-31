@@ -176,3 +176,11 @@ Signed interval sums can be wider than solving a known launch directly.
 用标准库独立读出 0.4 和 0.6 mW 两条部分相干照明，复现上例
 54.390、201.912 µW。The same test recovers both original center loads
 with only the standard library and two new 0.4 and 0.6 mW entries.
+
+For a completed raw study, pass conditioning="joint" or
+conditioning="before_followup" in bind as in process_lots.posterior.
+Both replay and reheat return the same conditioning label and evidence
+digests. The default uses training material selection. Check with
+`python -BI tests/process_posterior.py`.
+原始研究结束后可在 bind 指定联合或补测前筛选，默认仍按训练筛选。
+离线光路与热量结果均保留后验阶段、保留材料和对应证据摘要。
