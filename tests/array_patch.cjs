@@ -95,3 +95,25 @@ for (const key of ['p_axis','s_axis','direction'])
   combined.incident[key].forEach((v,i)=>close(v,isolated.incident[key][i]))
 for (const bad of [{indices:[[[1,-.01]]]},{indices:[[1],[2,3]]},{angle_deg:90}])
   assert.throws(()=>patch({...cutoff,...bad,operation:'build'}))
+
+const detector={axis:[0,0,1],x_axis:[1,0,0],size_m:[.0001,.0001],distance_m:.1,nodes:4}
+const materials={glass:{source:'synthetic',samples:[[500,1.3,0],[564,1.5,.08]]},air:1}
+const scan={...spec,materials,indices:[['glass']],background_n:'air',
+  receivers:[detector,{...detector,reference_W:1e-12,axis:[0,0,-1]}]}
+const read=patch(scan)
+close(read.indices_at_wavelength.glass[0],1.4)
+close(read.indices_at_wavelength.glass[1],.04)
+close(read.finite.absorption_W,one.finite.absorption_W,1e-25)
+read.receivers.forEach((r,i)=>{
+  assert.equal(r.status,'computed')
+  assert.deepEqual(r,require('../os_photonics/cubereceiver.cjs')({...scan.receivers[i],
+    device:read.finite_model,irradiance_W_m2:scan.irradiance_W_m2}))
+})
+const empty=patch({...scan,missing:[[0,0]]})
+assert.equal(empty.receivers[0].mode_W,0)
+close(empty.receivers[1].plus_W,5e-13,1e-25)
+assert.equal(patch({...scan,rtol:1e-14}).receivers[0].status,'source_unresolved')
+assert.throws(()=>patch({...scan,background_n:'glass'}),/transparent/)
+assert.throws(()=>patch({...scan,wavelength_nm:565}),/outside/)
+assert.throws(()=>patch({...scan,indices:[['toString']]}),/Unknown material/)
+assert.throws(()=>patch({...scan,receivers:[{...detector,irradiance_W_m2:2}]}))
