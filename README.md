@@ -48,6 +48,10 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How do buried faces move in a finite scatterer? / 有限体埋面随动 | [workflow.example finite_body](docs/rcwa.md) | tests/patch_body.py |
+| What radiates during contact cooling? / 接触冷却与隙口辐射 | [workflow.example cooling](docs/hybrid_facet.md) | tests/hybrid_wedge.py |
+| Does mask heating shift later pulses? / 帧内热位移及像元时钟 | [workflow.example exposure_train and resume_exposure_train](docs/space_guide.md) | tests/space_exposure.py |
+| What can partial measured scans predict? / 归一化实测与电流 | [mueller_scan.solve](docs/res2.md) | examples/res2_current.py, unknown M11 |
 | Which lots match independent raw observations? / 跨批计数与面内补采 | [workflow.example raw_lots](docs/design.md) | tests/film_acquisition.py |
 | Which witness site can separate the remaining maps? / 选择面内补测与回填 | [workflow.example mapped_probes and mapped_followup](docs/design.md) | tests/film_map_probes.py |
 | Does a spatial batch transfer to a new beam? / 面内分布、谱仪和整机电流 | [workflow.example mapped_batch and mapped_beam](docs/design.md) | tests/film_batch_map.py |
