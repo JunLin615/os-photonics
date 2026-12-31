@@ -42,6 +42,13 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How do I freeze a study before acquisition? / 采集前锁定计划 | [process_files.write and receiver](docs/processcover.md#local-acquisition-batches--本地分批采集) | tests/process_files.py and tests/process_protocol.py |
+| How much does each layer absorb under two beams? / 双侧相干与逐层吸收 | [process_film.solve](docs/processcover.md) | tests/process_film.py and tests/process_reference.py |
+| Can new calibration reuse array fields? / 光栅新标定与电流复算 | [order_process.reference and replay](docs/order_bank.md) | tests/order_replay.py |
+| How do offset open patches interact? / 错位非周期多膜 | [sheet_edges.solve and refine](docs/finite_aperture.md) | tests/sheet_edges.py |
+| Can port fields track a changing basis? / 端口场跨频配准 | [port_metric.track](docs/touchstone.md) | tests/port_transport.py |
+| How do finite claddings share heat? / 异包层分材热格 | [hybrid_loop.solve](docs/hybrid_facet.md) | tests/guide_finite_clad.py with Physics |
+| How does a delayed source affect gate noise? / 共源延迟噪声 | [focus_volume.detect](docs/focus_loss.md) | tests/focus_spectrum.py |
 | Which changes explain a shift against held spectra? / 留出误差分项 | [plate_residual.solve](docs/backside.md) | tests/plate_residual.py |
 | Do both coated faces meet continuous limits? / 有限基板连续验收 | [film_accept.check](docs/design.md) | tests/film_plate.py |
 | How do calibration ranges change current acceptance? / 双侧照明标定误差 | [process_table.read](docs/processcover.md) | tests/process_jones.py |
