@@ -159,15 +159,19 @@ def _single(*, shared_gain=None, references=None, **arguments):
 
 def _shapes(*, response_shapes=None, continuous=None, **arguments):
     """Keep each alternative meter curve fixed across the entire lot."""
-    if continuous is not None and (not response_shapes or arguments.get("shared_gain") is not None
+    joint_mode = continuous is not None and continuous.get("shared_rows") is True
+    if continuous is not None and ((not response_shapes and not joint_mode)
+                                   or arguments.get("shared_gain") is not None
                                    or arguments.get("references") is not None):
         raise ValueError("continuous requires response_shapes without references or gain")
     baseline = _single(**arguments)
     if response_shapes is None:
-        return baseline
+        if not joint_mode:
+            return baseline
+        response_shapes = {}
     protocol = arguments["protocol"]
     files = protocol.get("detector_files", {})
-    if (not files or not isinstance(response_shapes, dict) or not response_shapes
+    if (not files or not isinstance(response_shapes, dict) or (not response_shapes and not joint_mode)
             or "baseline" in response_shapes):
         raise ValueError("expected named alternatives to baseline detector_files")
     results = {"baseline": baseline}
@@ -183,6 +187,10 @@ def _shapes(*, response_shapes=None, continuous=None, **arguments):
         results[name] = _single(**dict(arguments, protocol=updated))
     combined = _combined("shapes", results)
     if continuous is not None:
+        if joint_mode:
+            from .lot_joint import assess as joint
+            settings = {k: v for k, v in continuous.items() if k != "shared_rows"}
+            return joint(combined, protocol, {"baseline": files, **response_shapes}, **settings)
         from .lot_blend import assess as blend
         return blend(combined, protocol, next(iter(response_shapes.values())), **continuous)
     return combined
