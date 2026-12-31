@@ -1003,3 +1003,44 @@ spatial variation inside cells and the remaining spectral tail can matter.
 求积、截断与空间网格变化，未达容差时无热源。变化量不能保证边缘与谱尾精度。
 运行 python -BI tests/sheet_open.py 用 SciPy 独立球坐标积分核对方形单节点
 吸收 4.491×10⁻¹⁷ W、散射 1.365×10⁻¹⁷ W，另核双侧抵消及缺角非均匀膜片。
+
+### Parallel open patches / 非周期多膜与自由边
+
+Run the installed example with NumPy. scipy is only used for the independent check.
+
+```sh
+python -BI -m os_photonics --python-example sheet_edges | python -BI -m os_photonics.sheet_edges
+python -BI tests/sheet_edges.py
+```
+
+Use sheet_edges.solve with the same illumination, quadrature and transparent
+host as sheet_open. Supply sheets in increasing normal coordinate with
+offset_nm=[u,v,normal] from frame.origin_nm to each lower corner, independent
+pitch_nm, impedance_ohm, heat_fraction, source and kind. All incident
+phases refer to frame.origin_nm. The dense reaction between each pair uses
+exp(i k q |Δz|), including evanescent decay. It includes all mutual returns.
+For N shared conducting edges budget several N by N complex arrays and a
+dense solve. max_unknowns caps N before dense allocation.
+
+edge_axis_ji=[0,j,i] denotes +u current between columns i−1 and i in row j.
+[1,j,i] denotes +v between rows j−1 and j in column i. Each rooftop is
+linear along current and constant across, hence a squared sinc times a
+single sinc. Only normal current vanishes at holes and outer edges.
+Subdivide isolated cells. A single row or column can omit a polarization
+entirely (missing_axes). Check thin features locally too. outgoing_W is
+scattered power alone integrated toward front (−normal) and back (+normal).
+Heat uses exact cell mass integrals on the supplied grid.
+
+Call sheet_edges.refine as for sheet_open. It checks total absolute cell
+changes across sheets, extracted power and each outgoing side separately.
+Budget exhaustion or excess changes withhold heat. A passing change test
+cannot bound the edge singularity or residual spectral tail.
+
+均匀透明介质内，膜按法向坐标递增排列，偏移沿局部三轴，入射相位统一
+参考原点。各膜独立平移、网格与空洞。共享边以正轴为电流方向，沿电流
+用三角形分段线性基，横向为常数。自由边只约束法向分量。
+单行或单列缺失的电流方向见 missing_axes，局部细线也要加密。
+双侧输出仅含散射，热源按实际位置和格面积积分。稠密求解可用
+max_unknowns 限制未知量。合成双条带独立极角积分核对电流，吸收
+7.214×10⁻¹⁷ W。错位三膜加密网格后逐格吸收绝对变化和为
+2.077×10⁻¹⁷ W，零容差未决，不能由功率平衡推断边缘已收敛。
