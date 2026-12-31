@@ -47,8 +47,77 @@ def _mesh(sheets):
     return edges,cells
 
 
+def _environment(np,media,positions,k0,rho,tm):
+    """Tangential E response to unit negative current at each interface."""
+    q = np.sqrt(media**2-rho**2+0j)
+    if np.any(q==0):
+        raise ValueError("grazing channel in background stack")
+    adm = (media**2/q if tm else q)/376.730313
+    # Unknowns: interface E and the two incoming gap waves. Propagate only
+    # outgoing waves, so evanescent terms decay for either travel direction.
+    m = len(positions)
+    system = np.eye(3*m-2,dtype=complex)
+    for i in range(m):
+        system[i,i] = adm[i]+adm[i+1]
+    for i,phase in enumerate(np.exp(1j*k0*q[1:-1]*np.diff(positions))):
+        left,right = m+i,2*m-1+i
+        system[i+1,left] = system[i,right] = -2*adm[i+1]
+        system[left,i] = system[right,i+1] = -phase
+        system[left,right] = system[right,left] = phase
+    return np.linalg.solve(system,np.eye(len(system),m))[:m],adm,q
+
+
+def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights,
+             directions,limit,apertures):
+    drive = np.zeros(len(layer),complex)
+    for wave in waves:
+        side = 0 if wave["side"]=="front" else -1
+        p = media[side]*np.asarray(wave["k_uv"])
+        rho = np.linalg.norm(p)
+        u = p/rho if rho else np.array([1.,0.])
+        field = np.array([complex(*a) for a in wave["E_uv_V_m"]])
+        footprint = basis((p/media[0])[None])[0].conj()
+        for tm,d in ((True,u),(False,[-u[1],u[0]])):
+            response,adm,q = _environment(np,media,positions,k0,rho,tm)
+            phase = k0*q[side]*positions[side]*(1 if side==0 else -1)
+            drive += (2*adm[side]*np.exp(1j*phase)*(field@d)*response[layer,side]*
+                      np.asarray(d)[axis]*footprint)
+
+    # Split at each light line and pupil rim. Sine map cancels both
+    # square-root endpoint singularities of the radial spectrum.
+    cuts = sorted({0.,*media,*apertures.values(),media.max()*np.hypot(1,limit)})
+    def samples(near):
+        for lo,hi in zip(cuts,cuts[1:]):
+            if lo>=media.max() and not near:
+                break
+            for t,w in zip(roots,weights):
+                angle = pi*(1+t)/4
+                rho = lo+(hi-lo)*np.sin(angle)**2
+                measure = w*(hi-lo)*pi/4*np.sin(2*angle)*rho*(k0/(2*pi))**2*2*pi/len(directions)
+                f = basis(directions*(rho/media[0]))
+                for tm,d in ((True,directions),(False,directions[:,::-1]*[-1,1])):
+                    response,adm,_ = _environment(np,media,positions,k0,rho,tm)
+                    yield rho,measure,f*d[:,axis],response,adm
+
+    rows = [np.flatnonzero(layer==i) for i in range(len(positions))]
+    for rho,w,f,response,_ in samples(True):
+        for i,ids in enumerate(rows):
+            operator[ids] += (f[:,ids].conj().T@f)*(w*response[i,layer])
+    current = np.linalg.solve(operator,drive)
+    radiation = dict(front=0.,back=0.)
+    collected = dict.fromkeys(apertures,0.)
+    for rho,w,f,response,adm in samples(False):
+        sources = np.stack([f[:,ids]@current[ids] for ids in rows],axis=1)
+        for side,i in (("front",0),("back",-1)):
+            power = float(.5e-18*w*adm[i].real*np.sum(abs(sources@response[i])**2))
+            radiation[side] += power
+            if side in apertures and rho<apertures[side]:
+                collected[side] += power
+    return drive,current,radiation,collected
+
+
 def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanescent_limit,
-          max_unknowns=None):
+          max_unknowns=None,media_n=None,collection_na=None):
     """Compute edge currents, radiation into each half space and registered heat."""
     try:
         import numpy as np
@@ -74,12 +143,25 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
         sy = np.sinc(p[:,1,None]*dy*k/(2*pi))
         return dx*dy*sx*sy*np.where(axis==0,sx,sy)*np.exp(-1j*k*(p@np.stack([x,y])))
 
+    layered = media_n is not None or collection_na is not None
+    media = np.asarray([n]*(len(sheets)+1) if media_n is None else media_n)
+    if (len(media)!=len(sheets)+1 or not all(_number(v) and v>0 for v in
+            ([n] if media_n is None else media_n)) or media[0]!=n
+            or max(media)>max(media[0],media[-1])):
+        raise ValueError("require positive indices starting at n, no higher-index guiding layer")
+    pupils = {} if collection_na is None else collection_na
+    if (not isinstance(pupils,dict) or set(pupils)-{"front","back"}
+            or any(not _number(v) or not 0<=v<=media[0 if side=="front" else -1]
+                   for side,v in pupils.items())):
+        raise ValueError("require front/back numerical aperture inside exterior light cone")
     drive = np.zeros(count,complex)
     for wave in waves:
         p,e = wave["k_uv"],wave["E_uv_V_m"]
         if (set(wave)!={"k_uv","E_uv_V_m","side"} or wave["side"] not in ("front","back")
                 or not _pair(p) or sum(a*a for a in p)>=1 or len(e)!=2 or not all(map(_pair,e))):
             raise ValueError("supply propagating waves referenced to frame.origin_nm")
+        if layered:
+            continue
         q = np.sqrt(1-sum(a*a for a in p))*(1 if wave["side"]=="front" else -1)
         drive += basis(np.array([p]))[0].conj()*np.exp(1j*k*q*z)*np.array([complex(*a) for a in e])[axis]
 
@@ -94,32 +176,40 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     roots,weights = np.polynomial.legendre.leggauss(radial_nodes)
     phi = np.arange(azimuth_nodes)*2*pi/azimuth_nodes
     directions = np.stack([np.cos(phi),np.sin(phi)],axis=1)
-    scale = (376.730313/n)/2*(k/(2*pi))**2*(2*pi/azimuth_nodes)
-    groups = [np.flatnonzero(axis==a) for a in range(2)]
-    def samples(limit,near):
-        for t,w in zip((roots+1)*limit/2,weights*limit/2):
-            q = 1j*t if near else t
-            p = directions*np.sqrt(1-(q*q).real)
-            yield q,p,basis(p),scale*w*(-1j if near else 1)
+    extra = {}
+    if layered:
+        positions = np.array([s["offset_nm"][2] for s in sheets])
+        drive,current,radiation,collected = _layered(
+            np,media,positions,k/n,layer,axis,basis,waves,operator,roots,weights,
+            directions,evanescent_limit,pupils)
+        extra = dict(media_n=media.tolist(),collection_na=pupils,collected_W=collected)
+    else:
+        scale = (376.730313/n)/2*(k/(2*pi))**2*(2*pi/azimuth_nodes)
+        groups = [np.flatnonzero(axis==a) for a in range(2)]
+        def samples(limit,near):
+            for t,w in zip((roots+1)*limit/2,weights*limit/2):
+                q = 1j*t if near else t
+                p = directions*np.sqrt(1-(q*q).real)
+                yield q,p,basis(p),scale*w*(-1j if near else 1)
 
-    distance = abs(z[:,None]-z)
-    for limit,near in ((1,False),(evanescent_limit,True)):
-        for q,p,f,w in samples(limit,near):
-            phase = np.exp(1j*k*q*distance)
-            for a,ia in enumerate(groups):
-                for b,ib in enumerate(groups):
-                    proj = (a==b)-p[:,a]*p[:,b]
-                    idx = np.ix_(ia,ib)
-                    operator[idx] += w*phase[idx]*(f[:,ia].conj().T@(proj[:,None]*f[:,ib]))
-    current = np.linalg.solve(operator,drive)
-    # Independently integrate the two outgoing spectra, including interference.
-    radiation = dict(front=0.,back=0.)
-    for q,p,f,w in samples(1,False):
-        for side,sign in (("front",1),("back",-1)):
-            spectrum = f*(current*np.exp(sign*1j*k*q*z))
-            vector = np.stack([spectrum[:,ids].sum(axis=1) for ids in groups],axis=1)
-            radiation[side] += float(.25e-18*w*((abs(vector)**2).sum()-(
-                abs((vector*p).sum(axis=1))**2).sum()))
+        distance = abs(z[:,None]-z)
+        for limit,near in ((1,False),(evanescent_limit,True)):
+            for q,p,f,w in samples(limit,near):
+                phase = np.exp(1j*k*q*distance)
+                for a,ia in enumerate(groups):
+                    for b,ib in enumerate(groups):
+                        proj = (a==b)-p[:,a]*p[:,b]
+                        idx = np.ix_(ia,ib)
+                        operator[idx] += w*phase[idx]*(f[:,ia].conj().T@(proj[:,None]*f[:,ib]))
+        current = np.linalg.solve(operator,drive)
+        # Independently integrate the two outgoing spectra, including interference.
+        radiation = dict(front=0.,back=0.)
+        for q,p,f,w in samples(1,False):
+            for side,sign in (("front",1),("back",-1)):
+                spectrum = f*(current*np.exp(sign*1j*k*q*z))
+                vector = np.stack([spectrum[:,ids].sum(axis=1) for ids in groups],axis=1)
+                radiation[side] += float(.25e-18*w*((abs(vector)**2).sum()-(
+                    abs((vector*p).sum(axis=1))**2).sum()))
     results = []
     for l,s in enumerate(sheets):
         du,dv = s["pitch_nm"]
@@ -148,7 +238,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     absorbed = sum(r["absorbed_W"] for r in results)
     scattered = sum(radiation.values())
     extracted = float(.5e-18*np.vdot(current,drive).real)
-    return dict(status="computed",unknowns=count,frame=frame,n=n,wavelength_nm=wavelength_nm,
+    return dict(status="computed",**extra,unknowns=count,frame=frame,n=n,wavelength_nm=wavelength_nm,
                 sheets=results,absorbed_W=absorbed,scattered_W=scattered,outgoing_W=radiation,
                 extracted_W=extracted,balance_W=extracted-absorbed-scattered,
                 residual_V_m=float(np.linalg.norm((operator@current-drive)/(dx*dy))))
@@ -189,6 +279,8 @@ def refine(*,request,factor,quadrature,tolerance_W):
                                  extracted_W=result["extracted_W"]-previous["extracted_W"],
                                  **{side+"_W":p-previous["outgoing_W"][side]
                                     for side,p in result["outgoing_W"].items()})
+            for side,p in result.get("collected_W",{}).items():
+                changes[name]["collected_"+side+"_W"] = p-previous["collected_W"][side]
         previous = result
     ok = all(abs(value)<=tolerance_W for item in changes.values()
              for key,value in item.items() if key!="sheet_l1_W")
