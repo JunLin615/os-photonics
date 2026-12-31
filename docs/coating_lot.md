@@ -505,3 +505,35 @@ question open. Inconsistent references still invalidate lot grading.
 饱和点排除。合成例中留出允许至多 650 微安，指标至少 660 微安，即使
 两者各自与预测区间重叠也判失败。端点误差按各次曝光独立放宽，相关时
 通过数上界未必能达到。outer_only 仅表示参考未被外包范围排除。
+
+### Shared calibration rows / 共用标定行
+
+Set `continuous=dict(source="synthetic", drift_A=[0,0], shared_rows=True)`.
+Supply zero or more response_shapes. One simplex of nonnegative weights
+summing to one mixes baseline and alternatives across the lot. Each
+uncertain row has a single weighted response z in [weight × low,
+weight × high]. The same shape, instrument, dark, file digest and line
+share z across bands, rays, parts and independent references. Other
+rows and shape endpoints vary independently. Represent a repeated
+acquisition with the same file under the same shape. Use distinct
+files for independent meters. A missing nonzero ray on any shape
+leaves that band unresolved even at zero weight.
+
+The solver sums output watts times z and partitions candidate pass
+conditions by first violated inequality. Rational Fourier–Motzkin
+elimination retains strict clipping and closed tolerances on already
+rounded inputs. Region count and intermediate inequalities can grow
+exponentially. Use small lots and short tables. minimum_at and maximum_at
+record weights, drift and uncertain weighted rows as rational strings.
+They witness count bounds under the declared model. Missing records
+can still contribute to the upper bound. Check physical validity and
+reference independence separately.
+
+安装后运行 `python -I tests/lot_joint.py`。启用 shared_rows 后，基准与任意
+多组备选谱形在整批共用非负、和为一的权重。每个谱形内按仪器、暗底、
+文件摘要和行号共用带权响应；不同谱形与不同行的误差独立。标定行在参考、
+产品、波段和各件间保持一致。缺失非零功率对应的任一谱形响应时该波段未决。
+逐光线按已舍入瓦数乘带权响应，使用有理数消元，饱和点排除。只适合小批短表，
+复杂度可随约束数指数增长。合成两件的独立外包 [0,2] 收紧为 [0,1]，加入参考
+后为 [1,1]。另例三谱形内部混合在参考约束后两件均通过。极值点以有理数字符串
+记录，缺测仍可能计入上界。真实误差关联与参考独立性需另验。
