@@ -677,7 +677,7 @@ def _intersection(equations):
     return [r[-1] for r in matrix]
 
 
-def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None):
+def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None,power_scale=None,alternatives=None):
     """Intersect mixed-illumination standards with a convex family of whole detectors."""
     from fractions import Fraction
     from itertools import combinations
@@ -685,7 +685,14 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
             or not anchors or type(max_systems)!=int or max_systems<1):
         raise ValueError("require attributed standards, anchor maps and positive system budget")
     raw = dict(source=source,kind=kind,anchors=anchors,powers_csv=powers_csv,
-               currents_csv=currents_csv,max_systems=max_systems,drift=drift)
+               currents_csv=currents_csv,max_systems=max_systems,drift=drift,
+               power_scale=power_scale,alternatives=alternatives)
+    if alternatives is None:
+        alternatives = [[] for _ in anchors]
+    if len(alternatives)!=len(anchors):
+        raise ValueError("provide one list of alternate maps per anchor")
+    family = [i for i,group in enumerate(alternatives) for _ in range(1+len(group))]
+    anchors = [a for base,group in zip(anchors,alternatives) for a in [base,*group]]
     def unresolved(reason,**kw):
         return dict(status="unresolved",reason=reason,raw=raw,**kw)
     def exact(value):
@@ -735,6 +742,9 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
     n = len(maps)
     if not powers:
         raise ValueError("require at least one exposure")
+    if power_scale is not None:
+        if set(power_scale)!=set(powers) or any(d!=maps[0][0] for d,f in maps):
+            raise ValueError("require scale bounds per exposure and a common dark pair")
     ends = 1 if drift is None else 2
     size = n*ends
     planes = [([Fraction(-int(i==j)) for j in range(size)],Fraction(0)) for i in range(size)]
@@ -746,14 +756,14 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
             raise ValueError("exposure and readout times must be within the drift interval")
         return t
     if drift is not None:
-        if set(drift)!={"max_change","at"} or len(drift["max_change"])!=n:
+        if set(drift)!={"max_change","at"} or len(drift["max_change"])!=len(alternatives):
             raise ValueError("require one weight drift cap per anchor and a readout time")
         at = time(drift["at"])
         for j,value in enumerate(drift["max_change"]):
             limit = exact(value)
             if not 0<=limit<=1:
                 raise ValueError("weight drift cap must lie between zero and one")
-            unit = [Fraction(int(i==j)) for i in range(n)]
+            unit = [Fraction(int(i==j)) for i in family]
             neg = [-x for x in unit]
             planes.extend([(unit+neg,limit),(neg+unit,limit)])
         cols.append("time")
@@ -761,17 +771,33 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
         if row["exposure"] not in powers:
             raise ValueError("unknown or duplicate exposure")
         mask = powers.pop(row["exposure"])
+        joint = []
+        if power_scale is not None:
+            lower,upper = map(exact,power_scale[row["exposure"]])
+            if not 0<lower<=upper:
+                raise ValueError("require positive ordered illumination factors")
         for i,k in enumerate(contacts):
             mid,rad = exact(row[k+"_A"]),exact(row[k+"_A_error"])
             if rad<0:
                 raise ValueError("negative current error")
             if mid+rad>limits[i]:
                 return unresolved("possible_reference_overload",exposure=row["exposure"])
-            values = [dark[i]+sum(w*f[key][1+i] for key,w in mask.items()) for dark,f in maps]
+            values = [sum((w*f[key][1+i] for key,w in mask.items()),Fraction(0))
+                      +(dark[i] if power_scale is None else 0) for dark,f in maps]
             if drift is not None:
                 t = time(row["time"])
                 values = [scale*v for scale in (1-t,t) for v in values]
-            planes.extend([(values,mid+rad),([-v for v in values],rad-mid)])
+            if power_scale is None:
+                planes.extend([(values,mid+rad),([-v for v in values],rad-mid)])
+                continue
+            dark = maps[0][0][i]
+            lo,hi = max(0,mid-rad-dark),mid+rad-dark
+            joint.append((lo,hi,values))
+            planes.extend([(values,hi/lower),([-v for v in values],-lo/upper)])
+        # Eliminate the shared scale. Each lower bound must fit both upper bounds.
+        # Cross multiplication also covers zero channel response without division.
+        for (lo,_,x),(_,hi,y) in zip(joint,reversed(joint)):
+            planes.append(([lo*b-hi*a for a,b in zip(x,y)],Fraction(0)))
     if powers:
         raise ValueError("pair each mask with one exposure reading")
     count = math.comb(len(planes),size-ends)
@@ -799,7 +825,7 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
                                collection=[float(a/gain),float(b/gain)] if gain else [0,0])
         return out
     ordered = sorted(vertices)
-    evidence = {}
+    evidence = dict(anchor_index=family)
     if drift is not None:
         evidence["trajectories"] = [dict(start=list(map(str,x[:n])),end=list(map(str,x[n:]))) for x in ordered]
         ordered = [[(1-at)*a+at*b for a,b in zip(x[:n],x[n:])] for x in ordered]
