@@ -147,3 +147,57 @@ still reflects amplitude 0.00754. See #1990.
 范数仅积公共孔径。守恒不保证收敛，需改变网格与保留模数，尤其在截止附近。
 不含开放辐射、损耗壁、非嵌套孔径或棱边奇异修正。上述合成测试两侧各留五个倏逝模，
 同截面异格直通仍有反射振幅 0.00754，见 #1990。
+
+## Bidirectional PEC cascade / 多接头倏逝级联
+
+~~~python
+from os_photonics import tetra_vector as tv
+q = dict(tv.example(), evanescent_count=3)
+b = tv.modes(**q)
+drive = [[1,0]] + [[0,0]]*(2*len(b["neff"])-1)
+chain = tv.cascade(sections=[q,q,q], lengths_nm=[250], incident_sqrt_W=drive)
+print(chain["S"], chain["seams"][1]["left"]["field"]["z_nm"])
+~~~
+
+Run `python -BI -m os_photonics.tetra_vector --cascade` with the same
+JSON keywords. Supply two semi-infinite leads and any number of uniform
+interior sections in +z order, each a modes request at one common frequency.
+Only interior sections have lengths, in nm, nonnegative. Register x,y as for
+junction. The first seam defines z=0, overriding the mesh face heights.
+Adjacent apertures must be nested. Retain at least one trace per section
+and a propagating channel on at least one external lead. For a below-cutoff
+barrier request positive evanescent_count. A section with all its open
+channels truncated does not model a physical cutoff.
+
+以上参数也可用 JSON 传给上述命令行。sections 沿 +z 排列，各为同频 modes 请求。
+首尾为半无限引线，仅中间的均匀段按序给非负长度（nm）。首缝 z=0，忽略各截面原 z，
+xy 配准及逐缝嵌套条件同 junction。每段至少保留一个迹，外侧至少有一个传播通道。
+截止段需留倏逝模，不能将人为截掉传播模当作物理截止。
+
+The global linear system uses the two weak equations above at every seam.
+Both directions across each interval multiply by exp(iβL) or exp(−αL).
+No growing exponential is formed. External incident evanescent amplitudes
+are zero. S and the optional coherent drive follow the junction port order.
+For each seam and side, forward (+z) and backward (−z) matrices map the
+same external incident vector to amplitudes at the seam. Rows follow
+mode_counts per section, propagating then evanescent. When driven, field
+gives total E and H on that side in synthesize format. Opposite evanescent
+waves can carry real power through interference. Integrate the total field
+to check this contribution.
+
+逐缝弱式联立，沿两个方向均使用上述相移或衰减因子。外部倏逝入射为零。
+S 和可选驱动顺序同 junction。每缝两侧的 forward、backward 分别映射同一外部驱动
+到缝处正向和反向振幅，行序先传播后倏逝，数量见逐段 mode_counts。给驱动时另返回
+与 synthesize 同格式的 field 总场。相反方向倏逝波干涉可传实功率，应按总场积分。
+
+Run `python -BI tests/tetra_vector_cascade.py`. In synthetic TE10 tunneling,
+a 370 nm barrier of index 0.8 between index 1.5 leads in a 750 × 325 nm PEC
+box at 200 THz gives transmission amplitude 0.55268+0.27023i vs
+0.55266+0.26883i from scalar continuity. This is an ideal single-frequency
+index model. Limits above apply. Inspect global condition, match_error,
+unitarity and aperture jumps. Dense storage grows quadratically in total
+trace count. Singular systems can fail at trapped modes.
+
+合成 TE10 截止隧穿测试使用上述单频理想折射率，透射复振幅与标量连续条件对照。
+适用限制同上，需检查全局条件数、残差、幺正及逐缝跳量。稠密存储随总迹数平方增长，
+局域束缚态处可能奇异。未含开放辐射。
