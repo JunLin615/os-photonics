@@ -276,3 +276,54 @@ disposable and disk I/O can dominate repeated sweeps.
 管理常驻页面，材料和振子列表、历史、频谱及 JSON 仍需内存，大网格
 避免导出全场。tests/yee_restart.py 合成三源对照 PEC、渐变层与 PML，
 同宽 3 时外存与内存完整结果一致，包括第 1、12、25 步分段续算。
+
+## Temperature-dependent trains / 逐脉冲材料反馈
+
+Install OS Physics locally. Pass a regular one-pulse solve request with
+heat bins and **without** heat.clock to this Python entry. For one cell:
+
+~~~python
+from os_photonics.yee3d import train
+pulse = dict(current_scale=1., cooling_s=[0.,1e-9])
+out = train(request=case, reference_K=300., valid_K=[290.,500.],
+            initial_K=[300.], pulses=[pulse,pulse],
+            slopes=[dict(epsilon_r_K_inv=.01,sigma_S_m_K=500.)],
+            thermal=dict(k_W_mK=1.,capacity_J_m3K=1e6,
+                         faces={"x-":dict(temperature_K=300.)}),
+            integrator="exponential")
+~~~
+
+The slopes follow optical cell order. At each pulse start add slope ×
+(T − reference_K) to relative permittivity and conductivity (S/m).
+Freeze them for the record, keeping Lorentz poles and thermal fractions
+fixed. Scale all prescribed currents by current_scale and rerun Maxwell
+from zero. Only use isolated pulses, checking residual stored_J and probe
+tails before neglecting optical memory. The thermal grid spans the material
+bounding box including holes. Supply initial_K and spatial thermal data in
+x-fastest order. Use static OS Physics grid properties and optional faces
+and contacts. The default integrator is backward_euler.
+
+Each pulse returns optical, heating and optional cooling results. Integrate
+thermal generation at optical bin endpoints. Start a separate clock at
+the end of that record with zero optical power and relative cooling_s
+times ([0.] skips cooling). Keep the final temperature for the next pulse.
+An out-of-range thermal sample stops the sequence with
+temperature_out_of_range. sampled_peak_K includes initial and all recorded
+thermal states. Refine heat.end_steps and cooling times to test peaks.
+No continuous peak bound or within-pulse feedback is implied.
+
+本地另装 OS Physics。单脉冲输入须给 heat 分段并省略 clock。按光学材料顺序
+给相对介电率和电导率对温度的斜率，脉冲开始按各格温差更新，脉冲内冻结，
+洛伦兹极点及转热比例固定。统一缩放驱动电流，从零场重算，须用储能及探针
+尾迹核实独立脉冲近似。热网格含材料包围盒内空缺，初温和空间热参数按 x
+最快排列，使用静态热边界。热学按光学分段推进，再以记录终点为零时刻按
+cooling_s 冷却（[0.] 跳过）。末温传下一脉冲，越界停止。采样峰温含初态，
+须加密两种时间分段检查连续峰值。
+
+tests/yee_train.py with Physics ad36bc7 compares synthetic three-pulse
+heating (2.81705, 3.31224, 0.897087 fJ) and cooling with an independent
+one-cell exponential recurrence. The sampled peak is 336.624 K.
+A single 10 ns bin preserves first-pulse energy to 1e−12 relative yet
+predicts 302.816 K versus 322.536 K at the resolved record end.
+合成三脉冲与单格解析递推对照，并核对两格材料映射。首脉冲用 10 ns 平均
+热源仍保留区间能量，但严重低估采样峰温。此结果不代表实测材料。

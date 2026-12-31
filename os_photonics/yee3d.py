@@ -18,6 +18,77 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
                   nodes=nodes, heat=heat, block_x=block_x, disk=disk)
 
 
+def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
+          pulses, integrator="backward_euler"):
+    """Rebuild the optical material at each isolated pulse's initial temperature."""
+    try:
+        import numpy as np
+        from os_physics import solve as physics
+    except ImportError as exc:
+        return dict(status="missing_dependency",package=exc.name)
+    cells = request["cells"]
+    heat = request.get("heat")
+    if not cells or not heat or "clock" in heat:
+        raise ValueError("use material cells and single-pulse heat bins without clock")
+    xyz = np.asarray([cell["ijk"] for cell in cells])
+    shape = xyz.max(axis=0)-xyz.min(axis=0)+1
+    sites = np.ravel_multi_index((xyz-xyz.min(axis=0)).T,shape,order="F")
+    if (not {"k_W_mK","capacity_J_m3K"}<=set(thermal)
+            or set(thermal)-{"k_W_mK","capacity_J_m3K","faces","contacts"}):
+        raise ValueError("supply thermal properties on the optical material bounding box")
+    low,high = valid_K
+    state = np.asarray(initial_K,float)
+    def real(x):
+        return type(x) in (int,float) and math.isfinite(x)
+    if (not all(map(real,(low,high,reference_K))) or not 0<low<=reference_K<=high
+            or state.shape!=(math.prod(shape),) or not np.all((state>=low)&(state<=high))
+            or len(slopes)!=len(cells) or not pulses):
+        raise ValueError("require valid kelvin range, initial grid, slopes and pulse schedule")
+    for row in slopes:
+        if set(row)!={"epsilon_r_K_inv","sigma_S_m_K"} or not all(map(real,row.values())):
+            raise ValueError("require linear permittivity and conductivity slopes for each cell")
+    for pulse in pulses:
+        if set(pulse)!={"current_scale","cooling_s"} or not real(pulse["current_scale"]):
+            raise ValueError("give current_scale and a relative cooling_s clock per pulse")
+        times = pulse["cooling_s"]
+        if (not times or not all(map(real,times)) or times[0]!=0
+                or any(a>=b for a,b in zip(times,times[1:]))):
+            raise ValueError("cooling_s must increase from zero after the optical record")
+
+    runs = []
+    result = dict(source=request["source"],status="computed",pulses=runs,
+                  sampled_peak_K=float(state.max()),heat_J=0.)
+    for pulse in pulses:
+        hot = []
+        for cell,site,law in zip(cells,sites,slopes):
+            rise = float(state[site])-reference_K
+            hot.append(dict(cell,epsilon_r=cell["epsilon_r"]+rise*law["epsilon_r_K_inv"],
+                            sigma_S_m=cell["sigma_S_m"]+rise*law["sigma_S_m_K"]))
+        drives = [dict(d,J_A_m2=[j*pulse["current_scale"] for j in d["J_A_m2"]])
+                  for d in request["drives"]]
+        optical = solve(**dict(request,cells=hot,drives=drives))
+        transfer = optical["heat"]
+        log = transfer["generation_history"]
+        grid = dict(transfer["grid"],**thermal)
+        run = dict(pulse,initial_K=state.tolist(),optical=optical)
+        runs.append(run)
+        result["heat_J"] += transfer["heat_J"]
+        for name,times in (("heating",log["optical"]["times_s"]),("cooling",pulse["cooling_s"])):
+            if len(times)==1:
+                continue
+            response = physics(dict(kind="thermal",grid=grid,initial_K=state.tolist(),
+                                    times_s=times,integrator=integrator,
+                                    generation_history=log if name=="heating" else None))
+            run[name] = response
+            history = np.asarray(response["history_K"])
+            state = history[-1]
+            result["sampled_peak_K"] = max(result["sampled_peak_K"],float(history.max()))
+            result["temperature_K"] = state.tolist()
+            if not np.all((history>=low)&(history<=high)):
+                return dict(result,status="temperature_out_of_range",failed_stage=name)
+    return result
+
+
 def advance(request, *, resume=None, stop_step=None, output=None):
     """Run a prefix to a caller-owned binary stream, or finish a saved solve."""
     import hashlib
