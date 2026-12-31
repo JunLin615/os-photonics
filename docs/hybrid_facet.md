@@ -680,8 +680,7 @@ Use distinct axial layers for z gradients. A nested clad law changes
 cladding columns locally and uses their joint mean for the infinite
 exterior. Without it the cladding stays cold. hybrid_band also accepts
 material specifications as individual column_index entries and records
-their per-line evaluations. Do not combine transverse return with
-mechanics. Free expansion still uses the core mean.
+their per-line evaluations. For mechanics see the joint return below. Free expansion still uses the core mean.
 
 Convergence includes full grid and column changes after the first
 step. Use save_previous_grid=True for independent --audit.
@@ -695,13 +694,13 @@ loss remains excluded.
 双扇区各向同性段可按上方选项启用逐列反馈，保留含边框及孔洞的逐列温度。
 按局部 x 最快排列，按旋转后与台架热格的交叠体积沿整列平均，纵向变化
 须另分段。clad 温变律控制各包层列，包层整体均温控制无限外部，不给该律
-时包层保持冷态。可逐列解析温变光谱并留存逐频证据。暂不接机械反馈，
+时包层保持冷态。可逐列解析温变光谱并留存逐频证据。机械联算见下，
 自由膨胀仍取芯区均温。第二轮起同时检查全热格与逐列残差。上述合成检查
 比较同均温梯度、旋转、局部色散及稳态归档，窗外吸收仍须单列。
 
 ### Masked solid projection / 非矩形芯区位移与应变
 
-For a finite core_mask without column_index, use hybrid_solid.project,
+For a finite core_mask, use hybrid_solid.project,
 return_band or hybrid_loop mechanics with clip=True. Supply all candidate
 host tetrahedra. Volume and six areas are checked per occupied column.
 Only occupied overlaps contribute stress, strain, axial face motion and
@@ -709,8 +708,7 @@ optional spin. The transverse frame fits the mean paired column faces
 after subtracting the mean displacement gradient times the mask centroid
 offset. Diagonal local gradients change the spans. Spin is optional,
 geometric shear and within-section warping are omitted. The full strain
-tensor can still drive the common photoelastic law over the mask. Use
-section means for temperature feedback here. Successive masks must
+tensor can still drive the common photoelastic law over the mask. Section means are the default for temperature feedback. Successive masks must
 agree on mean axial face displacement within tolerance_m.
 
 Run `python -I tests/guide_pattern_motion.py` with Physics 2ff79c8.
@@ -723,8 +721,41 @@ order, skipping holes. Material assignment in the host is caller input.
 六面面积，孔洞不计入芯区应变、应力和位移。按各柱相对面位移均值，扣除
 掩膜质心偏置与平均位移梯度的贡献，拟合统一截面平移和伸缩，可加微转角。
 几何未计剪切和段内翘曲，整芯光弹仍可使用全应变张量。相邻段轴向面平均
-位移须相容。此路径暂用分段温度均值，不接 column_index。上方合成脚本
+位移须相容。逐列温度见下。上方合成脚本
 检查缺角扰动、相干吸收、缺失单元拒绝及约束自热，宿主材料仍需另给。
+
+### Coupled column return / 逐列热应变联算
+
+For hybrid_loop set settings.transverse=True and mechanics.clip=True,
+with both polarization sectors. Each iteration recomputes the current
+heat footprints, solves the bench temperature grid and the linear solid,
+and clips reference tetrahedra to each occupied column. column_strain
+is in bench axes, x-fast skipping holes and padding. Use total strain
+or elastic strain with each tetrahedron's mean free thermal strain removed.
+Without clipping an unmasked guide uses a common strain.
+
+At every wavelength, apply each core column's photoelastic change in
+impermeability to its own thermal index. The resolved column_epsilon
+array uses real symmetric positive tensors and null for isotropic
+cladding. The scalar loss correction is local. Eliminate longitudinal E
+inside each column before projecting onto the common Hermite basis.
+The same local shear enters the Joule integral. Translation, stretch
+and optional spin still fit a single frame per axial slice. No local
+boundary warping or cladding photoelasticity is inferred.
+
+With Physics 07801e7 and one BLAS thread run
+`python -I tests/guide_column_motion.py`. Uniform shear on a synthetic
+L core reproduces the common tensor S entries within 2e−14. Opposite
+normal strains on two sides give different local tensors. A separate
+clamped thermal solve checks the heat balance and full-grid residual.
+
+启用双扇区、transverse=True 及 mechanics.clip=True。每轮按当前截面
+映射热源并解热格与线性固体，再按参考几何裁剪每个芯柱。column_strain
+采用台架坐标，x 最快，跳过孔洞与边框。弹性应变扣除各四面体平均自由热应变。
+每列用自身温变折射率叠加光弹不可透率变化，先消去纵向电场再投影，
+焦耳积分使用同一局部剪切。每个轴向分段仍共用平移、伸缩和可选转角，
+未模拟局部边界翘曲或包层光弹。上方合成测试核对均匀剪切、相反正应变、
+约束自热平衡和全格收敛。
 
 ### Projected receiver waves / 变维导模子空间接收
 

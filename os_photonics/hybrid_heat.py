@@ -68,7 +68,13 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                 regions.append("core" if inside else "clad")
                 eps = core if inside else clad
                 if "column_index" in layer:
-                    eps = complex(*layer["column_index"][iy*(nx+2*px)+ix])**2
+                    index = iy*(nx+2*px)+ix
+                    value = complex(*layer["column_index"][index])
+                    eps = value**2
+                    if "column_epsilon" in layer:
+                        tensor = layer["column_epsilon"][index]
+                        if tensor is not None:
+                            eps += tensor[2][2]-value.real**2
                 if angle:
                     xx = yy = zz = rectangles[ix,iy]
                 elif full:
@@ -79,6 +85,10 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                     zz = np.kron(x[i],y[1-i])
                 def integral(material,in_core=False):
                     def longitudinal(ez,ux,uy):
+                        if directional and in_core and "column_epsilon" in layer:
+                            if tensor is None:
+                                return ez
+                            return ez+1j*(-tensor[1][2]*ux+tensor[0][2]*uy)
                         if directional and in_core:
                             xz,yz = modes["v"]
                             return ez+1j*(xz*ux+yz*uy)
@@ -86,7 +96,7 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                     return sum(weight*(material.imag*(ux.conj().T @ xx @ ux + uy.conj().T @ yy @ uy)
                                    -(1/material).imag*(longitudinal(ez,ux,uy).conj().T @ zz @ longitudinal(ez,ux,uy)))
                            for weight,ux,uy,ez in nodes_here)
-                gram = integral(eps,inside)
+                gram = integral(eps,inside or "column_epsilon" in layer)
                 if clad.imag:
                     tail -= integral(clad) if inside or "column_index" in layer else gram
                 cells.append([list(map(_pair_complex,row)) for row in gram])
@@ -382,8 +392,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
             or any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in temperature_K)
             or not isinstance(materials,list) or len(materials)!=len(layers)):
         raise ValueError("require complete thermal mapping, positive grid temperatures and one law per layer")
-    if type(transverse) is not bool or (transverse and (mechanics is not None or params["polarization"]!="both")):
-        raise ValueError("transverse feedback requires both sectors without mechanical return")
+    if type(transverse) is not bool or (transverse and params["polarization"]!="both"):
+        raise ValueError("transverse feedback requires both sectors")
     columns = []
     clad_means = [None]*len(layers)
     means = []

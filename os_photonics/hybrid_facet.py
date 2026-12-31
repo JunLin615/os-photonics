@@ -95,6 +95,31 @@ def _profile(layer, scale, k, n, clad):
     return material,inverse
 
 
+def _tensor_profile(layer,scale,k,n,clad,D,G):
+    # Eliminate Ez locally before projection, including shear coupling.
+    size = (2*n)**2
+    inverse = np.eye(size,dtype=complex)/clad**2
+    Q = np.eye(2*size,dtype=complex)*clad**2-G.T @ G
+    coupling = np.zeros((2*size,size),complex)
+    J = np.array([[0,1],[-1,0]])
+    for i,block in _blocks(layer,scale,k,n):
+        value = complex(*layer["column_index"][i])
+        eps = value**2*np.eye(3)
+        tensor = layer["column_epsilon"][i]
+        if tensor is not None:
+            eps += np.asarray(tensor)-value.real**2*np.eye(3)
+        v = -J @ eps[:2,2]
+        z = eps[2,2]
+        inverse += (1/z-1/clad**2)*block
+        Q += np.kron(J @ eps[:2,:2] @ J.T-np.outer(v,v)/z-clad**2*np.eye(2),block)
+        coupling += np.kron(v[:,None]/z,block)
+    P = np.eye(2*size)-D.T @ inverse @ D
+    if coupling.any():
+        return _directional(P,Q,1j*coupling @ D,D,None)
+    values,h = np.linalg.eig(Q @ P)
+    return values,h,P,Q,D
+
+
 def _operator(side, scale, k, n, sector, loss, clad_loss, profile=None):
     if not isinstance(side, dict) or set(side) - {"center_nm","angle_rad","epsilon_lossless"} != {"core_nm","n_core","n_clad"}:
         raise ValueError("require core_nm, n_core and n_clad")
@@ -150,6 +175,8 @@ def _operator(side, scale, k, n, sector, loss, clad_loss, profile=None):
     longitudinal = a**2 if tensor is None else tensor[2,2]+a**2-side["n_core"]**2
     K = np.eye(n*n)/c**2 + (1/longitudinal-1/c**2)*curl_core
     if profile is not None:
+        if "column_epsilon" in profile:
+            return _tensor_profile(profile,scale,k,n//2,c,D,G)
         material,K = _profile(profile,scale,k,n//2,c)
         Q = np.kron(np.eye(2),material)-G.T @ G
     else:
@@ -416,12 +443,23 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
     if layers is None:
         layers = []
-    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index"} != {"guide","length_nm"}
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon"} != {"guide","length_nm"}
             or type(t.get("k_core",0)) not in (int,float) or not 0 <= t.get("k_core",0) < math.inf
             or type(t.get("k_clad",0)) not in (int,float) or not 0 <= t.get("k_clad",0) < math.inf
             or not _positive(t["length_nm"]) for t in layers):
         raise ValueError("supply ordered guide sections with positive length_nm")
     for layer in layers:
+        if "column_epsilon" in layer:
+            from .hybrid_mechanics import _array
+            tensors = layer["column_epsilon"]
+            if "column_index" not in layer or len(tensors)!=len(layer["column_index"]):
+                raise ValueError("require matching padded column_index and column_epsilon")
+            for item in tensors:
+                if item is not None:
+                    tensor = _array(item,(3,3))
+                    if (not np.allclose(tensor,tensor.T,atol=1e-14,rtol=1e-14)
+                            or np.linalg.eigvalsh(tensor)[0]<=0):
+                        raise ValueError("require positive symmetric column tensor")
         if "padding" in layer:
             pad = layer["padding"]
             if ("shape" not in layer or not isinstance(pad,list) or len(pad)!=2
