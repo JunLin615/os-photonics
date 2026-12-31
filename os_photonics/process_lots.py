@@ -20,6 +20,12 @@ def _acquire(raw, lots, meters, standards):
     from .coating_manifest import _rows, _digest
 
     raw = dict(raw)
+    calibration = {}
+    if "certificates" in raw:
+        from .process_protocol import certificates
+        if standards or "standards" not in raw:
+            raise ValueError("pair certificates with a standard acquisition file and omit transfer_standards")
+        standards,calibration["certificates"] = certificates(raw.pop("certificates"))
     transfer = None
     if "standards" in raw:
         transfer = raw.pop("standards")
@@ -91,28 +97,44 @@ def _acquire(raw, lots, meters, standards):
             data = {k:float(item[k]) for k in ("time_s","counts","error_counts")}
             by_standard[name]["readings"].append(dict(data,instrument=instrument))
         evidence["standards"] = dict(source=transfer["source"],sha256=_digest(transfer["text"]),lines=ids)
+    evidence.update(calibration)
     return lots, meters, evidence, repeats or {}, standards
 
 
 
 def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None,
-          forecast_counts=None, forecast_steps=32, transfer_standards=()):
+          forecast_counts=None, forecast_steps=32, transfer_standards=(),
+          count_options=None, count_budget=None):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
     repeats = {}
+    spectra = None
     if raw_csv is not None:
+        raw_csv = dict(raw_csv)
+        if "profiles" in raw_csv:
+            from .process_protocol import profiles
+            job,spectra = profiles(job,raw_csv.pop("profiles"))
         lots, shared_instruments, evidence, repeats, transfer_standards = _acquire(
             raw_csv,lots,shared_instruments,transfer_standards)
     if forecast_counts is not None and (not shared_instruments or not forecast_counts):
         raise ValueError("count forecasts require shared instruments and nonempty queries")
-    readings = set()
+    readings,prospective = set(),set()
     for row in job["rows"]:
+        if "profile" in row:
+            raise ValueError("supply raw_csv.profiles for each profile")
         if row["role"]=="target":
             continue
-        if row["role"]!="observe" or row.keys() & {"value","abs_error","counts","error_counts","instrument","time_s"}:
+        if row["role"] not in ("observe","prospective") or row.keys() & {"value","abs_error","counts","error_counts","instrument","time_s"}:
             raise ValueError("use observation templates without readings")
-        readings.add(row["id"])
+        (readings if row["role"]=="observe" else prospective).add(row["id"])
+    if count_options is not None:
+        from .process_protocol import queries, choose
+        requested = queries(count_options,count_budget,shared_instruments,lots,readings|prospective)
+        if prospective-{r["row"] for r in requested}:
+            raise ValueError("unused prospective measurement")
+    elif prospective or count_budget is not None:
+        raise ValueError("supply count_options")
     if not readings or not models or not lots:
         raise ValueError("supply observations, models and lots")
     for records in (models,lots):
@@ -155,6 +177,10 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 if row["role"]=="target":
                     rows.append(row)
                     continue
+                if row["role"]=="prospective":
+                    # A passive fraction on [0,1] never constrains a process box.
+                    rows.append(dict(row,role="fit",value=.5,abs_error=.5))
+                    continue
                 reading = lot["readings"][row["id"]]
                 if set(reading)=={"time_s","instrument","counts","error_counts"}:
                     # Leave this optical fraction unconstrained until joint projection.
@@ -189,6 +215,10 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             status = fit["status"]
             extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if status=="excluded" else
                          assess(shared_instruments, records, max_groups, repeats, transfer_standards))
+            if count_options is not None and status!="excluded":
+                from .process_drift import forecast
+                extra["option_counts"] = forecast(shared_instruments,fit_records,repeats,
+                    held,requested,forecast_steps,transfer_standards)
             if forecast_counts is not None and status!="excluded":
                 from .process_drift import forecast
                 extra["blind_counts"] = forecast(shared_instruments,fit_records,repeats,
@@ -205,7 +235,10 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     result = dict(source=job["source"],kind=job["kind"],models=reports,
                 retained=[r["id"] for r in retained],status=transfer)
 
-
+    if count_options is not None:
+        result["count_plan"] = choose(count_options,count_budget,retained)
+    if spectra:
+        evidence["profiles"] = spectra
     if transfer_standards:
         result["transfer_standards"] = deepcopy(transfer_standards)
     if shared_instruments:

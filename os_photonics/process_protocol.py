@@ -1,0 +1,121 @@
+"""Independent calibration files and blind follow-up choices for process_lots."""
+from fractions import Fraction
+from itertools import combinations
+from math import isfinite
+
+from .coating_manifest import _rows, _digest
+
+
+def _file(file, columns):
+    if (not isinstance(file,dict) or set(file)!={"kind","source","text"}
+            or file["kind"] not in ("synthetic","measured")
+            or not isinstance(file["source"],str) or not file["source"].strip()):
+        raise ValueError("cite calibration file source and kind")
+    rows = list(_rows(file["text"],columns))
+    if not rows:
+        raise ValueError("empty calibration file")
+    return rows, dict(kind=file["kind"],source=file["source"],sha256=_digest(file["text"]),lines={})
+
+
+def certificates(file):
+    rows, evidence = _file(file,"standard,min_fraction,max_fraction")
+    records = []
+    for line,item in rows:
+        name = item["standard"]
+        if not name.strip() or name in evidence["lines"]:
+            raise ValueError(f"invalid standard at line {line}")
+        evidence["lines"][name] = line
+        records.append(dict(id=name,source=file["source"],certified=True,
+                            fraction=[float(item[k]) for k in ("min_fraction","max_fraction")]))
+    return records,evidence
+
+
+def profiles(job,file):
+    """Expand independent angular/polarization rays by integrated spectral bins."""
+    rows,evidence = _file(file,"profile,wavelength_nm,weight,relative_response")
+    spectra = {}
+    for line,item in rows:
+        name = item["profile"]
+        wave,weight = float(item["wavelength_nm"]),float(item["weight"])
+        bins = spectra.setdefault(name,{})
+        if (not name.strip() or not isfinite(wave) or wave<=0 or wave in bins
+                or not isfinite(weight) or weight<=0):
+            raise ValueError(f"invalid spectral bin at line {line}")
+        evidence["lines"].setdefault(name,[]).append(line)
+        bins[wave] = dict(wavelength_nm=wave,weight=weight)
+        if item["relative_response"]:
+            bins[wave]["relative_response"] = float(item["relative_response"])
+    expanded,used = [],{}
+    for row in job["rows"]:
+        if "profile" not in row:
+            expanded.append(row)
+            continue
+        row = row.copy()
+        name = row.pop("profile")
+        if name not in spectra or row["role"] not in ("observe","prospective"):
+            raise ValueError("use a declared profile for a measurement")
+        rays = []
+        for ray in row["samples"]:
+            if (ray.keys() & {"wavelength_nm","relative_response"}
+                    or type(ray["weight"]) not in (float,int)):
+                raise ValueError("profile supplies wavelengths and relative response")
+            for sample in spectra[name].values():
+                rays.append({**ray,**sample,"weight":sample["weight"]*ray["weight"]})
+        used[row["id"]] = name
+        expanded.append(dict(row,samples=rays))
+    if set(used.values())!=set(spectra):
+        raise ValueError("unused spectral profile")
+    return dict(job,rows=expanded),dict(evidence,rows=used)
+
+
+def queries(options,budget,meters,lots,rows):
+    if (not meters or not 1<=len(options)<=12 or type(budget)!=int or budget<0):
+        raise ValueError("provide shared meters, 1..12 options and nonnegative integer budget")
+    ids = set()
+    result = []
+    for opt in options:
+        if (set(opt)!={"id","cost","error_counts","instrument","time_s","row","lot"}
+                or not isinstance(opt["id"],str) or not opt["id"].strip() or opt["id"] in ids
+                or type(opt["cost"])!=int or opt["cost"]<=0
+                or opt["row"] not in rows
+                or opt["instrument"] not in {m["id"] for m in meters}
+                or opt["lot"] not in {lot["id"] for lot in lots if lot["role"]=="holdout"}
+                or any(type(opt[k]) not in (float,int) or not isfinite(opt[k]) for k in ("time_s","error_counts"))
+                or opt["error_counts"]<0):
+            raise ValueError("invalid count option")
+        ids.add(opt["id"])
+        result.append({k:opt[k] for k in ("instrument","time_s","row","lot")})
+    return result
+
+
+def choose(options,budget,retained):
+    """Exact maximum coverage over options, using closed blind count intervals."""
+    pairs = list(combinations([m["id"] for m in retained],2))
+    coverage,entries = [],[]
+    for i,opt in enumerate(options):
+        predictions = {m["id"]:m["option_counts"][i] for m in retained}
+        bands = {k:v["counts"] for k,v in predictions.items()}
+        mask = 0
+        if bands and all(bands.values()):
+            for j,(a,b) in enumerate(pairs):
+                if any(Fraction(bands[x][1])+2*Fraction(opt["error_counts"]) < Fraction(bands[y][0])
+                       for x,y in ((a,b),(b,a))):
+                    mask |= 1<<j
+        coverage.append(mask)
+        entries.append(dict(opt,predictions=predictions,separated=mask.bit_count()))
+    best = (0,0,0)
+    selected,covered = [],0
+    for subset in range(1,1<<len(options)):
+        picks = [i for i in range(len(options)) if subset>>i&1]
+        cost = sum(options[i]["cost"] for i in picks)
+        if cost>budget:
+            continue
+        mask = 0
+        for i in picks:
+            mask |= coverage[i]
+        score = mask.bit_count(),-cost,-len(picks)
+        if score>best:
+            best = score
+            selected,covered = [options[i]["id"] for i in picks],mask
+    return dict(options=entries,budget=budget,selected=selected,cost=-best[1],separated=best[0],
+                remaining=[list(pair) for i,pair in enumerate(pairs) if not covered>>i&1])
