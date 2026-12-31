@@ -94,3 +94,52 @@ Test with tests/workflow_pulse.py including one byte below the observed peak.
 只保留后续需要的结果。可选 spool_bytes 对临时文件中同时保留的 JSON 字节数
 设上限，超限报错，正常返回或异常均清理，峰值见 peak_spool_bytes。
 文件系统开销、输入、当前求解、引用展开及最终输出的内存另计。
+
+## Selective temporary storage / 按路径暂存
+
+With spool_bytes set, select_spool=true writes each distinct requested path
+once and reads only the paths needed by each subsequent call. A nested path
+and its parent count separately. Files are released after the last use of
+each path. Unselected leaves still undergo finite JSON validation. Use a private
+temporary directory. Each solver still constructs one complete step, and inputs,
+the path index, selected arguments and final results must fit RAM. Omitting
+outputs requests all full results. Compare tests/workflow_select.py with
+tests/workflow_pulse.py. For 4096 synthetic unit-total rays a band sum and
+a single reflectance occupy 38 bytes together in the tested installation.
+
+给定 spool_bytes 并启用 select_spool 后，各条不同引用路径分别暂存，按需读回，
+最后一次使用后释放。父子路径单独计费。省略 outputs 仍会请求所有完整结果。
+未选择的数值仍查有限性。单步求解、输入、路径索引、所选参数和最终输出仍需内存。
+4096 条合成光线取两数在本次环境共暂存 38 字节。
+
+## Reproducible chains / 独立复算
+
+    python -BI -m os_photonics.workflow --example coating | python -BI -m os_photonics.workflow
+    python -BI -m os_photonics.workflow --example tensor | python -BI -m os_photonics.workflow
+
+The coating job needs Node. It exports nominal and shifted manufactured
+[designs](design.md) to coating_batch for witness, independent part and two
+receiver checks. D300 and D150 pass the design filter. No retained product
+passes both bands. Nominal D150 passes holdout but misses signal,
+D300 misses holdout and pump. Audit eight pairs of watts independently
+from the matching checkout after installation.
+
+    python -BI -c 'import json; from os_photonics import study,workflow; print(json.dumps(study.record(dict(utility="workflow",arguments=workflow.example("coating")),source="synthetic")))' | python -IS examples/read_coating.py
+
+The standalone characteristic-matrix reader uses only standard Python on a
+trusted study. It checks covered s, p and unpolarized incident rays through
+real constant isotropic layers, without evanescent waves. It reads retained
+models, so calibration and design selection require separate verification.
+
+The NumPy tensor job connects posed solids to [matched finite currents](yee3d.md).
+Inspect line status, absolute fields, quadrature differences and transient
+truncation. Run the same commands with supplier_phase.records (Node),
+film_feedback.screen (NumPy and SciPy), space_field.solve or yee_current.solve
+(NumPy) to obtain individual synthetic workflows. See [supplier records](supplier_phase.md),
+[hot receivers](film_feedback.md) and [spatial windows](space_guide.md).
+
+coating 需 Node，导出合规工艺成品，联合见证筛选、独立成品留出与两路整机。
+D300 和 D150 通过设计筛选，但两波段无共同合格成品。上方独立脚本只用标准库，
+按保留模型重算八对反透瓦数，限实常折射率、各向同性、传播波和完整覆盖，
+不复核标定筛选。tensor 用 NumPy 把有位姿的实体传给同源时频计算。检查谱线
+状态、绝对场、求积差和时域截断。其余命令名可按上文替换，均为合成输入。

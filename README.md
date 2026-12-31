@@ -48,6 +48,10 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can a manufactured design pass both channels? / 设计到成品与整机 | [workflow.example](docs/workflow.md) | coating, tests/workflow_select.py and standalone examples/read_coating.py |
+| Can two solvers use the same finite current? / 同源张量时频 | [yee_current.solve](docs/yee3d.md) | tests/yee_current.py and tests/yee_tensors.py |
+| Do tilted receivers share light? / 多窗矢量互返 | [space_field.solve](docs/space_guide.md) | tests/space_field.py and tests/space_native.py with OS Optics |
+| How does local heat change a shared lot? / 分段吸热与共享漂移 | [film_feedback.screen](docs/film_feedback.md) | tests/film_feedback.py and tests/film_conduction.py |
 | How can clients chain calls offline? / 离线组合与批量摘要 | [workflow.catalog and solve](docs/workflow.md) | tests/workflow.py, JSONL and study replay |
 | Can two coatings couple through glass? / 双面各向异性与见证片转移 | [film_tensor.solve, transfer and current_range](docs/film_tensor.md) | tests/film_tensor.py with NumPy and SciPy |
 | How large is interpolation error at the detector? / 复材表留出与相干接收 | [patch_table.reduce, read, receive and expose](docs/patch_table.md) | tests/patch_table.py, detached stdlib reader |

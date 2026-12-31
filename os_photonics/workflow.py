@@ -7,7 +7,10 @@ from tempfile import TemporaryDirectory
 from contextlib import nullcontext
 
 _OPERATIONS = {
-    "kernel": ("vectorchannel",),
+    "kernel": ("vectorchannel", "film", "supplier_receiver", "beam", "design", "coating_batch"),
+    "film_feedback": ("solve", "screen", "conduction"),
+    "space_field": ("solve",),
+    "yee_current": ("solve",),
     "port_receiver": ("feedback", "solve"),
     "film_tensor": ("solve", "transfer", "current_range"),
     "film_instrument": ("propagate", "read", "calibrate", "compare"),
@@ -19,7 +22,7 @@ _OPERATIONS = {
     "space_grid": ("project", "partition"),
     "port_load": ("thermal", "validate", "trace", "optics"),
     "yee_modes": ("receive", "transfer"),
-    "yee_geometry": ("build", "spectrum"),
+    "yee_geometry": ("build", "spectrum", "tensors"),
     "yee_frequency": ("solve",),
     "space_link": ("propagate", "path"),
     "yee3d": ("sheet_drives", "solve", "train", "directions", "probe_spectrum"),
@@ -41,11 +44,13 @@ def _expand(value, saved):
     path = value["$result"]
     if not isinstance(path,list) or not path:
         raise ValueError("use a nonempty result path")
+    if callable(saved):
+        return saved(tuple(path))
     target = saved
     for key in path:
         if isinstance(target,dict) and isinstance(key,str) and key in target:
             target = target[key]
-        elif isinstance(target,list) and type(key) is int and 0 <= key < len(target):
+        elif isinstance(target,(list,tuple)) and type(key) is int and 0 <= key < len(target):
             target = target[key]
         else:
             raise ValueError(f"missing result path {path}")
@@ -62,7 +67,9 @@ def _references(value):
             path = value["$result"]
             if not isinstance(path, list) or not path or not isinstance(path[0], str):
                 raise ValueError("invalid result path")
-            yield path[0]
+            if any(type(k) not in (str, int) for k in path):
+                raise ValueError("expected string keys and integer indices")
+            yield tuple(path)
             return
         value = value.values()
     elif not isinstance(value, list):
@@ -71,25 +78,33 @@ def _references(value):
         yield from _references(child)
 
 
-def solve(*, steps, outputs=None, spool_bytes=None):
+def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
     """Execute ordered calls. Completion describes execution only, never acceptance."""
     if not isinstance(steps,list) or not steps:
         raise ValueError("expected a nonempty step list")
     if spool_bytes is not None and (type(spool_bytes) is not int or spool_bytes < 0):
         raise ValueError("expected nonnegative spool_bytes")
+    if type(select_spool) is not bool or (select_spool and spool_bytes is None):
+        raise ValueError("select_spool requires a disk budget")
+    projections = {}
     last = {}
     names = []
     for i, step in enumerate(steps):
         name = step["id"]
         if not isinstance(name,str) or not name.strip() or name in last or step["call"] not in catalog():
             raise ValueError("require distinct step names and listed operations")
-        for ref in _references(step["arguments"]):
+        for path in _references(step["arguments"]):
+            ref = path[0]
+            projections[path] = i
             if ref not in last:
                 raise ValueError(f"missing prior step {ref}")
             last[ref] = i
         names.append(name)
         last[name] = i
-    for ref in names if outputs is None else _references(outputs):
+    template = outputs if outputs is not None else {n:{"$result":[n]} for n in names}
+    for path in _references(template):
+        ref = path[0]
+        projections[path] = len(names)
         if ref not in last:
             raise ValueError(f"missing output {ref}")
         last[ref] = len(names)
@@ -98,8 +113,32 @@ def solve(*, steps, outputs=None, spool_bytes=None):
         saved = {}
         size = peak = 0
 
+        requested = {}
+        for path in projections:
+            requested.setdefault(path[0], []).append(path)
+
+        def save(key, filename, data):
+            nonlocal size, peak
+            path = Path(directory) / filename
+            with path.open("wb") as stream:
+                for chunk in json.JSONEncoder(allow_nan=False).iterencode(data):
+                    size += len(chunk)
+                    if size > spool_bytes:
+                        raise ValueError(f"spool_bytes exceeded at {name}")
+                    stream.write(chunk.encode("ascii"))
+            peak = max(size, peak)
+            saved[key] = path
+
         def expand(template):
-            refs = dict.fromkeys(_references(template))
+            if select_spool:
+                cache = {}
+                def load(path):
+                    if path not in cache:
+                        with saved[path].open(encoding="ascii") as stream:
+                            cache[path] = json.load(stream)
+                    return cache[path]
+                return _expand(template, load)
+            refs = dict.fromkeys(p[0] for p in _references(template))
             for key in refs:
                 if directory:
                     with saved[key].open(encoding="ascii") as stream:
@@ -111,7 +150,7 @@ def solve(*, steps, outputs=None, spool_bytes=None):
         for i, (name, step) in enumerate(zip(names, steps)):
             args = _copy(expand(step["arguments"]))
             for key in list(saved):
-                if last[key] == i:
+                if (projections if select_spool else last)[key] == i:
                     old = saved.pop(key)
                     if directory:
                         size -= old.stat().st_size
@@ -126,23 +165,20 @@ def solve(*, steps, outputs=None, spool_bytes=None):
                 return dict(status="missing_dependency", dependency=exc.name,
                             step=name, executed=names[:i])
             del args
-            if directory and last[name] > i:
-                path = Path(directory) / str(i)
-                with path.open("wb") as stream:
-                    for chunk in json.JSONEncoder(allow_nan=False).iterencode(value):
-                        size += len(chunk)
-                        if size > spool_bytes:
-                            raise ValueError(f"spool_bytes exceeded at {name}")
-                        stream.write(chunk.encode("ascii"))
-                peak = max(size, peak)
-                saved[name] = path
+            if select_spool:
+                # Check even unselected leaves without materializing a second full result.
+                for _ in json.JSONEncoder(allow_nan=False).iterencode(value):
+                    pass
+                for j, path in enumerate(requested.get(name, ())):
+                    save(path, f"{i}-{j}", _expand({"$result":list(path)}, {name:value}))
+            elif directory and last[name] > i:
+                save(name, str(i), value)
             else:
                 data = _copy(value)
                 if last[name] > i:
                     saved[name] = data
                 del data
             del value
-        template = outputs if outputs is not None else {n:{"$result":[n]} for n in names}
         result = dict(status="completed", executed=names, results=expand(template))
         if directory:
             result["peak_spool_bytes"] = peak
@@ -198,11 +234,55 @@ def pulse_example(*, frequency=False):
         volume=ref("part","volume_nm3"), material=ref("dispersion"), ratio=ref("ratio")))
 
 
+def example(operation):
+    """Build a runnable workflow for an installed API with a synthetic input."""
+    if operation == "tensor":
+        from . import yee_current
+        job = yee_current.example()
+        grid = {k:job[k] for k in ("shape","pitch_nm")}
+        pitch = grid["pitch_nm"]
+        materials, regions = {}, []
+        for j, cell in enumerate(job["cells"]):
+            name = f"material{j}"
+            materials[name] = dict(source=job["source"], valid_nm=job["valid_nm"],
+                                   **{k:v for k,v in cell.items() if k!="ijk"})
+            regions.append(dict(kind="box", material=name, size_nm=[pitch]*3,
+                                center_nm=[pitch*(i+.5) for i in cell["ijk"]]))
+        for key in ("shape","pitch_nm","cells","valid_nm"):
+            job[key] = {"$result":["solid",key]}
+        return dict(steps=[
+            dict(id="solid", call="yee_geometry.tensors",
+                 arguments=dict(grid, materials=materials, regions=regions)),
+            dict(id="read", call="yee_current.solve", arguments=job)],
+            outputs=dict(volume_nm3={"$result":["solid","volume_nm3"]},
+                         lines={"$result":["read","lines"]}),
+            select_spool=True, spool_bytes=1000000)
+    if operation == "coating":
+        from . import solve as kernel
+        design, batch = [page["example"] for page in kernel([
+            dict(task="guide", model=m) for m in ("design", "coating_batch")])]
+        design["export_cases"] = True
+        batch["candidates"] = {"$result":["design", "products"]}
+        return dict(steps=[dict(id="design", call="kernel.design", arguments=design),
+                           dict(id="receiver", call="kernel.coating_batch", arguments=batch)],
+                    outputs=dict(feasible={"$result":["design", "feasible"]},
+                                 receiver={"$result":["receiver"]}),
+                    select_spool=True, spool_bytes=1000000)
+    if operation not in ("film_feedback.screen", "space_field.solve", "yee_current.solve",
+                         "supplier_phase.records"):
+        raise ValueError("unknown workflow example")
+    module = import_module("."+operation.split(".")[0], __package__)
+    return dict(steps=[dict(id="case", call=operation, arguments=module.example())],
+                outputs={"$result":["case"]})
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--pulse-example"]:
         print(json.dumps(pulse_example()))
     elif sys.argv[1:] == ["--frequency-example"]:
         print(json.dumps(pulse_example(frequency=True)))
+    elif sys.argv[1:2] == ["--example"]:
+        print(json.dumps(example(sys.argv[2])))
     elif sys.argv[1:] == ["--list"]:
         print(json.dumps(catalog()))
     elif sys.argv[1:] == ["--jsonl"]:
