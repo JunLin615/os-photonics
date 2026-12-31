@@ -1,0 +1,68 @@
+# Coupled coatings on two faces / 双面各向异性膜内回返
+
+Install NumPy and SciPy alongside OS Photonics. Supply every finite layer,
+including the glass, in front-to-rear order. Use a common transverse basis on
+both sides. 另装 NumPy 和 SciPy。沿前向后依次输入前膜、有限基板和背膜。
+前后两侧使用相同切向基，角度以空气或指定前介质定义。
+
+```python
+from os_photonics import film_tensor
+
+coat = dict(n_u=2, n_v=1.5, n_z=1.6, thickness_nm=90, axis_deg=[44.999,45.001])
+glass = dict(n_u=1.52, n_v=1.52, n_z=1.52, thickness_nm=710)
+rear = dict(coat, axis_deg=12, n_u=[1.8,0.01])
+r = film_tensor.solve([coat, glass, rear], wavelength_nm=[599.99,600.01],
+                      angle_deg=[14.999,15.001], incident=[[1,0],[0,0],[0,.2],[0,0]])
+print(r["S"], r["resolved"], r["radius"], r["layer_range_W"])
+```
+
+For exp(−iωt), s = Ey and p = Ex tangential, real and imaginary pairs in
+√W for a fixed strip. S rows and columns use front s,p then rear s,p at the
+outer faces. The front angle fixes kx/k0 = incident_n sin θ even for a rear
+drive. Both ports are isotropic, lossless, propagating. The u axis rotates
+from s toward p. The z axis stays normal. Each index accepts a positive
+number, [n,k] or a sourced linear samples table as in film_accept. A layer's
+index_error bounds independent real additive errors on all three indices.
+Thickness, wavelength and angles take scalars or closed intervals.
+
+采用负时间指数，s、p 分别沿 y、x。复数按实虚对输入，固定光条振幅单位为
+√W。S 行列均按前 s,p 后 s,p，在外表面定相。后向驱动也沿用前介质角度
+确定切向动量，两端须为透明各向同性传播端。u 轴从 s 朝 p 旋转，z 轴垂直。
+折射率支持正数、[n,k] 或有来源的线性 samples 表。index_error 给出三主轴
+独立实部加性误差半宽。厚度、波长和角度可为单值或闭区间。
+
+The tangential Maxwell exponential includes all internal reflections. Disk
+radii use a short-section exponential perturbation bound, repeated squaring
+and a Neumann bound on the boundary solve. S, outgoing and layer_W are
+center values. radius encloses element changes, layer_range_W uses successive
+flux differences for the given coherent drive. These are model bounds ignoring
+roundoff. When resolved is false the S bound uses passivity only. Subdivide
+wide domains. Opaque or very thick transfer products can be ill-conditioned
+or overflow. No tilted z axes or lateral variation.
+
+切向 Maxwell 指数传播保留所有内反射。用短段指数扰动界、倍增和边界线性
+方程的 Neumann 界求 S 元素误差圆盘。中心输出含逐层吸收，连续吸收范围
+按相邻面通量差求得。界未计浮点舍入。resolved 为假时 S 仅用无源界，
+宽域需细分。厚层或强吸收可能病态或溢出。不含斜置法轴和横向变化。
+
+## Independent transfer / 独立工艺转移
+
+See tests/film_tensor.py for an installed example. Pass a film_instrument
+calibration to film_tensor.transfer(model, candidates, exposures,
+witness_limit_A=...). Each candidate maps layer group names to scale
+(thickness multiplier), rotation_deg and delta_n (real index shift). Each
+exposure has a new id, split witness or product, and states containing layers,
+scalar wavelength_nm, angle_deg and incident in air on both sides. For partial
+coherence use incoherent states with amplitudes already scaled by square root
+of weight. The reflection arm reads front output, transmission reads rear.
+Use current_A, kind (synthetic or measured) and source for observations.
+Only absolute witness residuals filter candidates. Missing witness data
+cannot certify a candidate. This uses center values and calibration covariance,
+without a continuous current guarantee or verification of source independence.
+
+按 tests/film_tensor.py 接入标定模型。候选按膜层 group 共用厚度倍率、
+轴角偏移和实折射率平移。每条曝光须独立编号，标记 witness 或 product，
+states 给出各自膜系、单值波长角度和双侧空气入射。部分相干按振幅预乘
+权重平方根后非相干求和。反射端读前侧，透射端读后侧。观测需记录电流、
+合成或实测及来源。仅按见证片绝对残差筛选，缺测不能确认通过。此处使用
+中心值与标定协方差，不保证连续电流界，来源独立性仍需使用者核实。

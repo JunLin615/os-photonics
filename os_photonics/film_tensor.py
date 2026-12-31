@@ -1,0 +1,218 @@
+"""Two-sided stratified dielectric with rotating in-plane principal axes."""
+
+from math import ceil, exp, expm1, log2, pi
+
+import numpy as np
+from scipy.linalg import expm
+
+from . import film_instrument
+from ._film_box import _div, _mul
+from .film_accept import _index
+
+
+def _span(x, low=0):
+    a, b = np.broadcast_to(np.asarray(x, float), (2,))
+    if not (low < a <= b and np.isfinite([a, b]).all()):
+        raise ValueError("invalid interval")
+    return (a+b)/2, (b-a)/2
+
+
+def _material(index, wave, error):
+    w, dw = wave
+    cuts = {w-dw, w+dw}
+    n = _index(index, cuts)
+    center = n(w)
+    if not np.isfinite(error) or not 0 <= error < min(n(x).real for x in cuts):
+        raise ValueError("expected passive positive index throughout process")
+    disk = center, max(abs(center-n(x)) for x in cuts)+error
+    return _mul(disk, disk)
+
+
+def _product(left, right):
+    a, r = left
+    b, s = right
+    return a@b, abs(a)@s + r@(abs(b)+s)
+
+
+def _propagation(layer, wave, transverse):
+    # [Ey, Ex, -Z0 Hx, Z0 Hy], propagation along +z, exp(-i wt).
+    h, dh = transverse
+    thickness = _span(layer["thickness_nm"])
+    alpha, da = np.deg2rad(_span(layer.get("axis_deg", 0), -np.inf))
+    u, v, z = [_material(layer[k], wave, layer.get("index_error", 0))
+               for k in ("n_u", "n_v", "n_z")]
+    axis = np.array([np.cos(alpha), np.sin(alpha)])
+    projector = np.outer(axis, axis)
+    eye = np.eye(2)
+    c = v[0]*eye + (u[0]-v[0])*projector - np.diag([h, 0])
+    # Norm of the difference between rotated rank-one projectors is |sin(delta)|.
+    dc = max(u[1], v[1])+abs(u[0]-v[0])*min(da, 1)+dh
+    t, dt = _div(transverse, z)
+    b = np.diag([1, 1-t])
+    scale, ds = _div(_mul(thickness, (2*pi, 0)), wave)
+    zero = np.zeros_like(eye)
+    generator = 1j*scale*np.block([[zero, b], [c, zero]])
+    norm = np.linalg.norm(generator, 2)
+    delta = scale*max(dc, dt)+ds*(norm/scale+max(dc, dt))
+    # Duhamel bound on a short section, then square the disks.
+    splits = max(0, ceil(log2(max(norm+delta, 1))))
+    m = 2**splits
+    radius = exp(norm/m)*expm1(delta/m)
+    result = expm(generator/m), np.full((4, 4), radius)
+    for _ in range(splits):
+        result = _product(result, result)
+    return result
+
+
+def _port(n, transverse, sign):
+    h, dh = transverse
+    if n*n <= h+dh:
+        raise ValueError("need two transparent propagating ports")
+    def basis(h):
+        q = np.sqrt(n*n-h)
+        y = np.sqrt([q, n*n/q])
+        return np.vstack([np.diag(1/y), sign*np.diag(y)])
+    center = basis(h)
+    return center, np.maximum(abs(center-basis(h-dh)), abs(center-basis(h+dh)))
+
+
+def _columns(left, right):
+    return tuple(np.hstack(pair) for pair in zip(left, right))
+
+
+def _negative(x):
+    return -x[0], x[1]
+
+
+def _pairs(x):
+    return np.stack([x.real, x.imag], axis=-1).tolist()
+
+
+def _flux(field):
+    e, h = np.split(field, 2)
+    return np.vdot(e, h).real
+
+
+def solve(layers, *, wavelength_nm, angle_deg=0, incident_n=1., exit_n=1.,
+          incident=((1, 0), (0, 0), (0, 0), (0, 0))):
+    """Center S and continuous element radii. Inputs front s,p then rear s,p."""
+    wave = _span(wavelength_nm)
+    theta, dt = _span(angle_deg, -90)
+    if theta+dt >= 90 or not (0 < incident_n < np.inf and 0 < exit_n < np.inf):
+        raise ValueError("invalid exterior")
+    def h2(a):
+        return (incident_n*np.sin(np.deg2rad(a)))**2
+    h = h2(theta)
+    transverse = h, max(h2(abs(theta)+dt)-h, h-h2(max(0, abs(theta)-dt)))
+    a, b = [_port(incident_n, transverse, s) for s in (1, -1)]
+    c, d = [_port(exit_n, transverse, s) for s in (1, -1)]
+    total = np.eye(4), np.zeros((4, 4))
+    sections = []
+    with np.errstate(over="raise", invalid="raise"):
+        for layer in layers:
+            step = _propagation(layer, wave, transverse)
+            total = _product(step, total)
+            sections.append(step)
+        lhs, dl = _columns(_product(total, b), _negative(c))
+        rhs, dr = _columns(_negative(_product(total, a)), d)
+        if np.linalg.cond(lhs) > 1e11:
+            raise ArithmeticError("ill-conditioned transfer, use shorter or less opaque stack")
+        matrix = np.linalg.solve(lhs, rhs)
+        inverse = abs(np.linalg.inv(lhs))
+        feedback = inverse@dl
+        resolved = np.linalg.norm(feedback, np.inf) < 1
+        if resolved:
+            error = np.linalg.solve(np.eye(4)-feedback, inverse@(dr+dl@abs(matrix)))
+        else:
+            error = 1+abs(matrix)
+    incident = film_instrument._array(incident, (4, 2))
+    drive = incident[:, 0]+1j*incident[:, 1]
+    out = matrix@drive
+    field = a[0]@drive[:2]+b[0]@out[:2]
+    flux = [_flux(field)]
+    field_error = a[1]@abs(drive[:2])+b[1]@abs(out[:2])+(abs(b[0])+b[1])@(error[:2]@abs(drive))
+
+    def uncertainty():
+        e, h = np.split(abs(field), 2)
+        de, dh = np.split(field_error, 2)
+        return de@h + (e+de)@dh
+
+    bound = [uncertainty()]
+    for section in sections:
+        field, field_error = _product(section, (field, field_error))
+        flux.append(_flux(field))
+        bound.append(uncertainty())
+    heat = -np.diff(flux)
+    spread = np.array(bound[1:])+bound[:-1]
+    power = np.vdot(drive, drive).real
+    ranges = np.clip(np.column_stack([heat-spread, heat+spread]), 0, power)
+    return dict(S=_pairs(matrix), radius=error.tolist(), resolved=bool(resolved),
+                outgoing=_pairs(out), layer_W=heat.tolist(),
+                layer_range_W=ranges.tolist(),
+                balance_W=float(np.sum(abs(drive)**2-abs(out)**2)-flux[0]+flux[-1]))
+
+
+def _fabricate(layers, process):
+    for layer in layers:
+        result = dict(layer)
+        if "group" in layer:
+            step = process[layer["group"]]
+            if set(step)-{"scale", "rotation_deg", "delta_n"}:
+                raise ValueError("unknown process parameter")
+            result["thickness_nm"] = np.asarray(layer["thickness_nm"])*step.get("scale", 1.)
+            result["axis_deg"] = np.asarray(layer.get("axis_deg", 0))+step.get("rotation_deg", 0.)
+            for key in ("n_u", "n_v", "n_z"):
+                n = layer[key]
+                shift = step.get("delta_n", 0.)
+                if isinstance(n, dict):
+                    result[key] = dict(n, samples=[[w, x+shift, k] for w, x, k in n["samples"]])
+                elif isinstance(n, list):
+                    result[key] = [n[0]+shift, n[1]]
+                else:
+                    result[key] = n+shift
+        yield result
+
+
+def transfer(model, candidates, exposures, *, witness_limit_A):
+    """Filter shared deposition hypotheses on witnesses only. Predict parts separately."""
+    if not 0 <= witness_limit_A < np.inf or not candidates:
+        raise ValueError("supply hypotheses and an absolute witness tolerance")
+    used = {o["id"].strip() for o in model["observations"]}
+    records = []
+    groups = ("witness", "product")
+    for obs in exposures:
+        name = obs["id"].strip()
+        if not name or name in used or obs["split"] not in groups:
+            raise ValueError("use distinct witness and product records")
+        used.add(name)
+        observed = obs.get("current_A")
+        if observed is not None and (not np.isfinite(observed) or
+                obs["kind"] not in ("synthetic", "measured") or not obs["source"].strip()):
+            raise ValueError("label finite observations with source and kind")
+        if not obs["states"]:
+            raise ValueError("need incoherent states")
+        records.append(obs)
+    reports = {}
+    for key, process in candidates.items():
+        results, tests = [], []
+        for obs in records:
+            rays = []
+            for state in obs["states"]:
+                data = solve(_fabricate(state["layers"], process),
+                             wavelength_nm=state["wavelength_nm"], angle_deg=state["angle_deg"],
+                             incident=state["incident"])
+                start = 0 if model["port"] == "reflection" else 2
+                rays.append(dict(wavelength_nm=state["wavelength_nm"], angle_deg=state["angle_deg"],
+                                 sp_sqrt_W=data["outgoing"][start:start+2]))
+            item = film_instrument.read(model, rays)
+            residual = None
+            if item["current_A"] is not None and obs.get("current_A") is not None:
+                residual = item["current_A"]-obs["current_A"]
+            if obs["split"] == "witness":
+                tests.append(None if residual is None else abs(residual) <= witness_limit_A)
+            results.append(dict(item, id=obs["id"], split=obs["split"], residual_A=residual))
+        status = ("excluded" if False in tests else "incomplete" if not tests or None in tests
+                  else "retained")
+        reports[key] = dict(witness_status=status, predictions=results)
+    return dict(candidates=candidates, exposures=records, reports=reports,
+                witness_limit_A=witness_limit_A, calibration_source=model["source"])
