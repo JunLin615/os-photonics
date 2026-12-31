@@ -24,7 +24,7 @@ def _valid(meter,row):
     return lo<=t<=hi
 
 
-def check_windows(meters,lots,repeats):
+def check_windows(meters,lots,repeats,standards):
     """Check all acquisitions before screening any material hypothesis."""
     by_id = {m["id"]:m for m in meters}
     def check(meter,row):
@@ -33,6 +33,20 @@ def check_windows(meters,lots,repeats):
     for meter in meters:
         for ref in meter["references"]:
             check(meter,ref)
+    ids = set()
+    for standard in standards:
+        lo,hi = _pair(standard["fraction"])
+        if (set(standard)!={"id","source","fraction","readings"}
+                or not all(isinstance(standard[k],str) and standard[k].strip() for k in ("id","source"))
+                or standard["id"] in ids or not 0<=lo<=hi<=1
+                or len({r["instrument"] for r in standard["readings"]})<2):
+            raise ValueError("name distinct sourced transfer standards observed on multiple meters")
+        ids.add(standard["id"])
+        for row in standard["readings"]:
+            if set(row)!={"instrument","time_s","counts","error_counts"} or row["instrument"] not in by_id:
+                raise ValueError("give timed counts from a shared instrument")
+            check(by_id[row["instrument"]],row)
+            _strip(row,standard["fraction"])
     for lot in lots:
         for name,row in lot["readings"].items():
             if "time_s" in row:
@@ -136,7 +150,104 @@ def _project(meter, observations, inner, replicated=()):
                 dark_counts=float(offset),**extra)
 
 
-def assess(meters, records, limit, repeats=None):
+def _feasible(n, constraints):
+    """Rational dual simplex, zero objective. x>=0 and A x <= b."""
+    rows = [[Fraction(b)]+[Fraction(a.get(i,0)) for i in range(n)] for a,b in constraints]
+    basic = list(range(n,n+len(rows)))
+    free = list(range(n))
+    # basic = RHS - row @ free. Bland's rule resolves degeneracy.
+    while True:
+        i = min((i for i,r in enumerate(rows) if r[0]<0),key=basic.__getitem__,default=None)
+        if i is None:
+            values = [Fraction(0)]*n
+            for k,r in zip(basic,rows):
+                if k<n:
+                    values[k] = r[0]
+            return values
+        j = min((j for j in range(n) if rows[i][j+1]<0),key=free.__getitem__,default=None)
+        if j is None:
+            return None
+        basic[i],free[j] = free[j],basic[i]
+        pivot,rows[i][j+1] = rows[i][j+1],Fraction(1)
+        rows[i] = [v/pivot for v in rows[i]]
+        for k,row in enumerate(rows):
+            if k!=i and row[j+1]:
+                scale,row[j+1] = row[j+1],Fraction(0)
+                rows[k] = [v-scale*u for v,u in zip(row,rows[i])]
+
+
+def _joint(meters,data,inner,standards,query=None):
+    """Normalize all count inequalities by positive gains, retaining one
+    unknown power per common sample. Scale dark coefficients from minima."""
+    constraints = []
+    powers = {}
+    origins = {}
+    names = ("dark_counts","drift_counts_s","quadratic_counts_s2")
+    for j,meter in enumerate(meters):
+        start = j*4
+        key = meter["id"]
+        lo,hi = _pair(meter["gain_counts"])
+        constraints.extend([({start:1},1/lo),({start:-1},-1/hi)])
+        base = []
+        for k,name in enumerate(names,1):
+            a,b = _pair(meter.get(name,[0,0]))
+            base.append(a)
+            constraints.append(({start:a-b,start+k:1},0))
+        origins[key] = base
+
+        def observe(strip,common=None):
+            low,high,t,(left,right) = strip
+            d,r,q = base
+            offset = d+t*r+t*t*q
+            # lower <= power <= upper after dark subtraction and scaling
+            lower = {start:low-offset,start+1:-1,start+2:-t,start+3:-t*t}
+            upper = {start:offset-high,start+1:1,start+2:t,start+3:t*t}
+            if common is not None:
+                if common not in powers:
+                    u = powers[common] = 4*len(meters)+len(powers)
+                    constraints.extend([({u:1},right),({u:-1},-left)])
+                u = powers[common]
+                lower[u],upper[u] = -1,1
+                left = right = 0
+            constraints.extend([(lower,left if inner else right),(upper,-right if inner else -left)])
+
+        for ref in meter["references"]:
+            observe(_strip(ref,(ref["power"],ref["power"])))
+        for standard in standards:
+            for sample in standard["readings"]:
+                if sample["instrument"]==key:
+                    observe(_strip(sample,standard["fraction"]),standard["id"])
+        for sample,group in data[key].items():
+            for strip in group:
+                observe(strip,None if inner else sample)
+        if query and query[0]==key:
+            observe(query[1])
+    point = _feasible(4*len(meters)+len(powers),constraints)
+    if point is None:
+        return None
+    calibration = []
+    for j,meter in enumerate(meters):
+        key = meter["id"]
+        gain = 1/point[4*j]
+        result = dict(id=key,gain_counts=float(gain))
+        for k,name in enumerate(names,1):
+            if name in meter:
+                result[name] = float(origins[key][k-1]+gain*point[4*j+k])
+        calibration.append(result)
+    return dict(calibration=calibration,
+                standard_fractions={s["id"]:float(point[powers[s["id"]]]) for s in standards})
+
+
+def _coupled(data):
+    seen = set()
+    for rows in data.values():
+        if seen.intersection(rows):
+            return True
+        seen.update(rows)
+    return False
+
+
+def assess(meters, records, limit, repeats=None, standards=()):
     """Search the Cartesian product by pruning entire groups of lot boxes."""
     def report(status, witness=None, budget=False):
         return dict(status=status, visited=visited, budget=budget, witness=witness)
@@ -174,26 +285,28 @@ def assess(meters, records, limit, repeats=None):
                     key = lot["id"],k
                     for obs in [v]+repeats.get(key,[]):
                         data[obs["instrument"]].setdefault(key,[]).append(_strip(obs,span))
+        if standards or _coupled(data):
+            return _joint(meters,data,inner,standards)
         projections = []
         for m in meters:
             rows = data[m["id"]].values()
             projections.append(_project(m,[v for row in rows for v in row],inner,
                                         [row for row in rows if len(row)>1]))
-        return projections
+        return dict(calibration=projections) if all(projections) else None
 
     pending = [groups]
     possible = False
     while pending and visited < limit:
         groups = pending.pop()
         visited += 1
-        if not all(project(groups, False)):
+        if not project(groups, False):
             continue
         chosen = [[b for b in group if b[1]][:1] for group in groups]
         if all(chosen):
             calibration = project(chosen, True)
-            if all(calibration):
+            if calibration:
                 boxes = {lot["id"]: group[0][0]["box"] for group,(lot,_) in zip(chosen,records)}
-                return report("feasible", dict(calibration=calibration, boxes=boxes))
+                return report("feasible", dict(calibration, boxes=boxes))
         k = max(range(len(groups)), key=lambda i: len(groups[i]))
         mid = len(groups[k])//2
         if not mid:
@@ -204,7 +317,7 @@ def assess(meters, records, limit, repeats=None):
     return report("possible" if pending or possible else "excluded", budget=bool(pending))
 
 
-def forecast(meters, training, repeats, held, queries, steps):
+def forecast(meters, training, repeats, held, queries, steps, standards=()):
     """Outer count ranges under training constraints, independent of held observations."""
     from math import inf, nextafter
     if not queries or type(steps)!=int or steps<1:
@@ -257,6 +370,8 @@ def forecast(meters, training, repeats, held, queries, steps):
         repeated = [group for group in rows if len(group)>1]
 
         def possible(a,b):
+            if standards or _coupled(groups):
+                return _joint(meters,groups,False,standards,(meter["id"],(a,b,t,x))) is not None
             return _project(meter,strips+[(a,b,t,x)],False,repeated) is not None
 
         lo,left,right,hi = low,high,low,high

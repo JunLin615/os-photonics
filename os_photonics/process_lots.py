@@ -74,7 +74,7 @@ def _acquire(raw, lots, meters):
 
 
 def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None,
-          forecast_counts=None, forecast_steps=32):
+          forecast_counts=None, forecast_steps=32, transfer_standards=()):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
@@ -110,10 +110,11 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         raise ValueError("use distinct shared and local instrument ids")
     used = {r["instrument"] for lot in lots for r in lot["readings"].values() if "time_s" in r}
     used.update(r["instrument"] for group in repeats.values() for r in group)
+    used.update(r["instrument"] for standard in transfer_standards for r in standard["readings"])
     if shared != used:
         raise ValueError("match every timed reading to a shared meter")
-    if shared_instruments:
-        check_windows(shared_instruments,lots,repeats)
+    if shared_instruments or transfer_standards:
+        check_windows(shared_instruments or [],lots,repeats,transfer_standards)
     cases = []
     for model in models:
         if set(model["indices"])!=keys:
@@ -160,15 +161,15 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         status = _status([item["fit"]["status"] for item in training])
         extra = {}
         if shared_instruments is not None:
-            fit = assess(shared_instruments, [r for r in records if r[0]["role"]=="fit"], max_groups, repeats)
+            fit_records = [r for r in records if r[0]["role"]=="fit"]
+            fit = assess(shared_instruments, fit_records, max_groups, repeats, transfer_standards)
             status = fit["status"]
             extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if status=="excluded" else
-                         assess(shared_instruments, records, max_groups, repeats))
+                         assess(shared_instruments, records, max_groups, repeats, transfer_standards))
             if forecast_counts is not None and status!="excluded":
                 from .process_drift import forecast
-                extra["blind_counts"] = forecast(shared_instruments,
-                    [(lot,r) for lot,r in records if lot["role"]=="fit"], repeats,
-                    held,forecast_counts,forecast_steps)
+                extra["blind_counts"] = forecast(shared_instruments,fit_records,repeats,
+                    held,forecast_counts,forecast_steps,transfer_standards)
         reports.append(dict(id=model["id"],source=model["source"],training=training,status=status,**extra,
                             holdouts=held if status!="excluded" else []))
     retained = [m for m in reports if m["status"]!="excluded"]
@@ -182,6 +183,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 retained=[r["id"] for r in retained],status=transfer)
 
 
+    if transfer_standards:
+        result["transfer_standards"] = deepcopy(transfer_standards)
     if shared_instruments:
         result["meter_domains"] = [dict(id=m["id"],source=m["source"],valid_s=m.get("valid_s"))
                                    for m in shared_instruments]
