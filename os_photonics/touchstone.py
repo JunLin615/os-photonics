@@ -161,8 +161,73 @@ def _track(table, *, reference, error_source, samples, min_overlap=0.8):
                 reference_planes_nm=reference["reference_planes_nm"], samples=rows)
 
 
-def _component(*, shift=None, tracking=None, **component):
+def _deembed(table, *, outward_sign, absolute_error, fixtures=None, coupled_fixture=None):
+    """Apply frequency-matched reflecting fixture calibration before assembly."""
+    if (fixtures is None) == (coupled_fixture is None):
+        raise ValueError("choose individual fixtures or one coupled_fixture")
+    n = len(table["channels"])
+    joint = coupled_fixture is not None
+    files = [coupled_fixture] if joint else fixtures
+    if not isinstance(files, list) or len(files) != (1 if joint else n):
+        raise ValueError("require one two-port per device channel or a joint fixture")
+    if not isinstance(outward_sign, list) or len(outward_sign) != n or any(
+            type(x) not in (int, float) or x not in (-1, 1) for x in outward_sign):
+        raise ValueError("require an outward sign per instrument channel")
+    for e in [absolute_error, *(item["absolute_error"] for item in files)]:
+        if type(e) not in (float, int) or not isfinite(e) or e < 0:
+            raise ValueError("require nonnegative absolute_error on each file")
+    channels, planes, probes, provenance = [], [], [], []
+    width = n if joint else 1
+    for j, item in enumerate(files):
+        f = read_snp(**{k: v for k, v in item.items() if k != "absolute_error"})
+        if (len(f["channels"]) != 2*width or f["channels"][:width] != table["channels"][j:j+width]
+                or f["reference_planes_nm"][:width] != table["reference_planes_nm"][j:j+width]
+                or f["reference_ohm"] != table["reference_ohm"] or f["power_unit"] != table["power_unit"]):
+            raise ValueError("require instrument-first fixture channels with matching planes, units and reference")
+        channels.extend(f["channels"][width:])
+        planes.extend(f["reference_planes_nm"][width:])
+        probe = {}
+        for r in f.pop("samples"):
+            probe[r["frequency_Hz"]] = dict(source=f["source"], absolute_error=item["absolute_error"],
+                reference_planes_nm=f["reference_planes_nm"], wavelength_nm=r["wavelength_nm"],
+                channels=f["channels"], channel=f["channels"][0], S=r["S"])
+        probes.append(probe)
+        provenance.append(dict(f, absolute_error=item["absolute_error"]))
+    if len(set(channels)) != n:
+        raise ValueError("duplicate device channel")
+    requests, rows = [], []
+    for row in table["samples"]:
+        hz = row["frequency_Hz"]
+        missing = [j for j, probe in enumerate(probes) if hz not in probe]
+        data = dict(row, input_S=row["S"], S=None, missing_fixture_indices=missing)
+        rows.append(data)
+        if missing:
+            data["status"] = "missing_fixture"
+            continue
+        calibration = dict(coupled_fixture=probes[0][hz]) if joint else dict(fixtures=[p[hz] for p in probes])
+        requests.append(dict(task="portdata", source=table["source"], kind=table["kind"],
+                             channels=table["channels"], reference_planes_nm=table["reference_planes_nm"],
+                             propagation_source=", ".join(f["source"] for f in provenance),
+                             wavelength_nm=row["wavelength_nm"], S=row["S"], absolute_error=absolute_error,
+                             outward_sign=outward_sign, target_planes_nm=planes, **calibration))
+    records = iter(kernel(requests) if requests else [])
+    for row in rows:
+        if row["missing_fixture_indices"]:
+            continue
+        result = next(records)["result"]
+        row.update(deembedding=result, S=result["S"],
+                   status="solved" if result["status"] == "solved" else "unresolved_fixture")
+    return dict(table, raw_channels=table["channels"], raw_reference_planes_nm=table["reference_planes_nm"],
+                raw_kind=table["kind"], kind="calculated", channels=channels, reference_planes_nm=planes,
+                calibration=provenance, samples=rows)
+
+
+def _component(*, shift=None, tracking=None, deembed=None, **component):
     table = read_snp(**component)
+    if deembed is not None:
+        if tracking is not None or shift is not None:
+            raise Unsupported("supply fixture calibration separately from tracking or matched shift")
+        return _deembed(table, **deembed)
     if tracking is not None:
         table = _track(table, **tracking)
     if shift is None:
@@ -296,12 +361,17 @@ def solve(*, components, links=None, incident=None, frequencies_Hz=None):
         untracked = [dict(channels=t["channels"], reason=rows[hz]["status"])
                      for t, rows in zip(tables, by_hz)
                      if hz in rows and rows[hz].get("status") in ("missing_fields", "unresolved")]
-        if absent or unavailable or untracked:
+        uncalibrated = [dict(channels=t["channels"], reason=rows[hz]["status"])
+                        for t, rows in zip(tables, by_hz)
+                        if hz in rows and rows[hz].get("status") in ("missing_fixture", "unresolved_fixture")]
+        if absent or unavailable or untracked or uncalibrated:
             gap = dict(frequency_Hz=hz, missing_channels=absent)
             if unavailable:
                 gap["missing_propagation"] = unavailable
             if untracked:
                 gap["untracked"] = untracked
+            if uncalibrated:
+                gap["uncalibrated"] = uncalibrated
             missing.append(gap)
             continue
         blocks = [dict(source=t["source"], channels=t["channels"],
