@@ -712,3 +712,23 @@ synthetic holdout tests file exchange only.
 回馈。光学或热迭代未决不作验收。保存含 CSV 原文的请求。标准库
 读档可用带符号功率和转换率重新核算返回热源，按需判断绝对差。
 最后一条命令脱离 Physics 重算评分。合成留出仅检验接口。
+
+### Different frequencies and rolling exposure / 异频逐行曝光
+
+Add `gate=dict(start_s=-1e-12,duration_s=2e-12,row_delay_s=3e-12)` to
+aperture_fringe.solve to allow two vacuum wavelengths in a common
+nondispersive output medium. Set coherence at t=0. Reuse the resulting
+aperture_beat/1 table with `aperture_fringe.expose(table,coherence,**gate)`.
+At row j, center t = start_s + j row_delay_s + duration_s/2.
+Multiply coherence by exp(−2πi f t) sinc(π f duration_s), where f is
+frequency B minus A and sinc(x)=sin(x)/x. Use zero row delay for a global
+shutter. This integrates the difference term exactly for constant
+envelopes after averaging out optical carriers. Use many optical cycles
+per gate and a nearby phase origin. Large beat cycle counts lose phase
+precision. active_W sums row averages over possibly different times.
+active_J sums pixel_J. No responsivity or electronic bandwidth is implied.
+
+输入 t=0 的复相干度。两路可异频，末端介质折射率仍须相同。矩形曝光按行
+平移，行延迟默认零。只保留光学周期平均后的差频项。曝光应跨多个光学周期。
+各像元返回有符号平均瓦数和焦耳数，滚动曝光各行对应不同时段。
+运行 `python -I tests/aperture_beat.py` 核验同频极限、逐行时间积分和整拍消干涉。
