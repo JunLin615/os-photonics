@@ -987,7 +987,7 @@ Append absorbed_W_error to the powers_csv header in masks and give an
 absolute nonnegative half-width per row. Clip the lower endpoint at zero,
 then apply optional power_scale. Errors are independent across rows. Both
 contacts see the same actual power in each cell. For a cell with nonzero
-width, all nonzero anchor responses at that location and wavelength must
+width, normally all nonzero anchor responses at that location and wavelength must
 split in the same ratio. Their magnitudes can differ. Exact-power cells
 retain unrestricted splits.
 
@@ -1000,11 +1000,28 @@ Many different ratios increase both projection cost and plane count.
 Use the original CSV for the cheaper exact-power path.
 
 每格功率加减绝对半宽，下端截到零，再乘曝光共用倍率。功率不确定格的
-非零响应须在各锚保持相同分流比例。双触点共享各格实际功率，按各线段
+非零响应通常须在各锚保持相同分流比例。双触点共享各格实际功率，按各线段
 法向及坐标轴投影，联合约束两端读数。tests/order_illumination.py
 合成功率区间 [1,3] × 10⁻¹⁹ W 等分收集，权重范围 [7/15,1]，加
 [0.5,2] 倍率后为 [7/30,1]。两端扣暗后不等即矛盾。不同分流的前后
 两格得到 [0.3,0.6]，未通过原等分留出。以上均非实测。
+
+One uncertain cell per exposure may instead change its split arbitrarily
+across maps, with common dark currents and identical A/W pairs across maps
+for each other illuminated cell. Different exposures can target different
+cells. Divide the dark-subtracted rectangle by the common monitor and
+subtract the remaining cells' segments. This convex polygon has edge
+normals from the axes, radial edges through scaled corners and the
+background segments. Project the changing cell on those normals and
+eliminate its reciprocal power. Test zero power separately. This uses
+the same rational vertex enumeration, drift and replay as fixed splits.
+
+单次曝光允许一格不确定功率的分流比例随锚任意变化。暗电流以及其余
+受照格的两端 A/W 须跨锚不变。先扣暗、除共用倍率、减背景线段得到
+剩余电流多边形，再消去该格功率倒数，单独检查零功率。
+tests/order_split.py 合成双端净电流 (12,8) × 10⁻²⁰ A，背景每端
+[2,4] × 10⁻²⁰ A，前格分流权重 [5/8,2/3]，加入 [0.8,2] 共用
+倍率后为 [31/50,1]。多格同时改变分流方向仍受限。
 
 ### Time-invariant anchor choices / 跨时固定锚
 
