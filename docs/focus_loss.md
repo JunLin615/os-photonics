@@ -25,8 +25,8 @@ Phases coincide at origin_xy_nm (default [0,0]) on the rear face.
 
 从后侧透明物镜入射，沿 +z 传播。按前端到后端顺序给各层厚度和横向、轴向折射率。
 均匀环形入瞳，后表面指定相位原点。near_nm 为层内 [x,y,z] 探针列表，
-单位 nm，按深度左闭右开，即界面归后侧层。仅计算平面层背景，不含有限散射体、
-热反馈、涡旋或非均匀入瞳。不能把这里的吸收直接加到透明支撑的散射结果上。
+单位 nm，按深度左闭右开，即界面归后侧层。默认计算平面层背景，可按下节添加有限体元。
+不含热反馈、涡旋或非均匀入瞳。不能把裸层吸收直接加到透明支撑的散射结果上。
 
 For each transverse wave number, start with the outgoing or decaying
 front wave. Transfer tangential electric and magnetic fields backward,
@@ -69,3 +69,58 @@ w the front longitudinal wave number divided by k₀. Transmission
 amplitude in electric units is U / host_n. Recompute older immersed
 front results from before #2221 was fixed, even for a closed ledger.
 前端浸没时，旧版即使功率闭合也可能有虚假反射，需重算。
+
+## Finite scatterers and lossy films / 有限三维散射体与有损膜层共解
+
+~~~python
+from os_photonics.focus_loss import solve
+from os_photonics.utilities import guide
+
+case = guide("focus_loss")["example"]
+case["glass_pupil"].update(radial=24, azimuth=32, origin_xy_nm=[12,27])
+case["support_layers"][1]["n"] = [1.42,.04]
+case.update(host_n=1.13, near_nm=[[7,-9,-55],[8,6,-125]])
+bare = solve(**case)
+joint = solve(**case, pitch_nm=30, cells=[
+    dict(center_nm=[0,0,30], n=[1.4,.04]),
+    dict(center_nm=[35,-12,55], n=[1.8,.07])])
+print(bare["absorbed_W"], joint["absorbed_W"], joint["cell_absorbed_W"])
+~~~
+
+Use equal, disjoint axis-aligned cubes entirely at z≥0. Give their
+absolute Cartesian centers and passive isotropic indices, omitting
+host-matched sites. Cell order sets cell_absorbed_W order. Divide
+each by (pitch_nm × 10⁻⁹)³ for a uniform equivalent density in W/m³.
+The two exterior powers include interference. Add those powers, the
+layer absorbed_W and cell_absorbed_W to compare with incident_W.
+The layer probes now include all induced fields. The example at 1 mW
+gives about 237.065 µW reflected, 346.117 µW transmitted, 347.538 and
+69.013 µW in films, 131.44 and 135.98 nW in cubes.
+
+The discrete dipole solve uses lengths in 1/k₀ and electric fields
+in k₀√(2 Z₀ P) internally. For host index h, cube permittivity ε
+and scaled pitch d the inverse polarizability is
+(ε+2h²)/(3 h² d³ (ε−h²)) − i h/(6π). Combine the free-space host
+dyadic with the reflected Weyl spectrum, including its self term.
+A downward wave from each moment uses i/(2w) times the transverse
+projection, integrated with d²q/(2π)² in scaled transverse wave vector.
+TM uses the same positive azimuthal H basis in both directions.
+Transfer from both faces and sum complex states before taking flux
+differences at film boundaries. No weak absorption expansion is used.
+
+Radial quadrature now splits at both light lines and pupil edges,
+with sine-squared endpoints and a logarithmic tail to max(h,rear_n)
++ 26/(k₀ z_min), where z_min is the nearest center height. The
+refinements include cell power fractions. They do not bound omitted
+tails, spatial errors or sharp resonances. Resolve both the internal
+wavelength and the interaction with the surface by checking smaller
+cubes. Transparent stacks that might guide are rejected here. See
+array_patch for transparent guided modes. For N cells and M angular
+samples the dense method needs O(MN + N²) storage in addition to the
+layer states and O(MN² + N³) work. Start with small clusters.
+
+前方等边体元在同一坐标系中指定中心和复折射率，热功率按输入顺序返回。
+入瞳与偶极辐射先叠加振幅再计算各层两端能流差，含倏逝回返自项。
+层内探针给出相干总场。合成测试 `python -BI tests/focus_scatter.py`
+对照透明极限的独立 array_patch、两有损层的局部能流散度及拆层不变性。
+只检角谱加密和功率闭合，近接触空间离散、窄峰和尾项仍需另验。

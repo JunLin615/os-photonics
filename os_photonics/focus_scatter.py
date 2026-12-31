@@ -1,0 +1,122 @@
+"""Angular spectrum and radiatively corrected cubic dipoles for focus_loss."""
+from math import pi
+
+from .focus_loss import _channel, _epsilon
+
+
+def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch):
+    if not cells or not pitch or not 0 < pitch < float("inf"):
+        raise ValueError("supply nonempty cells and positive pitch_nm")
+    if not any(et.imag or ez.imag for et,ez,d in layers) and any(
+            max(et.real,ez.real)>max(host,rear)**2 for et,ez,d in layers):
+        raise ValueError("possible transparent guided poles, use array_patch")
+    xyz = np.asarray([c["center_nm"] for c in cells],float)
+    if (xyz.shape!=(len(cells),3) or not np.isfinite(xyz).all()
+            or np.min(xyz[:,2])<pitch/2
+            or any(set(c)!={"center_nm","n"} for c in cells)):
+        raise ValueError("supply cell n and center_nm xyz entirely in front")
+    eps = np.array([_epsilon(c["n"]) for c in cells])
+    if np.any(eps==host**2):
+        raise ValueError("omit host-matched sites")
+    # r in k0^-1, E in k0 sqrt(2 Z0 P), moment in integrated contrast * E.
+    inv = (eps+2*host**2)/(3*host**2*(pitch*k)**3*(eps-host**2))
+    bare = np.diag(np.repeat(inv-1j*host/(6*pi),3))
+    for i,x in enumerate(xyz):
+        for j,y in enumerate(xyz[:i]):
+            if max(abs(x-y))<pitch*(1-1e-12):
+                raise ValueError("overlapping cubes")
+            r = k*np.linalg.norm(x-y)
+            t = host*r
+            u = k*(x-y)/r
+            h = (1j*t-1)/t**2
+            g = np.exp(1j*t)/(4*pi*r)*((1+h)*np.eye(3)-(1+3*h)*np.outer(u,u))
+            bare[3*i:3*i+3,3*j:3*j+3] = bare[3*j:3*j+3,3*i:3*i+3] = -g
+
+    inner,na = pupil.get("inner_na",0),pupil["na"]
+    x0,y0 = pupil.get("origin_xy_nm",[0,0])
+    omega = 2*pi*(np.sqrt(1-(inner/rear)**2)-np.sqrt(1-(na/rear)**2))
+    cuts = sorted({0,inner,na,host,rear})
+    # Align forward and reverse samples including both exterior faces.
+    samples = [[0,*xs,d] for xs,(_,_,d) in zip(depths,layers)]
+    reverse = [[d-x for x in xs] for xs,(_,_,d) in zip(samples,layers)][::-1]
+
+    def integrate(n,count,shift):
+        nodes,g = np.polynomial.legendre.leggauss(n)
+        t = (nodes+1)*pi/4
+        s,ds = np.sin(t)**2,np.sin(2*t)*g*pi/4
+        rings = [(x+(y-x)*s,(y-x)*ds) for x,y in zip(cuts,cuts[1:])]
+        scale = np.log1p(26/(k*xyz[:,2].min()*cuts[-1]))
+        tail = cuts[-1]*np.exp(scale*s)
+        rings.append((tail,tail*scale*ds))
+        q,dq = (np.concatenate(c) for c in zip(*rings))
+        v,w = (np.sqrt(m*m-q*q+0j) for m in (rear,host))
+        weight = q*dq/(2*pi*count)
+        phi = 2*pi*(np.arange(count)+shift)/count
+        C,S = np.cos(phi),np.sin(phi)
+        X,Y = q[:,None]*C,q[:,None]*S
+        illum = np.where((q>inner)&(q<na),2*pi/(v*np.sqrt(rear*omega)),0)
+        amp = illum[:,None]*np.exp(-1j*k*(X*x0+Y*y0))
+        rhs = np.zeros(len(bare),complex)
+        matrix = bare.copy()
+        traces = []
+        R,T = 0.,0.
+        for tm in (False,True):
+            rs,ts,up = _channel(np,layers,samples,q,w,v,k,rear,host,tm)
+            rf,tf,down = _channel(np,layers[::-1],reverse,q,v,w,k,host,rear,tm)
+            # TM amplitudes use magnetic sign for both directions.
+            inc = amp*((a*C+b*S) if tm else (b*C-a*S))
+            transverse = np.ones_like(X)
+            plus = np.stack([w[:,None]*C,w[:,None]*S,-q[:,None]*transverse],axis=2)/host if tm else (
+                np.stack([-S*transverse,C*transverse,0*transverse],axis=2))
+            minus = plus.copy()
+            if tm:
+                minus[:,:,:2] *= -1
+            # Each row maps all source moments to one downward plane wave.
+            emit = np.empty((*X.shape,len(rhs)),complex)
+            for i,(x,y,z) in enumerate(xyz):
+                phase = np.exp(1j*k*(w[:,None]*z-X*x-Y*y))
+                emit[:,:,3*i:3*i+3] = minus*(phase*.5j/w[:,None])[:,:,None]
+            for i,(x,y,z) in enumerate(xyz):
+                phase = np.exp(1j*k*(w[:,None]*z+X*x+Y*y))
+                project = (plus*(phase*weight[:,None])[:,:,None]).reshape(-1,3).T
+                part = slice(3*i,3*i+3)
+                rhs[part] += project@(ts[:,None]*inc).ravel()
+                matrix[part] -= (project*rf.repeat(count))@emit.reshape(-1,len(rhs))
+            traces.append((inc,rs,ts,up,rf,tf,down,emit))
+        moment = np.linalg.solve(matrix,rhs)
+        heat = -inv.imag*np.sum(abs(moment.reshape(-1,3))**2,axis=1)
+        layers_A = np.zeros(len(layers))
+        fields = [None]*sum(map(len,probes))
+        for tm,(inc,rs,ts,up,rf,tf,down,emit) in enumerate(traces):
+            scattered = emit@moment
+            direct = np.zeros_like(inc)
+            for i,(x,y,z) in enumerate(xyz):
+                # Only propagating waves contribute to the upper far field.
+                p = moment[3*i:3*i+3]
+                proj = (w.real[:,None]*(C*p[0]+S*p[1])-q[:,None]*p[2])/host if tm else S*(-p[0])+C*p[1]
+                direct += .5j*proj/w[:,None]*np.exp(-1j*k*(X*x+Y*y+w.real[:,None]*z))
+            R += (weight*v.real)@np.sum(abs(rs[:,None]*inc+tf[:,None]*scattered)**2,axis=1)
+            T += (weight*w.real)@np.sum(abs(ts[:,None]*inc+rf[:,None]*scattered+direct)**2,axis=1)
+            start,end = 0,len(down)
+            for j,points in enumerate(probes):
+                size = len(points)+2
+                end -= size+1
+                for l in range(size):
+                    U,J = up[start+l]
+                    D,L = down[end+l]
+                    U = U[:,None]*inc+D[:,None]*scattered
+                    J = J[:,None]*inc-L[:,None]*scattered
+                    if l==0 or l==size-1:
+                        flux = weight@np.sum((U*J.conj()).real,axis=1)
+                        layers_A[j] += flux if l else -flux
+                    else:
+                        idx,x,y = points[l-1]
+                        ph = weight[:,None]*np.exp(1j*k*(X*(x+x0)+Y*(y+y0)))
+                        f = [J*C,J*S,-q[:,None]*U/layers[j][1],-U*S,U*C,0] if tm else [
+                            -U*S,U*C,0,-J*C,-J*S,q[:,None]*U]
+                        row = np.array([np.sum(ph*r) for r in f])*2*pi/rear
+                        fields[idx] = (j,row+fields[idx][1] if tm else row)
+                start += size+1
+        return np.array([R,T,*layers_A,*heat]),fields
+
+    return integrate

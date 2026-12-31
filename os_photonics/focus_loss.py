@@ -42,8 +42,8 @@ def _channel(np, layers, depths, q, w, v, k, rear, host, tm):
 
 
 def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
-          near_nm=(),host_n=1,tolerance=1e-6):
-    """Solve a bare support, ordered from the front face toward the objective."""
+          near_nm=(),host_n=1,tolerance=1e-6,cells=None,pitch_nm=None):
+    """Solve a support, ordered from the front face toward the objective."""
     try:
         import numpy as np
     except ImportError:
@@ -130,6 +130,9 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
             flux.append(mean((E*H.conj()+D*B.conj()).real/v))
         return np.array([R,T,*np.diff(flux)]),fields
 
+    if cells is not None or pitch_nm is not None:
+        from .focus_scatter import coupled
+        integrate = coupled(np,layers,depths,probes,k,rear_n,host_n,p,a,b,cells,pitch_nm)
     budget,fields = integrate(2*radial,2*azimuth,.5)
     def delta(other):
         values,rows = other
@@ -150,9 +153,11 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
     result = dict(status="computed" if max(dr,da,abs(residual))<=tolerance else "quadrature_unresolved",
                   source=source,incident_W=power,reference_W_m2=reference,
                   wavelength_nm=wavelength_nm,reflected_W=float(power*budget[0]),
-                  transmitted_W=float(power*budget[1]),absorbed_W=(power*budget[2:]).tolist(),
+                  transmitted_W=float(power*budget[1]),absorbed_W=(power*budget[2:2+len(layers)]).tolist(),
                   balance_error_W=power*residual,radial_change=dr,azimuth_change=da,
                   tolerance=tolerance,rows=rows)
+    if cells is not None:
+        result["cell_absorbed_W"] = (power*budget[2+len(layers):]).tolist()
     json.dumps(result,allow_nan=False)
     return result
 
