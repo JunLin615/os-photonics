@@ -69,7 +69,7 @@ def solve(*, band, sections):
     exit_m = 0.
     fields = []
     for i,(layer,record) in enumerate(zip(layers,sections)):
-        if set(record)!={"face_m","photoelastic"} or "photoelastic" in layer:
+        if set(record)-{"spin_rad"}!={"face_m","photoelastic"} or "photoelastic" in layer:
             raise ValueError("supply face_m and photoelastic once")
         face = _array(record["face_m"],(3,2))
         if face[2,0]!=exit_m:
@@ -87,8 +87,13 @@ def solve(*, band, sections):
             raise ValueError("nonpositive deformed section")
         layer.update(guide=dict(guide,center_nm=center.tolist(),core_nm=moved[:2].tolist()),
                      length_nm=float(moved[2]),photoelastic=deepcopy(record["photoelastic"]))
+        if "spin_rad" in record:
+            spin = float(_array(record["spin_rad"],()))
+            layer["guide"]["angle_rad"] = theta+spin
         fields.append(dict(index=i,face_m=record["face_m"],normal_extension=(delta/spans).tolist(),
                            center_nm=center.tolist(),spans_nm=moved.tolist(),strain=record["photoelastic"]["strain"]))
+        if "spin_rad" in record:
+            fields[-1].update(spin_rad=spin,angle_rad=theta+spin)
     result = scatter(**request)
     result["mechanics"] = dict(frame="bench",reference=band["parameters"],sections=fields)
     return result

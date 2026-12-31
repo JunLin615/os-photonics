@@ -607,3 +607,19 @@ Use the reconstructed longitudinal field for isotropic Joule loss.
 正反向导纳与传递矩阵分开，切向场连续，芯区纵场含横向电场贡献。
 运行 `python -I tests/guide_shear.py` 核对剪切反号并交换两端、分段不变性、
 互易性与体积分。限实对称光弹变化与标量损耗，未证明横向投影收敛。
+
+### Axial warping / 沿轴翘曲
+
+Use `hybrid_solid.slices(band=band,mechanics=projection,counts=[4])`
+before return_band, or set `axial_slices=[4]` in hybrid_loop.solve.
+Supply one positive count per original layer. Each slice retains its
+original transverse mesh and axial cell count. Each candidate host group
+must cover the original layer. Clip the undeformed host independently
+per slice, then average local face displacements, strain and infinitesimal
+rotation (∂x uy − ∂y ux)/2. Update the footprint, tensor and heat grid at
+each station. Compare several slice counts and allow space for motion.
+
+运行 `python -I tests/guide_warp.py`，需 Physics 和单线程 BLAS。
+按原层给出轴向细分数，复用同一宿主四面体及材料律。分段后分别回读局部
+温度、应变、平均面位移与轴向微转角。横向弯曲及扭转近似为分段矩形，
+不解析截面内的非矩形畸变或端面倾斜。固体网格和热边界仍固定。

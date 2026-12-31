@@ -5,12 +5,12 @@ import math
 from .hybrid_mechanics import _array, np, solve
 
 
-def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0., clip=False):
+def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0., clip=False, spin=False):
     """Volume mean strain and boundary triangle mean offsets on rectangular cores."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     layers = band["parameters"]["layers"]
-    if (type(clip) is not bool or any(o.get("kind")!="solid" or o.get("frame")!="bench" for o in (solid,result))
+    if (type(spin) is not bool or type(clip) is not bool or any(o.get("kind")!="solid" or o.get("frame")!="bench" for o in (solid,result))
             or solid.get("order",1)!=1 or strain_kind not in ("total","elastic")
             or len(groups)!=len(layers) or len(laws)!=len(layers)
             or not math.isfinite(zero_shear_below) or zero_shear_below<0
@@ -43,6 +43,7 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         local = (points-center) @ axes
         faces = {}
         volume = 0.
+        rotation = 0.
         average = np.zeros((3,3))
         thermal = 0.
         sigma = np.zeros(6)
@@ -73,6 +74,7 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
                 offsets += integral
                 contributions.append([index,float(v)])
             volume += v
+            rotation += v*(grad[0,1]-grad[1,0])/2
             average += v*(grad+grad.T)/2
             sigma += v*stress[index]
             material = solid["materials"][solid["material_ids"][index]]
@@ -110,6 +112,8 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         records.append(dict(face_m=offsets.tolist(),photoelastic=dict(law,strain=active.tolist())))
         fields.append(dict(volume_m3=float(volume),face_m=raw,total=total.tolist(),elastic=elastic.tolist(),
                            stress_Pa=(sigma/volume).tolist(),free_thermal_strain=float(thermal/volume)))
+        if spin:
+            records[-1]["spin_rad"] = fields[-1]["spin_rad"] = float(rotation/volume)
         if clip:
             fields[-1]["cell_overlap_m3"] = contributions
     return dict(sections=records,fields=fields,strain_kind=strain_kind,tolerance_m=tolerance_m,
@@ -131,7 +135,7 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, **project
     from os_physics import solve as physics
     from itertools import product
     if (grid["frame"]!="bench" or "delta_K" in solid or not math.isfinite(stress_free_K)
-            or stress_free_K<=0 or set(projection)-{"groups","laws","tolerance_m","strain_kind","zero_shear_below","clip"}):
+            or stress_free_K<=0 or set(projection)-{"groups","laws","tolerance_m","strain_kind","zero_shear_below","clip","spin"}):
         raise ValueError("require bench grid, stress-free K and a solid without delta_K")
     shape = np.array(grid["shape"])
     values = _array(temperature_K,(math.prod(grid["shape"]),)).reshape(tuple(shape),order="F")
@@ -151,3 +155,27 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, **project
     result = physics(body)
     report = return_band(band=band,solid=body,result=result,**projection)
     return dict(report=report,solid=body,mechanical=result,nodal_K=nodal.tolist())
+
+def slices(*, band, mechanics, counts, materials=None):
+    """Resolve bending and twist along the bench axis by clipping the same solid anew."""
+    from copy import deepcopy
+    model = deepcopy(band)
+    layers = model["parameters"]["layers"]
+    if (not isinstance(counts,list) or len(counts)!=len(layers)
+            or any(type(n) is not int or n<1 for n in counts)):
+        raise ValueError("positive slice count required per original section")
+
+    def repeat(items):
+        if len(items)!=len(counts):
+            raise ValueError("one item per original section")
+        return [deepcopy(item) for item,n in zip(items,counts) for _ in range(n)]
+
+    for layer,n in zip(layers,counts):
+        layer["length_nm"] /= n
+    model["parameters"]["layers"] = repeat(layers)
+    projection = dict(mechanics,clip=True,spin=True,groups=repeat(mechanics["groups"]),
+                      laws=repeat(mechanics["laws"]))
+    result = dict(band=model,mechanics=projection)
+    if materials is not None:
+        result["materials"] = repeat(materials)
+    return result
