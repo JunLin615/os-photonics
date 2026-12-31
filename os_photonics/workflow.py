@@ -83,6 +83,17 @@ def _references(value):
 
 def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
     """Execute ordered calls. Completion describes execution only, never acceptance."""
+    return _run(steps, outputs, spool_bytes, select_spool, {})
+
+
+def bound(receivers, *, steps, outputs=None, spool_bytes=None, select_spool=False):
+    """Bind caller-selected, read-only receiver directories outside the JSON job."""
+    if not isinstance(receivers,dict) or not receivers:
+        raise ValueError("expected receiver aliases")
+    return _run(steps, outputs, spool_bytes, select_spool, receivers)
+
+
+def _run(steps, outputs, spool_bytes, select_spool, receivers):
     if not isinstance(steps,list) or not steps:
         raise ValueError("expected a nonempty step list")
     if spool_bytes is not None and (type(spool_bytes) is not int or spool_bytes < 0):
@@ -92,10 +103,14 @@ def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
     projections = {}
     last = {}
     store_last = {}
+    for alias in receivers:
+        if not isinstance(alias,str) or not alias.strip():
+            raise ValueError("expected nonempty receiver alias")
+        store_last[alias] = -1
     names = []
     for i, step in enumerate(steps):
         name = step["id"]
-        if not isinstance(name,str) or not name.strip() or name in last or step["call"] not in catalog():
+        if not isinstance(name,str) or not name.strip() or name in last or name in receivers or step["call"] not in catalog():
             raise ValueError("require distinct step names and listed operations")
         if step["call"] == "receiver_store.write":
             if spool_bytes is None:
@@ -126,7 +141,7 @@ def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
         last[ref] = len(names)
 
     with TemporaryDirectory() if spool_bytes is not None else nullcontext() as directory:
-        stores = {}
+        stores = {k:(Path(path),None) for k,path in receivers.items()}
         saved = {}
         size = peak = 0
 
@@ -211,8 +226,9 @@ def solve(*, steps, outputs=None, spool_bytes=None, select_spool=False):
                 if store_last[label] == i:
                     from shutil import rmtree
                     dest, used = stores.pop(label)
-                    rmtree(dest)
-                    size -= used
+                    if used is not None:
+                        rmtree(dest)
+                        size -= used
             if select_spool:
                 # Check even unselected leaves without materializing a second full result.
                 for _ in json.JSONEncoder(allow_nan=False).iterencode(value):
@@ -453,6 +469,10 @@ if __name__ == "__main__":
         print(json.dumps(example(sys.argv[2])))
     elif sys.argv[1:] == ["--list"]:
         print(json.dumps(catalog()))
+    elif sys.argv[1:2] == ["--receivers"]:
+        if len(sys.argv) != 3:
+            raise ValueError("provide one JSON object mapping aliases to directories")
+        print(json.dumps(bound(json.loads(sys.argv[2]),**json.load(sys.stdin)),allow_nan=False))
     elif sys.argv[1:] == ["--jsonl"]:
         for line, raw in enumerate(sys.stdin, 1):
             try:

@@ -69,9 +69,16 @@ def _budget(max_bytes):
 
 def prepare(directory, *, remote, planes, tile_shape, max_bytes=None):
     """Register a new job before starting any field solves."""
+    return _register(directory,remote,planes,tile_shape,max_bytes)
+
+
+def _register(directory,remote,planes,tile_shape,max_bytes,*,frozen=None):
     _budget(max_bytes)
-    job = json.loads(_encode(dict(format="receiver-store/1", remote=remote,
-                                  planes=planes, tile_shape=tile_shape, engine=engine())))
+    job = dict(format="receiver-store/1", remote=remote, planes=planes,
+               tile_shape=tile_shape, engine=engine())
+    if frozen is not None:
+        job.update(format="receiver-store/2", frozen=frozen)
+    job = json.loads(_encode(job))
     u, v = _pair(job["tile_shape"], True)
     if not isinstance(job["planes"], list) or not planes:
         raise ValueError("supply at least one plane")
@@ -91,7 +98,7 @@ def prepare(directory, *, remote, planes, tile_shape, max_bytes=None):
 
 def _job(root):
     job = _get(root/"job")
-    if job["format"] != "receiver-store/1":
+    if job["format"] not in ("receiver-store/1","receiver-store/2"):
         raise ValueError("unknown job")
     return job, sha256(_encode(job)).hexdigest()
 
@@ -105,7 +112,7 @@ def _field(root, key, name, region):
 
 
 def resume(directory, *, limit=None, max_bytes=None):
-    """Verify saved rectangles, then fill missing ones with one material solve per call."""
+    """Verify saved rectangles, then fill missing ones with at most one material solve per call."""
     from . import yee_remote
     _budget(max_bytes)
     if limit is not None and (type(limit) is not int or limit < 0):
@@ -151,7 +158,11 @@ def resume(directory, *, limit=None, max_bytes=None):
         size += _put(path, value, None if max_bytes is None else max_bytes-size)
 
     if missing and limit != 0:
-        result, read = yee_remote.prepare(**job["remote"])
+        if job["format"] == "receiver-store/2":
+            result = job["frozen"]["summary"]
+            read = yee_remote._restore(job["remote"], job["frozen"]["state"])
+        else:
+            result, read = yee_remote.prepare(**job["remote"])
         if read is None:
             return dict(complete=False, written=0, remaining=missing, summary=result, bytes=size)
         if summary is None:
