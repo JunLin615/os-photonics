@@ -26,7 +26,7 @@ def _basis(count, width, scale, k, center, full):
     return [(a*(half*weights)) @ a.T for a in (even,odd)], derivative
 
 
-def _operator(side, scale, k, n, sector):
+def _operator(side, scale, k, n, sector, loss):
     if not isinstance(side, dict) or set(side) - {"center_nm"} != {"core_nm","n_core","n_clad"}:
         raise ValueError("require core_nm, n_core and n_clad")
     a, c = side["n_core"], side["n_clad"]
@@ -59,6 +59,8 @@ def _operator(side, scale, k, n, sector):
         core[:n*n,:n*n] = np.kron(x[ix],y[ix])
         core[n*n:,n*n:] = np.kron(x[iy],y[iy])
         curl_core = np.kron(x[ix],y[iy])
+    if loss:
+        a = complex(a,loss)
     K = np.eye(n*n)/c**2 + (1/a**2-1/c**2)*curl_core
     P = np.eye(2*n*n)-D.T @ K @ D
     Q = np.eye(2*n*n)*c**2+(a*a-c*c)*core-G.T @ G
@@ -70,15 +72,16 @@ def _operator(side, scale, k, n, sector):
     return values,h,P,Q
 
 
-def _admittance(side, scale, k, n, sector, length=None):
-    values,h,P,Q = _operator(side, scale, k, n, sector)
+def _admittance(side, scale, k, n, sector, length=None, loss=0):
+    values,h,P,Q = _operator(side, scale, k, n, sector, loss)
     c = side["n_clad"]
     if np.min(abs(values)) < 1e-12 or np.linalg.cond(h) > 1e10:
         raise ValueError("unresolved grazing or defective basis")
     b = np.sqrt(values.astype(complex))
     # Roundoff in a repeated forward eigenvalue can create a conjugate pair.
     near_real = (b.real > c) & (abs(b.imag) < 1e-12)
-    b[near_real] = b[near_real].real
+    if not loss:
+        b[near_real] = b[near_real].real
     b[b.imag < 0] *= -1
     u = (P @ h)/b
     Z = u @ np.linalg.inv(h)
@@ -135,11 +138,13 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
     eye = np.eye(len(z))
     A,D = np.zeros_like(z),np.zeros_like(z)
     B,C,T = eye,eye,eye
-    for layer in [*layers,None]:
+    steps = []
+    for index,layer in enumerate([*layers,None]):
         if layer is None:
             y,propagate = modes[1][0],eye
         else:
-            y,propagate = _admittance(layer["guide"],scale,k,n,sector,layer["length_nm"])
+            y,propagate = _admittance(layer["guide"],scale,k,n,sector,layer["length_nm"],
+                                      layer.get("k_core",0))
         F = np.linalg.solve(z+y,2*z)
         R = F-eye
         # Left and right reflections R, -R. Transmissions I+R and I-R.
@@ -148,11 +153,29 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
         loop = T @ D @ T
         response = np.linalg.solve(eye-loop @ R,np.hstack((forward,loop @ (eye-R))))
         x,w = np.hsplit(response,2)
+        if index:
+            steps.append((z,T,C,D,R,x,w))
         A,B = A+back @ R @ x, back @ (eye-R+R @ w)
         C,D = F @ x,F @ w-R
         T,z = propagate,y
     a,b = incident
-    return (A @ a-B @ b, C @ a-D @ b)
+    # Recover signed waves at both ends without propagating any evanescent
+    # field backwards through its decay. Include standing-wave flux terms.
+    incoming = -b
+    losses = []
+    for Z,T,previous,reflection,R,x,w in reversed(steps):
+        forward = x @ a+w @ incoming
+        reverse = R @ forward+(eye-R) @ incoming
+        incoming = T @ reverse
+        start = previous @ a+reflection @ incoming
+        enter = (start+incoming).conj().T @ Z @ (start-incoming)
+        leave = (forward+reverse).conj().T @ Z @ (forward-reverse)
+        flux = enter-leave
+        gram = (flux+flux.conj().T)/2
+        if np.linalg.eigvalsh(gram)[0] < -1e-7:
+            raise ValueError("unresolved negative section absorption")
+        losses.append(gram)
+    return A @ a-B @ b, C @ a-D @ b, losses[::-1]
 
 
 def _junction(sides, scale, k, n, sector, layers):
@@ -165,8 +188,9 @@ def _junction(sides, scale, k, n, sector, layers):
         return dict(result,status="no_guided_trial",S=None,drives=[])
     launches = [np.column_stack([v if i == j else np.zeros_like(v) for j,b,v in ports])
                 for i in range(2)]
+    losses = []
     if layers:
-        left,right = _cascade(modes,layers,scale,k,n,sector,launches)
+        left,right,losses = _cascade(modes,layers,scale,k,n,sector,launches)
         outgoing_fields = (-left,right)
     else:
         # Use H for the common trace. Reflected waves preserve transverse E.
@@ -192,8 +216,10 @@ def _junction(sides, scale, k, n, sector, layers):
         radiation[labels[i]] = [list(map(_pair_complex,row)) for row in gram]
         for a,drive in enumerate(drives):
             drive[labels[i]] = dict(guided_W=float(bound[a]), radiation_W=float(power[a]-bound[a]))
-    for drive in drives:
-        drive["balance_W"] = 1-sum(sum(drive[key].values()) for key in labels)
+    result["absorption"] = [[list(map(_pair_complex,row)) for row in g] for g in losses]
+    for a,drive in enumerate(drives):
+        drive["absorbed_W"] = [float(g[a,a].real) for g in losses]
+        drive["balance_W"] = 1-sum(drive["absorbed_W"])-sum(sum(drive[key].values()) for key in labels)
     matrix = np.array(S)
     error = float(np.max(abs(matrix-matrix.transpose(1,0,2))))
     if (error > 1e-7 or any(abs(d["balance_W"]) > 1e-7 or
@@ -221,9 +247,10 @@ def drive(trial, incident_sqrt_W):
 
     out = apply(trial["S"])
     rad = {side: float(np.vdot(a,apply(matrix)).real) for side,matrix in trial["radiation"].items()}
+    loss = [float(np.vdot(a,apply(matrix)).real) for matrix in trial.get("absorption",[])]
     power = float(np.vdot(a,a).real)
     return dict(status="computed",incident_W=power,outgoing_sqrt_W=list(map(_pair_complex,out)),
-                radiation_W=rad,balance_W=power-sum(rad.values())-float(np.vdot(out,out).real))
+                absorbed_W=loss,radiation_W=rad,balance_W=power-sum(loss)-sum(rad.values())-float(np.vdot(out,out).real))
 
 
 def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None):
@@ -235,7 +262,8 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
     if layers is None:
         layers = []
-    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t) != {"guide","length_nm"}
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core"} != {"guide","length_nm"}
+            or type(t.get("k_core",0)) not in (int,float) or not 0 <= t.get("k_core",0) < math.inf
             or not _positive(t["length_nm"]) for t in layers):
         raise ValueError("supply ordered guide sections with positive length_nm")
     k = math.tau/wavelength_nm
