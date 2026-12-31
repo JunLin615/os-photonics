@@ -80,6 +80,10 @@ def _records():
             source="synthetic circular guide", channels=["TE01-in", "TE01-out"],
             frequencies_Hz=["135e12", "193e12"], reference_ohm=50, model="fiber",
             parameters=dict(radius_nm=500, n_core=1.8, n_clad=1, branch="TE01", length_nm=10000))),
+        "open_facet": ("solve", "open_facet", dict(
+            wavelength_nm=1550, scale_nm=[2300,2000], terms=7,
+            left=dict(core_nm=[7000,5500], n_core=1.46, n_clad=1.45),
+            right=dict(core_nm=[4800,4500], n_core=1.46, n_clad=1.45))),
         "open_path": ("solve", "open_path", dict(
             wavelengths_nm=[1548,1550,1552], n_core=3.48, n_clad=1.44, core_nm=[500,220],
             scale_nm=[200,112], polarization="Ex", length_nm=10000, min_overlap=.99)),
