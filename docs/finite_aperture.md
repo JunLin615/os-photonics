@@ -42,3 +42,34 @@ r 为三维距离。保留绝对传播相位和原振幅单位，不作功率重
 固定像素增加每轴中点细分数，比较复场。诊断给出子格相位跨度上界及对角线与
 传播距离之比，另需独立加密孔径几何。计算量正比于非零子格数乘目标点数。
 圆孔轴上解析对照见测试。
+
+## Vector near field / 矢量近场
+
+```python
+from os_photonics.utilities import guide
+from os_photonics.finite_aperture import solve
+case = guide("finite_aperture")["example"]
+plane = case["plane"]
+plane.update(ex=plane.pop("field"), ey=[[[0,1]]], field_unit_v_m=2)
+r = solve(**case)
+print(r["plane"]["ex"], r["ez_V_m"], r["H_A_m"]["y"], r["flux_z_W_m2"])
+```
+
+For a nonmagnetic transparent half space, prescribe peak tangential
+electric fields ex, ey with a common positive conversion factor to V/m.
+Zero tangential field is imposed outside the input rectangle. The integral
+of each boundary component against G = exp(ikr)/(2πr) gives U and V.
+Use E = (−∂z U, −∂z V, ∂x U + ∂y V) and H = curl E / (i k Z) with
+Z = 376.730313/n Ω. Derivatives act on observation coordinates and
+are evaluated analytically before quadrature. The output plane stores
+peak transverse V/m at unit scale. Additional arrays report longitudinal
+V/m, xyz A/m and signed local Re(E × H*)z / 2 in W/m². Point values
+give no integrated power. The prescribed boundary does not solve for
+the fields induced on a physical stop. Refine subcells especially near
+edges and for small gaps. See tests/vector_aperture.py for disk checks.
+
+透明非磁半空间可给定切向电场 ex、ey 和共同峰值电场标度。矩形外切向电场
+取零。以格林函数 G 分别积分两个分量得 U 和 V，按上式对观测坐标解析微分
+后求积。输出面切向电场采用单位标度，另给纵向电场、三分量磁场和有符号
+正向局部时间平均能流密度。点值不代表积分功率，给定边界不自洽求解真实
+光阑的感应场。小间距及边缘应细分网格。圆孔核对见上述测试。

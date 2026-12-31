@@ -1,4 +1,4 @@
-"""Scalar Rayleigh-Sommerfeld diffraction between finite registered planes."""
+"""Scalar and vector half-space diffraction between finite registered planes."""
 from cmath import exp
 from math import hypot, isfinite, tau
 import json
@@ -13,14 +13,36 @@ def _pair(p):
     return isinstance(p, list) and len(p) == 2 and all(map(_number, p))
 
 
+def _vector(emitters, x, y, z, k, n):
+    # G=e^(ikr)/(2 pi r), grad G = d R, Hess G = d I + h RR^T.
+    ex = ey = ez = hx = hy = hz = 0j
+    for u, v, ax, ay in emitters:
+        a, b = x-u, y-v
+        r = hypot(a, b, z)
+        g = exp(1j*k*r)/(tau*r)
+        d = g*(1j*k*r-1)/r**2
+        h = g*(3-3j*k*r-(k*r)**2)/r**4
+        ex -= z*d*ax
+        ey -= z*d*ay
+        ez += d*(a*ax+b*ay)
+        cross = h*(b*ax-a*ay)
+        hx += a*cross-(k*k*g+d)*ay
+        hy += b*cross+(k*k*g+d)*ax
+        hz += z*cross
+    scale = n/(1j*k*376.730313)
+    return ex, ey, ez, hx*scale, hy*scale, hz*scale
+
+
 def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
           subcells=1, input_z_nm=0):
     """Integrate constant source pixels into point samples in the forward half space."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the aperture and illumination")
-    required = {"field", "dx_nm", "dy_nm", "wavelength_nm"}
+    vector = isinstance(plane, dict) and "ex" in plane
+    required = {"dx_nm", "dy_nm", "wavelength_nm"}
+    required.update(("ex", "ey", "field_unit_v_m") if vector else ("field",))
     if not isinstance(plane, dict) or not required <= set(plane) <= required | {"n"}:
-        raise ValueError("supply a scalar field, pitches, wavelength and optional real n")
+        raise ValueError("supply scalar or calibrated tangential fields, pitches, wavelength and optional real n")
     dx, dy = plane["dx_nm"], plane["dy_nm"]
     wave, n = plane["wavelength_nm"], plane.get("n", 1)
     if (not _pair(origin_nm) or not _pair(target_origin_nm) or not _number(input_z_nm)
@@ -28,26 +50,36 @@ def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, ga
             or any(type(v) is not int or v < 1 for v in [*shape, subcells])
             or any(not _number(v) or v <= 0 for v in (dx, dy, dx_nm, dy_nm, wave, n, gap_nm))):
         raise ValueError("expected finite origins, positive pitches, gap, wavelength, n and grid counts")
-    field = plane["field"]
+    field = plane["ex" if vector else "field"]
     if (not isinstance(field, list) or not field
             or any(not isinstance(row, list) or not row or len(row) != len(field[0])
                    or not all(map(_pair, row)) for row in field)):
         raise ValueError("expected a rectangular array of complex pairs")
+    if vector:
+        unit, other = plane["field_unit_v_m"], plane["ey"]
+        if (not _number(unit) or unit <= 0 or not isinstance(other, list) or len(other) != len(field)
+                or any(not isinstance(row, list) or len(row) != len(field[0])
+                       or not all(map(_pair, row)) for row in other)):
+            raise ValueError("expected matching ey and a positive peak V/m scale")
     k = tau*n/wave
     area = dx*dy/subcells**2
     emitters = []
     for j, row in enumerate(field):
         for i, pair in enumerate(row):
-            amplitude = complex(*pair)
-            if not amplitude:
+            weights = (complex(*pair)*area,)
+            if vector:
+                weights = (weights[0]*unit, complex(*other[j][i])*area*unit)
+            if not any(weights):
                 continue
             for b in range(subcells):
                 for a in range(subcells):
                     u = origin_nm[0]+dx*(i+(a+.5)/subcells-.5)
                     v = origin_nm[1]+dy*(j+(b+.5)/subcells-.5)
-                    emitters.append((u, v, amplitude*area))
+                    emitters.append((u, v, *weights))
 
     def sample(x, y):
+        if vector:
+            return _vector(emitters, x, y, gap_nm, k, n)
         value = 0j
         for u, v, weight in emitters:
             r = hypot(x-u, y-v, gap_nm)
@@ -62,6 +94,16 @@ def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, ga
                   diagnostics=dict(nonzero_subcells=len(emitters), subcells=subcells,
                                    max_subcell_phase_span_rad=k*hypot(dx, dy)/subcells,
                                    subcell_diagonal_over_gap=hypot(dx, dy)/(subcells*gap_nm)))
+    if vector:
+        def component(i):
+            return [[[s[i].real, s[i].imag] for s in row] for row in grid]
+
+        result["plane"].pop("field")
+        result["plane"].update(ex=component(0), ey=component(1), field_unit_v_m=1)
+        result.update(method="vector_half_space", ez_V_m=component(2),
+                      H_A_m={axis: component(i+3) for i, axis in enumerate("xyz")},
+                      flux_z_W_m2=[[.5*(ex*hy.conjugate()-ey*hx.conjugate()).real
+                                    for ex, ey, _, hx, hy, _ in row] for row in grid])
     json.dumps(result, allow_nan=False)
     return result
 
