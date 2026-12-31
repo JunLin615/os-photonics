@@ -150,6 +150,8 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
     if schedule is None:
         del frozen["schedule"]
     else:
+        if ("shifts" in schedule or "standards" in schedule) and "parallel" not in schedule:
+            raise ValueError("shifts and standards require parallel scheduling")
         if "parallel" in schedule and instruments is None:
             raise ValueError("parallel batches require frozen instruments")
         start,deadline = schedule["start_s"],schedule["deadline_s"]

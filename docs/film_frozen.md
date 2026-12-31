@@ -244,3 +244,76 @@ exercises the optical workflow on a reduced registration.
 用 resolved_s 标明不早于批末和上次更新的时间。缺测不收缩可行集，既有缺件仍计入
 合格上界。实收才取消同 booking 其他时段，整批结清后再选，重新冻结后再操作。
 旧档已删除的备选时段无法恢复。全程使用新求解器，最终冻结前隔离全部盲目标。
+
+## Reference drift, validity and staffed shifts / 参考漂移、有效期和跨班次
+
+Use the installed instrument example with these edits before acquisition.
+
+```python
+from os_photonics import workflow
+job = workflow.example("instrument_wafer")
+a = job["steps"][1]["arguments"]
+for meter in a["instruments"].values():
+    meter["reference"] = dict(id="common",
+        offset_knots=[[0,-.01,.01],[30,-.03,.02],[60,-.02,.02]])
+a["schedule"].update(parallel=2,
+    shifts=[dict(slot_s=[0,24],operators=1), dict(slot_s=[40,60],operators=2)],
+    standards=dict(tile=dict(valid_s=[0,50])),
+    stations=dict(bench=dict(instruments=["blue","red"],active="blue",
+                             manual=True,switch_s=1,switch_cost=1)))
+for lot in a["lots"].values():
+    for row in lot["training"] + lot["candidates"]:
+        if row["role"]=="standard":
+            row["standard_id"] = "tile"
+# Optional small optical registration for a quick installation check.
+a.update(divisions=dict(A=1,B=1,common=1),units=a["units"][:1])
+packet = workflow.solve(**job)["results"]
+```
+
+Use either offset or offset_knots. Each triple gives seconds on the common
+clock and lower and upper bounds on a dimensionless additive gain error.
+At completion time the gain includes the linear interpolation between the
+two adjacent unknown offsets. Shared IDs require identical knots and bind
+the same variables across meters. No extrapolation, drift within a scan or
+uncertainty on the knot times. A time-dependent gain prior is distinct
+from possession of a certified physical standard.
+
+With standards present, every standard row must name one registered
+standard_id. That tile is exclusive across lots and meters during candidate
+acquisitions. Its valid_s must cover the entire acquisition including the
+completion time. Training without duration_s uses its timestamp alone.
+Invalid prior training is rejected. The planner omits out-of-window quotes
+and lists their IDs in design.invalid_standard_slots. It does not audit
+historical simultaneous use or infer a certificate from observed counts.
+
+Shifts are ordered, disjoint half-open intervals with staffing from zero
+to parallel. Gaps have no staff. Each manual change occupies one operator
+immediately before its acquisition. Automated changes may run unattended.
+The planner checks changes in demand and staffing throughout each bundle.
+Handover between adjacent shifts is allowed. It assumes interchangeable
+operators and fixed slots. To retry across shifts, pre-register a later
+slot sharing the booking and use missed and resolved_s as above. The active
+meter persists across shifts. New features use wafer-campaign/3 to prevent
+older solvers from silently ignoring drift or staffing. Existing /1 and /2
+archives remain readable.
+
+Run `python -BI tests/film_shifts.py` after installation. The separate
+four-cell synthetic transaction checks 16 staffing, switching and tile
+configurations by counting occupied seconds. A missed manual appointment
+rebooks in the next shift. The 2 s observation bounds the common error at
+4 s to [0.04,0.06], giving a blind prediction [0.52,0.53] for R=0.5.
+The small optical workflow checks registration only.
+
+各仪器以同名 reference 共用一组加性增益误差。offset_knots 各行为公共时钟秒数、
+无量纲下界、上界，至少两行，时刻严格递增。按完成时刻线性插值，不能外推，
+不计扫描内部漂移或结点时刻误差。与固定 offset 二选一。实物标准片单独登记。
+启用 standards 时所有标准行均须给 standard_id，跨批跨台独占一片。valid_s
+覆盖采集全程含结束时刻。训练未给时长时只核时间戳，越界拒绝，不追查历史冲突。
+候选越界则跳过并列入 invalid_standard_slots。
+
+shifts 按时间排列，左闭右开，不重叠。每班人数不超过 parallel，空档无人。
+manual 为真时换台紧接在采集前占一人，否则允许无人自动换台。允许相邻班次接力，
+操作员可互换。跨班次仍须预登记同 booking 的其他时段，失约用 missed 回填，
+按 resolved_s 和换台末态重排。新功能写入 /3 档，旧 /1 和 /2 档可读。
+合成四格用独立逐秒枚举核对 16 种排程，失约后下班次重排，盲预测为
+[0.52,0.53]，评分不回训。缩小光学例只核登记，不代表实测。

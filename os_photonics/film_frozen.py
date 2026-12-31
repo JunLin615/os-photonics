@@ -6,6 +6,15 @@ from . import film_acquisition as raw, film_yield as model, film_map
 
 _SCHEMA = "wafer-campaign/1"
 _BATCH = "wafer-campaign/2"
+_CALENDAR = "wafer-campaign/3"
+
+
+def _schema(schedule,boxes):
+    if ("shifts" in schedule or "standards" in schedule or
+            any(st.get("manual") for st in schedule.get("stations",{}).values()) or
+            boxes and any("times_s" in g for g in boxes[0]["gain"].get("groups",{}).values())):
+        return _CALENDAR
+    return _BATCH if "parallel" in schedule else _SCHEMA
 
 
 def _digest(packet):
@@ -43,14 +52,19 @@ def _seal(study,boxes,history,budget,schedule,quotes,pending=()):
     else:
         for b in boxes:
             b.pop("offer",None)
-    packet = dict(schema=_BATCH if parallel else _SCHEMA,study=study,boxes=boxes,history=history,design=design,
+    packet = dict(schema=_schema(schedule,boxes),study=study,boxes=boxes,history=history,design=design,
                   remaining=budget,schedule=schedule,available=sorted(quotes),bounds=bounds,
                   status="outer_cover" if boxes else "inconsistent_training")
     return dict(packet=packet,prediction_sha256=_digest(packet))
 
 
 def freeze(study,boxes):
-    from .film_parallel import stations
+    from .film_parallel import stations, validate_calendar
+    validate_calendar(study["schedule"],study["lots"])
+    for lot in study["lots"].values():
+        ids = [r["id"] for stage in ("training","candidates","blind") for r in lot.get(stage,[])]
+        if len(ids)!=len(set(ids)):
+            raise ValueError("distinct training, purchase and blind IDs required in each lot")
     quotes = _quotes(study)
     if "stations" in study["schedule"]:
         meters = study.get("instruments") or (boxes[0]["gain"]["meters"] if boxes else {})
@@ -66,7 +80,7 @@ def freeze(study,boxes):
 
 def verify(archive,expected_prediction):
     packet = archive["packet"]
-    schema = _BATCH if "parallel" in packet["schedule"] else _SCHEMA
+    schema = _schema(packet["schedule"],packet["boxes"])
     if (packet["schema"]!=schema or expected_prediction!=archive["prediction_sha256"]
             or expected_prediction!=_digest(packet) or not packet["boxes"]):
         raise ValueError("expected a feasible unchanged frozen prediction")
@@ -81,7 +95,7 @@ def update(*,archive,expected_prediction,receipt_csv=None,source,permission,miss
     if not key or not source.strip() or not permission.strip():
         raise ValueError("need selected purchase and provenance")
     all_quotes = _quotes(study)
-    if packet["schema"]==_BATCH:
+    if "parallel" in packet["schedule"]:
         return _receive(packet,expected_prediction,receipt_csv,source,permission,all_quotes,
                         [] if missed is None else missed,resolved_s)
     if missed is not None or resolved_s is not None or receipt_csv is None:
