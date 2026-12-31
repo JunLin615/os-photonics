@@ -1154,3 +1154,63 @@ Z₀σ，实部非负，先插值再解双向边界。左右端共用切向电�
 不含原生追迹及热解。编译超限仅给下界。帧初越出温表保留缺失。需分别
 细化时步、热区和原生路径。几何与传播延迟固定，未求移动面、帧内光学
 漂移及未追分支吸收。
+
+### Moving optical paths / 多热区随动光路
+
+With the same dependencies, try the synthetic two-color instrument.
+
+```sh
+python -BI -m os_photonics.space_motion --example | python -BI -m os_photonics.space_motion
+python -BI tests/space_motion.py
+```
+
+`space_motion.solve(**space_motion.example())` uses space_network units,
+ports, interfaces, sources, gates, heat and distinct carrier conventions.
+Use native ProjectSnapshot JSON with explicit pose.position_mm. On a path,
+motion maps instance_id or observation_id to a zero-based row j. Each frame
+supplies offset_mm[j] in that project's world axes. At frame start translate
+the original position by this vector plus motion_mm_K[j] times the column
+of zone temperature changes since initialization. The latter matrix is
+3 by number of zones. Use separate rows for different unfolded axes.
+Keep the wiring, phase references, modal coordinates and polarizations
+consistent when moving more than one terminal.
+
+Geometry reports by frame, carrier and path include moved positions, retained
+branches and compiled delays (including optional FIR). Each emitted interval
+uses **its own** frozen geometry, phase and group delay through arrival.
+Half-open flights list emission_s and arrival_s endpoints, complex received
+field in √W before interface scattering, allocated_W and the share still
+in flight at through_s. Indices refer to emission frame, carrier, path
+and compiled tap within the carrier. Equal delays combine coherently before
+allocation. The receiving interface uses **arrival-frame** temperature.
+budget.flight_check_J compares outstanding interval energy with integrated
+sent minus arrived. Thermal power excludes bench gaps and optical beats.
+
+Every event ends at the next frame boundary, pending arrival change or
+earliest newly emitted arrival. max_products charges every frame compilation
+and each interval as for space_network. Discovery, overlap checks and stored
+flight records add cost. A shortened path can overlap previous launches.
+For simultaneous active matrices A and positive allocations w, require
+the largest eigenvalue of Σ A A†/w to be ≤1 up to the same amplitude
+tolerance as for static taps. This bounds collected power by allocated
+power even for arbitrary coherent launch phases. If the check fails,
+unresolved_overlap reports packet indices and the squared bound, without
+extrapolating a gate. unresolved_clock marks unrepresentable time intervals.
+This sampled translation model excludes Doppler, continuous interception,
+motion work, rotations and light outside the retained branches. Check frame
+and branch refinement independently. No real instrument data are supplied.
+
+沿用 space_network 的单位、复振幅、热区、接线及门定义。每条路径用 motion
+把原生元件或观测面 ID 对应到从零起算的运动行。帧初在原始 position_mm
+上加本帧 offset_mm 对应的三维位移，以及 motion_mm_K 对应的三行矩阵乘
+各区相对初温的温差。按各自项目的世界坐标给定，展开光路需配准方向、
+偏振和参考相位。逐帧重算原生分支，geometry 按载波、路径给位置和延迟。
+flights 记录发射及到达半开时段、到达复场、功率分配和剩余在途能量。
+传播用发射帧的几何、相位与群延迟，接收界面用到达帧温度。
+flight_check_J 对照未到时段积分和收发能差。拍频仅进门读出。
+
+预算逐帧计编译、逐时段计传播和界面，不含寻路、重叠检查及存储。
+缩程追及可能造成跨帧相干叠加，按同时到达各项的矩阵与权重核无源性，
+上界超限保留 unresolved_overlap，时钟精度不足保留 unresolved_clock。
+两者均仅给已算部分。合成例不含连续截获、多普勒、运动做功、转动及
+未追分支，需独立细化帧和分支。
