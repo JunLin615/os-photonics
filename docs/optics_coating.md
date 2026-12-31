@@ -104,3 +104,31 @@ local model. Vary sampling and inspect flux before using it.
 由当前版本 waves 按保存的载波方向传播包络。正入射 /1 格式兼容。
 例中逐灰阶核对完整矢量功率和 50 µm 传播相位，均为软件模拟。
 局部模型不计横向耦合，图案的未解析级次和功率闭合需另验。
+
+### Active subpixels / 有效开口与子像元
+
+Run `python -I examples/lc_subpixel.py` with the same native LC package.
+Pass a native SubpixelField to
+`lc_exchange.subpixel(native, source=note, incident_xy=[1,.25j], shape=[33,33], z_nm=10000)`.
+Use uniform tangential incidence or one vector per native sample in
+native order (rows toward **−Y**). These are envelopes. The returned
+request for waves starts at the device centre, with rows toward +Y and
+periods equal to the full device widths. Keep the incidence, drive,
+director settings and source with the record. Only the request is needed
+for propagation. Output shape is [rows,columns], 1 to 128 per axis.
+
+Assume zero reflection in gaps and a constant reflected envelope over
+each active rectangle. Integrate the rectangles analytically with sinc
+factors at the selected signed Fourier orders. omitted_fraction counts
+discarded transverse mean square relative to the original tiled field,
+including dark gaps. It is independent of z and does not bound flux
+error. Refine the native director, subpixel grid and retained orders
+separately. The synthetic 3D example uses coarse lateral coupling,
+zero electrode gap, optical fill 0.9 and local column optics. It checks
+three propagated orders by separate midpoint integration.
+
+直接使用原生子像元复场，原生行沿 −Y，输出首点位于器件中心，行沿 +Y。
+假设开口外无反射，逐个矩形内包络常数，积分保留指定傅里叶级次。
+遗漏比例只针对横向场均方，不能当作热量或功率误差界。示例三维指向矢
+包含横向耦合，电极无缝，光学开口率 0.9，柱内局部光学不含横向传播。
+需分别加密指向矢网格、子像元与传播级次。

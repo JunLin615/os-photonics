@@ -100,3 +100,43 @@ def outgoing(record, *, pattern, incident_xy, dx_nm, dy_nm, z_nm=0):
     reflected = np.einsum("...ij,...j->...i", (matrix[..., 0]+1j*matrix[..., 1])[rows], field)
     return dict(task="waves", n=n, wavelength_nm=wave, dx_nm=dx_nm, dy_nm=dy_nm, z_nm=z_nm,
                 ex=_pairs(reflected[..., 0]), ey=_pairs(reflected[..., 1]), **extra)
+
+
+def subpixel(native, *, source, incident_xy, shape, z_nm=0):
+    """Integrate native piecewise-constant subpixel envelopes over active rectangles."""
+    import numpy as np
+    from os_optics_lc import SubpixelField
+
+    if not isinstance(native,SubpixelField):
+        raise ValueError("expected native SubpixelField")
+    h,w = shape
+    if any(type(n) is not int or not 1<=n<=128 for n in (h,w)):
+        raise ValueError("supply output shape [rows,columns] with 1..128 samples per axis")
+    record = pack(native.table,source=source)
+    rows,cols = native.levels.shape
+    px,py = (v*1e6 for v in native.pitch_mm)
+    lx,ly = px*cols,py*rows
+    job = outgoing(record,pattern=native.table.levels[native.index],
+                   incident_xy=incident_xy,dx_nm=lx/w,dy_nm=ly/h,z_nm=z_nm)
+
+    # Native rows run toward -Y. Use physical centres, keeping the
+    # device centre as (0,0) and the first waves sample there.
+    def integral(count,centres,period):
+        m = np.fft.fftfreq(count)*count
+        width = np.sqrt(native.fill_factor)/len(centres)
+        weights = width*np.sinc(m*width)
+        return weights[:,None]*np.exp(-2j*np.pi*np.outer(m,centres*1e6/period))
+
+    X,Y = integral(w,native.x_mm,lx),integral(h,native.y_mm,ly)
+    total = kept = 0.
+    for name in ("ex","ey"):
+        field = np.asarray(job[name]) @ [1.,1j]
+        coeff = Y @ field @ X.T
+        job[name] = _pairs(np.fft.ifft2(coeff,norm="forward"))
+        total += float(native.fill_factor*np.mean(abs(field)**2))
+        kept += float(np.sum(abs(coeff)**2))
+    return dict(source=source,scope=native.scope,pattern=native.levels.tolist(),
+                index=native.index.tolist(),table=record,oversampling=list(native.oversampling),
+                fill_factor=native.fill_factor,pitch_nm=[px,py],fringing_um=native.fringing_um,
+                transverse_mean_square=total,retained_mean_square=kept,
+                omitted_fraction=None if not total else 1-kept/total,request=job)
