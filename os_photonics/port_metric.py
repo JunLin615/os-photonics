@@ -84,6 +84,67 @@ def solve(*, source, channels, reference_planes_nm, phase, power_unit, samples,
                 max_condition=max_condition, gain_tolerance=gain_tolerance)
 
 
+def from_fields(*, samples, cross_tolerance, **request):
+    """Integrate outward time-average Poynting flux on port faces in SI units."""
+    if np is None:
+        return dict(status="missing_dependency", package="numpy")
+    if (request["power_unit"] != "W" or not _number(cross_tolerance)
+            or cross_tolerance < 0 or not isinstance(samples, list) or not samples):
+        raise ValueError("require W, field samples and a nonnegative cross tolerance")
+    channels = request["channels"]
+    n = len(channels)
+    tables, checks = [], []
+    for sample in samples:
+        if set(sample) != {"frequency_Hz", "S", "faces"} or not sample["faces"]:
+            raise ValueError("supply frequency_Hz, coefficient S and sampled faces")
+        flux = np.zeros((2*n, 2*n), complex)
+        seen = set()
+        for face in sample["faces"]:
+            labels = face["channels"]
+            areas = face["area_m2"]
+            if (not isinstance(labels, list) or not labels or len(set(labels)) != len(labels)
+                    or seen.intersection(labels) or not isinstance(areas, list) or not areas
+                    or any(not _number(v) or v <= 0 for v in areas)):
+                raise ValueError("supply distinct face channels and positive areas")
+            seen.update(labels)
+            ids = [channels.index(k) for k in labels]
+            if len({request["reference_planes_nm"][i] for i in ids}) != 1:
+                raise ValueError("one reference plane per face")
+            ids += [i+n for i in ids]
+            traces = []
+            for name in ("incident", "outgoing"):
+                v = np.asarray(face[name])
+                if (v.shape != (len(labels), len(areas), 4, 2) or v.dtype.kind not in "iuf"
+                        or not np.isfinite(v).all()):
+                    raise ValueError("supply finite [Ex,Ey,Hx,Hy] pairs per channel and point")
+                traces.append(v[..., 0] + 1j*v[..., 1])
+            ex, ey, hx, hy = np.concatenate(traces).transpose(2, 0, 1)
+            power = ((hy.conj()*areas) @ ex.T - (hx.conj()*areas) @ ey.T)/2
+            flux[np.ix_(ids,ids)] = (power + power.conj().T)/2
+        if seen != set(channels):
+            raise ValueError("cover each channel once")
+        tables.append(dict(frequency_Hz=sample["frequency_Hz"], S=sample["S"],
+                           incident_gram=_pairs(-flux[:n,:n]), outgoing_gram=_pairs(flux[n:,n:])))
+        checks.append(flux[:n,n:])
+    report = solve(samples=tables, **request)
+    for row, cross, sample in zip(report["samples"], checks, samples):
+        row.update(faces=sample["faces"], cross_gram=_pairs(cross))
+        if row["status"] != "solved":
+            continue
+        a = _matrix(row["incident_to_power"], n)
+        b = _matrix(row["outgoing_to_power"], n)
+        left = np.linalg.solve(a.conj().T, cross)
+        bound = float(np.linalg.norm(np.linalg.solve(b.T, left.T).T, 2))
+        row["relative_cross_bound"] = bound
+        if bound > cross_tolerance:
+            row.update(status="coupled_flux", S=None)
+            for key in ("passive", "max_power_gain"):
+                del row[key]
+            report["solved"] -= 1
+            report["status"] = "partial" if report["solved"] else "unresolved"
+    return dict(report, cross_tolerance=cross_tolerance)
+
+
 def apply(*, report, lines):
     """Drive exact sampled frequencies in native coefficients, retaining interference."""
     from .port_receiver import solve as receive
@@ -108,4 +169,8 @@ def apply(*, report, lines):
 
 
 if __name__ == "__main__":
-    print(json.dumps(solve(**json.load(sys.stdin)), allow_nan=False))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fields", action="store_true", help="integrate sampled face fields")
+    handler = from_fields if parser.parse_args().fields else solve
+    print(json.dumps(handler(**json.load(sys.stdin)), allow_nan=False))
