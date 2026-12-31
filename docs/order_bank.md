@@ -681,3 +681,48 @@ suppress the batch. Keep the raw record. On computed status put
 条件裁剪。各项相关性未保留，可能放宽外包。tests/order_replay.py 用
 合成原始读数恢复正负端 0.8 和 0.1，加入功率和响应误差后留出未决。
 缺格、重复数据矛盾或可能过载均不生成标定。尚无实测标准或漂移验证。
+
+### Shared collection maps / 跨格关联标定
+
+Call `order_process.masks(optical_report, **job)` or
+`python -BI -m os_photonics.order_process masks optical.json < job.json`.
+Provide source, kind (synthetic or measured) and anchors, a list of point
+replay batches with the same contact limits and no error boxes. Also give
+powers_csv and currents_csv with respective headers
+
+```csv
+exposure,wavelength_nm,side,x_nm,y_nm,distance_nm,absorbed_W
+```
+
+```csv
+exposure,positive_A,positive_A_error,negative_A,negative_A_error
+```
+
+Each exposure has one current pair with absolute hard errors. List all
+illuminated cells once per exposure with independently known absorbed
+watts (omitted cells receive zero). Include at least one row even for
+dark. A single vector of nonnegative weights summing to one mixes whole
+maps across all exposures, cells, wavelengths, contacts and subsequent
+readouts. Mix dark and gain-weighted collection fractions linearly.
+Divide the mixed response by the mixed gain only to encode it for replay.
+Freeze this model independently of validation. It assumes stationary
+linear response and exact powers and anchors.
+
+For n anchors and m exposures enumerate intersections of n−1 active
+planes out of n+4m with the unit-sum plane in rational arithmetic.
+max_systems (default 10000) caps this count. Inconsistency, possible
+reference overload or excess work leaves no batch. On success save
+weights and raw standards and use batch directly in replay. Bounds cover
+all feasible mixtures by linearity, up to floating-point conversion
+and readout. readings and coarse show the first vertex, vertex_readings
+and disk shifts follow weights order, comparing the same map in each
+probe. Crossing a window stays unresolved. Separate comparisons need
+not identify a common best fit.
+
+按曝光登记已知吸收功率和双端电流，整组暗流与各格有效响应共享一组凸权重。
+求满足所有误差区间的顶点，连同权重留档，复算时同一顶点贯穿粗细截断和
+各求积探针。tests/order_masks.py 的三组合成标定图、两次混合照明给出
+55 组方程、4 个手算可行顶点。独立玻璃积分核得总电流约
+[3.03265, 6.13400] × 10⁻¹⁹ A，等分收集使差分恒为 −10⁻²⁰ A。
+限 54 组或读数矛盾时未决。仅适用于给定整图凸包内稳定线性响应，
+不覆盖照明功率不确定性、标定图误差或实测漂移。
