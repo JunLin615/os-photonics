@@ -153,3 +153,27 @@ for _ in range(100):
     for x,(k,unit,gain) in zip(result["channels"],[(0,"W",.001),(2,"A",.0005)]):
         lo,hi = x["predicted_"+unit]
         assert lo<=gain*np.linalg.norm(out[k:k+2])**2<=hi
+
+# Crossed calibration intervals and conditional prediction spans.
+cal = dict(id="cal",source="synthetic alignment",valid_s=[-1,5])
+timed = reader(table=base,converters=[dict(c,calibration=cal) for c in channels])
+diode = dict(source="synthetic",calibration=dict(cal,id="amp",valid_s=[2,9]),
+             dark_A=[0,1e-6],linear_max_A=.001,
+             samples=[dict(wavelength_nm=600,responsivity_A_W=[.4,.6])])
+meter = dict(id="range",limits_A=[.00035,.00037],ports={"+":diode,"-":diode},
+             paths=[dict(launch("RF"),port="+")])
+for t in (2,5):
+    query = dict(meter,time_s=t)
+    report = reader(table=timed,rows=[query],calibration_budget=True)
+    assert report["acceptance"]=="unresolved"
+    budget = report["channels"][0]["calibration_budget"]
+    print(budget)
+    for name,span in (("both_fixed",[360,360]),("nominal_jones",[287,433]),
+                      ("centered_ports",[336.4,384.4])):
+        np.testing.assert_allclose(budget[name]["predicted_A"],np.array(span)*1e-6)
+for invalid in (meter,dict(meter,time_s=0),dict(meter,time_s=6)):
+    try:
+        process_table.read(table=timed,rows=[invalid])
+    except ValueError:
+        continue
+    raise AssertionError("invalid calibration window")
