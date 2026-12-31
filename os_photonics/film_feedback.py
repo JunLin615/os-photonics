@@ -27,7 +27,73 @@ def _hot(layer, delta, wave):
     return updated
 
 
-def solve(*, layers, states, resistance_K_W, reference_K, valid_K, tolerance_K,
+def _contact(coefficient, area, *, face=False):
+    if coefficient is None:
+        return 0.
+    if face and coefficient == 0:
+        return np.inf
+    if not 0 < coefficient < np.inf:
+        raise ValueError("use positive conductance, null for ideal contact or zero for insulated face")
+    return 1./coefficient/area
+
+
+def conduction(*, layers, area_m2, conductivity_W_mK, cooling_W_m2K,
+               interface_W_m2K=None, process=None):
+    """Cell-averaged 1D steady Green function for uniform heating in each slice."""
+    if not layers:
+        raise ValueError("supply layers")
+    cells, parts = zip(*_segments(layers, {} if process is None else process))
+    return _response(cells, parts, area_m2=area_m2, conductivity_W_mK=conductivity_W_mK,
+                     cooling_W_m2K=cooling_W_m2K, interface_W_m2K=interface_W_m2K)
+
+
+def _response(cells, parts, *, area_m2, conductivity_W_mK, cooling_W_m2K,
+              interface_W_m2K=None):
+    if not 0 < area_m2 < np.inf:
+        raise ValueError("supply a finite positive patch area")
+    count = cells[-1][0]+1
+    k = film_instrument._array(conductivity_W_mK, (count,))
+    if np.any(k <= 0):
+        raise ValueError("one positive through-plane conductivity per layer")
+    front, rear = [_contact(x, area_m2, face=True) for x in cooling_W_m2K]
+    if front == rear == np.inf:
+        raise ValueError("at least one face must conduct to the bath")
+    if interface_W_m2K is None:
+        interface_W_m2K = [None]*(count-1)
+    if len(interface_W_m2K) != count-1:
+        raise ValueError("one contact per physical layer boundary")
+    contacts = [_contact(x, area_m2) for x in interface_W_m2K]
+    width = np.array([layer["thickness_nm"]*1e-9/k[i]/area_m2
+                      for (i, j), layer in zip(cells, parts)])
+    if not np.all(np.isfinite(width) & (width > 0)):
+        raise ValueError("need finite positive slice resistances")
+    # Resistance coordinates measured from each bath. Attach a contact only
+    # to the first slice of the next physical layer, never at numerical cuts.
+    before = np.array([contacts[i-1] if i and j == 0 else 0. for i, j in cells])
+    left = front + np.cumsum(before+width) - width/2
+    right = rear + np.cumsum((np.r_[before[1:], 0.]+width)[::-1])[::-1] - width/2
+    if front == np.inf:
+        matrix = np.minimum.outer(right, right)
+        fractions = np.array([np.zeros(len(cells)), np.ones(len(cells))])
+    elif rear == np.inf:
+        matrix = np.minimum.outer(left, left)
+        fractions = np.array([np.ones(len(cells)), np.zeros(len(cells))])
+    else:
+        total = front + rear + sum(before) + sum(width)
+        if not np.isfinite(total):
+            raise ArithmeticError("unresolved thermal resistance scale")
+        fractions = np.array([right/total, left/total])
+        matrix = np.minimum.outer(left, left)*np.minimum.outer(fractions[0], fractions[0])
+    # For a source and observation in the same cell E[min(X,Y)] is
+    # the center minus one sixth of its resistance width.
+    matrix[np.diag_indices(len(cells))] -= width/6
+    if not np.isfinite(matrix).all():
+        raise ArithmeticError("nonfinite thermal matrix")
+    return dict(cells=[list(c) for c in cells], resistance_K_W=matrix.tolist(),
+                face_fractions=fractions.tolist())
+
+
+def solve(*, layers, states, resistance_K_W=None, conduction=None, reference_K, valid_K, tolerance_K,
           max_steps, relaxation=1., process=None):
     """Iterate local flux drops and a caller supplied static heat response."""
     low, high = valid_K
@@ -37,6 +103,13 @@ def solve(*, layers, states, resistance_K_W, reference_K, valid_K, tolerance_K,
         raise ValueError("check thermal domain, iteration controls and illumination")
     cells, parts = zip(*_segments(layers, {} if process is None else process))
     n = len(parts)
+    if (resistance_K_W is None) == (conduction is None):
+        raise ValueError("choose either a prescribed matrix or stack conduction")
+    extra = {}
+    if conduction is not None:
+        response_map = _response(cells, parts, **conduction)
+        resistance_K_W = response_map["resistance_K_W"]
+        extra["conduction"] = response_map
     matrix = film_instrument._array(resistance_K_W, (n, n))
     if (matrix < 0).any():
         raise ValueError("expected a nonnegative static thermal response in K/W")
@@ -73,9 +146,11 @@ def solve(*, layers, states, resistance_K_W, reference_K, valid_K, tolerance_K,
             temperature += relaxation*delta
     else:
         status = "unresolved"
+    if conduction is not None:
+        extra["face_W"] = (response_map["face_fractions"] @ heat).tolist()
     return dict(status=status, cells=[list(c) for c in cells], slice_W=heat.tolist(),
                 temperature_K=temperature.tolist(), target_K=target.tolist(),
-                residuals_K=residuals, fields=fields)
+                residuals_K=residuals, fields=fields, **extra)
 
 
 def screen(*, models, candidates, drifts, observations, exposures, setups,

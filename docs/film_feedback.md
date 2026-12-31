@@ -78,3 +78,52 @@ The synthetic 600 nm example uses a quarter-wave witness and a lossy product
 with two depth cells. At 1 W the selected scenario gives 0.325626 A reflected
 (1 A/W) and 1.119756 A transmitted (2 A/W), with 0.114496 W absorbed.
 合成算例为四分之一波见证片和两段有损成品，输入 1 W。上述结果无实测含义。
+
+## Through-plane conduction / 穿层导热
+
+Supply `conduction` in place of `resistance_K_W` to derive the matrix from
+each fabricated stack. The standalone `film_feedback.conduction` takes
+the same thermal parameters plus layers and optional process. Ungrouped
+layers need only thickness_nm and optionally slices for this operation.
+Grouped layers follow the full tensor fabrication convention.
+
+可在曝光参数中改用 conduction，随工艺后的厚度计算响应。单独调用时另给
+layers 和可选工艺。无工艺分组时只需厚度和可选分段数，有分组时沿用张量
+工艺层格式。
+
+```python
+from os_photonics import film_feedback
+job = film_feedback.example()
+part = job["exposures"]["part"]
+del part["resistance_K_W"]
+part["conduction"] = dict(area_m2=1e-9, conductivity_W_mK=[1], cooling_W_m2K=[None, None])
+result = film_feedback.screen(**job)
+print(result["thermal"]["a"]["part"]["face_W"])
+```
+
+List through-plane conductivity in W/(m K) per physical layer. Optional
+interface_W_m2K lists areal conductances between successive physical layers.
+Use null for perfect contact, the default. For front and rear cooling_W_m2K,
+null denotes the fixed reference temperature, zero denotes insulation and
+a positive value denotes linear cooling to that same bath. Both faces
+cannot be insulated. No lateral spreading, temperature variation of thermal
+coefficients or change in thermal resistance due to expansion is included.
+
+按物理层给出法向导热率。相邻物理层界面热导按单位面积给出，空值默认理想
+接触。前后冷却分别以空值表示恒温、零表示绝热、正数表示向同一参考温度
+热浴线性散热。至少一面须能散热。忽略横向扩散、热参数温变与热膨胀对热阻
+的影响。
+
+In K/W coordinates from the front bath, a unit point source at y gives
+rise min(x,y) − xy/R at x for total resistance R. Integrating over uniform
+slice sources and averaging temperatures uses cell centers off diagonal
+and subtracts one sixth of the cell resistance on diagonal. An insulated
+side uses the one-sink limit measured from the cooled side. Face fractions
+multiply slice watts to give outward front and rear powers at the target.
+Refine slices for nonuniform optical heating. Run `tests/film_conduction.py`
+to check the exact uniformly heated parabola and a finite contact step.
+
+以前侧热浴为热阻坐标原点，对上述点源格林函数按段均匀发热并取段平均温升，
+对角元需从中点值扣除该段热阻的六分之一。单面散热用冷却面起算的单端极限。
+两行面功率系数乘各段吸收得到目标温度对应的前后外流功率。发热不均匀时
+需加密分段。上列测试含均匀发热解析抛物线和界面温跃。
