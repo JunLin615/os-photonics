@@ -315,7 +315,8 @@ def detect(result,*,source,line,receiver,local_sqrt_W,detuning_Hz,gates_s,electr
     out = dict(source=source,line=line,receiver=receiver,local_sqrt_W=local_sqrt_W,
                detuning_Hz=detuning_Hz,gates=gates)
     if electronics is not None:
-        _filter(pieces,gates,local,detuning_Hz,**electronics)
+        model = _dual if "arms" in electronics else _filter
+        model(pieces,gates,local,detuning_Hz,**electronics)
         out["electronics"] = electronics
     return out
 
@@ -323,14 +324,45 @@ def detect(result,*,source,line,receiver,local_sqrt_W,detuning_Hz,gates_s,electr
 def _filter(pieces,gates,local,detuning_Hz,*,bandwidth_Hz,responsivity_A_W,
             initial_IQ_A=(0.,0.),mixer=None,dark_difference_A=0.):
     """Common single-pole response of two alternative balanced photocurrents."""
-    from cmath import exp
-    from math import expm1, pi, sin, fsum
     pair = (responsivity_A_W if isinstance(responsivity_A_W,(list,tuple))
             else (responsivity_A_W,responsivity_A_W))
     if (not 0<bandwidth_Hz<float("inf") or not isfinite(dark_difference_A)
             or len(pair)!=2 or not all(0<r<float("inf") for r in pair)
             or len(initial_IQ_A)!=2 or not all(map(isfinite,initial_IQ_A))):
         raise ValueError("require positive bandwidth and responsivity and finite I/Q state")
+    _response(pieces,gates,local,detuning_Hz,bandwidth_Hz,pair[0]-pair[1],sum(pair),
+              initial_IQ_A,mixer,dark_difference_A)
+
+
+def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None):
+    """Retain each physical diode state before differencing the filtered currents."""
+    if len(arms)!=2:
+        raise ValueError("supply plus and minus diode settings")
+    outputs = []
+    for sign,spec in zip((1,-1),arms):
+        if set(spec)-{"bandwidth_Hz","responsivity_A_W","initial_IQ_A","dark_A"}:
+            raise ValueError("unknown diode setting")
+        bandwidth = spec["bandwidth_Hz"]
+        gain = spec["responsivity_A_W"]
+        initial = spec.get("initial_IQ_A",[0.,0.])
+        dark = spec.get("dark_A",0.)
+        if (not 0<bandwidth<float("inf") or not 0<gain<float("inf")
+                or not 0<=dark<float("inf") or len(initial)!=2 or not all(map(isfinite,initial))):
+            raise ValueError("invalid bandwidth, responsivity, dark current or I/Q state")
+        rows = [dict(start_s=g["start_s"],end_s=g["end_s"]) for g in gates]
+        _response(pieces,rows,local,detuning_Hz,bandwidth,gain,sign*gain,initial,mixer,dark)
+        outputs.append(rows)
+    for gate,plus,minus in zip(gates,*outputs):
+        gate["arms"] = [plus,minus]
+        for key in plus:
+            if key not in ("start_s","end_s"):
+                gate[key] = [a-b for a,b in zip(plus[key],minus[key])]
+
+
+def _response(pieces,gates,local,detuning_Hz,bandwidth_Hz,common_gain,beat_gain,
+              initial_IQ_A,mixer,dark_difference_A):
+    from cmath import exp
+    from math import expm1, pi, sin, fsum
     rate = 2*pi*bandwidth_Hz
     freq = -2j*pi*detuning_Hz
     transfer = rate/(rate+freq)
@@ -375,8 +407,8 @@ def _filter(pieces,gates,local,detuning_Hz,*,bandwidth_Hz,responsivity_A_W,
     for left,right,signal in pieces:
         # Both alternative optical phases have equal common-mode power.
         common = (abs(signal)**2+abs(local)**2)/2
-        dc = ((pair[0]-pair[1])*common+dark_difference_A)*(1+1j)
-        drive = sum(pair)*signal.conjugate()*local*exp(freq*left)
+        dc = (common_gain*common+dark_difference_A)*(1+1j)
+        drive = beat_gain*signal.conjugate()*local*exp(freq*left)
         states.append((left,right,current,drive,dc))
         current,_ = advance(current,drive,dc,right-left)
     for gate in gates:

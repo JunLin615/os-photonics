@@ -625,3 +625,20 @@ filter memory, including their contribution to demodulated_XY_A.
 tests/focus_imbalance.py 取 0.86、0.63 A/W，100 µW 本振及 −1 µA
 暗差，信号关断 3 µs 后实电流约 10.5001 µA。逐端计算功率后独立积分
 核对电流、门电荷和解调量，无实测标定。
+
+### Separate diode circuits / 双端独立带宽
+
+For focus_volume.detect or transient readouts, use electronics.arms
+instead of the common circuit parameters. Give [plus,minus], each with
+bandwidth_Hz and responsivity_A_W, optionally nonnegative dark_A and
+initial_IQ_A (default zero). Each RC stage filters its own photocurrent
+and dark current continuously from t=0. The optional electronics.mixer
+is shared. Each gate now includes arms in the same order and retains
+plus minus difference readings in the original electrical fields.
+See tests/focus_dual.py for a synthetic time-domain comparison.
+
+在 electronics 内用 arms 依次列正负端的带宽、响应度和可选暗电流、
+初始 I/Q，替代共用低通参数。两路从零时刻起分别滤波，门内另列
+arms 逐端结果，原电学字段给出正端减负端。共用 mixer 参考。
+合成 0.5、1.4 MHz 双端对 0.3–3.1 µs 门给出 X/Y 为 −4.555、
+5.751 µA。逐端对照微分方程积分。仍假设线性、无饱和。
