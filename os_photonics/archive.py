@@ -32,7 +32,7 @@ def _select(result, path):
     return result
 
 
-def write(filename, rows, *, source, project=None, share_paths=False):
+def write(filename, rows, *, source, project=None, share_paths=False, prepare_request=None):
     """Consume mappings or JSON lines. Return a manifest after closing the ZIP."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe source and applicability")
@@ -63,6 +63,12 @@ def write(filename, rows, *, source, project=None, share_paths=False):
                     paths = row.get("paths", [])
                     if not isinstance(request, dict) or not isinstance(paths, list):
                         raise ValueError("expected one request object and a list of paths")
+                    if prepare_request is not None:
+                        try:
+                            request = prepare_request(name, request)
+                        except (OSError, KeyError, RuntimeError) as exc:
+                            raise ValueError(str(exc)) from exc
+                        _encode(request)
                     _encode(row)
                     if "utility" in request:
                         try:

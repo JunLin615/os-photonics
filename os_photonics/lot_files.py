@@ -19,7 +19,29 @@ def _unique(items):
 
 def prepare(descriptor, *, saved=None):
     """Resolve explicit CSV text slots once. Archived requests never read files."""
+    data = _load(descriptor)
+    if saved is not None:
+        return supplement(saved, **data)
+    return dict(utility="coating_manifest", arguments=data)
+
+
+def _load(descriptor, max_bytes=None):
+    """Bound total descriptor and distinct CSV bytes before decoding."""
     path = Path(descriptor).resolve(strict=True)
+    remaining = max_bytes
+
+    def read(file, encoding):
+        nonlocal remaining
+        if not file.is_file():
+            raise ValueError("expected a regular file")
+        with file.open("rb") as stream:
+            raw = stream.read() if remaining is None else stream.read(remaining+1)
+        if remaining is not None:
+            remaining -= len(raw)
+            if remaining<0:
+                raise ValueError("descriptor and CSV exceed max_bytes")
+        return raw.decode(encoding)
+
     folder = path.parent
     cache = {}
 
@@ -37,16 +59,14 @@ def prepare(descriptor, *, saved=None):
                     or not file.is_file()):
                 raise ValueError("expected a CSV file within the descriptor folder")
             if file not in cache:
-                cache[file] = file.read_bytes().decode("utf-8")
+                cache[file] = read(file,"utf-8")
             return cache[file]
         return {key: embed(item) for key, item in value.items()}
 
-    data = embed(json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique))
+    data = embed(json.loads(read(path,"utf-8-sig"), object_pairs_hook=_unique))
     if not isinstance(data, dict):
         raise ValueError("expected a JSON object")
-    if saved is not None:
-        return supplement(saved, **data)
-    return dict(utility="coating_manifest", arguments=data)
+    return data
 
 
 def write(descriptor, destination, *, source, name="lot", previous=None, project=None):

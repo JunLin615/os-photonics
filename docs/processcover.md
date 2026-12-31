@@ -1184,3 +1184,37 @@ Node，自动按折射角配对并将 p 反射的切向振幅换号，返回 con
 `python -BI tests/process_film.py` 核裸玻璃相位和色散基板合成三层膜。
 1 mW 部分相干输入下各层 135.53、0、203.37 µW，离线按每吸收瓦
 0.7 A 得 237.23 µA。两种计算共用膜系求解器，无实测或空间热密度。
+
+### Local acquisition batches / 本地分批采集
+
+Use new archive names and trusted private folders. Each initial descriptor
+contains process_lots.solve arguments without plan_only, protocol_sha256
+or held files. Replace any CSV text value by {"csv_file":"relative.csv"}
+inside the descriptor folder. UTF-8 CSV bytes including CRLF are preserved
+through text decoding and re-encoding. Enable export_table on each desired
+system. A later descriptor supplies only holdout and, if selected, followup,
+each in the raw_csv format above. Use the same ID as the original study.
+
+```sh
+python -BI -m os_photonics.process_files write plan.zip --source synthetic --study A planA.json --study B planB.json
+python -BI -m os_photonics.archive read plan.zip A
+python -BI -m os_photonics.process_files write checked.zip --source synthetic --previous plan.zip --study A laterA.json
+python -BI -m os_photonics.archive replay checked.zip --atol 0 --rtol 0
+python -BI -m os_photonics.process_files receiver checked.zip A fresh | python -BI -m os_photonics.process_table
+```
+
+In Python use process_files.write(destination,[(name,path)],source=note)
+and process_files.receiver(filename,name,system). Inspect result.count_plan
+when requested. A new archive includes only submitted IDs. Each supplement
+reuses the saved training inputs and protocol digest. Keep both archives.
+Use --max-bytes to bound each new descriptor plus distinct CSV files.
+It excludes previous archives, expanded requests, solver memory and outputs.
+One study and the manifest must fit memory. A bad input row gives exit 1
+after later rows. ok records successful processing only. Inspect acceptance
+on the receiver and study. Retain the original inputs for failed rows.
+
+按研究编号分批归档，首次给不含留出文件的参数，CSV 原文可替换为同目录
+相对文件引用。查看计划后另给 holdout 和选中的 followup，沿用原编号。
+新档只包含本次提交项。输入字节上限不含旧档和求解内存。逐项核对状态与
+整机验收，保留私有原件和可信清单。安装后运行 python -BI tests/process_files.py，
+合成案例移走训练文件仍可接入留出、整档复算，独立标准库读出由未决变为通过。
