@@ -5,7 +5,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from os_photonics import stack_store as s
+from os_photonics import stack_store as s, workflow
 
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -24,6 +24,22 @@ with TemporaryDirectory() as tmp:
         assert min(energy["layer_heat_J_Hz"]) > 0 and energy["guided_J_Hz"]==0
         print(energy)
     result = s.expose(dst,plane=0,mixture="p",weights_Hz=[1e13,2e13],gates_s=[[1e-15,7e-15]])
+    gate = dict(plane=0,mixture="p",weights_Hz=[1e13,2e13],gates_s=[[1e-15,7e-15]])
+    job = dict(steps=[dict(id="pulse",call="stack_store.expose",receiver="camera",arguments=gate),
+                      dict(id="first",call="stack_store.summary",receiver="camera",arguments=dict(line=0))])
+    try:
+        workflow.solve(**job)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted an unbound map")
+    bound = workflow.bound(dict(camera=dst),**job)["results"]
+    assert bound["pulse"]==result
+    assert bound["first"]==s.summary(dst,line=0)
+    if len(sys.argv)>2:
+        check = subprocess.check_output([sys.argv[2],"-BI","-m","os_photonics.workflow",
+                     "--receivers",json.dumps(dict(camera=str(dst)))],input=json.dumps(job).encode())
+        assert json.loads(check)["results"]==bound
     print(result)
     assert result["gates"][0]["signal"]["signed_J"] > 0
     python = sys.argv[1] if len(sys.argv)>1 else sys.executable

@@ -479,3 +479,52 @@ guarantee of bitwise equality or of physical convergence.
 分块共用 QR 后按有符号通量联合投影，近零交叉项原判据见 #1990。
 续算需相同源码，部分窗同频须用原运行环境。复算单独报告环境差异和逐值差异。
 请另存版本、硬件、数学库及线程信息。示例为合成输入，未证明网格收敛。
+
+### Folded imaging and registered logs / 折叠成像与登记读数
+
+```sh
+python -BI -m os_photonics.workflow --example relay | python -BI -m os_photonics.workflow
+```
+
+Install NumPy, SciPy and OS Optics. workflow.example("relay") produces
+a synthetic acquisition plan, UTF-8 CSV text, a native ProjectSnapshot
+and a clocked two-lot problem. The example binds the rows of
+film_readings.ingest to film_lots.solve by plan index. Changing the plan
+requires updating the record links. Keep real logs local and supply
+their source, permission and distinct acquisition identifiers.
+The blind readings check a different exposure from the training sample.
+Only standards and hot training constrain the joint region. Candidate
+reference scores use the supplied hypothesis weights. See
+[lot conditions](film_feedback.md) for the conditional interpolation model.
+
+The [native relay](space_guide.md) uses a prescribed folded route
+at 600 nm through two spherical singlets and two plane mirrors.
+Normalized Gaussian and odd launch modes on a 64 by 64 periodic grid
+couple to two collected modes and a prescribed passive splitter.
+The first four channels feed two patch faces. The last pair feeds a
+terminal receiver. Delay is about 10.17 ps, here much shorter than the
+thermal step. The right-endpoint 4–7 microsecond gate includes parts
+of two bins. Inspect lots.status, midpoint_failures, tables, bands,
+followup and relay.column_paths. Neither conditional inclusion nor
+a small residual qualifies a physical instrument. See tests/workflow_relay.py
+for direct integration and tests/space_relay.py for a different grid and
+sub-delay steps.
+
+合成 CSV 按预先登记的角色和行号联到热膜批次。替换计划须同步更新引用，
+真实数据应在本地注明来源、许可和独立采集编号。批次 A 同时改变折射率和
+厚度，B 改变厚度。标准和热见证约束联合域，成品另验。两片厚透镜和双镜
+折叠光路按给定模式和无源分光回送，计入轴向延迟。此例热步长大于光程时延。
+请分查插值中点、盲测、门电荷和补测得分。未验证实际标定或量产分布。
+
+Bind a read-only stack map with workflow.bound using the same receiver
+aliases as for vacuum fields. Keep paths outside the study. Supported
+calls are stack_store.summary, stack_store.expose and stack_store.project.
+The first two require only standard Python. Example with the map above
+
+```sh
+echo '{"steps":[{"id":"gate","call":"stack_store.expose","receiver":"camera","arguments":{"plane":0,"mixture":"q","weights_Hz":[1e13,2e13,0],"gates_s":[[1e-15,7e-15]]}}]}' |
+  python -BI -m os_photonics.workflow --receivers '{"camera":"map"}'
+```
+
+只读分层谱窗由调用方绑定别名，工作流数据不指定文件路径。最小环境可读摘要和曝光，
+联合端口投影另需 NumPy。见 tests/stack_migrate.py。
