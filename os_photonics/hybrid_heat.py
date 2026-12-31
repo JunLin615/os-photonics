@@ -228,7 +228,7 @@ def _map(section, target):
     return heat, core*(math.prod(source["spacing_m"])/math.prod(target["spacing_m"])), complete
 
 
-def assemble(*, report, heat_fraction, target, **receiver):
+def assemble(*, report, heat_fraction, target, keep_weights=False, **receiver):
     """Conservatively transfer sampled sections to one bench grid, including S-bends."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -260,9 +260,84 @@ def assemble(*, report, heat_fraction, target, **receiver):
         summaries.append(dict(index=index,heat_W=math.fsum(section["heat_W"]),
                               mapped_W=math.fsum(mapped),outside_W=section["outside_W"],
                               flux_loss_W=section["flux_loss_W"],quadrature_delta_W=section["quadrature_delta_W"]))
+        if keep_weights and complete:
+            weights = fraction / math.fsum(fraction)
+            summaries[-1]["core_weights"] = [[int(i),float(weights[i])] for i in np.flatnonzero(weights)]
     status = "partial" if missing or data["status"]!="computed" else "mapped"
     volume = math.prod(target["spacing_m"])
     return dict(status=status,sections=summaries,uncovered_sections=missing,
+                **(dict(reference_layers=layers) if keep_weights else {}),
                 uncovered_incident_W=data["receiver"]["uncovered_incident_power"],
                 covered_heat_W=heat.tolist(),core_fraction=core.tolist(),
                 grid=dict(target,generation_W_m3=(heat/volume).tolist()) if status=="mapped" else None)
+
+
+def return_band(*, cold, mapping, temperature_K, materials):
+    """Re-evaluate internal cores at volume-mean temperatures, holding leads fixed."""
+    from .hybrid_band import solve
+    from copy import deepcopy
+    table = cold["tables"][0]
+    params = deepcopy(table["parameters"])
+    layers = params["layers"]
+    if (mapping.get("reference_layers")!=layers or mapping["status"]!="mapped" or len(mapping["sections"])!=len(layers)
+            or not isinstance(temperature_K,list) or len(temperature_K)!=math.prod(mapping["grid"]["shape"])
+            or any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in temperature_K)
+            or not isinstance(materials,list) or len(materials)!=len(layers)):
+        raise ValueError("require complete thermal mapping, positive grid temperatures and one law per layer")
+    means = []
+    for layer,section,law in zip(layers,mapping["sections"],materials):
+        if not section.get("core_weights"):
+            raise ValueError("assemble with keep_weights=True")
+        t = math.fsum(temperature_K[i]*w for i,w in section["core_weights"])
+        means.append(t)
+        if (not isinstance(law,dict) or set(law)!={"reference_K","valid_K","dn_dK","dk_dK"}
+                or not isinstance(law["valid_K"],list) or len(law["valid_K"])!=2
+                or any(type(v) not in (int,float) or not math.isfinite(v)
+                       for v in [*law["valid_K"],law["reference_K"],law["dn_dK"],law["dk_dK"]])):
+            raise ValueError("require bounded real index and extinction slopes")
+        lo,hi = law["valid_K"]
+        if not 0<lo<=law["reference_K"]<=hi or any(not lo<=temperature_K[i]<=hi for i,_ in section["core_weights"]):
+            raise ValueError("temperature outside material domain")
+        delta = t-law["reference_K"]
+        layer["guide"] = dict(layer["guide"],n_core=layer["guide"]["n_core"]+delta*law["dn_dK"])
+        layer["k_core"] = layer.get("k_core",0)+delta*law["dk_dK"]
+    from fractions import Fraction
+    from .touchstone import _decimal
+    hot = solve(source=table["source"]+" (thermal return)",parameters=params,min_overlap=cold["min_overlap"],
+                frequencies_Hz=[_decimal(r["frequency_Hz"]) for r in cold["samples"]],
+                reference_ohm=float(Fraction(table["reference_ohm"])))
+    return dict(status=hot["status"],mean_K=means,materials=materials,report=hot)
+
+
+def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps, **receiver):
+    """Fixed-point iteration on internal core means with a prescribed thermal grid."""
+    from .open_facet import _positive
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    from os_physics import solve
+    if (not _positive(tolerance_K) or type(max_steps) is not int or max_steps<1
+            or not isinstance(thermal,dict) or set(thermal)&(set(target)|{"generation_W_m3"})):
+        raise ValueError("specify a positive tolerance, step count and independent thermal properties")
+    temperatures = [m["reference_K"] for m in materials]
+    report = cold
+    history = []
+    for step in range(max_steps):
+        mapping = assemble(report=report,target=target,heat_fraction=heat_fraction,
+                           keep_weights=True,**receiver)
+        if mapping["status"]!="mapped":
+            return dict(status="incomplete",history=history,mapping=mapping,report=report)
+        result = solve(dict(kind="thermal",grid=dict(mapping["grid"],**thermal)))
+        # The geometry and weights are fixed. Apply slopes to the initial indices only.
+        if not step:
+            initial = mapping
+        update = return_band(cold=cold,mapping=initial,temperature_K=result["temperature_K"],materials=materials)
+        means = update["mean_K"]
+        residual = max(abs(x-y) for x,y in zip(means,temperatures))
+        history.append(dict(input_K=temperatures,returned_K=means,residual_K=residual,
+                            heat_W=math.fsum(mapping["covered_heat_W"]),
+                            environment_W=math.fsum(result["environment_W"]),
+                            outside_W=math.fsum(s["outside_W"] for s in mapping["sections"])))
+        if residual <= tolerance_K or step+1==max_steps:
+            return dict(status="converged" if residual <= tolerance_K else "unresolved",
+                        history=history,mapping=mapping,thermal=result,report=report,returned=update)
+        temperatures,report = means,update["report"]
