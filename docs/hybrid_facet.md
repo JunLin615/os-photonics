@@ -93,3 +93,36 @@ The square-core identity checks an entire two-dimensional subspace.
 求二次型，保留入射相位交叉项。简并根在实子空间内按通量正交化，再按
 强分量依次定基，重数见 multiplicities。仅限该次投影的局部约定，跨频
 分裂后仍需子空间追踪。正方形芯恒等端面同时核对两个简并通道。
+
+## Recoupling / 多段辐射回耦
+
+Insert layers in +z order. Each is a dictionary with guide (same format
+as left) and positive length_nm. Exterior reference planes are 0 and
+the summed length. Example after installation with NumPy:
+
+```python
+from os_photonics.hybrid_facet import solve
+from os_photonics.utilities import guide
+p = guide("hybrid_facet")["example"]
+p["right"] = p["left"]
+gap = dict(p["left"], n_core=1, n_clad=1)
+r = solve(**p, layers=[dict(guide=gap, length_nm=100)])
+print(r["fine"]["drives"][0])
+```
+
+At each interface match the entire projected H and U. In signed H
+coordinates the forward transmission is F=(Z₁+Z₂)⁻¹ 2Z₁ and reflection
+R=F−I. Reverse transmission is I−R and reflection −R. Compose scattering
+blocks by solving the round trip with propagation exp(ik₀bL) in each
+direction. This retains the discretized radiation spectrum and decaying
+components even if the interior has no guided ports. No growing reverse
+exponential is required. Dense work is cubic in transverse dimension per
+section. The finite continuum can produce artificial returns, especially
+over long distances. Check length, scale and basis sensitivity. The
+synthetic 100 nm air gap gives 0.57356 W guided transmission at six
+terms. See tests/hybrid_cascade.py for phase, splitting and reversal.
+
+沿 +z 逐段给定 guide 和正长度，首末参考面为零与总长度。内部保留离散辐射
+及倏逝分量，匹配全部切向场并解双向往返。即使气隙无导模也能回耦至出口。
+均匀段解析相位、分段不变和次序反转见上述测试。长距离传播时离散连续谱
+可能引起虚假返回，示例为有限投影，不保证精度。

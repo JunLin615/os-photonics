@@ -70,7 +70,7 @@ def _operator(side, scale, k, n, sector):
     return values,h,P,Q
 
 
-def _admittance(side, scale, k, n, sector):
+def _admittance(side, scale, k, n, sector, length=None):
     values,h,P,Q = _operator(side, scale, k, n, sector)
     c = side["n_clad"]
     if np.min(abs(values)) < 1e-12 or np.linalg.cond(h) > 1e10:
@@ -85,6 +85,9 @@ def _admittance(side, scale, k, n, sector):
     error = max(np.linalg.norm(Z-Z.T),np.linalg.norm(Z @ Q @ Z-P))/np.linalg.norm(Z)
     if error > 1e-7 or np.linalg.eigvalsh((Z+Z.conj().T)/2)[0] < -1e-8:
         raise ValueError("unresolved outgoing operator")
+    if length is not None:
+        transfer = (h*np.exp(1j*k*length*b)) @ np.linalg.inv(h)
+        return Z,transfer
     propagating = np.flatnonzero(b.imag == 0)
     groups = []
     for j in sorted(propagating,key=lambda j: -b[j].real):
@@ -125,7 +128,34 @@ def _admittance(side, scale, k, n, sector):
                         decaying=len(b)-len(propagating),continuum=len(propagating)-len(ports))
 
 
-def _junction(sides, scale, k, n, sector):
+def _cascade(modes, layers, scale, k, n, sector, incident):
+    # Blocks map signed H amplitudes to signed H amplitudes.
+    # Join a new interface on the right after propagating over the last layer.
+    z = modes[0][0]
+    eye = np.eye(len(z))
+    A,D = np.zeros_like(z),np.zeros_like(z)
+    B,C,T = eye,eye,eye
+    for layer in [*layers,None]:
+        if layer is None:
+            y,propagate = modes[1][0],eye
+        else:
+            y,propagate = _admittance(layer["guide"],scale,k,n,sector,layer["length_nm"])
+        F = np.linalg.solve(z+y,2*z)
+        R = F-eye
+        # Left and right reflections R, -R. Transmissions I+R and I-R.
+        forward = T @ C
+        back = B @ T
+        loop = T @ D @ T
+        response = np.linalg.solve(eye-loop @ R,np.hstack((forward,loop @ (eye-R))))
+        x,w = np.hsplit(response,2)
+        A,B = A+back @ R @ x, back @ (eye-R+R @ w)
+        C,D = F @ x,F @ w-R
+        T,z = propagate,y
+    a,b = incident
+    return (A @ a-B @ b, C @ a-D @ b)
+
+
+def _junction(sides, scale, k, n, sector, layers):
     modes = [_admittance(side,scale,k,n,sector) for side in sides]
     ports = [(i,b,v) for i,(_,rows,_) in enumerate(modes) for b,v in rows]
     labels = ["left","right"]
@@ -133,15 +163,21 @@ def _junction(sides, scale, k, n, sector):
                   ports=[dict(side=labels[i],n_eff=b) for i,b,v in ports])
     if not ports:
         return dict(result,status="no_guided_trial",S=None,drives=[])
-    # Use H for the common trace. Reflected power waves preserve transverse E.
-    rhs = np.column_stack([2*(1-2*i)*modes[i][0] @ v for i,b,v in ports])
-    field = np.linalg.solve(modes[0][0]+modes[1][0],rhs)
+    launches = [np.column_stack([v if i == j else np.zeros_like(v) for j,b,v in ports])
+                for i in range(2)]
+    if layers:
+        left,right = _cascade(modes,layers,scale,k,n,sector,launches)
+        outgoing_fields = (-left,right)
+    else:
+        # Use H for the common trace. Reflected waves preserve transverse E.
+        rhs = np.column_stack([2*(1-2*i)*modes[i][0] @ v for i,b,v in ports])
+        field = np.linalg.solve(modes[0][0]+modes[1][0],rhs)
+        outgoing_fields = (launches[0]-field, launches[1]+field)
     S = []
     radiation = {}
     drives = [dict() for _ in ports]
     for i,(Z,guided,_) in enumerate(modes):
-        launch = np.column_stack([v if i == j else np.zeros_like(v) for j,b,v in ports])
-        outgoing = launch-(1-2*i)*field
+        outgoing = outgoing_fields[i]
         flux = outgoing.conj().T @ Z @ outgoing
         gram = (flux+flux.conj().T)/2
         power = np.diag(gram).real.copy()
@@ -190,22 +226,28 @@ def drive(trial, incident_sqrt_W):
                 radiation_W=rad,balance_W=power-sum(rad.values())-float(np.vdot(out,out).real))
 
 
-def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization):
+def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None):
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     if not (_positive(wavelength_nm) and _pair(scale_nm) and type(terms) is int
             and 4 <= terms <= (7 if polarization == "both" else 12)
             and polarization in ("Ex","Ey","both")):
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
+    if layers is None:
+        layers = []
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t) != {"guide","length_nm"}
+            or not _positive(t["length_nm"]) for t in layers):
+        raise ValueError("supply ordered guide sections with positive length_nm")
     k = math.tau/wavelength_nm
-    trials = [_junction((left,right),s,k,n,polarization) for s,n in
+    trials = [_junction((left,right),s,k,n,polarization,layers) for s,n in
               ((scale_nm,terms-2),(scale_nm,terms),([1.25*x for x in scale_nm],terms))]
     base,fine,wide = trials
     status = fine["status"]
     if any([p["side"] for p in r["ports"]] != [p["side"] for p in fine["ports"]] for r in trials):
         status = "unstable_port_count"
     return dict(status=status,base=base,fine=fine,wide=wide,phase="exp(-iwt)",
-                polarization=polarization,wavelength_nm=wavelength_nm)
+                polarization=polarization,wavelength_nm=wavelength_nm,
+                reference_planes_nm=[0,sum(t["length_nm"] for t in layers)])
 
 
 if __name__ == "__main__":
