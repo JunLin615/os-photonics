@@ -130,7 +130,7 @@ def _sample(field, xy, pitch):
                      for v in field.transpose(2, 0, 1)], axis=-1)
 
 
-def _tilt(field, offset, d, frame, axes, pitch, k, *, orders_only=False):
+def _tilt(field, offset, d, frame, axes, pitch, k, *, orders_only=False, point_only=False):
     """Synthesize propagating Fourier orders at actual tilted pixel positions."""
     ny, nx = field.shape[:2]
     freq = np.stack(np.meshgrid(np.fft.fftfreq(nx, pitch),
@@ -153,13 +153,13 @@ def _tilt(field, offset, d, frame, axes, pitch, k, *, orders_only=False):
     v *= (np.sqrt(co/ci/(nx*ny))*np.exp(2j*np.pi*(f[keep]@origin)))[:, None]
     if orders_only:
         return v
-    flat = np.empty((ny*nx, 2), complex)
+    flat = np.empty((len(offset) if point_only else ny*nx, 2), complex)
     points = offset.reshape(-1, 3)
     tile = max(1, 262144//max(len(v), 1))
     for i in range(0, len(flat), tile):
         flat[i:i+tile] = np.exp(2j*np.pi*k*(points[i:i+tile]@rays.T))@v
     alias = np.any(abs(k*(rays@axes[:, :2])) > .5/pitch, axis=1)
-    return flat.reshape(field.shape), excluded, _power(spectrum[valid][keep][alias]), (rays, ci, v)
+    return (flat if point_only else flat.reshape(field.shape)), excluded, _power(spectrum[valid][keep][alias]), (rays, ci, v)
 
 
 def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, field_sqrt_W,
