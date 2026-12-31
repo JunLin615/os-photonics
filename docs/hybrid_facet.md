@@ -698,3 +698,30 @@ loss remains excluded.
 时包层保持冷态。可逐列解析温变光谱并留存逐频证据。暂不接机械反馈，
 自由膨胀仍取芯区均温。第二轮起同时检查全热格与逐列残差。上述合成检查
 比较同均温梯度、旋转、局部色散及稳态归档，窗外吸收仍须单列。
+
+### Masked solid projection / 非矩形芯区位移与应变
+
+For a finite core_mask without column_index, use hybrid_solid.project,
+return_band or hybrid_loop mechanics with clip=True. Supply all candidate
+host tetrahedra. Volume and six areas are checked per occupied column.
+Only occupied overlaps contribute stress, strain, axial face motion and
+optional spin. The transverse frame fits the mean paired column faces
+after subtracting the mean displacement gradient times the mask centroid
+offset. Diagonal local gradients change the spans. Spin is optional,
+geometric shear and within-section warping are omitted. The full strain
+tensor can still drive the common photoelastic law over the mask. Use
+section means for temperature feedback here. Successive masks must
+agree on mean axial face displacement within tolerance_m.
+
+Run `python -I tests/guide_pattern_motion.py` with Physics 2ff79c8.
+A synthetic L section excludes a disturbed corner, recovers its frame
+and shear and returns coherent dissipation. A separate clamped thermal
+solve uses a coarser host mesh. Inspect column_volume_m3 in local x-fast
+order, skipping holes. Material assignment in the host is caller input.
+
+非矩形掩膜可配合 clip=True 逐个有效芯柱与宿主四面体求交，检查每柱体积和
+六面面积，孔洞不计入芯区应变、应力和位移。按各柱相对面位移均值，扣除
+掩膜质心偏置与平均位移梯度的贡献，拟合统一截面平移和伸缩，可加微转角。
+几何未计剪切和段内翘曲，整芯光弹仍可使用全应变张量。相邻段轴向面平均
+位移须相容。此路径暂用分段温度均值，不接 column_index。上方合成脚本
+检查缺角扰动、相干吸收、缺失单元拒绝及约束自热，宿主材料仍需另给。

@@ -41,6 +41,20 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         center[2] = z+spans[2]/2
         z += spans[2]
         local = (points-center) @ axes
+        masked = "core_mask" in layer
+        if masked:
+            mask = np.asarray(layer["core_mask"])
+            if (not clip or "shape" not in layer or mask.dtype.kind!="b" or not mask.any()
+                    or mask.shape!=tuple(layer["shape"][1::-1])):
+                raise ValueError("require clip=True and a matching nonempty boolean core_mask")
+            pitch = spans/[*layer["shape"][:2],1]
+            if 2*tolerance_m>=min(pitch):
+                raise ValueError("tolerance cannot distinguish masked columns")
+            centers = np.array([[(i+.5)*pitch[0]-spans[0]/2,(j+.5)*pitch[1]-spans[1]/2,0.]
+                                for j,i in np.argwhere(mask)])
+            boxes = np.zeros(len(centers))
+            side_areas = np.zeros((len(centers),3,2))
+            gradient = np.zeros((3,3))
         faces = {}
         volume = 0.
         rotation = 0.
@@ -66,12 +80,28 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
             v = abs(np.linalg.det(dx))/6
             if clip:
                 from .guide_overlap import intersect
-                overlap = intersect(local[cell],u,spans,axes)
-                if overlap is None:
-                    continue
-                v,area,integral = overlap
-                areas += area
-                offsets += integral
+                if masked:
+                    v = 0.
+                    for j,origin in enumerate(centers):
+                        overlap = intersect(local[cell]-origin,u,pitch,axes)
+                        if overlap is None:
+                            continue
+                        part,area,integral = overlap
+                        boxes[j] += part
+                        side_areas[j] += area
+                        areas += area
+                        offsets += integral
+                        v += part
+                    if not v:
+                        continue
+                    gradient += v*grad
+                else:
+                    overlap = intersect(local[cell],u,spans,axes)
+                    if overlap is None:
+                        continue
+                    v,area,integral = overlap
+                    areas += area
+                    offsets += integral
                 contributions.append([index,float(v)])
             volume += v
             rotation += v*(grad[0,1]-grad[1,0])/2
@@ -96,10 +126,22 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
             areas[axis,end] += area
             offsets[axis,end] += area*(motion[ids3].mean(axis=0) @ axes[:,axis])
         expected = spans.prod()
-        if (not np.isclose(volume,expected,rtol=1e-8,atol=0)
-                or not np.allclose(areas,expected/spans[:,None],rtol=1e-8,atol=0)):
-            raise ValueError("incomplete reference box volume or face area")
-        offsets /= areas
+        if masked:
+            if (not np.allclose(boxes,pitch.prod(),rtol=1e-8,atol=0)
+                    or not np.allclose(side_areas,pitch.prod()/pitch[:,None],rtol=1e-8,atol=0)):
+                raise ValueError("incomplete masked column volume or face area")
+            offsets /= areas
+            # Fit a single translating, stretching frame over occupied columns.
+            # Remove the affine motion due to the off-centre mask centroid.
+            local_grad = axes.T @ (gradient/volume) @ axes
+            shift = offsets[:2].mean(axis=1) - (centers.mean(axis=0) @ local_grad)[:2]
+            extension = spans[:2]*local_grad.diagonal()[:2]
+            offsets[:2] = shift[:,None]+extension[:,None]*[-.5,.5]
+        else:
+            if (not np.isclose(volume,expected,rtol=1e-8,atol=0)
+                    or not np.allclose(areas,expected/spans[:,None],rtol=1e-8,atol=0)):
+                raise ValueError("incomplete reference box volume or face area")
+            offsets /= areas
         if abs(offsets[2,0]-prior)>tolerance_m:
             raise ValueError("incompatible axial displacement")
         raw = offsets.tolist()
@@ -112,6 +154,8 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
         records.append(dict(face_m=offsets.tolist(),photoelastic=dict(law,strain=active.tolist())))
         fields.append(dict(volume_m3=float(volume),face_m=raw,total=total.tolist(),elastic=elastic.tolist(),
                            stress_Pa=(sigma/volume).tolist(),free_thermal_strain=float(thermal/volume)))
+        if masked:
+            fields[-1].update(column_volume_m3=boxes.tolist(),column_center_local_m=centers.tolist())
         if spin:
             records[-1]["spin_rad"] = fields[-1]["spin_rad"] = float(rotation/volume)
         if clip:
