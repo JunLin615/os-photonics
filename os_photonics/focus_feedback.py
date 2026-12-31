@@ -193,7 +193,8 @@ def transient(*,case,source,nodes,bath_K,tolerance_K,times_s,power_scale,capacit
 def run(**request):
     """Installed JSON and archive entry for stationary and gated histories."""
     if "grid" in request:
-        from .focus_volume import steady as volume
+        from . import focus_volume
+        volume = focus_volume.transient if "times_s" in request else focus_volume.steady
         return volume(**request)
     if "times_s" in request:
         return transient(**request)

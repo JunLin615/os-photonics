@@ -388,3 +388,21 @@ Use small displacements and check that the solid covers each cube once.
 将每个偶极的平移同步用于全部光束。限小变形，膜层仍平行，热网格不随动。
 合成双点竖向位移 22.362 和 22.426 pm，固定相同温变折射率而移除位移，
 两路接收变化约 9.10 和 2.23 pW。未评估连续体加密误差。
+
+### 3D exposure and cooling / 三维分段曝光与冷却
+
+Add grid.capacity_J_m3K, times_s from zero and power_scale (intervals
+by lines, nonnegative power multipliers) to the grid request. Optional
+initial_K is x fastest, default reference_K. At each backward Euler
+endpoint iterate from the previous accepted state, holding the previous
+temperatures fixed in the storage term. Scale heat and receiver power
+after each unit-drive solve. A dark interval still solves the unit-drive
+optical problem. On failure inspect failed_interval and attempt (optical
+results there are before power scaling). Earlier intervals stay intact.
+endpoint holds the last optical iterate, temperature_K the returned
+Physics state, receiver_J uses endpoint quadrature. Check time refinement.
+
+逐时段给定各束功率倍率，隐式热步内反复求解温变折射率、准静态固体与
+吸收。关光仍核对单位激励，接收能量和发热为零。仅传递已接受的三维温度，
+不含机械惯性。安装后运行 tests/focus_volume_time.py 核对独立逐格热容
+方程和单格解析冷却，tests/focus_volume_solid.py 核对关光后的位移回落。
