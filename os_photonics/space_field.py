@@ -82,8 +82,8 @@ def _pair(windows, i, j, wave, tile):
                    kernel.transpose(0, 2, 1, 3).reshape(2*len(y), 2*len(x)))
 
 
-def _npbs(component, spec, wavelength_nm):
-    """Symmetric NPBS on a central rectangular patch of a native optic."""
+def _splitter(component, spec, wavelength_nm):
+    """Symmetric splitter on a central rectangular patch of a native optic."""
     if (len(component.surfaces) != 1 or "offset_mm" in spec or "local_axes" in spec):
         raise ValueError("need a single centered splitter")
     face = component.surfaces[0]
@@ -98,6 +98,43 @@ def _npbs(component, spec, wavelength_nm):
         raise ValueError("need a patch inside the clear centered circle")
     interaction = face.interaction
     coating = interaction.coating
+    if spec["scattering"] == "splitter":
+        from os_optics.config import NumericalConfig
+        from os_optics.optics.materials.coatings import CoatingEvaluator
+        from os_optics.optics.polarization.phases import PhaseEvaluator, splitter_amplitudes
+
+        wave = float(_real(wavelength_nm, ()))
+        chief = spec.pop("chief_local")
+        nx, ny = spec["shape"]
+        shape = () if np.ndim(chief) == 1 else (ny, nx)
+        direction = _real(chief, (*shape, 3)).reshape(-1, 3)
+        u = np.linalg.norm(direction[:, :2], axis=1)
+        if (np.max(abs(np.linalg.norm(direction, axis=1)-1)) > 1e-10
+                or np.any(u == 0) or np.any(direction[:, 2] == 0)):
+            raise ValueError("need oblique unit chief ray in native local axes")
+        angle = np.degrees(np.arctan2(u, abs(direction[:, 2])))
+        cfg = NumericalConfig()
+        ev = CoatingEvaluator(coating, cfg)
+        location = component.instance_id
+        power = ev.coefficients(wave, angle, location=location)
+        if power.issue is not None or not ev.in_declared_range(wave, angle, 1.).all():
+            raise ValueError("chief outside native coating domain")
+        phase = None
+        if interaction.phases is not None:
+            phase, issue = PhaseEvaluator(interaction.phases, cfg).at(wave, location=location)
+            if issue is not None:
+                raise ValueError("outside native splitter phase table")
+        ts, tp, rs, rp = splitter_amplitudes(
+            power.rs, power.rp, power.ts, power.tp,
+            interaction.reflection_phase_rad, interaction.transmission_phase_rad, phase)
+        # Minimal transport leaves the azimuthal s axis invariant. The radial
+        # axis tracks p, with a sign change only for the reflected branch.
+        radial = direction[:, :2]/u[:, None]
+        pp = radial[:, :, None]*radial[:, None, :]
+        ss = np.eye(2)-pp
+        r = ss*rs[:, None, None]-pp*rp[:, None, None]
+        t = ss*ts[:, None, None]+pp*tp[:, None, None]
+        return _pairs(np.block([[r,t],[t,r]]).reshape(*shape, 4, 4))
     if (interaction.phases is not None or coating.kind != "constant"
             or coating.declared_validity is not None or coating.max_aoi_deg != 90
             or coating.reflectance_s != coating.reflectance_p
@@ -127,9 +164,9 @@ def register(*, project, windows, screens=(), wavelength_nm=None):
         if key not in lookup or "axes" in w or "center_nm" in w:
             raise ValueError("need one native component or observation anchor")
         if isinstance(w.get("scattering"), str):
-            if key[0] != "component" or w["scattering"] != "npbs":
-                raise ValueError("only native component npbs supported")
-            w["scattering"] = _npbs(lookup[key], w, wavelength_nm)
+            if key[0] != "component" or w["scattering"] not in ("npbs", "splitter"):
+                raise ValueError("need a native splitter component")
+            w["scattering"] = _splitter(lookup[key], w, wavelength_nm)
         p = lookup[key].pose.to_pose()
         offset = _real(w.pop("offset_mm", [0]*3), (3,))
         axes = p.rotation@_axes(w.pop("local_axes", np.eye(3)))
@@ -139,7 +176,7 @@ def register(*, project, windows, screens=(), wavelength_nm=None):
     return dict(windows=list(map(pose, windows)), screens=list(map(pose, screens)))
 
 
-def _screen(center_nm, axes, pitch_nm, shape, scattering):
+def _screen(center_nm, axes, pitch_nm, shape, scattering, *, dense):
     nx, ny = shape
     if any(type(k) is not int or k < 1 for k in shape):
         raise ValueError("screen shape must be two positive pixel counts")
@@ -151,7 +188,7 @@ def _screen(center_nm, axes, pitch_nm, shape, scattering):
         raise ValueError("active screen")
     # Keep identical x,y and indexing on both faces. Only the outward
     # direction in the transport formula changes sign.
-    front = _pane(center_nm, axes, pitch_nm, nx, ny, np.eye(2*nx*ny))
+    front = _pane(center_nm, axes, pitch_nm, nx, ny, np.eye(2*nx*ny) if dense else None)
     back = dict(front, frame=front["frame"]*[1,1,-1])
     return front, back, s.reshape(-1, 4, 4)
 
@@ -173,24 +210,28 @@ def _close(panes, operators, matrix, n):
     return response, float(np.linalg.cond(loop)), loop@response-feedback[:, :n]
 
 
-def _build(windows, wavelength_nm, tile=64, screens=()):
+def _scene(windows, wavelength_nm, tile, screens, dense):
     wave = float(_real(wavelength_nm, ()))
     if wave <= 0 or not windows or len(windows)+len(screens) < 2 or type(tile) is not int or tile < 1:
         raise ValueError("need positive wavelength, tile, a window and a second surface")
-    panes = [_window(**w) for w in windows]
+    panes = []
+    for w in windows:
+        if dense or "modes" in w:
+            panes.append(_window(**w))
+        else:
+            pixel_window = dict(w)
+            nx, ny = pixel_window.pop("shape")
+            if any(type(k) is not int or k < 1 for k in (nx, ny)):
+                raise ValueError("need positive pixel counts")
+            panes.append(_pane(**pixel_window, nx=nx, ny=ny,
+                               u=np.empty((2*nx*ny, 0), complex)))
     n = sum(w["basis"].shape[1] for w in panes)
     operators = []
     for spec in screens:
-        a, b, op = _screen(**spec)
+        a, b, op = _screen(**spec, dense=dense)
         panes.extend([a, b])
         operators.append(op)
-    size = sum(w["basis"].shape[1] for w in panes)
-    offset = 0
     for i, w in enumerate(panes):
-        u = w["basis"]
-        w["cols"] = slice(offset, offset+u.shape[1])
-        offset += u.shape[1]
-        w["field"] = np.zeros((len(u), size), complex)
         w["owned"] = np.ones(len(w["points"]), bool)
         for earlier in panes[:i]:
             if w["points"] is earlier["points"]:
@@ -199,6 +240,18 @@ def _build(windows, wavelength_nm, tile=64, screens=()):
             if (np.linalg.norm(np.cross(normal, w["frame"][:, 2])) < 1e-12
                     and abs((w["center"]-earlier["center"])@normal) < 1e-12*wave):
                 w["owned"] &= ~_inside(w["points"], earlier)
+    return wave, panes, operators, n
+
+
+def _build(windows, wavelength_nm, tile=64, screens=()):
+    wave, panes, operators, n = _scene(windows, wavelength_nm, tile, screens, True)
+    size = sum(w["basis"].shape[1] for w in panes)
+    offset = 0
+    for i, w in enumerate(panes):
+        u = w["basis"]
+        w["cols"] = slice(offset, offset+u.shape[1])
+        offset += u.shape[1]
+        w["field"] = np.zeros((len(u), size), complex)
         for j, v in enumerate(panes[:i]):
             if w["points"] is v["points"]:
                 continue
@@ -257,23 +310,8 @@ def _build(windows, wavelength_nm, tile=64, screens=()):
     return matrix, gain, audit
 
 
-def solve(*, windows, wavelength_nm, drive, returns=None, network=None, tile=64, samples=False,
-          screens=(), project=None):
-    """Solve b=drive+R S b, where S maps emitted modes b to received modes."""
-    if project is not None:
-        poses = register(project=project, windows=windows, screens=screens,
-                         wavelength_nm=wavelength_nm)
-        windows, screens = poses["windows"], poses["screens"]
-    s, gain, audit = _build(windows, wavelength_nm, tile, screens)
-    if s is None:
-        return dict(status="unresolved_interception" if gain > 1+1e-10 else "unresolved_return",
-                    max_intercept_fraction=gain, wavelength_nm=wavelength_nm)
-    n = len(s)
-    source = _complex(drive, (n,))
-    base = dict(wavelength_nm=wavelength_nm, phase="exp(-iwt)", power_unit="W",
-                S=_pairs(s), max_intercept_fraction=gain)
-    if gain > 1+1e-10:
-        return dict(base, status="unresolved_interception")
+def _return(n, wavelength_nm, returns, network):
+    reg = None
     if network is not None:
         if returns is not None:
             raise ValueError("choose one return operator")
@@ -284,18 +322,49 @@ def solve(*, windows, wavelength_nm, drive, returns=None, network=None, tile=64,
             raise ValueError("native wavelength mismatch")
         model = port_load.optics(networks=[link], **reg)
         if model["uncovered"]:
-            return dict(base, status="unresolved_return", gaps=model["uncovered"])
+            return None, model["uncovered"]
         returns = model["samples"][0]["S"]
-    r = np.zeros_like(s) if returns is None else _complex(returns, s.shape)
-    if np.linalg.norm(r, 2) > 1+1e-10:
+    r = None if returns is None else _complex(returns, (n, n))
+    if r is not None and np.linalg.norm(r, 2) > 1+1e-10:
         raise ValueError("active return")
+    return r, reg
+
+
+def solve(*, windows, wavelength_nm, drive, returns=None, network=None, tile=64, samples=False,
+          screens=(), project=None, iteration=None, illumination=None):
+    """Solve b=drive+R S b, where S maps emitted modes b to received modes."""
+    if project is not None:
+        poses = register(project=project, windows=windows, screens=screens,
+                         wavelength_nm=wavelength_nm)
+        windows, screens = poses["windows"], poses["screens"]
+    if iteration is not None:
+        from .space_iterative import run
+        return run(windows, wavelength_nm, tile, screens, drive, returns, network,
+                   samples, illumination, **iteration)
+    if illumination is not None:
+        raise ValueError("pixel illumination requires iteration")
+    s, gain, audit = _build(windows, wavelength_nm, tile, screens)
+    if s is None:
+        return dict(status="unresolved_interception" if gain > 1+1e-10 else "unresolved_return",
+                    max_intercept_fraction=gain, wavelength_nm=wavelength_nm)
+    n = len(s)
+    source = _complex(drive, (n,))
+    base = dict(wavelength_nm=wavelength_nm, phase="exp(-iwt)", power_unit="W",
+                S=_pairs(s), max_intercept_fraction=gain)
+    if gain > 1+1e-10:
+        return dict(base, status="unresolved_interception")
+    r, reg = _return(n, wavelength_nm, returns, network)
+    if network is not None and r is None:
+        return dict(base, status="unresolved_return", gaps=reg)
+    if r is None:
+        r = np.zeros_like(s)
     loop = np.eye(n)-r@s
     if np.linalg.matrix_rank(loop) < n:
         return dict(base, status="unresolved_return")
     b = np.linalg.solve(loop, source)
     a = s@b
     if network is not None:
-        base["native"] = port_load.trace(network=link, outgoing=_pairs(a), **reg)
+        base["native"] = port_load.trace(network=network["link"], outgoing=_pairs(a), **reg)
     base.update(audit(b, samples))
     return dict(base, status="solved", emitted=_pairs(b), received=_pairs(a),
                 condition=float(np.linalg.cond(loop)), residual_sqrt_W=float(np.linalg.norm(loop@b-source)),

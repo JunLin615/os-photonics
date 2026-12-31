@@ -387,3 +387,73 @@ npbs 仅采用带内、居中、空气中常系数非偏振片，按法向切向
 双向对称近似，限近轴。安装后运行 tests/space_screens.py 核对双片级数、
 重叠和偏振转换，tests/space_native.py 与 tests/space_link.py 核对原生
 位姿、分光和三弯头回路。这些对照均为合成输入。
+
+### Driven pixel fields / 逐像元照明与片间迭代
+
+With NumPy and SciPy 1.14+ use the example above, replacing the solve by
+
+```python
+out = sf.solve(wavelength_nm=1000, windows=[a,b], screens=[plate],
+               drive=[[0,0],[0,0]], samples=True,
+               illumination=[[[[[1,0],[0,1]]]], None],
+               iteration=dict(rtol=1e-10, restart=20, cycles=10))
+print(out["status"], out["residual_sqrt_W"])
+```
+
+The same JSON works with python -I -m os_photonics.space_field.
+With iteration supplied ({} gives the defaults above), each window may
+replace modes by shape=[nx,ny]. Such windows contribute no modal channels.
+Use drive=[] for no modes. Optional illumination supplies one entry per
+window, null or [ny,nx,2,real/imag] in √W at the pixel centers. Add it
+coherently to the emitted modal drive before closing the external modal
+returns and all internal screen returns in one restarted GMRES solve.
+The returned samples include window outgoing_sqrt_W.
+
+Pair blocks are regenerated for each application. Memory includes the
+input modes, any modal return matrix, pixel fields times restart and
+tile² temporary pairs. Time still scales with the sum of pixel pair
+counts times iterations and occluder checks. No global S or exact
+maximum gain is produced. intercept_upper_bound bounds **power** gain
+before scattering by the square of the largest row sum of pane-pair
+Frobenius norms. This can be loose. driven_intercept_fraction checks
+actual summed incident over outgoing power across all panes including
+screens. Above 1+1e−10 the result is unresolved_interception. Otherwise
+solved checks this drive and relative residual only. When the bound
+exceeds one, passivity for other drives and uniqueness remain open.
+Inspect residual_sqrt_W and repeat with finer sampling. Add closure_delta_W
+to the ledger above for the small difference between screen outputs from
+the last incident fields and those used in propagation. Never infer heat
+from missing radiation. Run tests/space_iterative.py for dense agreement,
+arbitrary illumination, a 4096-pixel screen and failed iteration.
+
+安装 NumPy 与 SciPy 1.14+ 后，按上例启用 iteration。各窗可用列行数
+shape 代替模，无模时 drive 为空列表。illumination 按窗给空值或逐像元
+双偏振复数对，单位 √W，按行列排列，在像元中心与模驱动相干相加。
+所有挡片及外模回返同解，每次重新生成成对小块。内存包括输入模、外模
+回送矩阵、重启长度乘像元数与 tile 平方，耗时仍受像元对与遮挡数影响。
+不生成整组 S。增益上界按各面间块的 Frobenius 范数最大行和平方估计。
+上界大于一时其他照明的无源性与唯一性未决。实际截获率含所有内外面，
+超出原判据仍未决。solved 只核当前驱动和残差。净功率账另加
+closure_delta_W，表示末次入射重算的片出射功率减传播采用值。遗漏不能算吸收。
+
+### Native oblique splitter / 原生斜入射分光器
+
+For a centered native air splitter use scattering="splitter" and
+chief_local=[0.6,0,0.8] or a [ny,nx,3] array of oblique unit incident
+directions in component coordinates. This prescribes a local incidence
+plane and AOI shared by both faces on every pass. It approximates narrow
+angular spreads about those directions. A broad cone or returns with
+different planes of incidence need angularly resolved scattering.
+The chief does not create illumination or set a phase ramp. Supply those
+separately. OS Optics evaluates its coating, phase and validity models.
+Power-only records use the splitter's phase convention, never measured
+phase. In transported axes the radial component reflects with −r_p and
+the azimuthal with r_s. Check joint passivity for the assumed symmetric
+reverse response. Re-register after changing wavelength. See tests/space_native.py
+with OS Optics b5dcfee35b8551d1bc087110bab065b6b0ce49fe.
+
+居中空气分光片给 splitter 和局部斜入射单位向量，可逐像元指定。
+该主光线仅定入射面和角度，照明及相位坡度需另给。双侧对称、所有回返共用，
+限窄角束，宽角或异面回返待分角求解。原生接口读取功率表、相位与适用域，
+仅有功率时依原生约定给相位，非实测。径向反射系数为负 r_p，方位向为
+r_s。换波长需重新登记。合成对照包含倾斜偏振片、分像元入射面和相位表。

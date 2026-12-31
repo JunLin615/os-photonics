@@ -64,3 +64,51 @@ response = json.loads(actual)
 np.testing.assert_allclose(response["received"], expected["received"], atol=1e-14)
 np.testing.assert_allclose(response["screens"][0]["outgoing_W"], [0.0003125]*2)
 print("native splitter", expected["screens"][0],expected["uncaptured_W"])
+
+# A real posed PBS. Project x incidence into its local frame. Launch equal
+# s and p (quadrature). The two branches carry equal powers, even though
+# the collected powers beyond this finite sampled patch need not agree.
+pbs = b.pbs("B", position=(.01,0,20), normal=(.8,.6,0))
+project = ProjectSnapshot(components=(bench.components[0],pbs), observations=bench.observations)
+chief = pbs.pose.to_pose().rotation.T@np.array([1,0,0])
+patch = dict(geometry["screens"][0], scattering="splitter", chief_local=chief.tolist())
+raw = dict(anchor=["component","A"], shape=[1,1], pitch_nm=500)
+drive = pairs(np.array([[[1,1j]]])/np.sqrt(2))
+oblique = dict(project=project.model_dump(mode="json", by_alias=True), wavelength_nm=1000,
+               windows=[raw,d,geometry["windows"][2]], screens=[patch], iteration={},
+               illumination=[drive,None,None], drive=[[0,0],[0,0]], samples=True)
+report = json.loads(subprocess.check_output([sys.executable,"-I","-m","os_photonics.space_field"],
+                    input=json.dumps(oblique), text=True))
+assert report["status"] == "solved" and report["windows"][2]["intercepted_W"] == 0
+np.testing.assert_allclose(report["screens"][0]["outgoing_W"], [.8*.025**2/2]*2)
+assert abs(report["screen_deficit_W"]) < 1e-15
+print("oblique native PBS", report["screens"][0]["outgoing_W"])
+# Different transported s axes on adjacent pixels.
+registered = space_field.register(project=project,windows=[], wavelength_nm=1000,
+    screens=[dict(patch,shape=[2,1],chief_local=[[[.6,0,.8],[0,.6,.8]]])])
+op = np.array(registered["screens"][0]["scattering"])@[1,1j]
+np.testing.assert_allclose(op[0,:,:2,:2], [np.diag([0,1j]),np.diag([1j,0])], atol=1e-14)
+with np.testing.assert_raises(ValueError):
+    space_field.register(project=project,windows=[], wavelength_nm=1000,
+                         screens=[dict(patch,chief_local=[0,0,1])])
+
+# Native bilinear power table plus wavelength-tabulated physical p phase.
+# Use explicit pi-shifted reflected p and a dispersive common phase.
+import copy
+data = copy.deepcopy(oblique["project"])
+interaction = data["components"][1]["surfaces"][0]["interaction"]
+interaction["coating"] = dict(kind="tabulated", wavelength_nm=[900,1100], aoi_deg=[10,50],
+    reflectance_s=[[.1,.3],[.3,.5]], reflectance_p=[[.5,.7],[.7,.9]],
+    transmittance_s=[[.9,.7],[.7,.5]], transmittance_p=[[.5,.3],[.3,.1]])
+p = np.pi
+interaction["phases"] = dict(wavelength_nm=[900,1100], reflection_s_rad=[p/2,p/2+.2],
+    reflection_p_rad=[-p/2,-p/2+.2], transmission_s_rad=[0,.2], transmission_p_rad=[0,.2])
+ray = dict(patch,chief_local=[.5,0,np.sqrt(.75)])
+cal = space_field.register(project=data,windows=[],wavelength_nm=1000,screens=[ray])
+m = np.array(cal["screens"][0]["scattering"])@[1,1j]
+np.testing.assert_allclose(m[:2,:2], 1j*np.exp(.1j)*np.diag(np.sqrt([.7,.3])), atol=1e-14)
+with np.testing.assert_raises(ValueError):
+    space_field.register(project=data,windows=[],wavelength_nm=1000,
+                         screens=[dict(ray,chief_local=[.8,0,.6])])
+joint = space_field.solve(**case, iteration={})
+np.testing.assert_allclose(joint["received"], out["received"], atol=1e-12)
