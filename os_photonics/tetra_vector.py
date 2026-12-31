@@ -663,6 +663,20 @@ def _wall_basis(vertices,faces,axes,order):
 def sidewall(*,mesh,n,frequency_Hz,count,incident_sqrt_W,evanescent_count=0,
              left="zmin",right="zmax",opening=None,radiation=None):
     """Solve a finite edge FEM guide with a flanged opening in one plane."""
+    if incident_sqrt_W is None:
+        raise ValueError("supply a drive or use wall_operator")
+    return _wall(mesh=mesh,n=n,frequency_Hz=frequency_Hz,count=count,
+                 incident_sqrt_W=incident_sqrt_W,evanescent_count=evanescent_count,
+                 left=left,right=right,opening=opening,radiation=radiation)
+
+
+def wall_operator(**settings):
+    """Reduce a sidewall mesh to its two modal ports and radiation form."""
+    return _wall(incident_sqrt_W=None,**settings)
+
+
+def _wall(*,mesh,n,frequency_Hz,count,incident_sqrt_W,evanescent_count=0,
+          left="zmin",right="zmax",opening=None,radiation=None):
     import numpy as np
     from scipy.sparse import coo_matrix, block_diag, csc_matrix
     from scipy.sparse.linalg import splu
@@ -678,9 +692,11 @@ def sidewall(*,mesh,n,frequency_Hz,count,incident_sqrt_W,evanescent_count=0,
                                        for fun in (min,max)]:
         raise ValueError("expected left and right at minimum and maximum z")
     channels = [len(b["neff"]) for b in bases]
-    if not sum(channels):
-        raise ValueError("no propagating input")
-    drive = guide._complex(incident_sqrt_W,(sum(channels),))
+    reduce = incident_sqrt_W is None
+    if not reduce:
+        if not sum(channels):
+            raise ValueError("no propagating input")
+        drive = guide._complex(incident_sqrt_W,(sum(channels),))
     local,volume,mean,curl,mass = _elements(vertices,mesh["tetrahedra"])
     edges,inverse = np.unique(local.reshape(-1,2),axis=0,return_inverse=True)
     index = inverse.reshape(-1,6)
@@ -739,14 +755,26 @@ def sidewall(*,mesh,n,frequency_Hz,count,incident_sqrt_W,evanescent_count=0,
                          shape=(len(edges),offset+len(free))).tocsc()
     system = (transform.T@K@transform)/(-2j*k*MU*C)+block_diag(
         loads+[csc_matrix((len(interior),len(interior)))],format="csc")
+    # Incoming reactive modes require the signed modal admittance too.
+    if reduce:
+        prop = list(range(offset))
     rhs = np.zeros((system.shape[0],len(prop)),complex)
-    rhs[prop] = 2*np.eye(len(prop))
+    rhs[prop] = 2*block_diag(loads[:2]).toarray() if reduce else 2*np.eye(len(prop))
     solution = splu(system.tocsc()).solve(rhs)
     s = solution[prop]-np.eye(len(prop))
     gram = np.zeros_like(s)
     if wall:
         aperture = solution[offset:offset+len(wall)]
         gram = evaluate(aperture)
+    if reduce:
+        d = block_diag(loads[:2]).toarray()
+        flow = (np.eye(offset)+s).conj().T @ d @ (np.eye(offset)-s)
+        return dict(bases=bases,full_S=guide._pack(s),full_radiated_gram=guide._pack(gram),
+                    radiation=side,flux_gram_error=errors,
+                    match_error=float(np.max(abs(system@solution-rhs))),
+                    reciprocity_error=float(np.max(abs(d@s-s.T@d))),
+                    power_error=float(np.max(abs((flow+flow.conj().T)/2-gram))))
+    if wall:
         side.update(evaluate(aperture@drive))
     u = (transform@solution@drive)[index]
     electric = np.einsum("bi,bij->bj",u,mean)
@@ -765,6 +793,133 @@ def sidewall(*,mesh,n,frequency_Hz,count,incident_sqrt_W,evanescent_count=0,
                 unitarity_error=float(np.max(abs(s.conj().T@s+gram-np.eye(len(prop))))))
 
 
+def _segment(spec):
+    import numpy as np
+    if set(spec) == {"section","length_nm"}:
+        basis = modes(**spec["section"])
+        length = guide._real(spec["length_nm"])
+        if length < 0:
+            raise ValueError("negative length")
+        wave = np.r_[1j*np.asarray(basis["beta_rad_nm"]),-np.asarray(_alpha(basis))]
+        phase = np.diag(np.exp(length*wave))
+        zero = np.zeros_like(phase)
+        s = np.block([[zero,phase],[phase,zero]])
+        return [basis,basis],length,s,np.zeros_like(s),{}
+    if set(spec) == {"sidewall"}:
+        op = wall_operator(**spec["sidewall"])
+    elif set(spec) == {"operator"}:
+        op = spec["operator"]
+    else:
+        raise ValueError("expected a sidewall, operator or uniform section and length_nm")
+    left,right = op["bases"]
+    length = guide._real(right["z_nm"]-left["z_nm"],positive=True)
+    m = sum(len(b["neff"])+len(_alpha(b)) for b in (left,right))
+    s,g = [guide._complex(op[key],(m,m)) for key in ("full_S","full_radiated_gram")]
+    detail = {k:op[k] for k in ("radiation","match_error","reciprocity_error","power_error")}
+    return [left,right],length,s,g,detail
+
+
+def wall_chain(*,segments,incident_sqrt_W,radiation=None,apertures=None):
+    """Connect uniform sections and reduced FEM segments through modal seams."""
+    import numpy as np
+    from scipy.linalg import block_diag
+    if not segments:
+        raise ValueError("empty chain")
+    if apertures is None:
+        apertures = [None]*(len(segments)-1)
+    if len(apertures) != len(segments)-1:
+        raise ValueError("one aperture per internal seam")
+    blocks = [_segment(spec) for spec in segments]
+    bases = [b for pair,*_ in blocks for b in pair]
+    f = bases[0]["frequency_Hz"]
+    if any(b["frequency_Hz"] != f for b in bases):
+        raise ValueError("different frequencies")
+    data = [_self(b) for b in bases]
+    nl = len(bases[0]["neff"])
+    nr = len(bases[-1]["neff"]) if radiation is None else 0
+    if not nl+nr:
+        raise ValueError("need a propagating external input")
+    drive = guide._complex(incident_sqrt_W,(nl+nr,))
+    offsets = np.cumsum([0]+[len(d[2]) for d in data])
+    scatter = block_diag(*(block[2] for block in blocks))
+    # Unknowns are waves entering each block. At seams these are outgoing
+    # from the junction, whose incident waves are supplied by scatter.
+    matrix = np.eye(len(scatter),dtype=complex)
+    rhs = np.zeros((len(matrix),nl+nr),complex)
+    rhs[:nl,:nl] = np.eye(nl)
+    last = offsets[-2]
+    rhs[last:last+nr,nl:] = np.eye(nr)
+    if radiation is not None:
+        reflect,terminal,evaluate = _termination(bases[-1],data[-1][2],**radiation)
+        matrix[last:] -= reflect@scatter[last:]
+    for i,request in enumerate(apertures):
+        j = 2*i+1
+        rows = slice(offsets[j],offsets[j+2])
+        pair = data[j:j+2]
+        if request is None:
+            lhs,r,_,_ = _matching(pair)
+        else:
+            window = modes(**request)
+            if window["frequency_Hz"] != f:
+                raise ValueError("different aperture frequency")
+            lhs,r,_,_ = _window(pair,window)
+        matrix[rows,rows] = lhs
+        matrix[rows] -= r@scatter[rows]
+    inc = np.linalg.solve(matrix,rhs)
+    out = scatter@inc
+    s = np.vstack([out[:nl],out[last:last+nr]])
+    grams = []
+    reports = []
+    z = 0.
+    for i,(_,length,_,g,detail) in enumerate(blocks):
+        rows = slice(offsets[2*i],offsets[2*i+2])
+        a,b = inc[rows],out[rows]
+        gram = a.conj().T@g@a
+        grams.append(gram)
+        d = np.concatenate([v[2] for v in data[2*i:2*i+2]])
+        flow = ((a+b)@drive)*(d*((a-b)@drive)).conj()
+        port_power = [float(v.real.sum()) for v in np.split(flow,[len(data[2*i][2])])]
+        power = float(np.vdot(drive,gram@drive).real)
+        reports.append(dict(**detail,z_nm=[z,z+length],incoming=guide._pack(a),
+                            outgoing=guide._pack(b),radiated_gram=guide._pack(gram),
+                            radiated_W=power,net_in_W=port_power,
+                            balance_W=sum(port_power)-power))
+        z += length
+    extra = {}
+    if radiation is not None:
+        voltage = out[last:]+inc[last:]
+        grams.append(evaluate(voltage))
+        terminal.update(evaluate(voltage@drive))
+        terminal.update(z_nm=z,forward=guide._pack(out[last:]),backward=guide._pack(inc[last:]),
+                        radiated_gram=guide._pack(grams[-1]))
+        extra["radiation"] = terminal
+    total = sum(grams)
+    incident = float(np.vdot(drive,drive).real)
+    powers = abs(s@drive)**2
+    radiated = float(np.vdot(drive,total@drive).real)
+    return dict(**extra,frequency_Hz=f,channel_counts=[nl,nr],S=guide._pack(s),
+                segments=reports,basis_sha256=[_identity(b) for b in bases],
+                mode_counts=[[len(b["neff"]),len(_alpha(b))] for b in bases],
+                flux_gram_error=[t[3] for t in data],incident_W=incident,
+                outgoing_W=powers.tolist(),radiated_W=radiated,radiated_gram=guide._pack(total),
+                balance_W=incident-float(powers.sum())-radiated,
+                condition=float(np.linalg.cond(matrix)),
+                match_error=float(np.max(abs(matrix@inc-rhs))),
+                reciprocity_error=float(np.max(abs(s-s.T))),
+                unitarity_error=float(np.max(abs(s.conj().T@s+total-np.eye(nl+nr)))))
+
+
+def wall_example():
+    """A synthetic PEC guide, finite lateral opening and open end."""
+    mesh = guide.tetra_mesh.box(axes_nm=[[125*i for i in range(7)],[0,100,200,325],
+                                        [0,100,200,300,450]],
+                               regions=[[["g"]*4 for j in range(3)] for i in range(6)])
+    q = dict(mesh=mesh,n={"g":1.5},count=3,frequency_Hz=200e12,evanescent_count=3)
+    return dict(segments=[dict(sidewall=dict(q,opening="xmax",radiation=dict(exterior_n=1.))),
+                          dict(section=dict(q,boundary="zmax"),length_nm=211)],
+                radiation=dict(exterior_n=1.2),incident_sqrt_W=[[1,0]])
+
+
 def step(*, left, right):
     """Solve both raw section specifications and return the junction coefficients."""
     return junction(left=modes(**left), right=modes(**right))
@@ -776,7 +931,13 @@ def example():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--sidewall"]:
+    if sys.argv[1:] == ["--wall-chain"]:
+        result = wall_chain(**json.load(sys.stdin))
+    elif sys.argv[1:] == ["--wall-example"]:
+        result = wall_example()
+    elif sys.argv[1:] == ["--wall-operator"]:
+        result = wall_operator(**json.load(sys.stdin))
+    elif sys.argv[1:] == ["--sidewall"]:
         result = sidewall(**json.load(sys.stdin))
     elif sys.argv[1:] == ["--radiate"]:
         result = radiate(**json.load(sys.stdin))
