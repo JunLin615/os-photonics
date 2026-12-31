@@ -31,7 +31,74 @@ def _power(v):
     return result
 
 
-def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, lines):
+def _registered(report,gauges,channels,reference_planes_nm):
+    """Transform the receiver's observables into one common power-wave frame."""
+    n = len(channels)
+    def square(rows):
+        if not isinstance(rows,list) or len(rows)!=n:
+            raise ValueError("expected square modal matrix")
+        return [_vector(r,n) for r in rows]
+
+    def unitary(rows,planes):
+        matrix = square(rows)
+        for i,row in enumerate(matrix):
+            if any(z and planes[i]!=reference_planes_nm[j] for j,z in enumerate(row)):
+                raise ValueError("gauge cannot move reference planes")
+            for j,other in enumerate(matrix):
+                residual = sum(x.conjugate()*y for x,y in zip(row,other))-(i==j)
+                if not abs(residual)<=1e-12:
+                    raise ValueError("require unitary modal gauge")
+        return matrix
+
+    def product(left,right):
+        return [[sum(x*y for x,y in zip(r,c)) for c in zip(*right)] for r in left]
+
+    def transform(matrix,incoming,outgoing):
+        adjoint = [[z.conjugate() for z in c] for c in zip(*outgoing)]
+        return [[[z.real,z.imag] for z in r] for r in
+                product(adjoint,product(square(matrix),incoming))]
+
+    if not isinstance(gauges,list):
+        raise ValueError("supply a list of sourced gauges")
+    maps = {}
+    for entry in gauges:
+        f = _frequency(entry["frequency_Hz"])
+        if (f in maps or not isinstance(entry["source"],str) or not entry["source"].strip()):
+            raise ValueError("distinct sourced modal gauges required")
+        maps[f] = entry
+
+    def convert(row):
+        if row.get("status")!="solved":
+            return row
+        entry = maps.pop(_frequency(row["frequency_Hz"]),None)
+        if entry is None:
+            raise ValueError("supply a gauge per solved frequency")
+        planes = row["reference_planes_nm"]
+        if (entry["common_channels"]!=channels or entry["native_channels"]!=row["channels"] or len(set(row["channels"]))!=n
+                or len(row["channels"])!=n or len(planes)!=n or len(reference_planes_nm)!=n):
+            raise ValueError("gauge must identify native channels and planes")
+        incoming = unitary(entry["incident"],planes)
+        outgoing = unitary(entry["outgoing"],planes)
+        # Deliberately project to receiver data only. Field grids stay native.
+        data = dict(status="solved",frequency_Hz=row["frequency_Hz"],channels=channels,
+                    reference_planes_nm=reference_planes_nm,power_unit=row["power_unit"],
+                    passive=row["passive"],S=transform(row["S"],incoming,outgoing))
+        if "lead_absorption" in row:
+            data["lead_absorption"] = {s:transform(g,incoming,incoming)
+                                       for s,g in row["lead_absorption"].items()}
+        if "other_guided" in row:
+            data["other_guided"] = [dict(side=r["side"],S=[[z.real,z.imag] for z in
+                                     product([_vector(r["S"],n)],incoming)[0]])
+                                     for r in row["other_guided"]]
+        return data
+
+    result = {key:[convert(row) for row in report[key]] for key in ("samples","uncovered")}
+    if maps:
+        raise ValueError("gauge without solved frequency")
+    return dict(result,basis=report["basis"],phase=report["phase"],power_unit=report["power_unit"])
+
+
+def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, lines, gauges=None):
     """Combine incident amplitudes coherently per line, sum powers across lines."""
     if (not isinstance(source, str) or not source.strip() or not isinstance(lines, list) or not lines
             or not isinstance(channels, list) or not channels
@@ -43,6 +110,9 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
             or power_unit not in ("W", "W/m") or power_unit != report["power_unit"]):
         raise ValueError("need matched exp(-iwt) orthogonal power-wave basis and units")
     n = len(channels)
+    if gauges is not None:
+        report = _registered(report,gauges,channels,reference_planes_nm)
+        native = {_frequency(item["frequency_Hz"]):item["incident"] for item in gauges}
     mapping = {}
     for row in report["samples"] + report["uncovered"]:
         f = _frequency(row["frequency_Hz"])
@@ -71,6 +141,9 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
             rec.update(status=reason, outgoing=None, outgoing_power=None, evidence=row)
             missing.append(incident)
         else:
+            if gauges is not None:
+                u = [sum(x*y for x,y in zip(_vector(r,n),a)) for r in native[f]]
+                rec["native_incident"] = [[z.real,z.imag] for z in u]
             s = row["S"]
             if not isinstance(s, list) or len(s) != n:
                 raise ValueError("need a square scattering matrix")
@@ -92,15 +165,18 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
                 source=source, channels=channels, reference_planes_nm=reference_planes_nm,
                 power_unit=power_unit, phase=phase, lines=records, incident_power=total,
                 uncovered_incident_power=fsum(missing), covered_output_power=subtotal,
-                output_power=None if missing else subtotal)
+                output_power=None if missing else subtotal,
+                **({"gauges":gauges} if gauges is not None else {}))
 
 
 
 def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=None,
-                sample_errors=None, analyzers=None, **request):
+                sample_errors=None, analyzers=None, gauges=None, **request):
     """Use validated linear S segments for missing modal lines only."""
     from bisect import bisect_left
     from math import sqrt
+    if gauges is not None:
+        report = _registered(report,gauges,request["channels"],request["reference_planes_nm"])
     # Validate all existing channel registrations and the coherent line list.
     original = solve(report=report,**request)
     knots = [_frequency(s) for s in knots_Hz]
@@ -190,6 +266,8 @@ def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=N
         methods.append(method)
 
     result = solve(report=dict(report,samples=report["samples"]+additions),**request)
+    if gauges is not None:
+        result["gauges"] = gauges
     for line,method in zip(result["lines"],methods):
         line.update(method)
         if line["status"]=="computed" and (curvature_per_Hz2 is not None or
@@ -293,7 +371,7 @@ def heat(*, report, heat_fraction, **request):
         if line["status"]!="computed":
             continue
         sample = samples[_frequency(line["frequency_Hz"])]
-        a = _vector(drive["incident"],len(receiver["channels"]))
+        a = _vector(line.get("native_incident",drive["incident"]),len(receiver["channels"]))
         line["radiation_W"] = {k:_quadratic(sample["radiation"][k],a) for k in ("left","right")}
         losses = [_quadratic(m,a) for m in sample["absorption"]]
         line["absorbed_W"] = losses

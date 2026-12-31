@@ -620,3 +620,32 @@ upper power 0.325 mW and the bright analyzer interval contains 4 W.
 计入两端加权误差及该点误差。新频率的读数范围还需要全段曲率上界。
 analyzers 按输出通道顺序给复单位矢量，每项独立相干投影后跨频加功率，
 不要求互相正交，不能直接相加。名义暗端为零仍可能有泄漏。
+
+### Frequency-dependent power-wave gauges / 逐频模态规范
+
+Give port_receiver.solve, interpolate or heat a gauges list with exactly one
+entry per solved frequency. Each entry gives frequency_Hz (string), source,
+native_channels in that sample's order, common_channels in request order,
+and incident and outgoing matrices of [real,imaginary] pairs. Each column
+expresses one common wave in native coordinates. Only square unitary changes
+within a reference plane are supported. Map only compatible physical ports.
+The caller must identify corresponding modes and supply the alignment,
+including any backwards-mode conjugation. This cannot recover phase from
+power. Use the same phase convention and normalization throughout.
+
+With incident U and outgoing V the receiver forms V† S U **before** testing
+held frequencies or interpolating. Lead and omitted-channel powers use
+native incident waves U a. Sampled heat uses those waves too. No heat is
+inferred between samples. Exact unitaries preserve Frobenius error radii.
+Include any gauge uncertainty in sample_errors and give curvature for the
+common frame. The returned gauges record the supplied maps.
+
+给每个已解频点一条 gauges，列出字符串频率、来源、原通道和共同通道
+顺序，incident、outgoing 分别按实虚对列出共同基到原基的酉矩阵。仅限
+同参考面内相容通道，反向基共轭等约定由调用方给出，功率不能补相位。
+先转换再做留点与插值检验，实采频点的热源用原基入射波，未采频点不补
+热源。酉变换本身的误差需计入样本半径，曲率按共同基给定。
+
+Run `python -BI tests/port_gauges.py` for an affine synthetic matrix,
+standalone -IS interpolation, two-sided coherent heat and invalid maps.
+合成仿射矩阵在 194 THz 留点差 1.78×10⁻¹⁶，另核双端相干热源和无效变换。
