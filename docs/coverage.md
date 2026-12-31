@@ -43,7 +43,7 @@ unless marked public. No device qualification follows from a match.
 | Mode conversion / 模式转换 | partial 部分 | open_facet.solve | tests/open_facet.py | Scalar weak guidance, even-even radiation projection / 弱导双偶扇区，非矢量端口 |
 | Vector junction / 矢量端面 | partial 部分 | hybrid_facet.solve | tests/hybrid_facet.py | Centered, one symmetry. Radiation unresolved under refinement / 居中单扇区，辐射未收敛 |
 | Offset junction / 错位端面 | partial 部分 | hybrid_facet.solve | tests/hybrid_offset.py | Full parity, port count unstable / 错位全扇区，通道数未决 |
-| Degenerate facets / 简并端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive | tests/hybrid_drive.py | Local flux basis and coherent radiation / 待接跨频简并追踪 |
+| Degenerate facets / 简并端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive, hybrid_band.solve | tests/hybrid_drive.py, tests/hybrid_band.py | Sampled aligned ports and receiver / 跨频简并对齐，未处理任意支交叉 |
 | Open cascade / 开放级联 | partial 部分 | hybrid_facet.solve layers | tests/hybrid_cascade.py | Projected continuum and decay, long path returns unresolved / 长距离回返待核 |
 | Absorbing junction / 吸收端面 | partial 部分 | hybrid_facet.solve, hybrid_facet.drive, hybrid_heat.grid | tests/hybrid_absorption.py, tests/hybrid_heat.py, examples/hybrid_heat.py | Internal core loss only / 芯区局部吸收，待接包层热传导 |
 | Bends / 弯曲导波 | missing 缺失 | open_path.solve, hybrid_facet.solve | tests/open_path.py, tests/hybrid_offset.py | Rectilinear sections only / 暂无连续弯曲辐射 |
@@ -52,4 +52,4 @@ unless marked public. No device qualification follows from a match.
 | Exchange / 热学交换 | partial 部分 | voxelheat, volumegrid, feedback.steady, pupilheat | examples/joint.py, examples/receiver_exchange.py, examples/volume_heat.py, tests/voxelheat.cjs | OS Physics required for coupled runs. Bench m, integrated W / 核对坐标、功率、质心及覆盖，见 #7 |
 | Local access / 离线批量 | implemented 已实现 | solve_iter, archive.write, archive.read, archive.replay, study.replay | tests/archive.py, examples/workflow_archive.py | Trusted ZIP, manifest and one case in memory / 可信归档，清单和单例需放入内存 |
 | Project replay / 项目环境 | partial 部分 | archive.write, project.compare | tests/project.py | Declared commits and detected versions / 提交自报，待补原生构建记录 |
-| Field windows / 大场分块 | partial 部分 | aperture_tiles.solve, aperture_tiles.stream, aperture_tiles.write, archive.read | tests/aperture_tiles.py | Last plane only, repeated boundary storage / 末面分块，上游复用，边界重复存储 |
+| Field windows / 大场分块 | partial 部分 | aperture_tiles.solve, aperture_tiles.stream, aperture_tiles.write, archive.read | tests/aperture_tiles.py | Shared inputs in archive/2 / 末面分块、共同边界引用，中间面仍需整面内存 |

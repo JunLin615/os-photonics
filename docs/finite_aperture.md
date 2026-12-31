@@ -520,3 +520,14 @@ establish a complete mechanical load.
 新观测单独传入，纯预测可指定 observations=None。合成台架绕 z 轴转
 90° 后沿 z 平移 100 nm，通量由 6.14038 pW 变为 4.81644 pW。
 此处不能处理自由曲面翘曲，仍须核对采样、热功率和响应覆盖。
+
+To deduplicate paths use aperture_tiles.write(..., reuse=True, share_paths=True).
+This opts into archive/2. Each aperture_tiles record replaces input.arguments.path
+with {"sha256":digest} matching the manifest entry path_sha256. Read the JSON
+bytes at paths/<digest>.json after checking both digests. archive.read and
+replay expand the original study automatically. Damage to a common boundary
+affects all dependent tiles. The default remains archive/1.
+
+启用 share_paths 时相同路径只存一次，适用于重复的大场边界。新格式需用支持
+archive/2 的读取器。逐块校验路径与记录后还原原输入。共享边界损坏时所有
+引用块均不可用，独立上游仍可复算。默认格式和旧档读取不变。

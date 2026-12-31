@@ -157,8 +157,11 @@ def _single(*, shared_gain=None, references=None, **arguments):
     return dict(result, acquisitions=raw)
 
 
-def _shapes(*, response_shapes=None, **arguments):
+def _shapes(*, response_shapes=None, continuous=None, **arguments):
     """Keep each alternative meter curve fixed across the entire lot."""
+    if continuous is not None and (not response_shapes or arguments.get("shared_gain") is not None
+                                   or arguments.get("references") is not None):
+        raise ValueError("continuous requires response_shapes without references or gain")
     baseline = _single(**arguments)
     if response_shapes is None:
         return baseline
@@ -178,7 +181,11 @@ def _shapes(*, response_shapes=None, **arguments):
                 raise ValueError("only vary the detector curve, retaining meter and thresholds")
         updated = dict(protocol, detector_files=variant)
         results[name] = _single(**dict(arguments, protocol=updated))
-    return _combined("shapes", results)
+    combined = _combined("shapes", results)
+    if continuous is not None:
+        from .lot_blend import assess as blend
+        return blend(combined, protocol, **continuous)
+    return combined
 
 
 def _combined(field, results):
@@ -249,7 +256,7 @@ def supplement(saved, *, spectra=None, exposure_files=None, thickness=None, veri
         job["exposure_files"] = (job.get("exposure_files") or []) + exposure_files
     if verification is not None:
         job["verification"] = (job.get("verification") or []) + verification
-    settings = ("shared_gain", "references", "response_shapes", "material_tables", "verification")
+    settings = ("continuous", "shared_gain", "references", "response_shapes", "material_tables", "verification")
     prepare(**{k: v for k, v in job.items() if k not in settings})
     return request
 

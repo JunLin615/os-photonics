@@ -54,7 +54,7 @@ def stream(*, path, tile_shape):
         yield solve(**args)
 
 
-def write(filename, *, path, tile_shape, project=None, reuse=False):
+def write(filename, *, path, tile_shape, project=None, reuse=False, share_paths=False):
     """Use one archive case per window. A failed tile does not suppress later tiles."""
     if type(reuse) is not bool:
         raise ValueError("reuse must be boolean")
@@ -71,7 +71,7 @@ def write(filename, *, path, tile_shape, project=None, reuse=False):
             j,i = args["first"]
             yield dict(id=f"{j},{i}",request=dict(utility="aperture_tiles",arguments=args),
                        paths=[["first"],["shape"],["full_shape"],["status"]])
-    return archive.write(filename,rows(),source=path["source"],project=project)
+    return archive.write(filename,rows(),source=path["source"],project=project,share_paths=share_paths)
 
 
 if __name__ == "__main__":

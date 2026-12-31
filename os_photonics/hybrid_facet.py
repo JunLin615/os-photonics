@@ -185,10 +185,12 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
     return A @ a-B @ b, C @ a-D @ b, losses[::-1], volumes
 
 
-def _junction(sides, scale, k, n, sector, layers):
+def _junction(sides, scale, k, n, sector, layers, traces=None):
     modes = [_admittance(side,scale,k,n,sector) for side in sides]
     ports = [(i,b,v) for i,(_,rows,_) in enumerate(modes) for b,v in rows]
     labels = ["left","right"]
+    if traces is not None:
+        traces.extend(v for _,_,v in ports)
     result = dict(terms=n, scale_nm=scale, diagnostics=[q for _,_,q in modes],
                   ports=[dict(side=labels[i],n_eff=b) for i,b,v in ports])
     if not ports:
@@ -260,7 +262,7 @@ def drive(trial, incident_sqrt_W):
                 absorbed_W=loss,radiation_W=rad,balance_W=power-sum(loss)-sum(rad.values())-float(np.vdot(out,out).real))
 
 
-def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None):
+def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=None, _traces=None):
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     if not (_positive(wavelength_nm) and _pair(scale_nm) and type(terms) is int
@@ -281,7 +283,7 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
                     or type(layer.get("nodes",6)) is not int or not 1 <= layer.get("nodes",6) <= 64):
                 raise ValueError("positive integer shape=[nx,ny,nz] and 1..64 axial nodes")
     k = math.tau/wavelength_nm
-    trials = [_junction((left,right),s,k,n,polarization,layers) for s,n in
+    trials = [_junction((left,right),s,k,n,polarization,layers, _traces if n == terms and s is scale_nm else None) for s,n in
               ((scale_nm,terms-2),(scale_nm,terms),([1.25*x for x in scale_nm],terms))]
     base,fine,wide = trials
     status = fine["status"]
