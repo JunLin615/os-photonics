@@ -1,0 +1,253 @@
+"""Continuous spatial lot families with common spectrometer calibration."""
+import json
+from hashlib import sha256
+from itertools import product, combinations
+from math import prod
+
+from . import film_acquisition as raw, film_map as fm
+from .finite_aperture import _number
+
+
+def _cells(pair, n):
+    a,b = pair
+    if not all(map(_number,pair)) or not 0<a<=b or type(n)!=int or n<=0:
+        raise ValueError("positive ordered interval and subdivision count required")
+    edges = [a]+[a+(b-a)*i/n for i in range(1,n)]+[b]
+    return list(zip(edges,edges[1:]))
+
+
+def _maps(plan, sites, ends, interval):
+    # At each fixed position thickness is affine in the process coordinate.
+    # Bound both end maps over the entire spot before taking their hull.
+    left,right = ends
+    if left.keys()!=right.keys():
+        raise ValueError("both endpoint maps must have the same materials")
+    def at(t):
+        fields = {}
+        for m,x in left.items():
+            y = right[m]
+            if len(x)!=4 or len(y)!=4 or not all(map(_number,[*x,*y])):
+                raise ValueError("need four finite map coefficients")
+            fields[m] = [(1-t)*a+t*b for a,b in zip(x,y)]
+        return fm._register(plan,sites,fields)
+    a,da = at(interval[0])
+    b,db = at(interval[1])
+    for p,spots in a.items():
+        for s,ds in spots.items():
+            for i,d in enumerate(ds):
+                offset = b[p][s][i]-d
+                lo,hi = da[p][s][i]
+                l,h = db[p][s][i]
+                da[p][s][i] = [min(lo,l+offset),max(hi,h+offset)]
+    return a,da
+
+
+def _resolve(plan,sites,fields,span):
+    a,b = span
+    edges = [a+(b-a)*i/16 for i in range(17)]
+    return [_maps(plan,sites,fields,s) for s in zip(edges,edges[1:])]
+
+
+def _reading(row,plan,maps,width):
+    lo,hi = width
+    # Three lobes with common offset magnitude. The central lobe stays fixed.
+    ref = dict(meter=[1,0],gauge=[1,0],kernel_nm=[[0,1.]])
+    def evaluate(a,b):
+        return fm._observe(dict(row,range_nm=[a,b],limits=[0,1]),plan,
+                           maps[0],ref,maps[1])["prediction"]
+    if row["channel"] not in ("R","T"):
+        return evaluate(0,1)
+    a,b = row["range_nm"]
+    return fm._average([(.25,evaluate(a-hi,b-lo)),(.5,evaluate(a,b)),
+                        (.25,evaluate(a+lo,b+hi))])
+
+
+def _fit(gain, pred, row):
+    a,b = pred
+    l,h = row["limits"]
+    if row["channel"]=="thickness_nm":
+        return gain if a<=h and b>=l else None
+    x,y = gain
+    if b>0:
+        x = max(x,l/b)
+    if a>0:
+        y = min(y,h/a)
+    if (b==0 and l>0) or h<0 or x>y:
+        return None
+    return [x,y]
+
+
+def _scale(row,pred,gain):
+    if row["channel"] in ("R","T"):
+        return [p*g for p,g in zip(pred,gain)]
+    return pred
+
+
+def _summary(boxes,units,missing):
+    counts = []
+    for b in boxes:
+        states = b["decisions"]
+        counts.append([sum(s=="pass" for s in states),sum(s!="fail" for s in states)+missing])
+    n = len(units)+missing
+    lo,hi = min(x for x,y in counts),max(y for x,y in counts)
+    return dict(count=[lo,hi],fraction=[lo/n,hi/n],total=n,missing=missing,
+                currents_A={u["id"]:[min(b["current_A"][i][0] for b in boxes),
+                                     max(b["current_A"][i][1] for b in boxes)]
+                            for i,u in enumerate(units)})
+
+
+def _choose(boxes,units,quotes,budget):
+    # Score only pairs whose entire boxes give opposite decisions.
+    conflicts = []
+    for a,b in combinations(range(len(boxes)),2):
+        weight = sum(u["weight"] for u,x,y in zip(units,boxes[a]["decisions"],boxes[b]["decisions"])
+                     if {x,y}=={"pass","fail"})
+        if weight:
+            conflicts.append((a,b,weight))
+    scores = {}
+    for key,(_,q) in quotes.items():
+        if q["cost"]>budget:
+            continue
+        d = q["halfwidth"]
+        windows = [b["probes"][key] for b in boxes]
+        score = sum(w for a,b,w in conflicts if windows[a][1]+d<windows[b][0]-d
+                    or windows[b][1]+d<windows[a][0]-d)
+        scores[key] = score
+    best = min(scores,key=lambda k:(-scores[k],quotes[k][1]["cost"],k),default=None)
+    return dict(scores=scores,selected=best if best and scores[best]>0 else None,
+                conflict_weight=sum(w for a,b,w in conflicts),remaining=budget)
+
+
+def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
+          divisions,budget,cost_unit,kind,source,permission,rounds=(),blind_csv=None,
+          expected_registration=None):
+    """Enclose registered unit counts. Replan one witness at a time."""
+    frozen = dict(locals())
+    for k in ("rounds","blind_csv","expected_registration"):
+        del frozen[k]
+    digest = sha256(json.dumps(frozen,sort_keys=True,allow_nan=False).encode()).hexdigest()
+    if expected_registration is not None and digest!=expected_registration:
+        raise ValueError("registration changed")
+    if (kind not in ("synthetic","measured") or not all(x.strip() for x in (source,permission,cost_unit))
+            or type(missing)!=int or missing<0 or type(budget)!=int or budget<0 or not units
+            or not lots or set(divisions)!={l["axis"] for l in lots.values()}
+            or any(not k.strip() or type(n)!=int or n<1 for k,n in divisions.items())
+            or type(width_cells)!=int or width_cells<1 or width_cells*prod(divisions.values())>512):
+        raise ValueError("supply provenance, budget and 1 to 512 cells")
+    widths = _cells(width_nm,width_cells)
+    _cells(gain,1)
+    sites = raw._positions(sites_csv,lots)
+    train = raw._read(training_csv,raw._specs(lots,"training"))
+    held = raw._specs(lots,"blind")
+    used = set(train)
+    if used.intersection(held):
+        raise ValueError("overlapping registrations")
+    used.update(held)
+    quotes = {}
+    for name,l in lots.items():
+        plan = l["plan"]
+        if {r["role"] for r in l["training"]}!={"standard","witness"}:
+            raise ValueError("register standards and tracked witnesses in each lot")
+        for q in l["candidates"]:
+            key = q["id"]
+            if (not key.strip() or key in quotes or (name,key) in used
+                    or type(q["cost"])!=int or q["cost"]<0
+                    or not _number(q["halfwidth"]) or q["halfwidth"]<0 or q["role"]!="witness"):
+                raise ValueError("invalid quote or reused registration")
+            quotes[key] = name,q
+        for r in l["training"]+l["candidates"]+l["blind"]:
+            role,ch = r["role"],r["channel"]
+            if ("limits" in r or not r["id"].strip() or role not in ("standard","witness","blind")
+                    or (role!="standard" and (r["plate"] not in plan["plates"]
+                        or (role=="witness")!=(r["plate"] in plan["witnesses"])))
+                    or not (ch in ("R","T") or ch=="thickness_nm" and role!="standard"
+                            or ch=="current_A" and role=="blind")):
+                raise ValueError("only reference optics and tracked witnesses can train")
+    ids = set()
+    for u in units:
+        if (not u["id"].strip() or u["id"] in ids or u["plate"] in lots[u["lot"]]["plan"]["witnesses"]
+                or not _number(u["weight"]) or u["weight"]<0):
+            raise ValueError("unique products with nonnegative weights required")
+        ids.add(u["id"])
+        fm._score([0,0],u["limits_A"])
+    cache = {}
+    def read(name,row,box):
+        span = box["axes"][lots[name]["axis"]]
+        width = box["width_nm"] if row["channel"] in ("R","T") else None
+        ident = row if row["channel"]!="current_A" else {k:row[k] for k in ("plate","spot","receiver")}
+        key = name,None if row["role"]=="standard" else span,width,json.dumps(ident,sort_keys=True)
+        if key not in cache:
+            l = lots[name]
+            fine = row["channel"]=="current_A"
+            maps = cache.get((name,span,fine))
+            if maps is None:
+                args = l["plan"],sites[name],l["fields"],span
+                maps = cache[name,span,fine] = _resolve(*args) if fine else [_maps(*args)]
+            bands = _cells(width,16) if row["role"]=="standard" else [width or (0,0)]
+            values = [_reading(row,l["plan"],m,w) for m in maps for w in bands]
+            cache[key] = [min(v[0] for v in values),max(v[1] for v in values)]
+        return cache[key]
+
+    boxes = []
+    grid = [[(i/n,(i+1)/n) for i in range(n)] for n in divisions.values()]
+    for width,*ranges in product(widths,*grid):
+        b = dict(axes=dict(zip(divisions,ranges)),width_nm=width,gain=list(gain))
+        for (name,key),r in train.items():
+            b["gain"] = _fit(b["gain"],read(name,r,b),r)
+            if b["gain"] is None:
+                break
+        else:
+            b["current_A"] = [read(u["lot"],dict(u,role="blind",channel="current_A"),b) for u in units]
+            b["decisions"] = [fm._score(v,u["limits_A"])["status"] for u,v in zip(units,b["current_A"])]
+            boxes.append(b)
+    history = []
+    for reading in [*rounds,None]:
+        if not boxes:
+            if reading is not None:
+                raise ValueError("no feasible training for followup")
+            break
+        for b in boxes:
+            b["probes"] = {k:_scale(q,read(name,q,b),b["gain"]) for k,(name,q) in quotes.items()}
+        design = _choose(boxes,units,quotes,budget)
+        history.append(dict(design=design,retained=len(boxes),bounds=_summary(boxes,units,missing)))
+        if reading is None:
+            break
+        key = design["selected"]
+        if not key:
+            raise ValueError("no additional purchase selected")
+        name,q = quotes.pop(key)
+        r = raw._read(reading,{(name,key):q})[name,key]
+        history[-1].update(raw=reading,overrun=(r["limits"][1]-r["limits"][0])/2>q["halfwidth"])
+        budget -= q["cost"]
+        for b in boxes:
+            b["gain"] = _fit(b["gain"],read(name,q,b),r)
+        boxes = [b for b in boxes if b["gain"] is not None]
+    if blind_csv is not None:
+        for (name,key),r in raw._read(blind_csv,held).items():
+            for b in boxes:
+                b.setdefault("blind",{}).setdefault(name,{})[key] = fm._score(
+                    _scale(r,read(name,r,b),b["gain"]),r["limits"])
+    return dict(registration=digest,kind=kind,source=source,permission=permission,
+                status="outer_cover" if boxes else "inconsistent_training",
+                history=history,boxes=boxes,bounds=_summary(boxes,units,missing) if boxes else None)
+
+
+def example(plan):
+    args = raw.example(plan)
+    del args["max_states"],args["followup_csv"]
+    units = []
+    for name,l in args["lots"].items():
+        h = l.pop("hypotheses")
+        l.update(axis=name,fields=[h[k]["fields"] for k in ("linearlinear","radialradial")])
+        for field in l["fields"][1].values():
+            field[3] = .00032
+        l["training"].append(dict(l["training"][0],id="flat",angle_deg=0,stack=dict(substrate_n=1.5,layers=[])))
+        args["training_csv"] += f"\n{name},flat,R,4100,1,100100,1,100,1"
+        l["candidates"] = [dict(id="scan"+name,role="witness",plate="witness",spot=dict(outer=1.),
+            channel="thickness_nm",layers=[0,1],halfwidth=.1,cost=3 if name=="A" else 4)]
+        units.append(dict(id=name,lot=name,plate="part",spot=dict(edge=.75,center=.25),
+                          receiver="signal",weight=2 if name=="A" else 1,limits_A=[.000460,.0005]))
+    rounds = [raw._READINGS+"\nA,scanA,thickness_nm,124.6,.09,,,,",
+              raw._READINGS+"\nB,scanB,thickness_nm,130.2,.09,,,,"]
+    return dict(args,rounds=rounds,units=units,missing=1,width_nm=[10,30],width_cells=8,
+                gain=[.98,1.02],divisions=dict(A=8,B=8))

@@ -664,3 +664,53 @@ tests/film_acquisition.py 的合成 A、B 两批用预算 7 选两处见证谱�
 原始表中每个槽位须登记翻面后的中心及矩形半宽。误差按共同暗计数、
 逐层连续空间极值、谱线偏移、权重总变差及未知翼部分开建模。
 不能推断未登记面域、连续批次分布或真实良率。尚缺授权的配套实测数据。
+
+### Adaptive lot yield / 跨批补采与缺测良率
+
+    python -BI -m os_photonics.workflow --example lot_yield | python -BI -m os_photonics.workflow
+
+Use film_yield.solve with the registered CSV formats of film_acquisition.
+Keep the job and original UTF-8 strings locally. Identify the source, permission
+and synthetic or measured kind. The digest covers the design, training,
+conditions, priorities and costs. Save it as expected_registration on later calls.
+Remove rounds and blind_csv for initial planning. Append one complete CSV per
+selected probe to rounds, in order. The actual error replaces the quote for
+inversion even on an overrun. Supply independent product readings in blind_csv
+only for scoring. A disjoint reading can reject a prediction without retraining.
+
+Each lot interpolates its two fields maps with one t in [0,1]. Give lots
+the same axis name to share t, reversing endpoint order for negative correlation.
+Each map gives [constant,x,y,r²] coefficients in inverse powers of mm for
+the local thickness multiplier per material. divisions gives equal cell counts
+by axis. The spectrometer has shared positive gain on dark-corrected ratios,
+zero offset and three lobes at −width, 0, +width with weights ¼, ½, ¼.
+width_nm bounds that spacing, not FWHM. Use width_cells subdivisions. The
+Cartesian product allows up to 512 boxes. Thickness readings use a calibrated
+nm gauge. Electrical limits apply directly to the registered receiver in A.
+
+Within each box, the two endpoint quadratic extrema enclose the rectangular
+footprint. Layer intervals relax correlations. Current calculations use 16
+process subintervals, standard spectra use 16 spacing subintervals. Intersect
+gain constraints from all reference and witness ratios. Surviving boxes are
+outer approximations in floating point and may contain no feasible point.
+At each round choose the affordable probe with highest summed unit weight
+over pairs of boxes giving opposite resolved decisions and disjoint predicted
+reading windows after quoted error. Break ties by cost then ID. This greedy
+score depends on partitioning and has no statistical interpretation. Stop on
+zero score even if some decisions remain unresolved.
+
+Declare one distinct unit per evaluated part with registered spot weights,
+receiver, inclusive limits_A and priority weight. Count pass and possible pass
+jointly within each box before taking extrema. Add missing unmodelled units
+only to the upper count and include them in the denominator. These bounds
+apply to that roster and assumed illumination. They do not estimate future
+yield or cover unknown spatial laws. See tests/film_yield.py.
+
+先删除 rounds 与 blind_csv，保存 registration，回填时用 expected_registration
+核对。每轮按选中的见证片编号追加一份完整 CSV，超报价仍按实际误差反演。
+成品盲测只评分。材料面内二次场在两端图间连续变化，同轴名跨批共享坐标，
+端图倒序可表示反向漂移。谱仪共用正增益，三瓣权重 1:2:1，width_nm 表示旁瓣
+间隔的范围。每盒联立参考、见证及补测，再按成品相反判定的可分盒对加权选购。
+层间相关性在盒内放宽，保留盒未证明有解。无正分可停止，未决仍保留。
+合成两批先测 A 再测 B，三件中一件未建模，合格件数界由 0–3 到 1–3 再到
+1–2。仅限登记光斑与名单，不推断全片或未来产线良率。
