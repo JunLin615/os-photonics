@@ -517,3 +517,35 @@ each pulse's initial_cells, then optical.changes for within-pulse jumps.
 Physics a403e35a8b0c92edafcd54cd4e042b11e58c1270。合成两步算例首段升温
 4.544 K，跨过 301 K 转折，调制功约 −4.248 fJ，另核对等效跳变电场。
 采样峰值不能保证连续峰值，表格来源和拟合误差由调用方核实。
+
+### Conditional peak over continuous time / 连续时间条件峰温界
+
+Pass peak_limit to train with or without feedback, for example
+
+    dict(source="synthetic endpoint assumption",sample_error_K=.01,max_K=500.)
+
+Assume every computed thermal sample in every cell is within sample_error_K
+of the continuous time solution of the **same** finite network with the
+recorded piecewise constant sources. Justify this separately. Use fixed
+conductivities, positive capacities, passive links and insulated faces or
+constant temperature or convection baths. At a hottest node above the
+hottest bath, conduction and bath exchange cannot increase temperature.
+On each interval bound the peak by the larger of that bath and the
+starting sampled maximum plus its error, then add duration times the
+largest nonnegative generation / volumetric capacity ratio. Use zero
+generation for cooling. peak_upper_K covers one pulse and its cooling.
+conditional_peak.range_K starts at the sampled maximum minus its error
+and ends at the largest interval cap. Pass requires the upper endpoint
+at or below max_K. Fail requires the lower endpoint above it. Otherwise
+retain unresolved. Incomplete trains carry no overall decision.
+
+This does not certify the integrator, rounding, optical feedback, material
+laws, heat binning or spatial discretization. A hot bath can make the bound
+loose. See tests/yee_peak.py with OS Physics.
+
+给出所有单元各采样时刻的统一误差假设及来源。仅对相同热网格、相同分段
+恒定体热源的连续时间解成立。固定导热系数，允许绝热、恒温或定常对流。
+当最热节点超过全部热浴时，导热和换热不能使该节点升温。每段以起始采样
+最大值加误差和最热浴温中较高者为基准，另加段长乘最大非负体热源与体热容
+之比。冷却段热源取零。全程上界不超门限才通过，采样峰值减误差超限则失败，
+其余未决。未完成序列不给总判定。未证明采样误差、源分段或空间离散误差。
