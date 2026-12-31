@@ -714,3 +714,41 @@ yield or cover unknown spatial laws. See tests/film_yield.py.
 层间相关性在盒内放宽，保留盒未证明有解。无正分可停止，未决仍保留。
 合成两批先测 A 再测 B，三件中一件未建模，合格件数界由 0–3 到 1–3 再到
 1–2。仅限登记光斑与名单，不推断全片或未来产线良率。
+
+### Whole rectangular parts / 全片多指标验收
+
+    python -BI -m os_photonics.workflow --example area_yield | python -BI -m os_photonics.workflow
+
+Use film_yield.solve and the lot_yield training, provenance and freeze rules
+above. For every unit replace spot, receiver and limits_A with these inputs.
+
+* x_mm and y_mm are increasing edges covering the whole local rectangle.
+  For each deposited slot in front then back order, frames contains a 2×3
+  affine map from [x,y,1] to chamber mm. Include flips. Each transformed
+  tile is enclosed by a chamber rectangle, including the corners.
+* covered gives one boolean per tile in increasing y then increasing x
+  (x fastest). False means the spatial model is unavailable. Its contribution
+  ranges from zero to incident power times maximum responsivity for each
+  passive analyzed bin. Report geometric missing area even in dark regions.
+* metrics keys name plan receivers. Each specifies inclusive limits_A and
+  nonnegative relative irradiance density in the same order. Multiply by
+  area and normalize once across **all** tiles for each receiver. Its bins
+  share that profile and sum incoherently. An entire unit passes only if
+  every metric passes within that box. One failed metric rejects it. Count
+  unregistered units separately via missing. Blind spot readings remain
+  independent of these forecasts.
+
+Optional positive integer horizon searches affordable quote subsets up to
+that size, maximizing the weight of the union of separated conflict pairs.
+Ties favor lower cost, fewer purchases then sorted IDs. Buy the highest
+individual score in this portfolio (cost then ID for ties) and replan after
+each CSV. Runtime grows combinatorially. This optimizes a finite subset score,
+without a probability model for outcomes or a guarantee on future yield.
+
+全片示例采用局部毫米网格，依次登记正背各层到腔体的仿射变换，翻面也须给出。
+逐行先变 x。每指标按面积乘相对照度后在整片归一，谱角箱共享该分布，非相干求和。
+未覆盖格按无源全范围计入电流，单列面积及各指标未覆盖瓦数。任一指标失败即该件
+失败，全部通过才算通过。整件缺测另列。可用 horizon 枚举预算内组合，冲突盒对只计
+一次，按最高单项分执行首项，收到实际观测再重算。组合数随深度增长。无连续最优或
+概率保证。合成两批四件，A 通过，B 反射电流超限，C 缺 0.0768 mm² 未决，另缺一件。
+两次补采后件数范围从 0–4 经 1–4 变为 1–3。见 tests/film_area.py。

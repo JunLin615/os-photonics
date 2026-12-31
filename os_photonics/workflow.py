@@ -671,6 +671,11 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "area_yield":
+        from .film_area import example as area_example
+        job = example("lot_yield")
+        job["steps"][1]["arguments"] = area_example({"$result":["design","best"]})
+        return job
     if operation == "lot_yield":
         from .film_yield import example as yield_example
         job = example("raw_lots")

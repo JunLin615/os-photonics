@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Which complete parts meet all current limits? / 全片多指标及组合补采 | [workflow.example area_yield](docs/design.md) | tests/film_area.py |
 | How does a moving scatterer heat across colors? / 三轴形变与多色场档 | [workflow.example moving_body](docs/rcwa.md) | tests/patch_motion.py |
 | Does a repositioned waveguide still couple? / 导波错位再配对 | [workflow.example slide](docs/hybrid_facet.md) | tests/hybrid_slide.py |
 | What reaches a moving imaging array? / 多曲面回程与像元电荷 | [workflow.example imaging](docs/space_guide.md) | tests/space_imaging.py |
