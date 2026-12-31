@@ -69,3 +69,14 @@ Use [crossed](crossed.md) for a periodic full-wave comparison.
 示例空区相位因子为 i，半波层为 −1。诊断列出各区补长、折射率、复透射与功率。
 仅适用于近轴、横向缓变的局部正入射近似。保留各区内部多次反射，忽略区间横向
 耦合、屏间反馈与厚度内衍射。两像素代数检查不能用于真实光栅预报。
+
+Run `python -I examples/screen_study.py new.zip` from the checkout after
+installation. Four synthetic wavelengths pass through a graded coating
+and a soft stop. The example ranks the final on-axis squared amplitudes,
+loads just the leading case and checks its intermediate plane and replay.
+This discrete comparison does not establish spectral optimality or give
+absolute detector watts.
+
+安装后在仓库运行上述命令，指定新文件名。四个合成波长分别经过厚度渐变膜
+和软光阑。按末面轴上振幅模方排序，仅取回首位算例，读取中间面并复算。
+离散排序不代表连续谱最优，也不能直接给出探测器瓦数。
