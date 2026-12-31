@@ -50,7 +50,7 @@ function thermalSites(field,cells,owners,depth,background,tables,wavelength_nm) 
 
 module.exports = function patch({
   task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[], overrides=[],
-  background_n=1, temperature_field, thermal_tables=false, displacement_field, angle_deg, azimuth_deg, jones,
+  background_n=1, support_field, temperature_field, thermal_tables=false, displacement_field, angle_deg, azimuth_deg, jones,
   irradiance_W_m2, harmonics=1, subdivision=1, nodes, polar_nodes, rtol, iterative, support,
   export_models=false, operation="compare", materials={}, receivers, ...unknown
 }) {
@@ -77,6 +77,10 @@ module.exports = function patch({
   background_n=Array.isArray(host)?host[0]:host
   const supported=support!==undefined
   const focused=support?.glass_pupil!==undefined
+  if (support_field!==undefined)
+    check(focused && support.support_layers && typeof support_field.source==='string' &&
+      support_field.source.trim() && Array.isArray(support_field.layers) &&
+      support_field.layers.length===support.support_layers.length,'Provide a sourced focused field per support layer')
   if (focused) {
     check(operation==='finite' && [angle_deg,azimuth_deg,jones,irradiance_W_m2].every(v=>v===undefined),
       'Use finite operation for glass pupil, without plane-wave angles, Jones pair or irradiance')
@@ -105,10 +109,19 @@ module.exports = function patch({
     support={...support,n}
     if (support.support_layers!==undefined) {
       check(Array.isArray(support.support_layers),'Provide support_layers from patch to pupil')
-      support.support_layers=support.support_layers.map(({n,thickness_nm,...extra})=>{
+      support.support_layers=support.support_layers.map(({n,n_z,thickness_nm,...extra},i)=>{
         check(!Object.keys(extra).length,'Use n and thickness_nm for support layers')
         const value=resolve(n)
-        return {n:Array.isArray(value)&&value[1]===0?value[0]:value,thickness_nm}
+        const cold=Array.isArray(value)&&value[1]===0?value[0]:value
+        if (!support_field) return {n:cold,...(n_z===undefined?{}:{n_z}),thickness_nm}
+        const {strain_xy,strain_z,p11,p12,dn}=support_field.layers[i]
+        check(n_z===undefined && positive(cold) && positive(thickness_nm) &&
+          [strain_xy,strain_z,p11,p12,dn].every(Number.isFinite) && positive(cold+dn),
+          'Supply isotropic cold glass and finite thermal and strain data')
+        const base=1/(cold+dn)**2
+        const transverse=base+(p11+p12)*strain_xy+p12*strain_z
+        const axial=base+p11*strain_z+2*p12*strain_xy
+        return {n:1/Math.sqrt(transverse),n_z:1/Math.sqrt(axial),thickness_nm:thickness_nm*(1+strain_z)}
       })
       require('./focus_stack.cjs')({...support,background_n,substrate_n:n},2*Math.PI*background_n/wavelength_nm,n/background_n)
     }
@@ -246,6 +259,7 @@ module.exports = function patch({
     cell_W,footprint_W:cell_W*count,cubes,pitch_nm,incident,
     warnings:['cube_refinement_required','finite_cross_sections_only']}
   if (focused) {
+    if (support.support_layers) result.support_layers=support.support_layers
     delete result.cell_W
     delete result.footprint_W
     result.incident={side:'substrate',glass_pupil:support.glass_pupil,

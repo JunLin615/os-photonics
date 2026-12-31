@@ -13,26 +13,28 @@ module.exports=function stack(input,k,m) {
   const host=input.background_n??1;
   if(!input.glass_pupil||!(m>1)||!Array.isArray(layers)||!layers.length||
      layers.some(l=>!l||!(Number.isFinite(l.n)&&l.n>0&&l.n<=input.substrate_n&&
+       (l.n_z===undefined||(Number.isFinite(l.n_z)&&l.n_z>0&&l.n_z<=input.substrate_n))&&
        Number.isFinite(l.thickness_nm)&&l.thickness_nm>0)))
     throw Error("focused layers require denser incident medium, transparent n <= substrate_n and positive thickness_nm");
   const depth=layers.reduce((sum,l)=>sum+l.thickness_nm,0);
   function at(w,v,q) {
-    let attenuation=1;
-    const blocks=layers.map(({n,thickness_nm})=>{
-      const a=n/host,h=k*thickness_nm,d=(a-q)*(a+q);
-      const z=Math.sqrt(Math.abs(d)),t=h*z;
-      let c,u;
-      if(d>=0) {
-        c=[Math.cos(t),0];
-        u=[0,z?-Math.sin(t)/z:-h];
-      } else {
-        attenuation*=Math.exp(-t);
-        c=[(1+Math.exp(-2*t))/2,0];
-        u=[0,Math.expm1(-2*t)/(2*z)];
-      }
-      return {c,u,d,a};
-    });
     function channel(p) {
+      let attenuation=1;
+      const blocks=layers.map(({n,n_z=n,thickness_nm})=>{
+        const a=n/host,h=k*thickness_nm,b=p?n_z/host:a;
+        const d=(b-q)*(b+q)*(a/b)**2;
+        const z=Math.sqrt(Math.abs(d)),t=h*z;
+        let c,u;
+        if(d>=0) {
+          c=[Math.cos(t),0];
+          u=[0,z?-Math.sin(t)/z:-h];
+        } else {
+          attenuation*=Math.exp(-t);
+          c=[(1+Math.exp(-2*t))/2,0];
+          u=[0,Math.expm1(-2*t)/(2*z)];
+        }
+        return {c,u,d,a};
+      });
       let A=one,B=zero,C=zero,D=one;
       for(const {c,u,d,a} of blocks) {
         const f=p?a*a:1,b=scale(u,f),g=scale(u,d/f);
