@@ -122,7 +122,8 @@ const inv=z=>[z[0]/abs2(z),-z[1]/abs2(z)]
 function read(row,col) { return [row[2*col],row[2*col+1]] }
 
 // Fourier coefficient of a single pixel indicator on the centered period.
-function pixel(i,n,m,shift) {
+function pixel(i,n,m,shift,partition) {
+  if (partition) return moment(-m,partition[i])
   const phi=-2*pi*m*((i+0.5)/n-0.5+shift)
   return scale([Math.cos(phi),Math.sin(phi)],sinc(m,n)/n)
 }
@@ -130,12 +131,13 @@ function pixel(i,n,m,shift) {
 // At fixed y, apply the inverse rule to epsilon Ex across the row.
 // Integrate the resulting matrix in y using the direct rule. Transpose
 // the material layout and exchange harmonic labels for epsilon Ey.
-function crossedRule(rows,H,orders,normalShift,tangentShift,axis,invert) {
+function crossedRule(rows,H,orders,normalShift,tangentShift,axis,invert,partition={}) {
+  const {x:normal,y:tangent}=axis==='m'?partition:{x:partition.y,y:partition.x}
   const N=orders.length, count=2*H+1
   const blocks=rows.map(row=>{
     const values=row.map(z=>invert?inv(z):z)
     const coeff=array(2*count-1,i=>values.reduce((v,z,x)=>
-      add(v,times(z,pixel(x,row.length,i-count+1,normalShift))),[0,0]))
+      add(v,times(z,pixel(x,row.length,i-count+1,normalShift,normal))),[0,0]))
     const C=matrix(count)
     for (let i=0;i<count;i++) for (let j=0;j<count;j++)
       C[i].set(coeff[i-j+count-1],2*j)
@@ -148,7 +150,7 @@ function crossedRule(rows,H,orders,normalShift,tangentShift,axis,invert) {
     const m=axis==='m'?u.n-v.n:u.m-v.m
     const key=a+','+b+','+m
     if (!cache.has(key)) cache.set(key,blocks.reduce((z,C,y)=>
-      add(z,times(read(C[a],b),pixel(y,rows.length,m,tangentShift))),[0,0]))
+      add(z,times(read(C[a],b),pixel(y,rows.length,m,tangentShift,tangent))),[0,0]))
     result[i].set(cache.get(key),2*j)
   }))
   return {operator:result,blocks}
@@ -171,17 +173,17 @@ function geometric(A,B) {
   }
   throw new RangeError('Unresolved dual factorization')
 }
-function transverse(rows,orders,H,dx,dy,dual) {
+function transverse(rows,orders,H,dx,dy,dual,partition) {
   const N=orders.length
   const columns=array(rows[0].length,x=>rows.map(row=>row[x]))
-  let {operator:X,blocks:xBlocks}=crossedRule(rows,H,orders,dx,dy,'m',true)
-  let {operator:Y,blocks:yBlocks}=crossedRule(columns,H,orders,dy,dx,'n',true)
+  let {operator:X,blocks:xBlocks}=crossedRule(rows,H,orders,dx,dy,'m',true,partition)
+  let {operator:Y,blocks:yBlocks}=crossedRule(columns,H,orders,dy,dx,'n',true,partition)
   if (dual) {
     // Interchange normal and tangential axes and invert the reciprocal
     // medium operator. For an invariant stripe this gives X,Y exactly.
     const reciprocal=m=>m.map(r=>r.map(inv))
-    const U=solve(crossedRule(reciprocal(columns),H,orders,dy,dx,'n',true).operator,eye(N))
-    const V=solve(crossedRule(reciprocal(rows),H,orders,dx,dy,'m',true).operator,eye(N))
+    const U=solve(crossedRule(reciprocal(columns),H,orders,dy,dx,'n',true,partition).operator,eye(N))
+    const V=solve(crossedRule(reciprocal(rows),H,orders,dx,dy,'m',true,partition).operator,eye(N))
     X=geometric(X,U)
     Y=geometric(Y,V)
   }
@@ -214,9 +216,9 @@ function condense(rows,dx,dy,dual,tail) {
   return {operator:combine(G,product(F,correction),-1),residual}
 }
 
-function medium(rows,orders,H,dx,dy,dual,tail) {
+function medium(rows,orders,H,dx,dy,dual,tail,partition) {
   const N=orders.length
-  const {operator:Z}=crossedRule(rows,H,orders,dx,dy,'m',false)
+  const {operator:Z}=crossedRule(rows,H,orders,dx,dy,'m',false,partition)
   const inverse=solve(Z,eye(N))
   if (tail) {
     const {operator,residual}=condense(rows,dx,dy,dual,tail)
@@ -224,7 +226,7 @@ function medium(rows,orders,H,dx,dy,dual,tail) {
     const {A,B}=operators(orders,zero,zero,inverse)
     return {A,B:combine(B,operator),residual}
   }
-  const {X,Y,xBlocks,yBlocks}=transverse(rows,orders,H,dx,dy,dual)
+  const {X,Y,xBlocks,yBlocks}=transverse(rows,orders,H,dx,dy,dual,partition)
   return {...operators(orders,X,Y,inverse),X,Y,Z,inverse,xBlocks,yBlocks}
 }
 
@@ -343,6 +345,10 @@ module.exports=function crossed(request) {
         count%(u===0?l.indices[0].length:l.indices.length)===0),
       'Require one slab, both first orders and aligned material_count from grid size to 128')
   }
+  if (Array.isArray(base.layers??[base]) &&
+      (base.layers??[base]).some(l=>l?.widths_x_nm!==undefined || l?.widths_y_nm!==undefined))
+    check([grid,nearfield,static_cell,mirror,elements,base.longitudinal_harmonics].every(v=>v===undefined),
+      'Unequal widths require Fourier far fields without static, mirror or tail controls')
   const result=run({...base,nearfield,coherent})
   if (mirror!==undefined || elements!==undefined) {
     check(mirror===undefined || elements===undefined,'Choose a single mirror control')
@@ -485,7 +491,7 @@ function run(request,grid,hybrid,output) {
     [angle,phi].every(Number.isFinite) && Math.abs(angle)<90,'Invalid lengths, ports or angles')
   check(Number.isInteger(H) && H>=1 && H<=4 && Number.isInteger(extra) && extra>=0 && extra<=4,
     'Use 1..4 harmonics and 0..4 extra doublings')
-  const keys=['thickness_nm','shift_x_nm','shift_y_nm','indices']
+  const keys=['thickness_nm','shift_x_nm','shift_y_nm','indices','widths_x_nm','widths_y_nm']
   if (layers!==undefined) {
     check(Array.isArray(layers) && layers.length>0 && layers.length<=12 &&
       layers.length*(2*H+1)**6<=600000,'Reduce layer or harmonic budget')
@@ -496,12 +502,26 @@ function run(request,grid,hybrid,output) {
   const volume=nearfield?.volume
   if (volume?.corner_nm!==undefined || volume?.stack_shape!==undefined)
     check(layers && volume.stack_shape!==undefined,'Common volume requires layers and stack_shape')
-  const profiles=(layers??[request]).map(({indices,thickness_nm:d,shift_x_nm:dx=0,shift_y_nm:dy=0})=>{
+  const profiles=(layers??[request]).map(({indices,thickness_nm:d,shift_x_nm:dx=0,shift_y_nm:dy=0,widths_x_nm,widths_y_nm})=>{
     check([d,dx,dy].every(Number.isFinite) && d>0,'Invalid thickness or displacement')
     check(Array.isArray(indices) && Array.isArray(indices[0]) && indices[0].length &&
       indices.length<=128 && indices[0].length<=128 &&
       indices.every(row=>Array.isArray(row)&&row.length===indices[0].length),'Expected rectangular indices[y][x]')
-    return {d,dx,dy,indices,rows:indices.map(row=>row.map(permittivity))}
+    function partition(widths,n,period,shift) {
+      if (widths===undefined) return
+      check(Array.isArray(widths) && widths.length===n && widths.every(w=>Number.isFinite(w)&&w>0)
+        && Math.abs(widths.reduce((a,b)=>a+b,0)/period-1)<1e-12,
+        'Positive widths must span the specified period')
+      let start=shift%period/period-0.5
+      return widths.map(w=>{
+        const width=w/period,mid=start+width/2
+        start+=width
+        return {width,mid}
+      })
+    }
+    const x=partition(widths_x_nm,indices[0].length,px,dx)
+    const y=partition(widths_y_nm,indices.length,py,dy)
+    return {d,dx,dy,indices,partition:{x,y},rows:indices.map(row=>row.map(permittivity))}
   })
   const dual=request.factorization==='dual_mean'
   check(dual || request.factorization===undefined || request.factorization==='crossed',
@@ -616,7 +636,7 @@ function run(request,grid,hybrid,output) {
     const x=p.dx%px/px,y=p.dy%py/py
     const select=threshold!==undefined && p===profiles[1]
     if (!select) material=(hybrid?hybrid.sites:grid)?staggered(p.rows,orders,dim[0],dim[1],x,y):
-      medium(p.rows,orders,H,x,y,dual,tail)
+      medium(p.rows,orders,H,x,y,dual,tail,p.partition)
     const {r,t,count}=select?
       gapStep(orders,p.rows[0][0][0],2*pi*p.d/w,threshold):propagate(material,2*pi*p.d/w,extra)
     const through=solve(combine(I,product(r,rho),-1),t)

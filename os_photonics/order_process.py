@@ -15,6 +15,8 @@ def _fabricate(solver, geometry, changes, min_width, min_depth):
     failures = []
     for i,(layer,delta) in enumerate(zip(layers,changes)):
         allowed = {"depth_nm","dx_nm","dy_nm" if solver=="crossed" else "edges_nm"}
+        if solver=="crossed":
+            allowed.update(("edges_x_nm","edges_y_nm"))
         if set(delta)-allowed:
             raise ValueError("unsupported fabrication parameter")
         depth = _real(layer["thickness_nm"])+_real(delta.get("depth_nm",0),False)
@@ -34,8 +36,20 @@ def _fabricate(solver, geometry, changes, min_width, min_depth):
         else:
             layer["shift_x_nm"] = _real(layer.get("shift_x_nm",0),False)+dx
             layer["shift_y_nm"] = _real(layer.get("shift_y_nm",0),False)+_real(delta.get("dy_nm",0),False)
-            widths = [result["period_nm"]/len(layer["indices"][0]),
-                      result.get("period_y_nm",result["period_nm"])/len(layer["indices"])]
+            widths = []
+            for axis, count, period in (("x",len(layer["indices"][0]),result["period_nm"]),
+                                        ("y",len(layer["indices"]),result.get("period_y_nm",result["period_nm"]))):
+                key = "widths_"+axis+"_nm"
+                nominal = layer.get(key, [period/count]*count)
+                if len(nominal)!=count or abs(sum(_real(v) for v in nominal)/_real(period)-1)>=1e-12:
+                    raise ValueError("partition must span the period")
+                shifts = delta.get("edges_"+axis+"_nm")
+                if shifts is not None:
+                    if len(shifts)!=count-1:
+                        raise ValueError("one offset per internal line")
+                    edge = [0]+[_real(x,False) for x in shifts]+[0]
+                    nominal = layer[key] = [v+edge[k+1]-edge[k] for k,v in enumerate(nominal)]
+                widths.extend(nominal)
         if min(widths)<min_width:
             failures.append(dict(layer=i,minimum_element_nm=min(widths)))
     return result, failures
