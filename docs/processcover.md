@@ -915,7 +915,7 @@ transfer_standards 只填编号、来源和预先确定的比例区间。跨文�
 ### Coherent two-sided launch and calibration bounds / 双侧相干照明与标定界
 
 Declare both R and T for each of two distinct sides of one converter device.
-Supply the same sample keys and planes string, aligned s,p bases and a
+By default supply the same sample keys and planes string, aligned s,p bases and a
 common phase reference for all four blocks. Use matched exterior media
 and corresponding propagation modes at the same angle. The reader checks
 the full scattering matrix [[R₁,T₂],[T₁,R₂]] for passivity, including
@@ -938,7 +938,7 @@ counter_jones. Use one path per output, counting the input once in
 external power budgets. No coherent return loops.
 
 同一 device 给两侧各自的 R、T，共用精确采样域、参考面声明与相位基准，
-限两侧相同外介质、对应角度与模式。按完整四端口矩阵检查无源性。
+默认限两侧相同外介质、对应角度与模式。按完整四端口矩阵检查无源性。
 逐样本 error_norm 是复振幅矩阵绝对谱范数误差上界，默认零，须计入基和
 相位标定。名义谱范数加各块误差平方和开根须不超过一，相关误差可能被
 保守拒绝。连续无源级的场误差相加，遇功率表前分别包络分量及总功率。
@@ -970,3 +970,50 @@ valid_s 秒区间。配对器件共用一份标定，逐样本显式给 error_no
 开启 calibration_budget 后，合成例 `python -BI tests/process_jones.py`
 固定转换器得 287–433 µA，固定双端暗流和响应度得 336.4–384.4 µA，
 同时固定为 360 µA。各项宽度不可直接相加，原判定仍未决。
+
+### Registered ports, partial coherence and heat / 参考面、部分相干与吸收
+
+In process_table.attach put `reference` on **every** matrix sample of
+a two-sided converter to use unlike transparent media. For example at
+30° in air use `{"n":1,"tangent_n":0.5,"distance_nm":47}` in both R and T.
+On the other side use its own incident angle, index and distance, e.g.
+arcsin(0.5/1.5), 1.5 and 183 nm. Match exact wavelength and tangent_n
+across sides, with aligned transverse direction. The reader checks
+n sin θ against tangent_n (relative 1e−12, absolute 1e−14), requires
+propagating modes and keeps each side's local angle for lookup. Supply
+power waves at the physical faces with one shared planes description.
+The incident launch and outgoing result are at planes distance_nm outward
+from each face. Each traversal adds phase
+2π distance_nm √(n² − tangent_n²) / wavelength_nm at fixed transverse
+coordinate. Include registration uncertainty in error_norm.
+
+In read and plan a path with counter_jones can set `coherence:[0.3,0.4]`.
+This complex mean μ of the additional counter-beam phase factor has
+modulus ≤1, default 1. Zero means mutually incoherent. The reader averages
+two coherent states with opposite unit phase factors ±exp(i arg μ) and
+weights (1±|μ|)/2, exact for quadratic observables with fixed polarizations.
+Unknown downstream phases and calibration errors still use conservative
+bounds. Each user path keeps one coverage index.
+
+Set `absorb:true` on a path ending in a paired converter R to request
+the power incident on **that final stage** minus both outgoing powers.
+This asserts that R and T exhaust all outgoing modes. If there is stray
+light or unreported diffraction, this deficit cannot identify absorption.
+No layer partition, feedback or thermal solve. For a current path supply
+responsivity per absorbed watt.
+
+异介质双侧转换器的每个矩阵样本加 reference。同侧 R、T 共用外介质
+折射率 n、切向指数 tangent_n 和参考面向外距离 distance_nm。两侧按
+真空波长和切向指数精确配对，横向同向，各用本侧入射角查询。限透明
+介质传播模。矩阵给在物理面，输入输出平移到参考面，固定横坐标按上式
+加相位，配准误差计入 error_norm。双侧路径的 coherence 为对侧额外
+相位因子的复均值，默认 1，零为互不相干。用两个相反相位的非相干加权
+处理连续相干度。路径末步取配对 R，加 absorb 为 true 表示仅有 R、T
+两出射通道，求该级净吸收，可按每吸收瓦的响应度换算电流。漏收散射
+不可归为吸收，不作分层或反馈计算。
+
+Run `python -BI tests/process_reference.py` after installation. Synthetic
+TE sheet, 1 mW, μ=0.3+0.4i, independent surface Joule heat 284.70 µW
+(front launch definition), 449.16 µW (reversed). 合成薄片表面焦耳热独立
+复算，交换主入射侧，另加衰减及四块各 0.02 误差，50 组扰动在
+501.18–603.32 µW 界内。无实测。
