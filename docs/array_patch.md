@@ -777,3 +777,31 @@ alone says nothing about optical sampling, uniqueness or stability.
 半格热阻核对。限热响应慢于曝光周期的时间平均发热，迭代逐次重建光学表。
 从冷态开始，单独检查松弛前温差与环境功率差。末次光学读出和热回传
 仍相差所报残差，逐路接收状态另查。收敛不能证明光学精度、唯一性或稳定性。
+
+### Chromatic registration / 逐波长配准
+
+Use focus_lines instead of wavelengths_nm to supply a separate pupil
+and ordered receiver slots at each wavelength. Starting from the
+focused spectral replay case above, use the same device geometry.
+
+```python
+common = dict(case,support={k:v for k,v in case["support"].items()
+                            if k not in ("collection","glass_pupil")})
+lines = [dict(wavelength_nm=532,glass_pupil=pupil,objectives=[objective]),
+         dict(wavelength_nm=550,glass_pupil=dict(pupil,origin_xy_nm=[20,3]),
+              objectives=[None])]
+table = build(common,focus_lines=lines)
+print(read_focus(table,[dict(exposures[0],weight=.5),exposures[1]]))
+```
+
+Use null for an absent receiver and [] on every line for flux only.
+Each slot may vary NA, analyzer, phase origin and reference amplitude.
+Keep phase steps identical within a slot to average corresponding
+frames. Unlisted wavelengths need explicit power_W for the missing
+input tally. steady_focus retains all line settings. After return_focus,
+use build(returned["request"],focus_lines=returned["focus_lines"]).
+
+保留各谱线共用的器件几何，按波长逐条指定入射瞳和接收机。缺失接收机
+留空位，无接收机则各行均用空数组。每路允许孔径、检偏、相位原点和
+参考复幅变化，相移采样须一致。表外谱线须显式给功率以统计未覆盖输入。
+稳态反馈保留逐线设置。详见 tests/chromatic_focus.py。
