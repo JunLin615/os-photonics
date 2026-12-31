@@ -54,7 +54,8 @@ unless marked public. No device qualification follows from a match.
 | Curved sections / 法向截面 | partial 部分 | hybrid_bend.normal_sections | tests/hybrid_normal.py | Planar cubic Hermite / 平面曲线法向等宽，仍需分段加密 |
 | Twisted guides / 扭转波导 | partial 部分 | hybrid_facet.solve, hybrid_bend.solve | tests/hybrid_twist.py | Fixed projection twist / 端口数未决，待接热源 |
 | Rotated heat / 旋转热网格 | partial 部分 | hybrid_heat.assemble | tests/hybrid_rotated_heat.py | Polygon overlap / 横向多边形交叠，轴向积分见 #1990 |
-| Guide feedback / 波导热反馈 | partial 部分 | hybrid_heat.return_band, hybrid_heat.steady | examples/bend_heat.py, examples/guide_equilibrium.py | Section means / 芯区均温，待接材料表与热膨胀 |
+| Guide feedback / 波导热反馈 | partial 部分 | hybrid_heat.return_band, hybrid_heat.steady | examples/bend_heat.py, examples/guide_equilibrium.py | Section means / 芯区均温，待接热膨胀 |
+| Guide materials / 导波材料 | partial 部分 | hybrid_band.solve, hybrid_heat.return_band | tests/hybrid_materials.py | Temperature spectra / 芯区温变表，外部导模需无损 |
 | Guide expansion / 波导热膨胀 | missing 缺失 | hybrid_heat.return_band | examples/guide_equilibrium.py | Fixed geometry only / 固定截面和长度 |
 | Fiber fields / 纤内复场 | implemented 已实现 | fiber_trace.solve, fiber_lines.solve, examples/read_fiber.py | tests/fiber_lines.py, tests/read_fiber.py, tests/tilted_fiber.py | Fixed guided subset, prescribed traces / 给定端面场，限指定导模 |
 | Ports / 多端口 | implemented 已实现 | path_ports.solve, touchstone.solve, touchstone.export_snp, port_receiver.solve | tests/path_ports.py, tests/touchstone_fixture.py | Exact frequencies, W or W/m / 缺频不插值，瓦和瓦每米分开 |

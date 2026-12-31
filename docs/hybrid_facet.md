@@ -347,3 +347,23 @@ does not establish stability or resolve gradients within a section.
 固定外端口、包层、热网格和几何。合成 25 µW 入射，四次迭代返回 300.8030365 K，
 最大未松弛差 4.06×10⁻⁷ K。单步限额为 unresolved，缺频为 incomplete。
 窗外吸收不参与热求解。保留最后输入与返回两套响应，不保证动态稳定性。
+
+## Spectral material inputs / 波导材料谱
+
+In hybrid_band.solve replace scalar n_core or n_clad by a sourced
+[materials](materials.md) object. This optional path needs Node.
+Omit the corresponding k_core or k_clad. Only internal sections may
+have loss. The materials array records actual evaluations (guide_index
+0 left, 1 right, then internal sections). A material failure or unsupported
+lead loss marks the frequency unavailable with a reason. If the highest
+frequency lacks a basis, no other sample can align to it.
+
+For core temperature tables in return_band and steady use a law with
+only reference_K matching the initial temperature. Covered section
+temperatures determine the interpolated complex index at each frequency.
+Cladding temperatures stay prescribed. See tests/hybrid_materials.py.
+
+复用膜系材料求值，必须覆盖所需波长和温度。内部段温变表随芯区均温更新，
+端口与包层温度不动。合成 194 THz、310 K 复折射率约 3.46322+0.01532i，
+散射矩阵与直接给定折射率对照。193 THz 在表外，状态保持不可用。
+真实材料色散与独立温度标定需外部提供。
