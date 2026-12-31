@@ -6,6 +6,29 @@ from . import film_grid
 from .finite_aperture import _number
 
 
+def _evaluate(source, stack, thickness, plate):
+    from .film_accept import readout
+    ticks = {str(i):[d] for i,d in enumerate(thickness)}
+    result = film_grid.solve(source=source,stack=stack,groups=list(ticks),max_boxes=1,
+                             ticks_nm=ticks,bands=plate["bands"])
+    if "receivers" in plate:
+        receivers = plate["receivers"]
+        if not receivers or any(not key.strip() for key in receivers):
+            raise ValueError("name each receiver")
+        layers = stack["layers"]+stack.get("back_layers",[])
+        built = [dict(l,thickness_nm=d) for l,d in zip(layers,thickness)]
+        n = len(stack["layers"])
+        model = dict(stack,layers=built[:n])
+        if len(layers)>n:
+            model["back_layers"] = built[n:]
+        result["receivers"] = {key:readout(model,**r) for key,r in receivers.items()}
+    return result
+
+
+def _has(report,status):
+    return report["counts"][status] or any(r["status"]==status for r in report.get("receivers",{}).values())
+
+
 def solve(*, source, plates, catalog, capacity, max_states, cost_unit, per_s,
           flip_s, flip_cost, change_s, change_cost, transitions, shared_faces=()):
     """Search no-idle runs. Each plate has two substrate-outward chains."""
@@ -32,10 +55,7 @@ def solve(*, source, plates, catalog, capacity, max_states, cost_unit, per_s,
     specs = []
     @lru_cache(None)
     def assess(i, thickness):
-        groups = [str(j) for j in range(len(thickness))]
-        return film_grid.solve(source=source,stack=specs[i],groups=groups,max_boxes=1,
-                               ticks_nm={k:[d] for k,d in zip(groups,thickness)},
-                               bands=plates[names[i]]["bands"])
+        return _evaluate(source,specs[i],thickness,plates[names[i]])
 
     # Link every run on two specified faces, including repeated identical layers.
     links = []
@@ -48,7 +68,7 @@ def solve(*, source, plates, catalog, capacity, max_states, cost_unit, per_s,
         links.append(((names.index(a),int(b=="back")),(names.index(c),int(d=="back"))))
     setup = set()
     for i,(name,p) in enumerate(plates.items()):
-        if (not name.strip() or set(p)!={"substrate","front","back","bands","max_flips","deadline_s"}
+        if (not name.strip() or set(p)-{"receivers"}!={"substrate","front","back","bands","max_flips","deadline_s"}
                 or {"layers","back_layers"} & p["substrate"].keys()
                 or type(p["max_flips"])!=int or p["max_flips"]<0 or not nonnegative(p["deadline_s"])):
             raise ValueError("supply named plates with face chains, deadline and flip limit")
@@ -141,11 +161,11 @@ def solve(*, source, plates, catalog, capacity, max_states, cost_unit, per_s,
             reports = {names[i]:assess(i,s[-1]) for i,s in enumerate(state)}
             result = dict(cost=cost,finish_s=time,runs=path,checks=reports,
                           thickness_nm={names[i]:list(s[-1]) for i,s in enumerate(state)})
-            if any(r["counts"]["fail"] for r in reports.values()):
+            if any(_has(r,"fail") for r in reports.values()):
                 counts["failed"] += 1
                 if failed is None or cost<failed["cost"]:
                     failed = result
-            elif any(r["counts"]["unresolved"] for r in reports.values()):
+            elif any(_has(r,"unresolved") for r in reports.values()):
                 counts["unresolved"] += 1
                 if uncertain is None or cost<uncertain["cost"]:
                     uncertain = result
@@ -300,9 +320,7 @@ def validate(*, plan, hypotheses, observations, source, kind):
             stack = dict(p["substrate"],layers=layers[:n])
             if p["back"]:
                 stack["back_layers"] = layers[n:]
-            ticks = {str(i):[d] for i,d in enumerate(ds[name])}
-            optics[name] = film_grid.solve(source=plan["source"],stack=stack,groups=list(ticks),
-                                            ticks_nm=ticks,bands=p["bands"],max_boxes=1)
+            optics[name] = _evaluate(plan["source"],stack,ds[name],p)
         predictions[key] = dict(thickness_nm=ds,blind=blind,optics=optics,
                                 all_blind_match=all(x["matches"] for x in blind.values()))
     return dict(status="evaluated" if retained else "inconsistent_training",
@@ -321,3 +339,17 @@ def selection_example():
                            single=dict(front=[["L",90]],back=[["L",60]]))
     witness["track"] = ["part","front"]
     return dict(chamber=chamber,products=dict(part=part),witnesses=dict(witness=witness))
+
+
+def receiver_example():
+    job = selection_example()
+    s = [[1,0],[0,0]]
+    row = dict(id="pump",range_nm=[531.99,532.01],angle_deg=45,angle_range_deg=[44.99,45.01],
+               polarization=s,analyzer=s,quantity="r_analyzed",incident_W=.001,
+               responsivity_A_W=[.5,.5],max_fraction_width=.001,max_intervals=16)
+    product_plate = job["products"]["part"]
+    product_plate["receivers"] = dict(
+        pump=dict(source="synthetic reflection",bins=[row],limits_A=[.00015,.001]),
+        signal=dict(source="synthetic transmission",bins=[dict(row,id="signal",range_nm=[599.99,600.01],
+                    quantity="t_analyzed")],limits_A=[.00045,.001]))
+    return job

@@ -639,6 +639,16 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "receiver_batch":
+        from .film_batch import receiver_example
+        job = example("witness_batch")
+        job["steps"][0]["arguments"] = receiver_example()
+        audit = job["steps"][1]["arguments"]
+        for h in audit["hypotheses"].values():
+            h["scale"]["H"] = h["scale"]["L"]
+        audit["observations"][1].update(layers=[0,1],reading_nm=[119,122])
+        audit["observations"][2].update(layers=[0,1,2],reading_nm=[181,183])
+        return job
     if operation == "witness_batch":
         from .film_batch import selection_example
         readings = [dict(id="ref",role="standard",reference_nm=100,reading_nm=[99.9,100.1]),
