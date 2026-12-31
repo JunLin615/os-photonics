@@ -45,6 +45,7 @@ _OPERATIONS = {
     "film_clocks": ("ingest","replay","confidence"),
     "film_lots": ("solve","joint_jitter"),
     "film_grid": ("solve","recipes"),
+    "film_acquisition": ("solve",),
     "film_map": ("solve","forecast","probes","update"),
     "film_batch": ("solve","select","validate"),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
@@ -656,6 +657,12 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "raw_lots":
+        from .film_acquisition import example as raw_example
+        design = example("mapped_batch")["steps"][0]
+        args = raw_example({"$result":["design","best"]})
+        return dict(steps=[design,dict(id="lots",call="film_acquisition.solve",arguments=args)],
+                    outputs={"$result":["lots"]})
     if operation == "mapped_followup":
         job = example("mapped_probes")
         job["steps"].append(dict(id="updated",call="film_map.update",

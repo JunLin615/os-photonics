@@ -618,3 +618,49 @@ probability, calibration extrapolation or statistical independence is inferred.
 预算内最大化可分假设对数，同数取最低费用。闭区间相交不算可分。受限搜索只界定
 对数，费用可能未决。回填必须对应全部已选编号、同一数据类型，复算选择后再追加区间，
 另存来源、许可与原始数据。合成例选择外点透射谱，0.8965 仅为模拟输入。
+
+## Raw counts across mapped lots / 面内原始计数与跨批补采
+
+    python -BI -m os_photonics.workflow --example raw_lots | python -BI -m os_photonics.workflow
+
+Use film_acquisition.solve with UTF-8 CSV **text** (preserve newlines)
+and a frozen plan per lot. Keep the inputs and returned raw text private.
+Identify source, permission and kind (measured or synthetic). These are
+caller declarations. Register each ID's conditions, face, spot weights,
+wavelength bin in vacuum nm, angle, polarization and channel via the
+film_map observation template without limits. Use the headers in example.
+For R and T supply sample, full-scale reference and common dark in
+counts with absolute errors. Evaluate (sample-dark)/(reference-dark)
+at all box vertices. For current_A and thickness_nm supply value and
+error only, leaving the last four fields empty. Each lot requires
+standards and tracked witnesses. Use only independent product readings
+for blind. Current is a direct calibrated measurement in A, separate
+from spectrometer ratios. A readout bin uses incident W and A/W bounds.
+
+Register zero-based deposition slots with chamber x,y and rectangular
+halfwidths dx,dy in mm. Each layer uses its own flipped coordinates.
+For a+b x+c y+r(x²+y²) include the stationary point on each axis.
+Propagate independent layer envelopes through film_accept, including
+receiver bins. Correlations lost between layers can widen predictions.
+A bounds_violations row flags a possible manufacturing excursion.
+Optional hypothesis slit_error=[shift_nm,tv,wing] broadens every kernel
+lobe in wavelength, allows total variation tv in normalized weights
+(error at most tv times the lobe/spot response span), and reserves up
+to wing of total mass for unknown passive response [0,1]. Gain and
+offset apply afterwards. These are conditional floating point bounds.
+
+名字相同的假设表示同一个跨批情景。独立批次可如示例显式列笛卡尔积，
+共用标定可只列允许的组合。先省略 followup_csv 和 blind_csv，按标准片
+和见证片交集，在共用整数预算内最大化可区分的情景对数。报价 ID 全局唯一，
+halfwidth 为归一化读数或膜厚的绝对误差。保存 registration，回填时作为
+expected_registration 核对原计划与训练原文。摘要不能认证来源。实际误差
+超过报价见 quote_overruns，原区分数仅适用于原报价。回填须覆盖所有入选项。
+留出读数不参与选择。仅看顶层 after 和 predictions 判断跨批保留情景，
+training 为分批初筛。区间相交只说明未排除，不能证明多行存在共同解。
+
+tests/film_acquisition.py 的合成 A、B 两批用预算 7 选两处见证谱，
+区分六对，回填后仅存 A 线性、B 含径向项。成品电流分别约 463.18–464.66
+和 456.64–458.78 µA，均满足设计下限，仅 A 落入独立留出范围。
+原始表中每个槽位须登记翻面后的中心及矩形半宽。误差按共同暗计数、
+逐层连续空间极值、谱线偏移、权重总变差及未知翼部分开建模。
+不能推断未登记面域、连续批次分布或真实良率。尚缺授权的配套实测数据。
