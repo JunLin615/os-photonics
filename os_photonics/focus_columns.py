@@ -60,8 +60,12 @@ def translated(pupil,dz):
 
 
 def line(np,c,laws,state,reference_K,columns,shift,grid):
-    if any(k in c for k in ("cells","pitch_nm","na_edges","receivers")) or c.get("near_nm"):
-        raise ValueError("columns use automatic film probes without dipoles or far ports")
+    if any(k in c for k in ("cells","pitch_nm","na_edges")) or c.get("near_nm"):
+        raise ValueError("columns use automatic film probes without dipoles or annuli")
+    c = c.copy()
+    receivers = c.pop("receivers",None)
+    if receivers is not None and not receivers:
+        raise ValueError("supply nonempty receivers")
     heat = np.zeros_like(state)
     area = grid["spacing_m"][0]*grid["spacing_m"][1]
     absorbed = np.zeros(len(laws))
@@ -88,5 +92,52 @@ def line(np,c,laws,state,reference_K,columns,shift,grid):
         cases.append(current)
         outputs.append(result)
     ok = all(r["status"]=="computed" for r in outputs)
-    return cases,dict(status="computed" if ok else "quadrature_unresolved",
-                      window_absorbed_W=absorbed.tolist(),columns=outputs),heat
+    result = dict(window_absorbed_W=absorbed.tolist(),columns=outputs)
+    if receivers:
+        readings = [receive(np,c,spec,shift,area,outputs) for spec in receivers]
+        result["receivers"] = readings
+        ok = ok and all(r["status"]=="computed" for r in readings)
+    result["status"] = "computed" if ok else "quadrature_unresolved"
+    return cases,result,heat
+
+
+def receive(np,c,spec,shift,area,outputs):
+    """Symmetric power overlap at moving front samples with one watt test mode."""
+    if spec["side"]!="front" or set(spec)-{"side","na","inner_na","modes","jones"}:
+        raise ValueError("local film receivers require front modes")
+    host = c.get("host_n",1)
+    wave = c["wavelength_nm"]
+    pupil = {k:v for k,v in spec.items() if k not in ("side","jones")}
+    for key in ("radial","azimuth"):
+        if key in c["glass_pupil"]:
+            pupil[key] = c["glass_pupil"][key]
+
+    def tangential(row,key):
+        return np.array([complex(*v) for v in row[key][:2]])
+
+    def flux(a,b):
+        return a[0]*b[1]-a[1]*b[0]
+
+    parts = []
+    ok = True
+    for dz,signal in zip(shift,outputs):
+        front = signal["rows"][0]
+        # Homogeneous auxiliary slab. Cancel its propagation in the pupil
+        # phase, then advance to the actual local height above bench z=0.
+        mode = solve(source=c["source"],wavelength_nm=wave,host_n=host,rear_n=host,
+                     support_layers=[dict(thickness_nm=wave,n=host)],
+                     jones=spec["jones"],near_nm=[front["point_nm"]],
+                     glass_pupil=translated(dict(pupil,power_W=1.),dz[0]-wave),
+                     tolerance=c.get("tolerance",1e-6))
+        ok = ok and mode["status"]=="computed"
+        ref = mode["rows"][0]
+        e,h = (tangential(front,key) for key in ("E","Z0H"))
+        u,v = (tangential(ref,key).conj() for key in ("E","Z0H"))
+        scale = (signal["reference_W_m2"]*mode["reference_W_m2"])**.5
+        parts.append(area*scale*(flux(e,v)+flux(u,h))/2)
+    total = sum(parts)
+    def pair(z):
+        return [float(z.real),float(z.imag)]
+    return dict(mode=spec,status="computed" if ok else "quadrature_unresolved",
+                column_sqrt_W=[pair(z) for z in parts],total_sqrt_W=pair(total),
+                total_W=float(abs(total)**2))
