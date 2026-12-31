@@ -277,3 +277,69 @@ links 可给两节点编号和热导（W/K），可给统一浴温 bath_K 及逐
 storage 分列间隙和膜内整数队列、分数滤波储能，合计为在途能量。各段初始在途
 加输入，抵偿末在途、逸出、裁切、频谱剔除、吸热与探测。所有谱线状态及事件记录
 需驻内存。见 tests/space_events.py 中的双脉冲 Airy 解、两节点解析对照和分段不变性。
+
+## Contact heat and moving screens / 面间热导与运动膜面
+
+The installed JSON and Python interfaces above accept two optional extensions.
+See `tests/space_moving.py` for complete synthetic inputs and independent checks.
+
+* Add `cross_links=[[0,2,1,0,0.003]]` to a request with events to connect
+  node 2 on face 0 to node 0 on face 1 at 0.003 W/K. Both faces need networks.
+  The implicit solve now includes every local edge and contact simultaneously.
+  The state grids may differ. Each event's `cross_link_J` follows input order,
+  positive from the first endpoint to the second. Each face reports signed
+  net export `to_faces_J`. For standalone use call
+  `space_registration.thermal_network(nodes=nodes, cross_links=links,
+  pitch_nm=pitch, duration_s=h)` where each node record contains `face`
+  (integer ID), `network`, `state` and optical `layer_cell_J`.
+* Add `moving=true` and give each event an optional `velocity_m_s` array
+  (one axial velocity per face, default zero, positive toward sensor).
+  Rigid travel accumulates between events. At each cut add the optical-grid
+  mean of the state sag to the reference z for flight. The remaining height
+  acts as a phase screen. Differentiate the sampled sag with centered
+  differences, one-sided at edges and zero on singleton axes. Add nominal
+  tilt to obtain local s,p axes and `normal_xyz` oriented toward positive z.
+  Supply optical constants and fixed `delay_sp_s` for changing incidence.
+  Film storage follows the local s,p frame. Clear apertures remain nominal.
+* This option replaces fractional gap filters with travelling packets.
+  Each retained angular order advances at axial speed c cos θ from its
+  launch plane. Sample the first crossing at a tick using the new state
+  at a cut. Compute propagation phase at the continuous intercept within
+  a smooth segment, or at packet position at the tick for an overtaking
+  jump. Inspect `segments` and `reverse_segments` intercepts, including
+  order indices and `flight_ticks`. Scattering and relaunch occur on the
+  sampled tick. Refine dt to control the accumulated rounding lag. A
+  discontinuous piston change after a possible sub-tick hit flags
+  `unresolved_state_crossing`. If several launches arrive on the same
+  order at one tick, retain the oldest and set aside later energy as
+  `collision_J` with `unresolved_order_collision`. Both suppress readout.
+* In the narrow-angle, slow-motion model, weight forward and backward
+  incident energy by 1−v/c and 1+v/c before the film delays. Divide outgoing
+  energy by the corresponding propagation factor on exit. This conserves
+  energy in the moving film ledger with axial work. Independently sum
+  incident minus emitted signed axial energy divided by c for `impulse_N_s`.
+  Positive `mechanical_J` is v times this impulse delivered to the moving
+  stack. It excludes aperture losses, prescribed jumps and thermal strain
+  work. Heat and internal delay storage use film-frame energy. No resolved
+  frequency conversion, moving aperture, angular momentum correction,
+  mechanical dynamics or local curved-surface transit. Use small slopes,
+  near-axis spectra and small v/c. Refine space, time and event cuts.
+
+在原安装接口中，顶层 cross_links 按两端面号与面内节点号、热导 W/K
+给五元组。各面可用不同热格，所有热边同时隐式求解。逐段 cross_link_J
+按输入顺序，以首端流出为正。逐面 to_faces_J 为净流出。独立调用
+thermal_network 时 nodes 每项含面号 face、network、state 及光格 layer_cell_J。
+
+启用 moving 后，每段 velocity_m_s 按面给轴向速度，向探测面为正，默认零。
+刚体位移累积，面均矢高改变飞行距离，剩余矢高改相位。光格矢高的中心差分
+叠加标称斜率重算局部法向与膜响应，边缘单边差分，单格方向取零。给材料
+光常数，跨段固定膜延迟，膜内储能随 s,p 基。每个角谱阶从发射位置按轴向
+速度前进，用新状态判定边界截获，平滑段取连续交点相位，跳变越过波包时
+用该步波包位置。散射与再发射向上取整到时钟格，逐缝正反记录截获。跳变前
+可能已在步内截获或同阶多发射并步时不出读数，并步保留最早者，余量单列。
+
+入射正反向能量分别乘 1−v/c 与 1+v/c，出射按传播方向除回。膜热与膜内
+储能在随动账中计量。用入出有向能量差除以光速独立累计轴向冲量，再乘速度
+得交给膜面的机械功。仅限低速、浅坡和近轴，孔径固定，不计裁切、跳变与热应变功，
+不解变频、角度动量修正、局部曲面飞行与机械动力学。需细化时间步、空间格和
+事件切分检查误差。合成对照见 tests/space_moving.py。

@@ -81,11 +81,9 @@ def state_on_grid(shape, pitch, layers, *, x_edges_nm, y_edges_nm,
     return out
 
 
-def thermal_step(*, state, layer_cell_J, pitch_nm, duration_s, capacity_J_K,
+def _prepare(*, state, layer_cell_J, pitch_nm, duration_s, capacity_J_K,
                  links=(), bath_K=None, bath_W_K=None, sag_nm_K=None):
     """Implicit thermal network on the layer grid, with local axial compliance."""
-    from scipy.sparse import coo_matrix, diags
-    from scipy.sparse.linalg import spsolve
 
     grid = {k:state[k] for k in ("x_edges_nm", "y_edges_nm")}
     transfer = map_heat(layer_cell_J=layer_cell_J, pitch_nm=pitch_nm,
@@ -111,22 +109,85 @@ def thermal_step(*, state, layer_cell_J, pitch_nm, duration_s, capacity_J_K,
                 or i == j or w < 0):
             raise ValueError("invalid thermal link")
         edges.extend(((i, j, -w), (j, i, -w), (i, i, w), (j, j, w)))
-    # Solve for the increment to retain small pulses at a large offset.
-    conductance = diags(g.ravel())
+    return dict(temp=temp, cap=cap, g=g, bath=bath, heat=heat, edges=edges,
+                state=state, transfer=transfer, sag_nm_K=sag_nm_K)
+
+
+def thermal_network(*, nodes, pitch_nm, duration_s, cross_links=()):
+    """Implicit solve for multiple faces with arbitrary grid shapes and contacts."""
+    from scipy.sparse import coo_matrix, diags
+    from scipy.sparse.linalg import spsolve
+
+    blocks, offsets, edges = {}, {}, []
+    size = 0
+    for node in nodes:
+        index = node["face"]
+        if type(index) is not int or index < 0 or index in blocks:
+            raise ValueError("need distinct nonnegative face numbers")
+        block = _prepare(state=node["state"], layer_cell_J=node["layer_cell_J"],
+                         pitch_nm=pitch_nm, duration_s=duration_s, **node["network"])
+        blocks[index] = block
+        offsets[index] = size
+        edges.extend((size+i, size+j, w) for i, j, w in block["edges"])
+        size += block["heat"].size
+    if not size:
+        raise ValueError("empty network")
+    def addr(face, cell):
+        if (type(face) is not int or face not in blocks or type(cell) is not int
+                or not 0 <= cell < blocks[face]["heat"].size):
+            raise ValueError("invalid contact endpoint")
+        return offsets[face]+cell
+    contacts = []
+    for a, u, b, v, value in cross_links:
+        i, j = addr(a, u), addr(b, v)
+        w = float(_real(value, ()))
+        if a == b or w < 0:
+            raise ValueError("need distinct faces and nonnegative conductance")
+        edges.extend(((i, j, -w), (j, i, -w), (i, i, w), (j, j, w)))
+        contacts.append((a, b, i, j, w))
+    def vector(key):
+        return np.concatenate([block[key].ravel() for block in blocks.values()])
+    g, heat, temp, cap = map(vector, ("g", "heat", "temp", "cap"))
+    conductance = diags(g)
     if edges:
         ii, jj, data = zip(*edges)
         conductance = conductance+coo_matrix((data, (ii, jj)), shape=conductance.shape)
-    matrix = diags(cap.ravel())+duration_s*conductance
-    rhs = heat.ravel()+duration_s*((bath*g).ravel()-conductance@temp.ravel())
-    delta = spsolve(matrix.tocsr(), rhs).reshape(shape)
+    matrix = diags(cap)+duration_s*conductance
+    bath = np.concatenate([(block["bath"]*block["g"]).ravel() for block in blocks.values()])
+    # Solve for the increment to retain small pulses at a large offset.
+    delta = spsolve(matrix.tocsr(), heat+duration_s*(bath-conductance@temp))
     new = temp+delta
     if np.any(new <= 0) or not np.isfinite(new).all():
         raise ValueError("thermal step unresolved")
-    updated = dict(state, temperature_K=new.tolist())
-    if sag_nm_K is not None:
-        sag = _real(state.get("sag_nm", np.zeros(shape[1:])), shape[1:])
-        updated["sag_nm"] = (sag+(_real(sag_nm_K, shape)*delta).sum(0)).tolist()
-    stored = np.sum(cap*delta)
-    leak = duration_s*np.sum(g*(new-bath))
-    return dict(state=updated, transfer=transfer, stored_change_J=stored,
-                to_bath_J=leak, residual_J=heat.sum()-stored-leak)
+    sent, flux = dict.fromkeys(blocks, 0.), []
+    for a, b, i, j, w in contacts:
+        q = duration_s*w*(new[i]-new[j])
+        sent[a] += q
+        sent[b] -= q
+        flux.append(q)
+    updates = []
+    for index, block in blocks.items():
+        state, heat = block["state"], block["heat"]
+        shape, start = heat.shape, offsets[index]
+        d = delta[start:start+heat.size].reshape(shape)
+        t = block["temp"]+d
+        updated = dict(state, temperature_K=t.tolist())
+        if block["sag_nm_K"] is not None:
+            sag = _real(state.get("sag_nm", np.zeros(shape[1:])), shape[1:])
+            updated["sag_nm"] = (sag+(_real(block["sag_nm_K"], shape)*d).sum(0)).tolist()
+        stored = np.sum(block["cap"]*d)
+        leak = duration_s*np.sum(block["g"]*(t-block["bath"]))
+        updates.append(dict(face=index, state=updated, transfer=block["transfer"],
+                            stored_change_J=stored, to_bath_J=leak, to_faces_J=sent[index],
+                            residual_J=heat.sum()-stored-leak-sent[index]))
+    return dict(thermal=updates, cross_link_J=flux)
+
+
+def thermal_step(*, state, layer_cell_J, pitch_nm, duration_s, capacity_J_K,
+                 links=(), bath_K=None, bath_W_K=None, sag_nm_K=None):
+    """Implicit thermal network on the layer grid, with local axial compliance."""
+    network = dict(capacity_J_K=capacity_J_K, links=links, bath_K=bath_K,
+                   bath_W_K=bath_W_K, sag_nm_K=sag_nm_K)
+    node = dict(face=0, state=state, layer_cell_J=layer_cell_J, network=network)
+    update = thermal_network(nodes=[node], pitch_nm=pitch_nm, duration_s=duration_s)["thermal"][0]
+    return {k:v for k, v in update.items() if k not in ("face", "to_faces_J")}

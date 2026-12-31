@@ -10,7 +10,7 @@ from .space_inputs import example, registered_example, event_example
 from .space_coated import _Flight, _power
 from .space_guide import _complex, _pairs, _real
 from .space_paths import C, _grid
-from .space_registration import map_heat, state_on_grid, thermal_step
+from .space_registration import map_heat, state_on_grid, thermal_network
 
 
 def _stack(wave, sine, h, index):
@@ -90,6 +90,69 @@ def _operator(face, row):
     return data, S, Q
 
 
+class _Intercept:
+    """Ballistic angular orders, sampled at ticks, phase at actual intercept."""
+    def __init__(self, direction, freq2, wave, dt):
+        self.sign = direction
+        self.keep = freq2 < (1e6/wave)**2
+        cosine = np.sqrt(1-freq2[self.keep]*(wave*1e-6)**2)
+        self.speed = C*1e6*dt*cosine
+        self.kz = 2*np.pi*cosine/wave
+        self.queue, self.origins = {}, {}
+        self.state = 0.
+        self.info = dict(order_yx=np.argwhere(self.keep).tolist(), medium="vacuum",
+                         direction=direction, intercepts=[])
+        self.collision = 0.
+        self.ambiguous = False
+
+    def advance(self, step, field):
+        spec = np.fft.fft2(field, axes=(0, 1), norm="ortho")
+        if np.any(spec[self.keep]):
+            self.queue[step] = spec[self.keep]
+            self.origins[step] = self.origin
+        return _power(spec[~self.keep])
+
+    def receive(self, step, zero):
+        out = np.zeros((len(self.speed), 2), complex)
+        for launch in list(self.queue):
+            if launch == step:
+                continue
+            x = self.queue[launch]
+            z = self.origins[launch]
+            age = step-launch
+            distance = self.sign*(self.target-z)
+            live = np.any(x != 0, axis=1)
+            if self.jump and np.any(live & (self.sign*(self.prior-z) < age*self.speed)):
+                # The packet could already have touched the old surface in
+                # the last fractional tick. Do not certify the sampled choice.
+                self.ambiguous = True
+            hit = (distance <= age*self.speed) & live
+            if not hit.any():
+                continue
+            # A discontinuity that captures the packet is sampled at the cut.
+            # Otherwise use the root on the current constant-velocity segment.
+            speed = self.sign*self.velocity
+            if np.any(self.speed[hit] <= abs(speed)):
+                raise ValueError("motion too fast for retained order")
+            tau = np.clip((distance-speed*age)/(self.speed[hit]-speed), age-1, age)
+            if self.jump:
+                tau[:] = age
+            conflict = hit & np.any(out != 0, axis=1)
+            self.collision += _power(x[conflict])
+            value = x[hit]*np.exp(1j*self.kz[hit]*tau*self.speed[hit])[:, None]
+            value[conflict[hit]] = 0.
+            out[hit] += value
+            self.info["intercepts"].append(dict(launch_tick=launch, tick=step,
+                order=np.flatnonzero(hit).tolist(), flight_ticks=tau.tolist(),
+                state_jump=self.jump, collision_J=_power(x[conflict])))
+            x[hit] = 0.
+            if not np.any(x):
+                del self.queue[launch], self.origins[launch]
+        spec = np.zeros_like(zero)
+        spec[self.keep] = out
+        return np.fft.ifft2(spec, axes=(0, 1), norm="ortho")
+
+
 class _Delay:
     """Matched half delays on both sides of a passive multiport."""
     def __init__(self, ticks, whole=None):
@@ -112,7 +175,24 @@ class _Delay:
         return sum(map(_power, self.q))
 
 
-def _local_operators(face, row, state):
+def _local_operators(face, row, state, slopes=None):
+    if slopes is not None:
+        if "S_sp" in row:
+            raise ValueError("local incidence requires optical constants")
+        data, matrices, forms = [], [], []
+        for i, j in np.ndindex(slopes.shape[:2]):
+            local = {}
+            if "temperature_K" in state:
+                local = dict(temperature_K=np.asarray(state["temperature_K"])[:, i:i+1, j:j+1])
+            d, S, Q = _local_operators(dict(face, slope_xy=slopes[i, j]), row, local)
+            data.append(np.asarray(d["delay_sp_s"]).reshape(2))
+            matrices.append(S.reshape(2, 2, 2))
+            forms.append(Q.reshape(2, -1, 2, 2))
+        def grid(values):
+            return np.asarray(values).reshape((*slopes.shape[:2], *values[0].shape))
+        S, Q = grid(matrices), grid(forms)
+        return dict(S_sp=_pairs(S), absorption_sp_layer=_pairs(Q),
+                    delay_sp_s=grid(data).tolist()), S, Q
     if not state or "temperature_K" not in state:
         return _operator(face, row)
     if set(row) - {"wavelength_nm", "thermal", "delay_sp_s"} or "thermal" not in row:
@@ -170,7 +250,7 @@ class _SpatialDelay:
 
 
 class _Face:
-    def __init__(self, face, row, xy, dt, state):
+    def __init__(self, face, row, xy, dt, state, moving, pitch, beta):
         slope = _real(face["slope_xy"], (2,))
         offset = xy-_real(face["center_xy_nm"], (2,))
         self.sag = offset@slope + state.get("sag_nm", 0.)
@@ -180,9 +260,27 @@ class _Face:
         self.mask = (offset**2).sum(-1)+(offset@slope)**2 > radius**2
         p = slope/np.linalg.norm(slope) if slope.any() else np.array([1., 0.])
         self.axes = np.array([[-p[1], p[0]], p])
-        z = np.exp(2j*np.pi*self.sag/row["wavelength_nm"])
+        self.work = self.impulse = self.piston = 0.
+        self.beta = beta
+        slopes = None
+        if moving:
+            sag = np.broadcast_to(state.get("sag_nm", 0.), self.sag.shape)
+            self.piston = float(sag.mean())
+            slopes = np.broadcast_to(slope, xy.shape).copy()
+            for dim in (0, 1):
+                if sag.shape[dim] > 1:
+                    slopes[..., 1-dim] += np.gradient(sag, pitch, axis=dim)
+            norm = np.linalg.norm(slopes, axis=-1, keepdims=True)
+            p = slopes/np.where(norm == 0, 1., norm)
+            p[norm[..., 0] == 0] = [1., 0.]
+            self.axes = np.stack((np.stack((-p[..., 1], p[..., 0]), -1), p), -2)
+        z = np.exp(2j*np.pi*(self.sag-self.piston)/row["wavelength_nm"])
         self.phase = np.stack((z, z.conj()), -1)[..., None, :]
-        self.info, self.S, self.Q = _local_operators(face, row, state)
+        self.info, self.S, self.Q = _local_operators(face, row, state, slopes)
+        if moving:
+            normal = np.concatenate((-slopes, np.ones_like(slopes[..., :1])), axis=-1)
+            self.info.update(normal_xyz=(normal/np.linalg.norm(normal, axis=-1, keepdims=True)).tolist(),
+                             piston_nm=self.piston)
         if state:
             self.info["state"] = state
         ticks = np.asarray(self.info["delay_sp_s"])/(2*dt)
@@ -191,16 +289,23 @@ class _Face:
         self.heat = np.zeros((self.Q.shape[-3], *xy.shape[:2]))
 
     def scatter(self, a, b):
-        u = np.stack([a@self.axes.T, b@self.axes.T], -1)*self.phase
+        u = self.axes@np.stack((a, b), -1)*self.phase
         clip = _power(u[self.mask])
         u[self.mask] = 0.
         def delay(i, x):
             return np.stack([f(x[..., k, :]) for k, f in enumerate(self.filters[i])], -2)
-        x = delay(0, u)
+        momentum = _power(u[..., 0])-_power(u[..., 1])
+        incoming = np.sqrt([1-self.beta, 1+self.beta])
+        x = delay(0, u*incoming)
         self.increment = np.einsum("...pi,...plij,...pj->l...", x.conj(), self.Q, x).real
         self.heat += self.increment
         y = delay(1, np.einsum("...pij,...pj->...pi", self.S, x))*self.phase
-        return y[..., 0]@self.axes, y[..., 1]@self.axes, clip
+        y /= incoming[::-1]
+        momentum += _power(y[..., 0])-_power(y[..., 1])
+        self.impulse += momentum/(C*1e-3)
+        self.work += self.beta*momentum
+        field = self.axes.swapaxes(-1, -2)@y
+        return field[..., 0], field[..., 1], clip
 
 
 def _storage(forward, reverse, screens):
@@ -221,13 +326,13 @@ def _schedule(events, steps, faces):
     for event in events:
         stop = event["stop_tick"]
         states = event.get("states", [None]*len(faces))
-        if (set(event)-{"states", "stop_tick"} or type(stop) is not int
+        if (set(event)-{"states", "stop_tick", "velocity_m_s"} or type(stop) is not int
                 or not start < stop <= steps or len(states) != len(faces)):
             raise ValueError("need increasing event stops and one state per face")
         for face, state in zip(faces, states):
             if state is not None and ("network" in face or not state):
                 raise ValueError("cannot reset thermal feedback or supply an empty state")
-        yield start, stop, states
+        yield start, stop, states, event.get("velocity_m_s")
         start = stop
     if start != steps:
         raise ValueError("events must cover all steps")
@@ -261,7 +366,7 @@ def _pixels(xy, pitch, pixel):
 
 
 def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit_J,
-          flight_limit_J, fields=False, heat_windows_s=None, events=None):
+          flight_limit_J, fields=False, heat_windows_s=None, events=None, cross_links=(), moving=False):
     """Propagate mutually incoherent pulses to a stationary matched detector."""
     z, pitch, dt, crop, limit = _real(
         [sensor_z_nm, pitch_nm, dt_s, crop_limit_J, flight_limit_J], (5,))
@@ -293,6 +398,9 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
     heat_windows = windows(heat_windows_s, ())
     frames = 0.
     schedule = list(_schedule(events, steps, faces))
+    if type(moving) is not bool or (moving or cross_links) and events is None:
+        raise ValueError("moving or cross_links requires events")
+    position = np.array([float(_real(f["z_nm"], ())) for f in faces])
     raw = [f.get("state") for f in faces]
     for face, state in zip(faces, raw):
         if "network" in face and (not state or "temperature_K" not in state):
@@ -327,9 +435,16 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
         if not missing:
             active.append(SimpleNamespace(wave=wave, gain=gain, drive=drive,
                                           result=result, history=[], escape=0., clipped=0.,
-                                          rejected=0., rho=np.zeros((ny, nx, 2, 2), complex)))
+                                          rejected=0., work=0., collisions=0., rho=np.zeros((ny, nx, 2, 2), complex)))
     zero = np.zeros((ny, nx, 2), complex)
-    for start, stop, overrides in schedule:
+    for start, stop, overrides, speed in schedule:
+        if speed is not None and not moving:
+            raise ValueError("velocity_m_s requires moving")
+        v = np.zeros(len(faces)) if speed is None else _real(speed, (len(faces),))
+        beta = v/(C*1e-3)
+        if np.any(abs(beta) >= 1):
+            raise ValueError("need subluminal motion")
+        shifts = np.r_[0., v*1e9*dt, 0.]
         raw = [prev if override is None else override for prev, override in zip(raw, overrides)]
         states = [state_on_grid((ny, nx), pitch, len(f["thickness_nm"]), **r)
                   if r is not None else {} for f, r in zip(faces, raw)]
@@ -345,8 +460,8 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
         for run in active:
             wave, gain, drive, result = run.wave, run.gain, run.drive, run.result
             ticks = len(drive)
-            screens = [_Face(f, table[wave], xy, dt, state)
-                       for f, table, state in zip(faces, tables, states)]
+            screens = [_Face(f, table[wave], xy, dt, state, moving, pitch, b)
+                       for f, table, state, b in zip(faces, tables, states, beta)]
             if start:
                 for old, screen in zip(run.screens, screens):
                     if old.info["delay_sp_s"] != screen.info["delay_sp_s"]:
@@ -360,13 +475,18 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
             for face, screen in zip([*faces, dict(z_nm=z)], [*screens, None]):
                 here = float(_real(face["z_nm"], ()))
                 height = screen.sag if screen else 0.
-                if np.min(here+height-last-sag) <= 0:
+                if not moving and np.min(here+height-last-sag) <= 0:
                     raise ValueError("intersecting film reference screens")
-                if not start:
+                if moving and not start:
+                    forward.append(_Intercept(1, freq2, wave, dt))
+                    reverse.append(_Intercept(-1, freq2, wave, dt))
+                elif not start:
                     args = (here-last)*1e-6, "vacuum", SimpleNamespace(n=1., n_group=1.), freq2, wave, dt
                     forward.append(_Flight(*args))
                     reverse.append(_Flight(*args))
                 last, sag = here, height
+            if moving:
+                centers = np.r_[0., position+[s.piston for s in screens], z]
             if start:
                 forward, reverse = run.forward, run.reverse
             run.forward, run.reverse = forward, reverse
@@ -377,6 +497,21 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
             for k in range(start, stop):
                 if fields:
                     result["layer_tick_J"].append([])
+                if moving:
+                    plane = centers+(k-start)*shifts
+                    surface = [0., *[s.sag-s.piston for s in screens], 0.]
+                    for j, (fw, rv) in enumerate(zip(forward, reverse)):
+                        if (plane[j+1]-plane[j] < dt*C*1e6 or
+                                np.min(plane[j+1]-plane[j]+surface[j+1]-surface[j]) <= 0):
+                            raise ValueError("intersecting or unresolved moving gap")
+                        for link in (fw, rv):
+                            a, b = (j, j+1) if link is fw else (j+1, j)
+                            link.origin = float(plane[a])
+                            link.target = float(plane[b])
+                            cut = start and k == start
+                            link.velocity = float(run.shifts[b] if cut else shifts[b])
+                            link.prior = float(run.end[b]) if cut else link.target
+                            link.jump = link.prior != link.target
                 rejected += forward[0].advance(k, drive[k] if k < ticks else zero)
                 for i, screen in enumerate(screens):
                     left, right, loss = screen.scatter(forward[i].receive(k, zero),
@@ -399,6 +534,12 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
                 if fields:
                     result["arrival_sqrt_J"].append(_pairs(u))
                 history.append(_power(u))
+            if moving:
+                run.end = np.r_[0., position+shifts[1:-1]*(stop-start)
+                                +[s.piston for s in screens], z]
+                run.shifts = shifts
+                if any(link.ambiguous for link in forward+reverse):
+                    flags.add("unresolved_state_crossing")
             storage = _storage(forward, reverse, screens)
             for i, screen in enumerate(screens):
                 deposits[i] += screen.heat
@@ -407,13 +548,23 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
                 arrived = sum(history[start:stop])
                 incoming = _power(drive[start:stop])
                 before = sum(run.storage.values()) if start else 0.
-                residual = (incoming+before-sum(storage.values())-escape-clipped
+                work = sum(s.work for s in screens)
+                collision = sum(link.collision for link in forward+reverse) if moving else 0.
+                if collision:
+                    flags.add("unresolved_order_collision")
+                    for link in forward+reverse:
+                        link.collision = 0.
+                run.work += work
+                run.collisions += collision
+                residual = (incoming+before-work-collision-sum(storage.values())-escape-clipped
                             -rejected-absorbed-arrived)
                 result.setdefault("events", []).append(dict(
                     start_tick=start, stop_tick=stop, source_J=incoming, initial_flight_J=before,
-                    storage=storage, sensor_J=arrived, escape_J=escape, clipped_J=clipped,
+                    storage=storage, mechanical_J=work, collision_J=collision, sensor_J=arrived, escape_J=escape, clipped_J=clipped,
                     rejected_J=rejected, film_J=absorbed, residual_J=residual,
-                    faces=[dict(s.info, layer_cell_J=s.heat.tolist()) for s in screens]))
+                    faces=[dict(s.info, layer_cell_J=s.heat.tolist(), impulse_N_s=s.impulse,
+                                mechanical_J=s.work, velocity_m_s=speed_i, z_nm=pos)
+                           for s, speed_i, pos in zip(screens, v, position)]))
                 if abs(residual) > 1e-10*(before+incoming):
                     flags.add("unresolved_gain" if residual < 0 else "unresolved_loss")
             if start:
@@ -426,16 +577,16 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
             run.clipped += clipped
             run.rejected += rejected
         if events is not None:
-            updates = []
-            for i, face in enumerate(faces):
-                if "network" not in face or not active:
-                    continue
-                update = thermal_step(state=raw[i], layer_cell_J=deposits[i],
-                                      pitch_nm=pitch, duration_s=(stop-start)*dt,
-                                      **face["network"])
-                raw[i] = update["state"]
-                updates.append(dict(face=i, **update))
-            event_log.append(dict(start_tick=start, stop_tick=stop, thermal=updates))
+            position += shifts[1:-1]*(stop-start)
+            nodes = [dict(face=i, state=raw[i], layer_cell_J=deposits[i], network=f["network"])
+                     for i, f in enumerate(faces) if "network" in f]
+            update = dict(thermal=[], cross_link_J=[])
+            if active and (nodes or cross_links):
+                update = thermal_network(nodes=nodes, cross_links=cross_links,
+                                         pitch_nm=pitch, duration_s=(stop-start)*dt)
+                for item in update["thermal"]:
+                    raw[item["face"]] = item["state"]
+            event_log.append(dict(start_tick=start, stop_tick=stop, **update))
     for run in active:
         result, screens, forward = run.result, run.screens, run.forward
         gain, rho, history = run.gain, run.rho, run.history
@@ -443,7 +594,10 @@ def solve(*, lines, faces, sensor_z_nm, pixel, pitch_nm, dt_s, steps, crop_limit
         source = result["source_J"]
         flight = sum(run.storage.values())
         heat = sum(s.heat.sum() for s in screens)
-        residual = source-flight-escape-clipped-rejected-heat-sum(history)
+        residual = source-run.work-run.collisions-flight-escape-clipped-rejected-heat-sum(history)
+        if moving:
+            result.update(reverse_segments=[link.info for link in run.reverse],
+                          collision_J=run.collisions, mechanical_J=run.work)
         result.update(segments=[link.info for link in forward],
                       faces=[dict(s.info, layer_cell_J=s.heat.tolist()) for s in screens],
                       storage=run.storage, flight_J=flight, escape_J=escape, clipped_J=clipped, rejected_J=rejected,
