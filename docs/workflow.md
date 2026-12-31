@@ -1178,3 +1178,28 @@ The frozen report and its original training split remain unchanged.
 共用同一联合分布。按输入顺序返回达到值，排除不相容的独立和同步对照。
 不可行单列，不当作器件失败。区间及来源由调用者提供，不推断抽样置信度，
 不修改原训练与留出。额外稠密存储随约束数与直方图长度乘积增长。
+
+### Paired clock log / 配对时钟原始记录
+
+~~~sh
+python -I -m os_photonics.workflow --example clock_log | python -I -m os_photonics.workflow
+~~~
+
+Supply UTF-8 CSV text with columns `shot,gate,offset_s`. Offsets are additive
+residual delays in seconds relative to the calibrated trigger, one per gate per
+planned shot. Declare ordered shot and gate identifiers before ingestion.
+`film_clocks.ingest` rejects duplicates, foreign rows and nonfinite offsets.
+It preserves incomplete shots, source, permission, kind and CSV digest. Bind
+each complete-case marginal in `laws` to the matching film_lots record's
+`jitter`. Replay the original pairs with `film_clocks.replay` on system or
+blind nodes of one lot. Each rule takes weights in gate order and closed
+charge limits in C. Fractions count simultaneous passes. Missing shots count
+as all failed or all passed for the planned bounds. No resampling or Cartesian
+expansion is needed. Exact distinct offsets still cost one response each.
+These empirical frequencies give no population confidence or continuous
+process bound. Earlier midpoint discrepancies remain in study_status.
+
+先声明采集编号及门顺序。残余时差以秒计，叠加于已标定触发时刻。按编号配对，
+逐门边缘分布仅取完整事件，原始配对用于逐节点联合门限。缺门及整次缺测均列出，
+计划内通过率上下界分别假定缺测全败或全过。示例为合成数据，保留中点误差，
+不外推总体置信度。使用实测须声明来源与许可，日志可留在本地。
