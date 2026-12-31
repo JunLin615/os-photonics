@@ -315,6 +315,9 @@ def _predict(candidates,system,confirmed,transfer,job):
     spec = deepcopy(system)
     name = spec.pop("id")
     export = spec.pop("export_table",False)
+    coordinates = spec.pop("export_process_boxes",False)
+    if type(coordinates) is not bool or coordinates and not export:
+        raise ValueError("export_process_boxes requires export_table")
     if type(export) is not bool:
         raise ValueError("expected boolean export_table")
     tables = []
@@ -361,6 +364,8 @@ def _predict(candidates,system,confirmed,transfer,job):
         if export:
             tables.append(dict(id=model["id"],source=model["source"],budget=r["budget"],
                                ranges=[b["ranges"][len(channels):] for b in r["boxes"]]))
+            if coordinates:
+                tables[-1]["process_boxes"] = [b["box"] for b in r["boxes"]]
             if n_layers:
                 tables[-1]["layer_boxes_nm"] = [b["box"][-n_layers:] for b in r["boxes"]]
         bounds = [[float("inf"),0] for _ in channels]

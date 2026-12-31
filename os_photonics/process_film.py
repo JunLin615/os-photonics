@@ -8,6 +8,10 @@ from . import process_table as pt
 
 def solve(*, device, source, stack, samples, distance_nm=(0,0)):
     """Sample both ports from front incidence coordinates, optionally drive each mode."""
+    return _solve(kernel,device,source,stack,samples,distance_nm)
+
+
+def _solve(run,device,source,stack,samples,distance_nm):
     if (not samples or len(distance_nm)!=2 or set(stack)-{"incident_n","substrate_n","layers"}
             or any(set(layer)-{"n","thickness_nm"} for layer in stack.get("layers",[]))):
         raise ValueError("give bare film parameters, two plane distances and front samples")
@@ -18,7 +22,7 @@ def solve(*, device, source, stack, samples, distance_nm=(0,0)):
         ray = dict(stack,wavelength_nm=sample["wavelength_nm"],angle_deg=sample["angle_deg"])
         jobs.extend([dict(ray,task="film",polarization="s"),
                      *(dict(ray,task="filmports",polarization=p) for p in "sp")])
-    results = iter(kernel(jobs))
+    results = iter(run(jobs))
     converters = [dict(id=f"{device}.{side}.{q}",device=device,source=source,
                        quantity=q,side=side,kind="simulated",planes="film faces",samples=[])
                   for side in ("front","rear") for q in "RT"]
@@ -60,7 +64,7 @@ def solve(*, device, source, stack, samples, distance_nm=(0,0)):
             jobs,weights = _illumination(stack,row["paths"][0],refs)
             calls.extend(jobs)
             batches.append((i,weights))
-        results = iter(kernel(calls))
+        results = iter(run(calls))
         for (i,weights),channel in zip(batches,bounds):
             powers = [next(results)["result"]["layer_W_m"] for _ in weights]
             layers = [fsum(w*a for w,a in zip(weights,column)) for column in zip(*powers)]
@@ -91,7 +95,84 @@ def _illumination(stack,path,refs):
     return jobs,weights
 
 
+def _shift(n,error,axes):
+    if not error:
+        return n
+    factor = axes[error["axis"]]
+    dn,dk = (factor*error.get(key,0) for key in ("delta_n","delta_k"))
+    if isinstance(n,dict):
+        if "model" in n or "samples" not in n:
+            raise ValueError("use constants or tabulated indices for process shifts")
+        return dict(n,samples=[[w,a+dn,b+dk] for w,a,b in n["samples"]])
+    a,b = n if isinstance(n,list) else (n,0)
+    return [a+dn,b+dk]
+
+
+def _stacks(system,indices,point,selected):
+    start = 1+len(system["layer_radius_nm"])
+    axes = {a["id"]:point[start+i] for i,a in enumerate(system.get("error_axes",[]))}
+    start += len(axes)
+    for d in system["stacks"]:
+        offset = start
+        start += len(d.get("layer_errors_nm",[]))
+        if d["id"] not in selected:
+            continue
+        stack = d["stack"]
+        if set(stack)-{"layers","incident_n","substrate_n"}:
+            raise ValueError("use front coatings between two transparent half spaces")
+        layers = []
+        for i,layer in enumerate(stack["layers"]):
+            axis = d["axes"][i]
+            thickness = layer["thickness_nm"]*point[0]
+            if axis is not None:
+                thickness += point[axis+1]
+            if "layer_errors_nm" in d:
+                thickness += point[offset+i]
+            n = indices.get(layer.get("material_id"),layer.get("n"))
+            error = d["index_errors"][i] if "index_errors" in d else None
+            layers.append(dict(thickness_nm=thickness,n=_shift(n,error,axes)))
+        yield d["id"],dict(stack,layers=layers)
+
+
+def bind(*,study,system_id,films,max_samples=4096):
+    """Bind calibration evidence and simulated two-port films to fresh process cells."""
+    from . import process_lots, session
+    systems = {s["id"]:s for s in study["systems"]}
+    system = systems[system_id]
+    selected = {f["device"]:f for f in films}
+    if (not system.get("export_process_boxes") or not films or len(selected)!=len(films)
+            or not selected.keys()<={d["id"] for d in system["stacks"]}
+            or any(set(f)-{"distance_nm"}!={"device","samples"} or not f["samples"] for f in films)
+            or type(max_samples) is not int or max_samples<1):
+        raise ValueError("export process boxes and give distinct system films, samples and a positive budget")
+    result = process_lots.solve(**study)
+    base = next(s["table"]["data"] for s in result["systems"] if s["id"]==system_id)
+    count = sum(len(m["process_boxes"]) for m in base["models"])
+    if not count:
+        raise ValueError("no retained material")
+    if count*sum(len(f["samples"]) for f in films)>max_samples:
+        raise ValueError("film sample budget exceeded")
+    models = {m["id"]:m for m in study["models"]}
+    evidence = {k:v for k,v in result.items() if k in (
+        "raw_csv","meter_domains","protocol_sha256","models","transfer_standards")}
+    data = dict(format="process-films-1",kind="simulated",system=system,base=base,
+                study_sha256=pt._digest(study),evidence=evidence,materials=models,cells=[],
+                shared_instruments=study.get("shared_instruments",[]))
+    with session() as run:
+        for m in base["models"]:
+            for i,box in enumerate(m["process_boxes"]):
+                point = [a+(b-a)/2 for a,b in box]
+                outputs = []
+                for name,stack in _stacks(system,models[m["id"]]["indices"],point,selected):
+                    f = selected[name]
+                    outputs.append(_solve(run,name,system["source"],stack,f["samples"],
+                                          f.get("distance_nm",(0,0))))
+                data["cells"].append(dict(model=m["id"],index=i,point=point,films=outputs))
+    return dict(data=data,sha256=pt._digest(data))
+
+
 if __name__=="__main__":
     import json
     import sys
-    json.dump(solve(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
+    request = json.load(sys.stdin)
+    json.dump((bind if "study" in request else solve)(**request),sys.stdout,allow_nan=False)

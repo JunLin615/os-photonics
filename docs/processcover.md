@@ -1150,6 +1150,8 @@ TE sheet, 1 mW, μ=0.3+0.4i, independent surface Joule heat 284.70 µW
 501.18–603.32 µW 界内。无实测。
 
 ### Generate converter tables from stacks / 从膜系生成双侧离线表
+For separate simulations per calibrated process cell see [process films](process_cells.md).
+逐盒生成标定后膜系见[分盒说明](process_cells.md)。
 
 ```sh
 python -BI -m os_photonics --python-example process_film |

@@ -729,7 +729,42 @@ def plan(*, table, rows, options):
                 accepted=best if data["transfer"]=="feasible" else None)
 
 
+def replay(*, bundle, rows, calibration_budget=False):
+    """Read each film at its own process midpoint against only that cell's powers."""
+    data = bundle["data"]
+    if data["format"]!="process-films-1" or bundle["sha256"]!=_digest(data):
+        raise ValueError("expected intact process film bundle")
+    base = data["base"]
+    entries = []
+    exact = True
+    cells = iter(data["cells"])
+    for model in base["models"]:
+        if len(model["ranges"])!=len(model["process_boxes"]):
+            raise ValueError("incomplete process boxes")
+        for i,box in enumerate(model["process_boxes"]):
+            cell = next(cells,None)
+            if not cell or cell["model"]!=model["id"] or cell["index"]!=i:
+                raise ValueError("missing or mismatched film cell")
+            fixed = all(a==b for a,b in box)
+            exact &= fixed
+            converters = [c for film in cell["films"] for c in film["converters"]]
+            part = dict(base,models=[dict(ranges=[model["ranges"][i]])])
+            table = attach(table=dict(data=part,sha256=_digest(part)),converters=converters)
+            result = read(table=table,rows=rows,calibration_budget=calibration_budget)
+            entries.append(dict(model=cell["model"],index=i,point=cell["point"],
+                                channels=result["channels"],sample_decision=result["decision"]))
+    if not entries or next(cells,None) is not None:
+        raise ValueError("wrong number of film cells")
+    grades = {e["sample_decision"] for e in entries}
+    decision = entries[0]["sample_decision"] if exact and len(grades)==1 else "unresolved"
+    return dict(id=base["id"],scope="points" if exact else "centers",cells=entries,
+                transfer=base["transfer"],decision=decision,
+                acceptance=decision if base["transfer"]=="feasible" else "unresolved")
+
+
 if __name__=="__main__":
     request = json.load(sys.stdin)
     run = attach if "converters" in request or "observations" in request else plan if "options" in request else read
+    if "bundle" in request:
+        run = replay
     json.dump(run(**request),sys.stdout,allow_nan=False)
