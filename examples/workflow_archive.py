@@ -10,7 +10,8 @@ from os_photonics.utilities import guide
 
 
 def rows():
-    utilities = ("coating_lot", "coating_record", "field_csv", "screen_power", "touchstone",
+    utilities = ("open_path", "open_facet", "aperture_path", "coating_manifest",
+                 "coating_lot", "coating_record", "field_csv", "screen_power", "touchstone",
                  "slab_path", "vector_path", "port_receiver", "cubepolar",
                  "fiber_lines", "fiber_path", "path_ports", "fiber_trace", "field_relay",
                  "field_coupler", "finite_aperture")
