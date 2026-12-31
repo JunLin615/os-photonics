@@ -365,6 +365,9 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 if (not process_regions or not system.get("export_process_boxes")
                         or system["same_lot"] not in {l["id"] for l in lots}):
                     raise ValueError("same_lot requires a known lot, process_regions and exported process boxes")
+                if "latent_axes" in system:
+                    _latent(job,system)
+                    continue
                 for field,default in (("scale_range",[1,1]),("layer_radius_nm",None),("error_axes",[]),
                                       ("resolution_nm",None),("max_boxes",1023),("stacks",None)):
                     if system.get(field,default)!=job.get(field,default):
@@ -373,6 +376,72 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         if raw_csv is not None:
             result["acceptance"] = {s["id"]:s["decision"] if transfer=="feasible" else "unresolved"
                                     for s in result["systems"]}
+    return result
+
+
+def _latent(job,system):
+    """Compile one-to-one shared coordinates. Local layer errors stay independent."""
+    def axes(spec):
+        result = {"scale":spec.get("scale_range",[1,1])}
+        for i,r in enumerate(spec["layer_radius_nm"]):
+            result[f"layer:{i}"] = [-r,r]
+        for axis in spec.get("error_axes",[]):
+            result["error:"+axis["id"]] = [-1,1]
+        return {name:[i,*span] for i,(name,span) in enumerate(result.items()) if span[0]<span[1]}
+
+    source,target = axes(job),axes(system)
+    links = system["latent_axes"]
+    used,seen = set(),set()
+    compiled = []
+    if "same_lot" not in system or not isinstance(links,list) or not links:
+        raise ValueError("latent_axes needs a same_lot and at least one shared axis")
+    for link in links:
+        if (set(link)!={"job","system","sign"} or link["job"] not in source or link["system"] not in target
+                or type(link["sign"]) is not int or link["sign"] not in (-1,1)
+                or link["job"] in used or link["system"] in seen):
+            raise ValueError("link distinct nonconstant job and system axes with sign +1 or -1")
+        used.add(link["job"])
+        seen.add(link["system"])
+        compiled.append(dict(job=source[link["job"]],system=target[link["system"]],sign=link["sign"]))
+    return compiled
+
+
+def _latent_cells(links,lookup,boxes):
+    from fractions import Fraction
+
+    def project(box,side):
+        result = []
+        for link in links:
+            i,l,h = link[side]
+            a,b = box[i]
+            width = Fraction(h)-Fraction(l)
+            lo,hi = (Fraction(a)-Fraction(l))/width,(Fraction(b)-Fraction(l))/width
+            result.append((1-hi,1-lo) if side=="system" and link["sign"]<0 else (lo,hi))
+        return tuple(result)
+
+    # Group repeated projections from independent coordinates. Closed faces
+    # matter when the witness is attainable only at a subdivision boundary.
+    groups = {}
+    for box,refs in lookup.items():
+        group = groups.setdefault(project(box,"job"),{})
+        for ref in refs:
+            group[ref["profile"],ref["region"]] = ref
+    cache = {}
+    matched = set()
+    result = {}
+    for i,box in enumerate(boxes):
+        point = project(box,"system")
+        if point not in cache:
+            refs = {}
+            for span,values in groups.items():
+                if all(a<=d and c<=b for (a,b),(c,d) in zip(point,span)):
+                    matched.add(span)
+                    refs.update(values)
+            cache[point] = list(refs.values())
+        if cache[point]:
+            result[i] = cache[point]
+    if len(matched)!=len(groups):
+        raise ValueError("system grid misses retained latent coordinates")
     return result
 
 
@@ -397,10 +466,15 @@ def _lot_cells(system,data,regions,info):
         name = model["id"]
         lookup = links[name]
         boxes = model["process_boxes"]
-        keep = [i for i,b in enumerate(boxes) if key(b) in lookup]
-        if not keep or len(keep)!=len(lookup):
-            raise ValueError("cannot match every retained lot cell to the exported grid")
-        bindings[name] = [lookup[key(boxes[i])] for i in keep]
+        if "latent_axes" in data:
+            matches = _latent_cells(data["latent_axes"],lookup,boxes)
+            keep = list(matches)
+            bindings[name] = list(matches.values())
+        else:
+            keep = [i for i,b in enumerate(boxes) if key(b) in lookup]
+            if not keep or len(keep)!=len(lookup):
+                raise ValueError("cannot match every retained lot cell to the exported grid")
+            bindings[name] = [lookup[key(boxes[i])] for i in keep]
         table = dict(model)
         for field in ("process_boxes","layer_boxes_nm","ranges","integrated_W","grades"):
             if field in model:
@@ -510,6 +584,8 @@ def _predict(candidates,system,confirmed,transfer,job):
     name = spec.pop("id")
     if "same_lot" in spec:
         extra["same_lot"] = spec.pop("same_lot")
+    latent = _latent(job,system) if "latent_axes" in spec else None
+    spec.pop("latent_axes",None)
     export = spec.pop("export_table",False)
     coordinates = spec.pop("export_process_boxes",False)
     if type(coordinates) is not bool or coordinates and not export:
@@ -595,6 +671,8 @@ def _predict(candidates,system,confirmed,transfer,job):
             from .process_table import _digest
             data = extra["table"]["data"]
             data["same_lot"] = extra["same_lot"]
+            if latent:
+                data["latent_axes"] = latent
             extra["table"]["sha256"] = _digest(data)
     return dict(id=name,source=spec["source"],channels=channels,models=reports,**extra,
                 decision=_decision([m["decision"] for m in reports]) if confirmed else "unresolved")

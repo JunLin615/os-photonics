@@ -79,3 +79,40 @@ except ValueError as exc:
     assert "identical layer_radius_nm" in str(exc)
 else:
     raise AssertionError("accepted another process grid")
+
+# A different design and partition. The tooling model maps +3 nm on the
+# witness to -6 nm on the part. Its second coating error remains independent.
+held = raw.pop("holdout")
+device = dict(id="optic",unit="part",method="taylor",axes=[1,0],
+              stack=dict(substrate_n=1,layers=[
+                  dict(material_id="H",thickness_nm=110,bounds_nm=[100,120]),
+                  dict(material_id="H",thickness_nm=20,bounds_nm=[19,21])]))
+link = dict(job="layer:0",system="layer:1",sign=-1)
+system.update(layer_radius_nm=[1,10],resolution_nm=1,stacks=[device],latent_axes=[link])
+system["rows"][0]["device"] = "optic"
+plan = process_lots.solve(**study,plan_only=True)
+study["protocol_sha256"] = plan["protocol_sha256"]
+raw["holdout"] = held
+out = process_lots.solve(**study)
+view, = process_lots.posterior(json.loads(json.dumps(out)))["systems"]
+data = view["table"]["data"]
+boxes = data["models"][0]["process_boxes"]
+print(out["systems"][0]["models"][0]["boxes"],len(boxes),view["channels"])
+assert all(b[2][1]<0 for b in boxes)
+assert len(boxes)==len(data["conditioning"]["cell_regions"]["lossy"])
+bundle = process_film.bind(study=study,system_id="part",conditioning="joint",enclose=True,
+                           films=[dict(device="optic",samples=[sample])])
+path["steps"][0]["channel"] = "optic.front.T"
+result = process_table.replay(bundle=bundle,rows=rows)
+for shift in (-1,0,1):
+    signal = .0007*airy(124+shift)[1]
+    assert any(a<=signal<=b for box,cell in zip(boxes,result["cells"],strict=True)
+               if box[1][0]<=shift<=box[1][1] and box[2][0]<=-6<=box[2][1]
+               for a,b in [cell["channels"][0]["predicted_A"]])
+link["sign"] = 1
+try:
+    process_lots.solve(**study)
+except ValueError as exc:
+    assert "protocol changed" in str(exc)
+else:
+    raise AssertionError("latent link changed after holdout")
