@@ -116,7 +116,7 @@ def choose(options,budget,retained,*,pairs=None):
         bands = {k:v["counts"] for k,v in predictions.items()}
         mask = 0
         if bands and all(bands.values()):
-            for j,(a,b) in enumerate(pairs):
+            for j,(a,b,*_) in enumerate(pairs):
                 if any(Fraction(bands[x][1])+2*Fraction(opt["error_counts"]) < Fraction(bands[y][0])
                        for x,y in ((a,b),(b,a))):
                     mask |= 1<<j
