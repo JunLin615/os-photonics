@@ -221,3 +221,27 @@ the thermal result. The same heat_fraction applies in both materials.
 tests/hybrid_clad.py 比较两侧相干入射、三种窗口和净通量。安装两仓后运行
 examples/hybrid_clad.py，合成 1 µW 入射，芯区吸收 40.532 nW，窗内包层
 3.529 nW，窗外 49.687 pW。窗内一半转热，双材料共同导热，最高 300.00856 K。
+
+## Open S-bends / 开放 S 弯
+
+Run with one BLAS thread and NumPy.
+```sh
+python -I -m os_photonics --python-example hybrid_bend | python -I -m os_photonics.hybrid_bend
+python -I tests/hybrid_bend.py
+```
+
+For t=z/length_nm the core centre is offset_nm times (3t²−2t³−½).
+The guide has constant spans in each fixed xy cross section, straight
+parallel leads and zero end slopes. Sample midpoints in slices and
+twice as many slices. Each open step retains both propagation directions
+and projected continuum recoupling. max_S_change compares complex guided
+entries at fixed transverse terms. Inspect base, fine and wide as well.
+Use refined_parameters with hybrid_band.solve for multiple frequencies
+or pass internal loss and sampling options in material for hybrid_heat.
+Memory grows with slice count and the square of transverse matrix size.
+
+以投影轴长为准，固定台架截面矩形随三次函数平移。开放横截面逐段阶梯近似，
+并非沿法向保持截面宽度的任意弯曲。无金属边界。合成 80 nm 偏移、900 nm
+轴长，首端口 1 W 入射，四段右端导模 0.97355 W、右端辐射 0.02644 W。
+两段到四段复矩阵元素最大变化 0.01905。需分别核对分段和横向投影，不能视为
+已收敛弯曲损耗。另核对镜像对称、直段相位和无导模极限。

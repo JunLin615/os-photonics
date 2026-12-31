@@ -75,6 +75,9 @@ def _records():
             source="synthetic circular guide", channels=["TE01-in", "TE01-out"],
             frequencies_Hz=["135e12", "193e12"], reference_ohm=50, model="fiber",
             parameters=dict(radius_nm=500, n_core=1.8, n_clad=1, branch="TE01", length_nm=10000))),
+        "hybrid_bend": ("solve", "hybrid_facet", dict(
+            wavelength_nm=1550,offset_nm=[80,0],length_nm=900,slices=2,scale_nm=[160,160],terms=5,
+            guide=dict(core_nm=[250,250],n_core=3.48,n_clad=1.44))),
         "hybrid_band": ("solve", "hybrid_facet", dict(
             source="synthetic square", frequencies_Hz=["194e12","193e12"], min_overlap=.95,
             parameters=dict(scale_nm=[160,160], terms=5, polarization="both",
@@ -418,6 +421,7 @@ def guide(name=None):
     catalog["open_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_band"]["requires_python_packages"] = ["numpy"]
+    catalog["hybrid_bend"]["requires_python_packages"] = ["numpy"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
     catalog["jones_table"]["requires_python_packages"] = ["numpy"]
     catalog["drift_read"]["requires_python_packages"] = ["numpy", "scipy"]
