@@ -20,3 +20,14 @@ assert hybrid_heat.steady(**request,max_steps=1)["status"]=="unresolved"
 request["lines"][0]["frequency_Hz"] = "192e12"
 assert hybrid_heat.steady(**request,max_steps=2)["status"]=="incomplete"
 print(len(r["history"]),r["history"][-1])
+request["lines"][0]["frequency_Hz"] = "194e12"
+request["expansion_per_K"] = [[0,0,.001]]
+assert hybrid_heat.steady(**request,max_steps=3)["status"]=="moved_exit"
+assert hybrid_heat.steady(**request,max_steps=3,follow_exit=True)["status"]=="incomplete"
+request["target"]["spacing_m"][2] = 130e-9
+expanded = hybrid_heat.steady(**request,max_steps=8,follow_exit=True)
+assert expanded["status"]=="converged"
+length = expanded["returned"]["report"]["tables"][0]["reference_planes_nm"][1]
+mean = expanded["returned"]["mean_K"][0]
+assert abs(length-500*(1+.001*(mean-300))) < 1e-10
+print(length,mean)
