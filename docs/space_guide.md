@@ -92,3 +92,64 @@ Check thin intersections independently at extreme aspect ratios.
 covered_fraction 与带符号余量 remainder_W，几何全覆盖时才给体热源网格。
 温度按单格常量回读，部分覆盖只给 covered_mean_K，整砖 mean_K 留空。
 极薄相交需另核。上述合成测试含 OS Physics 热平衡和回读。
+
+## Vector miter overlap / 矢量斜接面重叠
+
+Use NumPy and Node with this synthetic PEC box. Direct JSON via
+`python -I -m os_photonics.space_bend` selects path when boxes is present,
+otherwise solve for one vertex. The vertex result's joint feeds space_guide.solve.
+以下合成金属壁截面用 NumPy、Node。命令行输入含 boxes 时求整条路径，否则求单个接头。
+单接头结果 joint 可给 space_guide.solve 复用。
+
+```python
+from os_photonics import solve, space_bend
+box = solve(dict(task="vectorchannel", wavelength_nm=1550, spacing_nm=250,
+                 count=3, index_grid=[[1.5]*5]*4))["result"]
+spot = dict(center_nm=[180,120], waist_nm=[250,250],
+            polarization=[[1,0],[0,0]], direction_cosines=[0,0])
+corner = dict(pitch_nm=50, shape=[32,28], right_spots=[spot],
+              returns=[[0,.3]]*5)
+r = space_bend.path(boxes=[box,box], modes=["TE10"], corners=[corner],
+                    up=[0,1,0], points_nm=[[0,0,0],[0,0,1000],[350,250,2100]],
+                    incident=[[1,0],[0,.3]])
+print(r["bends"][0]["net_W"])
+```
+
+`solve(left=box, right=box, left_axes=A, right_axes=B, keep=1, **corner)`
+takes local_to_world matrices and optional incident as above. Retain the first
+keep modes per side (path uses len(modes)). Check mode identities and box
+convergence separately. Center the shared uniform xy quadrature at the vertex,
+normal along the sum of tangents, x transported from left. Average staggered
+fields to cell centers, extend by zero outside each transverse box and apply
+exp(i β z_local) from the vertex. Project the forward characteristic
+E_t + Z₀(H × normal) onto face xy. Normalize and QR in order with positive
+diagonal, first guides then finite Gaussian spots. Each spot uses 1/e amplitude
+waists and optional transverse direction cosines in vacuum, phase zero at its
+center before polarization. Inspect trace_basis_change (spectral norm from
+normalized traces to QR basis), enlarge the window and refine pitch. Large
+changes mean channel labels may poorly describe the projected basis.
+
+单接头输入左右截面、两端标架矩阵、保留的前 keep 个模和可选驱动。路径按模式名个数
+保留，模态对应和截面收敛须另查。共同采样窗以顶点为中心，形状按 xy 排列，法向为
+两切向和的方向，x 由左侧平行输运。将六分量交错场平均到格心，截面外补零，顶点
+为相位原点，按局部轴向距离加传播相位。正向特征场投到斜面两轴，各列归一化，
+先导模后高斯光斑，以正对角 QR 正交化。光斑给出振幅降到 1/e 的双轴半径、中心、
+复偏振及可选真空横向方向余弦，相位从光斑中心计。检查正交化前后差矩阵谱范数
+trace_basis_change，另做扩窗、加密。差大时投影基可能偏离原模态。
+
+Forward transmission is Q_right† Q_left, reverse its transpose in reciprocal
+bases. No intrinsic reflection. Optional complex returns multiply each outgoing
+auxiliary wave at the vertex, default matched. Order follows auxiliary, left
+then right, omitted box modes then spots on each side. Solve their coherent
+feedback before cascading. With incident in √W, net_W subtracts returned
+power, summed separately as omitted_W and spot_W. unmatched_W is the remaining
+projection deficit. This is a matched aperture approximation. It cannot identify
+all radiation, evanescent scattering, absorption or true sharp-corner reflection.
+Box modes need independent confinement checks. Spots model selected receivers
+after rejection of earlier channels, without free-space propagation between bends.
+
+正向为右基共轭转置乘左基，互易反向取转置。接头本身匹配，旁路反射系数 returns
+按 auxiliary 顺序，先左后右，各侧先未保留截面模再光斑，默认无回送。先解相干
+回扰再级联。给出 √W 激励后逐路扣除回送功率，分别合计 omitted_W、spot_W。
+unmatched_W 只代表剩余投影缺额。该近似无法分辨全部辐射、倏逝散射、吸收和真实
+尖角反射。截面模是否束缚需另验。光斑表示滤除前面通道后的接收，不含跨弯头自由传播。
