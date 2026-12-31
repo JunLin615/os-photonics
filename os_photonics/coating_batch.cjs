@@ -162,3 +162,6 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
   return {source,status,pass,fail,unresolved,ranges,products,
     candidate_ids,exclusions,calibration:fitted};
 };
+
+module.exports.checkBand=checkBand;
+module.exports.grade=grade;

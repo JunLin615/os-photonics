@@ -177,6 +177,17 @@ module.exports = {
   anisotropic: {"task":"anisotropic","wavelength_nm":600,"substrate_n":1,"layers":[{"n_u":2,"n_v":1,"axis_deg":45,"thickness_nm":300}]},
   backside: {"task":"backside","wavelength_nm":600,"polarization":"s","substrate_n":1.5,"substrate_thickness_nm":1000000,"coherence":0},
   beam: {"task":"beam","stack":{"substrate_n":1.5},"source":"synthetic","rays":[{"wavelength_nm":532,"angle_deg":45,"polarization":"p","band":"pump","point_m":[0,0,0],"power_W":1}]},
+  supplier_receiver: {
+    task:"supplier_receiver", source:"synthetic front illumination",
+    spectrum:{source:"synthetic plate",kind:"synthetic",passive_bounds:true,
+      rows:[{wavelength_nm:600,angle_deg:30,polarization:"unpolarized",T:.75,abs_error_T:0}]},
+    bands:[{id:"signal",quantity:"T",min:.7,
+      rays:[{wavelength_nm:600,angle_deg:30,polarization:"unpolarized",power_W:2}],
+      detector:{source:"synthetic receiver",dark_A:.1,saturation_A:1.2,min_A:.8,
+        response_table:{kind:"synthetic",rows:["s","p"].map((polarization,i)=>({
+          wavelength_nm:600,angle_deg:30,polarization,responsivity_A_per_W:i ? .25 : 1
+        }))}}}]
+  },
   coating_batch: {
     task:"coating_batch", source:"synthetic single-layer run and two-line receiver",
     candidates:[150,300,450].map(d => ({id:"H"+d,stack:{substrate_n:1,

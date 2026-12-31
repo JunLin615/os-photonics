@@ -58,43 +58,49 @@ function accumulate(detector, index) {
   }
 
   function report(uncovered_W, grade) {
-    const {source, min_A,max_A,missing_max_A_per_W:cap,dark_A=0,saturation_A:sat}=detector;
+    const cap=detector.missing_max_A_per_W;
     const missing_W=unmatched_W+uncovered_W;
     const hi=missing_W===0 ? known_A : cap===undefined ? null : known_A+missing_W*cap;
-    const raw_A=[known_A+dark_A,hi===null ? null : hi+dark_A];
-    check(Number.isFinite(missing_W) && raw_A.every(x=>x===null || Number.isFinite(x)),
-      "detector power or current overflow");
-    const signal_status=min_A===undefined && max_A===undefined ? "ungraded" :
-      grade(known_A,hi,min_A,max_A);
-    let status=signal_status;
-    const details={};
+    check(Number.isFinite(missing_W), "detector power overflow");
+    const details={missing_W};
     if (index) Object.assign(details,{kind:detector.response_table.kind, samples, unmatched_W});
-    if (detector.dark_A!==undefined || sat!==undefined || detector.holdout!==undefined) {
-      const saturation=sat===undefined ? "ungraded" : raw_A[0]>=sat ? "saturated" :
-        raw_A[1]===null || raw_A[1]>=sat ? "possible" : "clear";
-      if (saturation==="clear" && status==="ungraded") status="pass";
-      if (saturation==="saturated") status="fail";
-      if (saturation==="possible" && status!=="fail") status="unresolved";
-      Object.assign(details,{dark_A,raw_A,saturation_A:sat??null,saturation,signal_status});
-    }
-    const h=detector.holdout;
-    if (h!==undefined) {
-      // A clipped reading supports only a lower bound. Agreement with clipping
-      // does not make the exposure usable.
-      const clipped=h.saturated===true;
-      const reference=clipped ? sat : h.raw_A;
-      const delta=raw_A.map(x=>x===null ? null : x-reference);
-      check(delta.every(x=>x===null || Number.isFinite(x)), "holdout difference overflow");
-      const agreement=clipped ? grade(raw_A[0],raw_A[1],sat) :
-        grade(delta[0],delta[1],-h.tolerance_A,h.tolerance_A);
-      details.holdout={...h,agreement,...(clipped ? {} : {residual_A:delta})};
-      if (clipped || agreement==="fail") status="fail";
-      else if (status!=="fail" && (agreement==="unresolved" || status==="ungraded"))
-        status=agreement;
-    }
-    return {source,current_A:[known_A,hi],missing_W,status,...details};
+    return assess(detector,known_A,hi,grade,details);
   }
   return {add,report};
 }
 
-module.exports={prepare,accumulate};
+function assess(detector,known_A,hi,grade,details) {
+  const {source,min_A,max_A,dark_A=0,saturation_A:sat}=detector;
+  const raw_A=[known_A+dark_A,hi===null ? null : hi+dark_A];
+  check(raw_A.every(x=>x===null || Number.isFinite(x)),
+    "detector power or current overflow");
+  const signal_status=min_A===undefined && max_A===undefined ? "ungraded" :
+    grade(known_A,hi,min_A,max_A);
+  let status=signal_status;
+  if (detector.dark_A!==undefined || sat!==undefined || detector.holdout!==undefined) {
+    const saturation=sat===undefined ? "ungraded" : raw_A[0]>=sat ? "saturated" :
+      raw_A[1]===null || raw_A[1]>=sat ? "possible" : "clear";
+    if (saturation==="clear" && status==="ungraded") status="pass";
+    if (saturation==="saturated") status="fail";
+    if (saturation==="possible" && status!=="fail") status="unresolved";
+    Object.assign(details,{dark_A,raw_A,saturation_A:sat??null,saturation,signal_status});
+  }
+  const h=detector.holdout;
+  if (h!==undefined) {
+    // A clipped reading supports only a lower bound. Agreement with clipping
+    // does not make the exposure usable.
+    const clipped=h.saturated===true;
+    const reference=clipped ? sat : h.raw_A;
+    const delta=raw_A.map(x=>x===null ? null : x-reference);
+    check(delta.every(x=>x===null || Number.isFinite(x)), "holdout difference overflow");
+    const agreement=clipped ? grade(raw_A[0],raw_A[1],sat) :
+      grade(delta[0],delta[1],-h.tolerance_A,h.tolerance_A);
+    details.holdout={...h,agreement,...(clipped ? {} : {residual_A:delta})};
+    if (clipped || agreement==="fail") status="fail";
+    else if (status!=="fail" && (agreement==="unresolved" || status==="ungraded"))
+      status=agreement;
+  }
+  return {source,current_A:[known_A,hi],status,...details};
+}
+
+module.exports={prepare,accumulate,assess,key};
