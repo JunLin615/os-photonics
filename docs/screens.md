@@ -148,3 +148,31 @@ with no automatic bandwidth or efficiency correction.
 末面共 1.5 mW。各面仅相加实部净瓦数。单模式保存场乘 field_unit_v_m
 得到峰值电场，单位标度诊断的功率乘该系数平方。避免用接近零的正向通量
 归一化。权重由使用者给出，未自动补带宽、缺失谱线或量子效率。
+
+## Resume from a CSV plane / 从外部复场继续传播
+
+```sh
+python -I -m os_photonics --python-example field_csv | python -I -m os_photonics.field_csv
+```
+
+Use os_photonics.field_csv.solve with the example arguments. Replace text
+with the contents of a file from examples/read_field.py or an equivalent
+external program. Declare source and kind (synthetic, simulated, fitted
+or measured), phase exp(-iwt) or exp(+iwt), shape [rows,columns], pitches,
+host n and new steps. The SHA-256 covers UTF-8 text as passed. Positive
+time convention conjugates the input. The new masks and results always
+use exp(−iωt). All coordinates in nm, vacuum wavelength, first point x=y=0.
+Require a complete grid with no duplicates (coordinate tolerance 1e−9
+sample). Supply field in input_units or ex and ey in input_units or
+peak_V/m. Only peak_V/m enables watt calculations. An optional complete
+ez grid is ignored and reconstructed assuming forward propagation.
+Do not import mixed forward and reflected fields. A power map alone is
+insufficient. output uses local z, output_z_nm includes the CSV offset.
+Keep the original source and the model assumptions alongside the output.
+
+上述工具按示例格式读入一个完整的周期网格。明确来源、数据类别、时间约定、
+形状、采样间距、宿主和后续步骤。首点 x=y=0，单位 nm，坐标允许偏差
+为十亿分之一格。正时间约定的输入取共轭，后续屏和输出采用负时间约定。
+仅峰值矢量电场可计算瓦数。纵向分量按正向传播重建，忽略外部 ez。
+不能输入含反向波的总场或用功率图代替复场。output 中 z 从导入面起算，
+output_z_nm 包含原面偏移。SHA-256 对传入的 UTF-8 文本计算。

@@ -17,6 +17,11 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "field_csv": ("solve", "screens", dict(
+            source="synthetic forward plane", kind="synthetic", phase="exp(+iwt)",
+            shape=[1,1], dx_nm=200, dy_nm=200, steps=[dict(gap_nm=125)],
+            text="wavelength_nm,x_nm,y_nm,z_nm,component,real,imag,unit\n"
+                 "500,0,0,650,ex,0,-2,peak_V/m\n500,0,0,650,ey,0,0,peak_V/m\n")),
         "screen_power": ("solve", "screens", dict(
             source="synthetic incoherent orthogonal lines", dx_nm=200, dy_nm=200,
             modes=[dict(id="green", wavelength_nm=500, power_W=.001, ex=[[[1,0]]], ey=[[[0,0]]]),
@@ -323,7 +328,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("screen_power","touchstone","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("field_csv","screen_power","touchstone","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
