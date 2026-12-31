@@ -4,7 +4,7 @@ from hashlib import sha256
 from itertools import product, combinations
 from math import prod
 
-from . import film_acquisition as raw, film_map as fm
+from . import film_area, film_acquisition as raw, film_map as fm
 from .finite_aperture import _number
 
 
@@ -90,13 +90,23 @@ def _summary(boxes,units,missing):
         counts.append([sum(s=="pass" for s in states),sum(s!="fail" for s in states)+missing])
     n = len(units)+missing
     lo,hi = min(x for x,y in counts),max(y for x,y in counts)
+    if "products" in boxes[0]:
+        bounds = {}
+        for u in units:
+            key = u["id"]
+            bounds[key] = {}
+            for name in u["metrics"]:
+                intervals = [b["products"][key]["metrics"][name]["prediction"] for b in boxes]
+                bounds[key][name] = [min(a for a,b in intervals),max(b for a,b in intervals)]
+        return dict(count=[lo,hi],fraction=[lo/n,hi/n],total=n,missing=missing,
+                    currents_A=bounds,coverage={k:v["coverage"] for k,v in boxes[0]["products"].items()})
     return dict(count=[lo,hi],fraction=[lo/n,hi/n],total=n,missing=missing,
                 currents_A={u["id"]:[min(b["current_A"][i][0] for b in boxes),
                                      max(b["current_A"][i][1] for b in boxes)]
                             for i,u in enumerate(units)})
 
 
-def _choose(boxes,units,quotes,budget):
+def _choose(boxes,units,quotes,budget,horizon=None):
     # Score only pairs whose entire boxes give opposite decisions.
     conflicts = []
     for a,b in combinations(range(len(boxes)),2):
@@ -104,6 +114,8 @@ def _choose(boxes,units,quotes,budget):
                      if {x,y}=={"pass","fail"})
         if weight:
             conflicts.append((a,b,weight))
+    if horizon is not None:
+        return film_area.portfolio(conflicts,boxes,quotes,budget,horizon)
     scores = {}
     for key,(_,q) in quotes.items():
         if q["cost"]>budget:
@@ -120,11 +132,13 @@ def _choose(boxes,units,quotes,budget):
 
 def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
           divisions,budget,cost_unit,kind,source,permission,rounds=(),blind_csv=None,
-          expected_registration=None):
+          expected_registration=None,horizon=None):
     """Enclose registered unit counts. Replan one witness at a time."""
     frozen = dict(locals())
     for k in ("rounds","blind_csv","expected_registration"):
         del frozen[k]
+    if horizon is None:
+        del frozen["horizon"]
     digest = sha256(json.dumps(frozen,sort_keys=True,allow_nan=False).encode()).hexdigest()
     if expected_registration is not None and digest!=expected_registration:
         raise ValueError("registration changed")
@@ -163,13 +177,22 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
                     or not (ch in ("R","T") or ch=="thickness_nm" and role!="standard"
                             or ch=="current_A" and role=="blind")):
                 raise ValueError("only reference optics and tracked witnesses can train")
+    if horizon is not None and (type(horizon)!=int or horizon<1):
+        raise ValueError("positive portfolio horizon required")
+    area = "metrics" in units[0]
+    registrations = {}
     ids = set()
     for u in units:
         if (not u["id"].strip() or u["id"] in ids or u["plate"] in lots[u["lot"]]["plan"]["witnesses"]
                 or not _number(u["weight"]) or u["weight"]<0):
             raise ValueError("unique products with nonnegative weights required")
         ids.add(u["id"])
-        fm._score([0,0],u["limits_A"])
+        if ("metrics" in u)!=area:
+            raise ValueError("use the same product format across lots")
+        if area:
+            registrations[u["id"]] = film_area.register(u,lots[u["lot"]]["plan"])
+        else:
+            fm._score([0,0],u["limits_A"])
     cache = {}
     def read(name,row,box):
         span = box["axes"][lots[name]["axis"]]
@@ -188,6 +211,21 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             cache[key] = [min(v[0] for v in values),max(v[1] for v in values)]
         return cache[key]
 
+    def measure(u,box):
+        name,key = u["lot"],u["id"]
+        lot = lots[name]
+        span = box["axes"][lot["axis"]]
+        index = ("area",key,span,"product",0)
+        if index not in cache:
+            registration = registrations[key]
+            points = dict(sites[name])
+            points[u["plate"]] = {k:v for k,v in registration[0].items() if u["covered"][int(k)]}
+            # A fully unregistered plate contributes only the passive interval.
+            maps = (_resolve(lot["plan"],points,lot["fields"],span)
+                    if points[u["plate"]] else [({}, {})])
+            cache[index] = film_area.evaluate(u,lot["plan"],registration,maps)
+        return cache[index]
+
     boxes = []
     grid = [[(i/n,(i+1)/n) for i in range(n)] for n in divisions.values()]
     for width,*ranges in product(widths,*grid):
@@ -197,6 +235,11 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             if b["gain"] is None:
                 break
         else:
+            if area:
+                b["products"] = {u["id"]:measure(u,b) for u in units}
+                b["decisions"] = [v["status"] for v in b["products"].values()]
+                boxes.append(b)
+                continue
             b["current_A"] = [read(u["lot"],dict(u,role="blind",channel="current_A"),b) for u in units]
             b["decisions"] = [fm._score(v,u["limits_A"])["status"] for u,v in zip(units,b["current_A"])]
             boxes.append(b)
@@ -208,7 +251,7 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain,
             break
         for b in boxes:
             b["probes"] = {k:_scale(q,read(name,q,b),b["gain"]) for k,(name,q) in quotes.items()}
-        design = _choose(boxes,units,quotes,budget)
+        design = _choose(boxes,units,quotes,budget,horizon)
         history.append(dict(design=design,retained=len(boxes),bounds=_summary(boxes,units,missing)))
         if reading is None:
             break
