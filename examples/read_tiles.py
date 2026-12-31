@@ -48,7 +48,7 @@ def _fields(result, path, first, shape, full):
     _check(result["normal"]==normal and all(plane[k]==step[k] for k in ("dx_nm","dy_nm"))
            and plane["wavelength_nm"]==path["plane"]["wavelength_nm"]
            and plane["n"]==path["plane"].get("n",1), "inconsistent field metadata")
-    if "field" in path["plane"]:
+    if "field_unit_v_m" not in path["plane"]:
         return {"field":plane["field"]}
     _check(plane["field_unit_v_m"]==1,"unknown electric field scale")
     return dict(ex=plane["ex"],ey=plane["ey"],ez_V_m=result["ez_V_m"],
@@ -70,7 +70,8 @@ def read(filename, first, shape):
         with ZipFile(part) as z:
             manifest = json.loads(z.read("manifest.json"))
             schema = manifest["schema"]
-            _check(schema in ("os-photonics/archive/1","os-photonics/archive/2"),"unknown archive")
+            strips = schema=="os-photonics/field-strips/1"
+            _check(strips or schema in ("os-photonics/archive/1","os-photonics/archive/2"),"unknown archive")
             for line,entry in enumerate(manifest["entries"],1):
                 if entry.get("utility")!="aperture_tiles" or not entry["ok"]:
                     continue
@@ -91,11 +92,14 @@ def read(filename, first, shape):
                 args = request["arguments"]
                 _check(request["utility"]=="aperture_tiles" and args["first"]==start and args["shape"]==size,
                        "tile request mismatch")
-                if schema.endswith("/2"):
+                if strips or schema.endswith("/2"):
                     key = entry["path_sha256"]
                     _check(args["path"]=={"sha256":key},"boundary reference mismatch")
                     if not checked:
                         path = _member(z,f"paths/{key}.json",key)
+                        if strips:
+                            _check(key==manifest["path_sha256"],"job reference mismatch")
+                            path = path["path"]
                         checked = True
                 else:
                     path = args["path"]
