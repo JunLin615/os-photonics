@@ -13,6 +13,20 @@ function prepare({id, detector, rays}) {
   const {response_table:table, dark_A=0, saturation_A:sat} = detector;
   check(nonnegative(dark_A) && (sat === undefined || (Number.isFinite(sat) && sat>0)),
     "invalid dark or saturation current in "+id);
+  const h=detector.holdout;
+  if (h!==undefined) {
+    check(["measured","synthetic"].includes(h?.kind) && typeof h.source==="string" &&
+      h.source.trim(), "identify independent detector holdout in "+id);
+    if (h.saturated===true) {
+      check(sat!==undefined && h.raw_A===undefined && h.tolerance_A===undefined,
+        "saturated holdout requires a saturation limit and no numeric reading in "+id);
+    } else {
+      check((h.saturated===false || h.saturated===undefined) && Number.isFinite(h.raw_A) &&
+        (sat===undefined || h.raw_A<sat) && nonnegative(h.tolerance_A) &&
+        Number.isFinite(Math.abs(h.raw_A)+h.tolerance_A),
+        "require unsaturated raw holdout and absolute tolerance in "+id);
+    }
+  }
   if (table === undefined) return;
   check(["synthetic","measured","simulated","fitted"].includes(table?.kind) &&
     Array.isArray(table.rows), "expected a response table with kind and rows in "+id);
@@ -55,13 +69,28 @@ function accumulate(detector, index) {
     let status=signal_status;
     const details={};
     if (index) Object.assign(details,{kind:detector.response_table.kind, samples, unmatched_W});
-    if (detector.dark_A!==undefined || sat!==undefined) {
+    if (detector.dark_A!==undefined || sat!==undefined || detector.holdout!==undefined) {
       const saturation=sat===undefined ? "ungraded" : raw_A[0]>=sat ? "saturated" :
         raw_A[1]===null || raw_A[1]>=sat ? "possible" : "clear";
       if (saturation==="clear" && status==="ungraded") status="pass";
       if (saturation==="saturated") status="fail";
       if (saturation==="possible" && status!=="fail") status="unresolved";
       Object.assign(details,{dark_A,raw_A,saturation_A:sat??null,saturation,signal_status});
+    }
+    const h=detector.holdout;
+    if (h!==undefined) {
+      // A clipped reading supports only a lower bound. Agreement with clipping
+      // does not make the exposure usable.
+      const clipped=h.saturated===true;
+      const reference=clipped ? sat : h.raw_A;
+      const delta=raw_A.map(x=>x===null ? null : x-reference);
+      check(delta.every(x=>x===null || Number.isFinite(x)), "holdout difference overflow");
+      const agreement=clipped ? grade(raw_A[0],raw_A[1],sat) :
+        grade(delta[0],delta[1],-h.tolerance_A,h.tolerance_A);
+      details.holdout={...h,agreement,...(clipped ? {} : {residual_A:delta})};
+      if (clipped || agreement==="fail") status="fail";
+      else if (status!=="fail" && (agreement==="unresolved" || status==="ungraded"))
+        status=agreement;
     }
     return {source,current_A:[known_A,hi],missing_W,status,...details};
   }
