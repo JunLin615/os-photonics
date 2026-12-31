@@ -4,7 +4,7 @@ from math import pi
 from .focus_loss import _channel, _epsilon
 
 
-def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch):
+def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch, edges):
     if cells is None and pitch is None:
         cells,pitch = [],1
     elif not cells or not pitch or not 0 < pitch < float("inf"):
@@ -53,7 +53,10 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
             modes.append((order,exponent,x,y,z,complex(re,im),ax,ay))
         if not modes:
             raise ValueError("supply nonempty modes")
-    cuts = sorted({0,inner,na,host,rear})
+    if edges is not None and (len(edges)<2 or edges[0]!=0 or edges[-1]!=max(host,rear)
+                              or not all(x<y for x,y in zip(edges,edges[1:]))):
+        raise ValueError("na_edges must increase from zero to the larger exterior index")
+    cuts = sorted({0,inner,na,host,rear,*(edges if edges is not None else [])})
     # Align forward and reverse samples including both exterior faces.
     samples = [[0,*xs,d] for xs,(_,_,d) in zip(depths,layers)]
     reverse = [[d-x for x in xs] for xs,(_,_,d) in zip(samples,layers)][::-1]
@@ -94,6 +97,17 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
         rhs = np.zeros(len(bare),complex)
         matrix = bare.copy()
         traces = []
+        channels = []
+        def collect(background,radiated,z):
+            factor = weight*z.real
+            total = factor*np.sum(abs(background+radiated)**2,axis=1)
+            if edges is not None:
+                empty = factor*np.sum(abs(background)**2,axis=1)
+                scatter = factor*np.sum(abs(radiated)**2,axis=1)
+                cross = 2*factor*np.sum((background.conj()*radiated).real,axis=1)
+                channels.append([[r[(q>lo)&(q<hi)].sum() for r in (empty,scatter,cross,total)]
+                                 for lo,hi in zip(edges,edges[1:])])
+            return total.sum()
         R,T = 0.,0.
         for tm in (False,True):
             rs,ts,up = _channel(np,layers,samples,q,w,v,k,rear,host,tm)
@@ -130,8 +144,8 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
                 p = moment[3*i:3*i+3]
                 proj = (w.real[:,None]*(C*p[0]+S*p[1])-q[:,None]*p[2])/host if tm else S*(-p[0])+C*p[1]
                 direct += .5j*proj/w[:,None]*np.exp(-1j*k*(X*x+Y*y+w.real[:,None]*z))
-            R += (weight*v.real)@np.sum(abs(rs[:,None]*inc+tf[:,None]*scattered)**2,axis=1)
-            T += (weight*w.real)@np.sum(abs(ts[:,None]*inc+rf[:,None]*scattered+direct)**2,axis=1)
+            R += collect(rs[:,None]*inc,tf[:,None]*scattered,v)
+            T += collect(ts[:,None]*inc,rf[:,None]*scattered+direct,w)
             start,end = 0,len(down)
             for j,points in enumerate(probes):
                 size = len(points)+2
@@ -152,6 +166,6 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
                         row = np.array([np.sum(ph*r) for r in f])*2*pi/rear
                         fields[idx] = (j,row+fields[idx][1] if tm else row)
                 start += size+1
-        return np.array([R,T,*layers_A,*heat]),fields,norm
+        return np.array([R,T,*layers_A,*heat]),fields,norm,np.array(channels)
 
     return integrate

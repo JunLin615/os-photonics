@@ -166,3 +166,27 @@ Severe aliasing or near cancellation can fool two grids.
 保留未决；32 点通过原 10⁻⁶ 判据。三阶涡旋使轴上单点为暗点，
 有限尺寸吸收体需另做空间细分。另以两相反圆偏振涡旋合成径向偏振，
 核对轴上仅剩纵向电场。
+
+## Power by collection NA / 分孔径接收功率
+
+Pass na_edges=[0,.3,.85,1,1.5] to solve for the example above.
+Supply strictly increasing numerical apertures covering zero to
+max(host_n, rear_n). annuli gives the lower and upper na edges of
+each ring on each side, rear (reflected) and front (transmitted),
+split by outgoing local s and p polarization. Each ray uses NA =
+n sin θ in its own exterior. Rings beyond that medium's light line
+have zero propagating power. The two sides share the transverse
+wave number axis. This measures power without a coherent mode filter.
+
+Each row has empty_W for bare layers, scattered_W for induced radiation
+including its return, interference_W for the signed cross term and
+total_W for their sum. Sum total_W over rings and polarizations for
+one side to recover the corresponding exterior power. These rows
+partition existing ledger entries. Quadrature splits at every edge
+and includes all four terms in refinement against incident power.
+The dense quadrature cost grows with the number of intervals.
+
+两侧按同一横向波数分环，每环局部 s 和 p 分列，交叉项有符号。
+分环功率已计入总账。运行 `python -BI tests/focus_annuli.py`，
+入瞳 NA 为 0.3–0.85 时，后侧 NA 1–1.5 仍接收约 0.721 nW
+纯散射，前侧该环无传播功率。仅合成计算。
