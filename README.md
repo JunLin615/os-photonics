@@ -1070,3 +1070,10 @@ A digest check requires a trusted manifest. No accuracy claim follows.
 容差按实虚分量分别判断，未给项、几何和诊断保持精确。命令示例仅说明语法。
 合成测试档由 Python 3.12.14 生成，另在同机 Python 3.13.5 安装复算。运行
 python -BI tests/field_audit.py 可检查容差、错位与退出路径。仅用可信归档。
+
+A separate same-source Linux x86_64 check from Python 3.12.14 to
+3.9.25 failed exact equality for nine real components across four field
+channels. Flux and four detector quantities matched. See the
+[reproduction and unchanged failure](https://github.com/JunLin615/os-photonics/issues/1990#issuecomment-8244885140).
+同机同源码跨解释器精确复算仍有失败，保留原判据。通量与探测量逐值相同，
+跨架构和实际误差原因尚未核实。
