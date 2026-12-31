@@ -614,6 +614,30 @@ def _relief_mapping(mapping):
     mapping.update(slabs=slabs,sections=[summary])
 
 
+def register_contacts(grid,report,patches):
+    """Resolve moving flat junctions onto links between thermal cell centers."""
+    dz,z = grid["spacing_m"][2],grid["origin_m"][2]
+    layers = report["tables"][0]["parameters"]["layers"]
+    result = []
+    for patch in patches:
+        if "boundary" not in patch:
+            result.append(patch)
+            continue
+        i = patch["boundary"]
+        limit = patch["max_shift_m"]
+        if (type(i)!=int or not 0<=i<=len(layers) or "z_m" in patch or "relief" in report
+                or type(limit) not in (int,float) or not 0<=limit<float("inf")):
+            raise ValueError("require a flat section boundary and nonnegative registration limit")
+        location = 1e-9*math.fsum(layer["length_nm"] for layer in layers[:i])
+        face = math.floor((location-z)/dz+.5)
+        position = z+face*dz
+        if not 0<face<grid["shape"][2] or abs(location-position)>limit+1e-10*dz:
+            raise ValueError("moving junction exceeds internal contact registration limit")
+        result.append(dict(patch,z_m=position,physical_z_m=location,
+                           shift_m=position-location,face=face))
+    return result
+
+
 def axial_contacts(grid,conductivity,patches):
     """Reduce rectangular bench contact patches to parallel through-face links."""
     nx,ny,nz = grid["shape"]
@@ -763,7 +787,9 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             mapping["thermal_mix"] = mix
             properties = dict(thermal,k_W_mK=mix["k_W_mK"])
             if contact_patches is not None:
-                contacts = axial_contacts(target,mix["k_W_mK"],contact_patches)
+                registered = register_contacts(target,report,contact_patches)
+                mix["registered_contacts"] = registered
+                contacts = axial_contacts(target,mix["k_W_mK"],registered)
                 mix["contacts"] = properties["contacts"] = contacts
         if partitioned:
             if "relief" in report:
@@ -845,6 +871,11 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             if surface_patches is not None:
                 history[-1]["surface_baths"] = baths
             mechanics = dict(mechanics,sample_nodes_m=moved)
+        if contact_patches and any("boundary" in p for p in contact_patches):
+            future = register_contacts(target,update["report"],contact_patches)
+            same = [p.get("face") for p in registered]==[p.get("face") for p in future]
+            motion_settled = motion_settled and same
+            history[-1].update(contacts=registered,next_contacts=future,contacts_settled=same)
         planes = update["report"]["tables"][0].get("reference_planes_nm")
         if planes is not None and planes != receiver["reference_planes_nm"]:
             if not follow_exit:
