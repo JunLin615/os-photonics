@@ -256,9 +256,9 @@ def _leads(parameters,planes,leads):
         if side not in leads:
             continue
         spec = leads[side]
-        if (not isinstance(spec,dict) or set(spec)-{"guide","k_core","k_clad"}
+        if (not isinstance(spec,dict) or set(spec)-{"guide","k_core","k_clad","shape","nodes","padding"}
                 or lengths[side]<=0):
-            raise ValueError("finite lead requires positive distance and optional guide, k_core, k_clad")
+            raise ValueError("finite lead requires positive distance and optional guide, k_core, k_clad, shape, nodes, padding")
         indices[side] = len(layers)
         layers.append(dict({"guide":parameters[side]},**spec,length_nm=lengths[side]))
     return dict(parameters,layers=layers),indices
@@ -349,6 +349,12 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                     for i,side in enumerate(("left","right"))]
             if indices:
                 lead_loss = {s:trial["absorption"][0 if s=="left" else -1] for s in indices}
+                lead_volumes = {}
+                for side in indices:
+                    volume = trial["volumes"][0 if side=="left" else -1]
+                    if volume is not None:
+                        volume["origin_nm"][2] = ends[0] if side=="left" else facets[1]
+                        lead_volumes[side] = volume
                 span = slice(int("left" in indices),-1 if "right" in indices else None)
                 trial = dict(trial,absorption=trial["absorption"][span],volumes=trial["volumes"][span])
                 offset = 0
@@ -433,12 +439,15 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                    reference_planes_nm=table["reference_planes_nm"], S=_rotate(trial["S"], rotation),
                    radiation={k:_rotate(g,launch) for k,g in trial["radiation"].items()},
                    absorption=[_rotate(g,launch) for g in trial["absorption"]])
+        def rotate_volume(volume):
+            return dict(volume,absorption=[_rotate(g,launch) for g in volume["absorption"]],
+                        outside=_rotate(volume["outside"],launch))
         if indices:
             row["lead_absorption"] = {s:_rotate(g,launch) for s,g in lead_loss.items()}
+            if lead_volumes:
+                row["lead_volumes"] = {s:rotate_volume(v) for s,v in lead_volumes.items()}
         if "volumes" in trial:
-            row["volumes"] = [None if volume is None else dict(volume,
-                absorption=[_rotate(g,launch) for g in volume["absorption"]],
-                outside=_rotate(volume["outside"],launch)) for volume in trial["volumes"]]
+            row["volumes"] = [None if v is None else rotate_volume(v) for v in trial["volumes"]]
         matrix = np.array(trial["S"])
         row["passive"] = bool(np.linalg.norm(matrix[:,:,0]+1j*matrix[:,:,1], 2) <= 1+1e-7)
     count = sum(r["status"] == "solved" for r in samples)

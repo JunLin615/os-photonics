@@ -54,3 +54,28 @@ assert r["status"]=="partial" and r["samples"][1]["status"]=="unavailable_materi
 assert r["tables"][0]["lead_material_indices"]["right"]==r["samples"][0]["materials"][0]["guide_index"]
 with np.testing.assert_raises_regex(ValueError,"positive distance"):
     hybrid_band.solve(**dict(args,exterior_planes_nm=[-270,400]),exterior_leads=leads)
+
+# Keep feed heat separate even when a lead is the only finite section.
+sampled = dict(right=dict(k_core=.01,k_clad=.002,shape=[2,1,3],padding=[1,1],nodes=16),
+               left=dict(k_core=.01,shape=[1,1,2],nodes=12))
+for pieces in (p["layers"],[]):
+    grid_report = hybrid_band.solve(**dict(args,parameters=dict(p,layers=pieces)),exterior_leads=sampled)
+    saved = port_receiver.heat(report=grid_report,heat_fraction=.5,**request)
+    assert len(saved["grids"])==len(pieces) and len(saved["lead_grids"])==2
+    line = saved["receiver"]["lines"][0]
+    assert abs(line["balance_W"])<1e-15
+    for side,section in saved["covered_leads"].items():
+        grid = saved["lead_grids"][side]
+        lo = -270 if side=="left" else 400*len(pieces)
+        hi = 0 if side=="left" else 1000
+        assert abs(grid["origin_m"][2]-lo*1e-9)<1e-20
+        assert abs(grid["spacing_m"][2]*grid["shape"][2]-(hi-lo)*1e-9)<1e-20
+        assert abs(section["quadrature_delta_W"])<1e-15
+        if side=="right":
+            assert section["outside_W"]>0
+        power = sum(grid["generation_W_m3"])*np.prod(grid["spacing_m"])*2
+        assert abs(power+section["outside_W"]-line["lead_absorbed_W"][side])<1e-15
+        print(side,lo,hi,power,section["outside_W"])
+    missing = dict(request,lines=request["lines"]+[dict(frequency_Hz="210e12",incident=incident)])
+    partial = port_receiver.heat(report=grid_report,heat_fraction=.5,**missing)
+    assert partial["lead_grids"] is None and partial["covered_leads"]==saved["covered_leads"]

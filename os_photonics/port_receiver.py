@@ -147,7 +147,8 @@ def heat(*, report, heat_fraction, **request):
     receiver = solve(report=report,**request)
     samples = {_frequency(s["frequency_Hz"]):s for s in report["samples"]}
     layers = report["tables"][0]["parameters"].get("layers",[])
-    if not layers or any("shape" not in layer for layer in layers):
+    sampled = [s for s,v in report["tables"][0].get("exterior_leads",{}).items() if "shape" in v]
+    if (not layers and not sampled) or any("shape" not in layer for layer in layers):
         raise ValueError("sample all finite layers")
     sections = []
     for line,drive in zip(receiver["lines"],request["lines"]):
@@ -163,7 +164,11 @@ def heat(*, report, heat_fraction, **request):
                              -fsum(line.get("other_guided_W",{}).values())-fsum(line["radiation_W"].values())-fsum(losses))
         if len(losses)!=len(layers) or len(sample["volumes"])!=len(layers):
             raise ValueError("incomplete section records")
-        for i,v in enumerate(sample["volumes"]):
+        if set(sample.get("lead_volumes",{}))!=set(sampled):
+            raise ValueError("incomplete lead records")
+        volumes = sample["volumes"]+[sample["lead_volumes"][s] for s in sampled]
+        flux = losses+[line["lead_absorbed_W"][s] for s in sampled]
+        for i,v in enumerate(volumes):
             layout = {k:v[k] for k in ("origin_nm","spacing_nm","shape","regions","angle_rad")}
             for name in ("vertices_nm","faces_nm"):
                 if name in v:
@@ -177,7 +182,7 @@ def heat(*, report, heat_fraction, **request):
             if total["layout"]!=layout:
                 raise ValueError("incompatible spectral grids")
             total["outside_W"] += _quadratic(v["outside"],a)
-            total["flux_loss_W"] += losses[i]
+            total["flux_loss_W"] += flux[i]
             for j,m in enumerate(v["absorption"]):
                 total["absorbed_W"][j] += _quadratic(m,a)
     for section in sections:
@@ -193,7 +198,13 @@ def heat(*, report, heat_fraction, **request):
             _warp_grid(grid,layout,heat_W)
         section.update(grid=grid,heat_W=heat_W,regions=layout["regions"],
                        quadrature_delta_W=fsum(section["absorbed_W"])+section["outside_W"]-section["flux_loss_W"])
-    return dict(status=receiver["status"],receiver=receiver,heat_fraction=heat_fraction,
+    extra = {}
+    if sampled:
+        leads = dict(zip(sampled,sections[len(layers):]))
+        sections = sections[:len(layers)]
+        extra["covered_leads"] = leads
+        extra["lead_grids"] = ({s:q["grid"] for s,q in leads.items()} if receiver["status"]=="computed" else None)
+    return dict(status=receiver["status"],receiver=receiver,heat_fraction=heat_fraction,**extra,
                 covered_sections=sections,grids=[s["grid"] for s in sections] if receiver["status"]=="computed" else None)
 
 
