@@ -1009,3 +1009,22 @@ records stay with the final tiles. Use trusted inputs and one writer per copy.
 此前导入的块保留。用 `python -I tests/field_workers.py` 本机复算，另加新目录
 参数可写出独立的 7 条带断点。tests/field_worker_fixture 记录本次云端生成的
 合成断点，异机 smoke 仅在求解器源码相同时续算，变更后应拒绝旧档。
+
+### Replaying sheet currents and fabrication / 多膜电流与光栅制造复算
+
+Run these installed examples with NumPy and SciPy. Use SciPy 1.14+
+for the GMRES interface. For study or archive use each name as utility
+and its example as arguments. In order_process the biased strip violates
+the minimum width, so computed has an empty shortlist. The sheet_heat CLI
+uses stack and returns the global residual and per-layer heat.
+
+```sh
+for name in sheet_heat order_process
+do
+    python -I -m os_photonics --python-example "$name" | python -I -m "os_photonics.$name"
+done
+```
+
+安装后按上例运行。光栅示例偏差后最小线宽不合格，计算成功仍无入选设计。
+多膜示例输出整体残差和各层热量。用 python -BI tests/process_installed.py
+检查命令行、归档入口和同环境复算，移机后另查依赖和适用性。

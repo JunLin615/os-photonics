@@ -109,7 +109,7 @@ def solve(*, model, designs, scenarios, min_width_nm, min_depth_nm, requirements
                 raise ValueError("negative reading or tolerance")
             check = _check(bank,h["receiver"],max(0,observed-radius),observed+radius)
             validation[label].append(dict(record=h,comparison=check))
-    return dict(records=records,shortlist=shortlist,validation=validation,
+    return dict(status="computed",records=records,shortlist=shortlist,validation=validation,
                 requirements=requirements,scenarios=scenarios,designs=designs,
                 min_width_nm=min_width_nm,min_depth_nm=min_depth_nm,holdouts=holdouts or [],model=model)
 
