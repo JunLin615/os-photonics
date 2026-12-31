@@ -659,7 +659,7 @@ def _loaded_contact(patch,location):
     keys = {"source","reference_z_m","preload_Pa","slope_Pa_m","table","tolerance_Pa"}
     def finite(v):
         return type(v) in (int,float) and math.isfinite(v)
-    if (set(law)!=keys or "resistance_m2K_W" in patch or not isinstance(law["source"],str)
+    if (set(law)-{"unilateral"}!=keys or "resistance_m2K_W" in patch or not isinstance(law["source"],str)
             or not law["source"].strip() or not all(finite(law[k]) for k in keys-{"source","table"})
             or law["preload_Pa"]<0 or law["tolerance_Pa"]<0):
         raise ValueError("give one sourced pressure law instead of fixed resistance")
@@ -668,6 +668,31 @@ def _loaded_contact(patch,location):
             or any(a[0]>=b[0] for a,b in zip(table,table[1:]))):
         raise ValueError("give ordered pressure and nonnegative area resistance pairs")
     pressure = law["preload_Pa"]+law["slope_Pa_m"]*(location-law["reference_z_m"])
+    if "unilateral" in law:
+        spring = law["unilateral"]
+        if (set(spring)!={"support_N_m","gap_k_W_mK","tolerance_m"}
+                or not all(finite(v) and v>0 for v in spring.values())
+                or not law["slope_Pa_m"] or table[0][0]!=0):
+            raise ValueError("give positive support stiffness, gap conductivity and tolerance, nonzero slope and zero pressure row")
+        if "polygon_m" in patch:
+            (a,b),(c,d),(e,f),(g,h) = patch["polygon_m"]
+            area = ((e-a)*(h-d)-(f-b)*(g-c))/2
+        else:
+            a,b,c,d = patch["xy_m"]
+            area = (c-a)*(d-b)
+        if not finite(area) or area<=0:
+            raise ValueError("require positive projected spring area")
+        # Compression is split between the distributed contact and a
+        # compliant support in series. The fixture cannot pull the guide.
+        stiffness = abs(law["slope_Pa_m"])
+        gap = max(0.,-pressure/stiffness)
+        pressure = max(0.,pressure)/(1+stiffness*area/spring["support_N_m"])
+        force = -math.copysign(pressure*area,law["slope_Pa_m"])
+        patch = dict(patch,gap_m=gap,separated=gap>0,reaction_z_N=force,
+                     support_travel_m=abs(force)/spring["support_N_m"],projected_area_m2=area)
+        if gap:
+            return dict(patch,pressure_Pa=0.,
+                        resistance_m2K_W=table[0][1]+gap/spring["gap_k_W_mK"])
     for (a,x),(b,y) in zip(table,table[1:]):
         if a<=pressure<=b:
             f = (pressure-a)/(b-a)
@@ -970,6 +995,9 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             same = same and all(a.get("polygon_m")==b.get("polygon_m") for a,b in zip(registered,future))
             same = same and all(abs(a["pressure_Pa"]-b["pressure_Pa"])<=a["pressure_law"]["tolerance_Pa"]
                                 for a,b in zip(registered,future) if "pressure_law" in a)
+            same = same and all(a["separated"]==b["separated"] and
+                                abs(a["gap_m"]-b["gap_m"])<=a["pressure_law"]["unilateral"]["tolerance_m"]
+                                for a,b in zip(registered,future) if "unilateral" in a.get("pressure_law",{}))
             motion_settled = motion_settled and same
             history[-1].update(contacts=registered,next_contacts=future,contacts_settled=same)
         planes = update["report"]["tables"][0].get("reference_planes_nm")
