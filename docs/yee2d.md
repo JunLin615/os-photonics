@@ -18,7 +18,7 @@ enters the time updates.
 The original binary layer of thickness_nm in vacuum occupies z from zero to its
 back surface. A ridge of width fill × period_nm is centered at shift_nm
 in the periodic x cell, invariant along y. All dimensions and vacuum
-wavelengths use nm. Only normal incidence along +z is supported. Both
+wavelengths use nm. Incidence is from −z toward +z in the xz plane. Both
 materials use a constant real index n ≥ 1 and optional nonnegative
 conductivity sigma_S_m. With exp(−iωt), the comparison uses the positive
 square root of n² + iσ/(ωε₀) at the specified frequency. equivalent_device
@@ -33,24 +33,24 @@ spacing_nm is the coarse h. Both material edges, period and depth must
 align on that grid. The fine run halves h and Δt. The budget limits
 each padded grid to 80 million space-time cells.
 
-A uniform source injects a Gaussian pulse of width parameter 0.7 optical
+A uniform envelope source injects a Gaussian pulse of width parameter 0.7 optical
 periods centered at period 5. Subtract a separate 1D vacuum reference on
 the front monitor and normalize by its complex incident spectrum.
-Fourier project in x with exp(−2πimx/P). Propagation from the monitors
+Fourier project periodic envelopes in x with exp(−2πimx/P). Propagation from the monitors
 to the two interfaces uses the Yee dispersion relation
 
-    sin²(kz h/2) = sin²(ωΔt/2)/(cΔt/h)² − sin²(πm h/P).
+    sin²(kz h/2) = sin²(ωΔt/2)/(cΔt/h)² − sin²(πh(sin θ/λ + m/P)).
 
 The output r and t are tangential electric amplitude ratios at the front
 and rear faces. For p convert the reflected and transmitted magnetic
-ratios by −q and +q, with q = √(1−(mλ/P)²). For either polarization the
-power fraction is q times squared center-field amplitude ratio. Reject
+ratios by −q/q₀ and +q/q₀, with q = √(1−(sin θ + mλ/P)²) and q₀ = cos θ.
+For either polarization the power fraction is q/q₀ times squared center-field amplitude ratio. Reject
 grazing or disagreeing continuous and discrete propagating sets. Only
 propagating orders are returned.
 
 A integrates σ|E|² using actual electric component spectra and cell
 areas, divided by incident power. The discrete flux uses sin(kz h)
-relative to normal incidence. discrete_A corrects for centered current
+relative to the incident order. discrete_A corrects for centered current
 and incident spatial staggering. Inspect both balance residuals.
 Neither certifies field accuracy.
 
@@ -84,7 +84,7 @@ discretization error. No test bounds errors outside these samples.
 
 ## 中文说明
 
-单层二元条纹沿 x 周期、沿 y 不变，真空中沿 +z 正入射。脊宽为周期
+单层二元条纹沿 x 周期、沿 y 不变，真空中由 −z 侧在 xz 平面入射。脊宽为周期
 乘 fill，脊中心为 shift_nm。长度与真空波长用 nm。两材料给出恒定实
 折射率 n ≥ 1 与非负电导率 S/m。采用 exp(−iωt)，仅在指定单频按
 n²+iσ/(ωε₀) 的正平方根换算复折射率。正方格的周期、厚度和脊边界
@@ -94,7 +94,7 @@ n²+iσ/(ωε₀) 的正平方根换算复折射率。正方格的周期、厚�
 s 偏振在格心更新 Ey，p 偏振在格心更新 Z₀Hy。面上切向电场采用两侧
 介电常数与电导率的算术平均。用独立一维真空参考扣除入射波，经
 x 向傅里叶投影与离散传播相位校正，输出前后表面的切向电场比。
-p 偏振磁场反射与透射系数分别乘 −q、+q。仅列传播级，掠射或离散
+p 偏振磁场反射与透射系数分别乘 −q/q₀、+q/q₀。仅列传播级，掠射或离散
 截止错位时报错。吸收来自电场谱的焦耳损耗积分，另列交错网格修正的
 功率残差。
 
@@ -149,8 +149,8 @@ thickness_nm, optional shift_nm toward +x, and either fill/ridge/groove
 as above or segments [width_nm, material] spanning −P/2 to P/2 before
 translation. All edges must align to the coarse mesh. For all-segment
 inputs equivalent_device can be unpacked directly into [RCWA](rcwa.md)
-with source, polarization, harmonics and tolerance. The same normal
-incidence, ports, material model and total grid budgets apply.
+with source, polarization, harmonics and tolerance. The same
+angles, ports, material model and total grid budgets apply.
 
 layer_absorption gives fractions of incident power in input order.
 Each TM face attributes half the squared electric amplitude times each
@@ -161,7 +161,7 @@ depth in each layer divided by wavelength. It omits resonant dwell time.
 
 沿 +z 依次给出 layers，省去顶层几何。每层独立选择二元脊槽或从
 −P/2 到 P/2 的连续分段 [宽度 nm, 材料]，再向 +x 平移 shift_nm。
-边缘对齐粗网格，仍限真空正入射，遵守原时空预算和材料模型。
+边缘对齐粗网格，仍限真空端口，遵守原时空预算和材料模型。
 全分段输入的等效复折射率可直接传给 RCWA。逐层吸收占入射功率
 的比例按输入顺序列出。TM 面电场按相邻各半格自身电导率分配损耗。
 网格、时窗和可选时谐比较均计入逐层吸收。穿越周期估计逐层累加
@@ -181,3 +181,45 @@ script do not override solver status.
 安装后运行上述合成测试，表中独立对照采用细网格与高截断 RCWA，
 换算为切向电场。0.01 下两种偏振均未决，网格与时谐空间比较超过
 容差，s 另有粗细时窗未决。回归测试通过不代表收敛。
+
+## Signed incidence / 有符号入射角
+
+~~~python
+for theta in (-21, 21):
+    case = dict(task="yee2d", wavelength_nm=480, period_nm=640, spacing_nm=40,
+                cycles=22, layers=layers, polarization="p", harmonic_check=True,
+                angle_deg=theta)
+    out = solve(case)["result"]
+    print(theta, out["reasons"], out["fine"]["orders"], out["fine"]["layer_absorption"])
+~~~
+
+Use the layers above or any supported profile. angle_deg defaults to 0,
+is strictly between −90 and 90 and is positive toward +x. At each Yee
+site remove exp(iβx) with β = 2π sin θ/λ. A transverse difference uses
+exp(−iβh/2) on the left and exp(iβh/2) on the right, including across
+the seam. The 1D vacuum reference retains the same transverse difference
+via 2 sin(βh/2). Power and Joule fractions use incident **normal** flux.
+
+Only the requested frequency has the specified angle. The pulse holds β
+fixed, so low frequencies near cutoff can give long tails even in the
+reference. Rerun at each desired wavelength. The transit estimate is
+still an axial optical thickness and omits oblique delays.
+
+angle_deg 默认 0，严格在 −90° 与 90° 之间，向 +x 为正。任意上述
+单层或多层均适用。每个交错格点除去 exp(iβx)，横向差分在两侧
+分别乘半格相位，周期接缝同样处理。一维真空参考也保留相同横向
+波数。功率和焦耳吸收均按入射法向通量归一化。整个脉冲固定 β，
+仅指定单频对应输入角。低频近截止可使参考也有长尾，换波长需重算。
+穿越时间估算仍按轴向光学厚度，不含斜入射延迟。
+
+Synthetic two-layer test above, 22 cycles, absolute maxima vs M=16 RCWA
+and the discrete harmonic control. All remain unresolved at 0.01.
+上述合成双层 22 周期对照为绝对差最大值，四项在 0.01 均未决。
+−21° s 另有细网格离散平衡残差 0.02750。
+
+| angle_deg | pol | layer vs RCWA | order vs RCWA | pulse vs lattice | harmonic space |
+|---|---|---|---|---|---|
+| +21 | s | 0.004126 | 0.010574 | 0.011641 | 0.025079 |
+| +21 | p | 0.001562 | 0.005348 | 0.001729 | 0.021159 |
+| −21 | s | 0.005777 | 0.019072 | 0.018816 | 0.035444 |
+| −21 | p | 0.001844 | 0.005748 | 0.001729 | 0.021825 |
