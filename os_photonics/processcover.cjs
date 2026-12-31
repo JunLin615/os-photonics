@@ -1,0 +1,152 @@
+'use strict'
+const {compile}=require('./marginbound.cjs')
+const check=(ok,message)=>{if(!ok)throw new RangeError(message)}
+const named=x=>typeof x==='string'&&x.trim()
+const pair=x=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)&&x[0]<=x[1]
+const overlap=([a,b],[l,h])=>a<=h&&b>=l
+const inside=([a,b],[l,h])=>a>=l&&b<=h
+const mid=([a,b])=>a+(b-a)/2
+
+// Every retained box may contribute a pass, a fail, or both. A box with
+// uncertain grade has a self-pair which no probe can separate at this resolution.
+function plan(boxes,probes) {
+  if(!boxes.length||!probes.length)return null
+  if(boxes.length**2*probes.length>4e6)return {status:'over_budget'}
+  const size=1<<probes.length,counts=Array(size).fill(0)
+  for(const a of boxes)if(a.grade!=='fail')for(const b of boxes)if(b.grade!=='pass'){
+    let mask=0
+    probes.forEach(({index,e},i)=>{
+      const x=a.ranges[index],y=b.ranges[index]
+      if(x[0]-y[1]>2*e+1e-12||y[0]-x[1]>2*e+1e-12)mask|=1<<i
+    })
+    counts[mask]++
+  }
+  // Subset sums count pairs with no separating option in the selected mask.
+  for(let bit=1;bit<size;bit*=2)for(let m=0;m<size;m++)if(m&bit)counts[m]+=counts[m^bit]
+  let best
+  for(let m=0;m<size;m++){
+    const remaining=counts[size-1-m],selected=probes.filter((_,i)=>m&(1<<i))
+    const cost=selected.reduce((s,p)=>s+p.cost,0)
+    if(!best||remaining<best.remaining||(remaining===best.remaining&&cost<best.cost))
+      best={remaining,cost,selected:selected.map(p=>p.id)}
+  }
+  return {...best,pairs:counts[size-1],status:best.remaining?'partial':counts[size-1]?'separated':'decided'}
+}
+
+module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_range=[1,1],
+                                        layer_radius_nm,resolution_nm,max_boxes=1023}){
+  check(named(source)&&['synthetic','measured'].includes(kind)&&Array.isArray(stacks)&&stacks.length&&
+    Array.isArray(rows)&&rows.length&&pair(scale_range)&&scale_range[0]>0&&
+    Number.isFinite(resolution_nm)&&resolution_nm>0&&Number.isInteger(max_boxes)&&max_boxes>0&&
+    max_boxes<=16383&&Array.isArray(layer_radius_nm)&&layer_radius_nm.length<=1024&&layer_radius_nm.every(x=>Number.isFinite(x)&&x>=0),
+    'Check provenance and process bounds')
+  const devices=new Map(),units=new Map()
+  let longest=0
+  for(const {id,stack,axes,unit} of stacks){
+    const layers=stack.layers.concat(stack.back_layers??[])
+    check(named(id)&&!devices.has(id)&&layers.length&&Array.isArray(axes)&&axes.length===layers.length,
+      'Name each stack and map every layer to a process axis or null')
+    if(unit!==undefined){
+      check(named(unit),'Name the product unit')
+      if(!units.has(unit))units.set(unit,[])
+    }
+    layers.forEach(({thickness_nm:d,bounds_nm:b},i)=>{
+      const k=axes[i]
+      check(k===null||(Number.isInteger(k)&&k>=0&&k<layer_radius_nm.length),'Unknown thickness axis')
+      const r=k===null?0:layer_radius_nm[k]
+      check(Number.isFinite(d)&&d>=0&&pair(b)&&b[0]>=0&&inside([d*scale_range[0]-r,d*scale_range[1]+r],b),
+        'Entire thickness range must meet manufacturing limits')
+      longest=Math.max(longest,d)
+    })
+    devices.set(id,{stack,axes,unit})
+  }
+  check(Number.isInteger(min_pass)&&min_pass>0&&min_pass<=units.size,'Check required lot count')
+  const ids=new Set(),probes=[],fit=[],verify=[],held=[]
+  let work=0
+  const evaluate=rows.map(({id,device,quantity,samples,role,value,abs_error:e,cost,limits},index)=>{
+    check(named(id)&&!ids.has(id)&&devices.has(device)&&['R','T'].includes(quantity)&&
+      Array.isArray(samples)&&samples.length,'Check row id, device, quantity and samples')
+    ids.add(id)
+    const {stack,axes,unit}=devices.get(device)
+    if(role==='target'){
+      check(unit!==undefined&&pair(limits)&&inside(limits,[0,1]),'Give product power limits')
+      units.get(unit).push({index,limits})
+    }else{
+      check(Number.isFinite(e)&&e>=0,'Supply absolute power error')
+      if(role==='probe'){
+        check(Number.isSafeInteger(cost)&&cost>0&&cost<=1e12,'Use positive integer probe costs')
+        probes.push({index,id,e,cost})
+      }else{
+        check(['fit','verify','holdout'].includes(role)&&Number.isFinite(value),'Check observation')
+        const group=role==='fit'?fit:role==='verify'?verify:held
+        group.push({index,id,limits:[value-e,value+e]})
+      }
+    }
+    work+=samples.length*(1+axes.length)*max_boxes
+    check(work<=2e6,'Reduce sample count or box budget')
+    const total=samples.reduce((s,r)=>s+r.weight,0)
+    check(Number.isFinite(total)&&total>0,'Check weight sum')
+    const terms=samples.map(r=>{
+      check(Number.isFinite(r.weight)&&r.weight>0&&['s','p'].includes(r.polarization)&&
+        Number.isFinite(r.wavelength_nm)&&r.wavelength_nm>0&&Number.isFinite(r.angle_deg)&&
+        Math.abs(r.angle_deg)<90&&(r.coherence===undefined||stack.substrate_thickness_nm!==undefined),
+        'Check ray data')
+      return {weight:r.weight/total,range:compile(stack,r)}
+    })
+    return box=>{
+      const local=[box[0],...axes.map(k=>k===null?[0,0]:box[k+1])]
+      let lo=0,hi=0
+      for(const {range,weight} of terms){
+        const [a,b]=range(local)
+        lo+=weight*a
+        hi+=weight*b
+      }
+      check(Number.isFinite(lo+hi)&&lo<=hi,'Invalid optical range')
+      lo=Math.max(0,lo-1e-12)
+      hi=Math.min(1,hi+1e-12)
+      return quantity==='R'?[lo,hi]:[1-hi,1-lo]
+    }
+  })
+  check([...units.values()].every(v=>v.length)&&probes.length<=12,'Need targets per unit and at most 12 probes')
+  const size=[longest,...layer_radius_nm.map(()=>1)]
+  const queue=[[scale_range,...layer_radius_nm.map(v=>[-v,v])]],boxes=[]
+  let visited=0,budget=false
+  while(visited<queue.length){
+    const box=queue[visited++],ranges=evaluate.map(f=>f(box))
+    const possible=({index,limits})=>overlap(ranges[index],limits)
+    const certain=({index,limits})=>inside(ranges[index],limits)
+    if(!fit.every(possible))continue
+    const widths=box.map(([a,b],i)=>(b-a)*size[i])
+    const k=widths.indexOf(Math.max(...widths)),[l,h]=box[k],m=mid(box[k])
+    if(widths[k]>resolution_nm){
+      if(queue.length+2<=max_boxes&&l<m&&m<h){
+        for(const span of [[l,m],[m,h]]){
+          const next=box.slice()
+          next[k]=span
+          queue.push(next)
+        }
+        continue
+      }
+      budget=true
+    }
+    let low=0,high=0
+    for(const targets of units.values()){
+      if(targets.every(certain))low++
+      if(targets.every(possible))high++
+    }
+    const grade=low>=min_pass?'pass':high<min_pass?'fail':'unresolved'
+    boxes.push({box,ranges,grade,pass_count:[low,high],inside:fit.every(certain),
+      verification:!verify.every(possible)?'excluded':verify.every(certain)?'inside':'possible'})
+  }
+  function summary(active,condition){
+    const count=active.filter(v=>v.inside&&(!condition||v.verification==='inside')).length
+    const status=!active.length?'excluded':count?'feasible':'possible'
+    const low=Math.min(...active.map(v=>v.pass_count[0])),high=Math.max(...active.map(v=>v.pass_count[1]))
+    const decision=!count?'unresolved':low>=min_pass?'pass':high<min_pass?'fail':'unresolved'
+    const holdouts=held.map(({id,index,limits})=>({id,overlap:active.some(v=>overlap(v.ranges[index],limits))}))
+    return {status,decision,inside:count,retained:active.length,pass_count:active.length?[low,high]:null,
+      holdouts,plan:plan(active,probes)}
+  }
+  return {source,kind,visited,budget,row_ids:[...ids],boxes,initial:summary(boxes,false),
+    ...(verify.length?{conditioned:summary(boxes.filter(v=>v.verification!=='excluded'),true)}:{})}
+}
