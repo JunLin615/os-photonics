@@ -10,12 +10,12 @@ EPS = 1/(MU*C*C)
 
 
 def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None,
-          absorber=None, wavelengths_nm=None, nodes=24, heat=None):
+          absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None):
     """Integrate edge E and face H with prescribed half-step free currents."""
     return _solve(source=source, shape=shape, pitch_nm=pitch_nm, courant=courant, steps=steps,
                   cells=cells, drives=drives, probes=probes, save_fields=save_fields,
                   vacuum_padding=vacuum_padding, absorber=absorber, wavelengths_nm=wavelengths_nm,
-                  nodes=nodes, heat=heat)
+                  nodes=nodes, heat=heat, block_x=block_x)
 
 
 def advance(request, *, resume=None, stop_step=None, output=None):
@@ -35,7 +35,7 @@ def advance(request, *, resume=None, stop_step=None, output=None):
 
 
 def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False,
-           vacuum_padding=None, absorber=None, wavelengths_nm=None, nodes=24, heat=None,
+           vacuum_padding=None, absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None,
            checkpoint=None):
     try:
         import numpy as np
@@ -70,6 +70,14 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
             raise ValueError("vacuum_padding must be a positive cell count")
         pad = vacuum_padding
         shape = [n+2*pad for n in region]
+
+    if block_x is not None and (type(block_x)!=int or block_x<1):
+        raise ValueError("block_x must be a positive slab width")
+    width = block_x or (shape[0]+1)
+
+    def slabs(n):
+        for x in range(0,n,width):
+            yield slice(x,min(n,x+width))
 
     def location(ijk,axis=None):
         if (len(ijk)!=3 or any(type(i)!=int or not (0 if axis is None or j==axis else 1)<=i<n
@@ -197,9 +205,16 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         generation = []
         previous = np.zeros(len(cells))
 
-    def curl(field,i):
+    def curl(field,i,slab=None):
         j,k = (i+1)%3,(i+2)%3
-        return (np.diff(field[k],axis=j)-np.diff(field[j],axis=k))/dx
+
+        def diff(a,axis):
+            # A derivative along x reads one extra plane on the right.
+            if slab is not None:
+                a = a[slab.start:slab.stop+(axis==0)]
+            return np.diff(a,axis=axis)
+
+        return (diff(field[k],j)-diff(field[j],k))/dx
 
     inner_h = [h[i][tuple(slice(1,-1) if i==j else slice(None) for j in axes)] for i in axes]
     work = 0.
@@ -238,39 +253,63 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                     count = sum(k<=first for k in ends)
                     generation = read("generation",(count,int(extent.prod()))).tolist()
 
+    # Assign edge-local currents and pole states once to their owning slabs.
+    sources = {}
+    for index,(i,key) in enumerate(active):
+        x,y,z = (x-(j!=i) for j,x in enumerate(key))
+        sources.setdefault((i,x//width),[]).append((index,(x%width,y,z)))
+    groups = {}
+    for i,(keys,*_) in oscillators.items():
+        for index,b in enumerate(keys[0]//width):
+            groups.setdefault((i,b),[]).append(index)
+    for (i,b),indices in groups.items():
+        x,y,z = oscillators[i][0]
+        groups[i,b] = (indices,(x[indices]%width,y[indices],z[indices]))
+
+    sampled = np.zeros(len(drives))
     for step in range(first,stop):
         for i in axes:
-            if absorber:
-                rate = rates_h[i]
-                change = -dt*(curl(e,i)/MU+rate*h[i])/(1+.5*dt*rate)
-                sponge += MU*np.sum(rate*(h[i]+.5*change)**2)
-                h[i] += change
-            else:
-                h[i] -= dt/MU*curl(e,i)
-        rhs = [curl(inner_h,i) for i in axes]
-        for (i,key),row in zip(active,drives):
-            local = tuple(x-(j!=i) for j,x in enumerate(key))
-            rhs[i][local] -= row["J_A_m2"][step]
-        mid = []
+            for slab in slabs(len(h[i])):
+                local = h[i][slab]
+                if absorber:
+                    rate = rates_h[i][slab]
+                    change = -dt*(curl(e,i,slab)/MU+rate*local)/(1+.5*dt*rate)
+                    sponge += MU*np.sum(rate*(local+.5*change)**2)
+                    local += change
+                else:
+                    local -= dt/MU*curl(e,i,slab)
         for i in axes:
-            old = e[i][inside[i]]
-            if i in oscillators:
-                keys,ids,w,g,strength,denominator,coupling,p,v = oscillators[i]
-                free = (v-dt*.5*w**2*p)/denominator
-                np.add.at(rhs[i],keys,-free/4)
-            delta = dt*(rhs[i]-conductance[i]*old)/(eps[i]+dt*.5*conductance[i])
+            # Only this component's midpoint is needed for four-edge averaging.
             field = np.zeros_like(e[i])
-            field[inside[i]] = old+.5*delta
-            if i in oscillators:
-                current = free+coupling*field[inside[i]][keys]
-                p += dt*current
-                v[:] = 2*current-v
-                np.add.at(damping,ids,dt*dx**3*g*current**2/(4*strength))
-            if absorber:
-                sponge += np.sum(rates_e[i]*field[inside[i]]**2)
-            mid.append(field)
-            loss += average(field**2,i)
-            old += delta
+            for b,slab in enumerate(slabs(len(eps[i]))):
+                rhs = curl(inner_h,i,slab)
+                currents = sources.get((i,b),())
+                for index,key in currents:
+                    rhs[key] -= drives[index]["J_A_m2"][step]
+                old = e[i][inside[i]][slab]
+                group = groups.get((i,b))
+                if group:
+                    indices,keys = group
+                    _,ids,w,g,strength,denominator,coupling,p,v = oscillators[i]
+                    free = (v[indices]-dt*.5*w[indices]**2*p[indices])/denominator[indices]
+                    np.add.at(rhs,keys,-free/4)
+                cond = conductance[i][slab]
+                delta = dt*(rhs-cond*old)/(eps[i][slab]+dt*.5*cond)
+                mid = field[inside[i]][slab]
+                mid[:] = old+.5*delta
+                if group:
+                    current = free+coupling[indices]*mid[keys]
+                    p[indices] += dt*current
+                    v[indices] = 2*current-v[indices]
+                    np.add.at(damping,ids[indices],dt*dx**3*g[indices]*current**2/(4*strength[indices]))
+                if absorber:
+                    sponge += np.sum(rates_e[i][slab]*mid**2)
+                for index,key in currents:
+                    sampled[index] = mid[key]
+                old += delta
+            for slab in slabs(len(loss)):
+                loss[slab] += average(field[slab.start:slab.stop+(i!=0)]**2,i)
+            del field,mid,delta,rhs
         if heat is not None and step+1==ends[len(generation)]:
             cumulative = loss[sites]*sigma[sites]*dt*dx**3+damping
             duration = times[len(generation)+1]-times[len(generation)]
@@ -278,7 +317,7 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
             density[ids_heat] = (cumulative-previous)*heat["fractions"]/(duration*dx**3)
             generation.append(density.tolist())
             previous[:] = cumulative
-        work -= sum(row["J_A_m2"][step]*mid[i][key] for (i,key),row in zip(active,drives))*dt*dx**3
+        work -= sum(row["J_A_m2"][step]*value for value,row in zip(sampled,drives))*dt*dx**3
         for trace,(i,key) in zip(history,monitors):
             trace.append(float(e[i][key]))
 
@@ -295,8 +334,10 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     loss *= sigma*dt*dx**3
     # Discrete magnetic square minus the leapfrog cross term. The
     # second factor is a loss-free prediction even inside the absorber.
-    electric = sum(np.sum(eps[i]*e[i][inside[i]]**2) for i in axes)*dx**3/2
-    magnetic = sum(np.sum(h[i]*(h[i]-dt/MU*curl(e,i))) for i in axes)*MU*dx**3/2
+    electric = sum(np.sum(eps[i][s]*e[i][inside[i]][s]**2)
+                   for i in axes for s in slabs(len(eps[i])))*dx**3/2
+    magnetic = sum(np.sum(h[i][s]*(h[i][s]-dt/MU*curl(e,i,s)))
+                   for i in axes for s in slabs(len(h[i])))*MU*dx**3/2
     for keys,ids,w,g,strength,denominator,coupling,p,v in oscillators.values():
         np.add.at(stored,ids,dx**3*(v**2+(w*p)**2)/(8*strength))
     material = float(stored.sum())
@@ -317,10 +358,15 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
         for i in axes:
             # Split each edge equally among its four cells and each
             # magnetic face between two cells. The cut can cross vacuum.
-            inside_energy += EPS*np.sum(er[window]*average(e[i]**2,i)[window])
-            term = h[i]*(h[i]-dt/MU*curl(e,i))
-            other = tuple(slice(pad+(j==i),pad+n+(j==i)) for j,n in enumerate(region))
-            inside_energy += MU*.5*np.sum(term[window]+term[other])
+            for s in slabs(region[0]):
+                a,b = pad+s.start,pad+s.stop
+                tile = (slice(a,b),*window[1:])
+                local = (slice(0,b-a),*window[1:])
+                inside_energy += EPS*np.sum(er[tile]*average(e[i][a:b+(i!=0)]**2,i)[local])
+                faces = slice(a,b+(i==0))
+                term = h[i][faces]*(h[i][faces]-dt/MU*curl(e,i,faces))
+                other = tuple(slice(t.start+(j==i),t.stop+(j==i)) for j,t in enumerate(local))
+                inside_energy += MU*.5*np.sum(term[local]+term[other])
         local = float(inside_energy*dx**3/2)+material
         result.update(boundary="causal_vacuum",vacuum_padding=pad,shape=region,
                       computational_shape=shape,region_stored_J=local,

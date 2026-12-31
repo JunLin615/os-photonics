@@ -32,3 +32,16 @@ def verify(case):
 if __name__=="__main__":
     verify(request)
     verify(dict(request,heat=None,probes=[],cells=[],absorber=None))
+    import numpy as np
+    case = dict(request,drives=request["drives"]+[
+        dict(ijk=[4,2,1],axis="x",J_A_m2=[2e13]*36),
+        dict(ijk=[1,1,1],axis="y",J_A_m2=[-1e13]*36)])
+    expected = solve(**case)
+    for width in (1,4,19):
+        tiled = dict(case,block_x=width)
+        actual = solve(**tiled)
+        for key in ("E_V_m","H_A_m","heat","probes","cells","work_J"):
+            assert actual[key]==expected[key]
+        np.testing.assert_allclose(actual["absorber_J"],expected["absorber_J"],rtol=2e-14)
+        if width==4:
+            verify(tiled)
