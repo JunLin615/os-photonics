@@ -306,3 +306,25 @@ frame requires fresh independent validation.
 未饱和。有完整帧超限则联合失败，否则证据不足保留未决。共用标定时不合并
 各帧分数。合成阈值 4 下，原方案约 0.892 通过，半幅方案约 74.415 失败，
 缺红光响应未决。若利用留出帧选择设计，须另取独立数据验证。
+
+### Read an image project without the solver / 独立读取图像面
+
+```sh
+python -I -S examples/read_image.py image.zip nominal
+python -I -S examples/read_image.py image.zip nominal --mode green --step 0
+python -I -S examples/read_image.py image.zip nominal --mode green --step 0 --restart | python -I -m os_photonics.aperture_path
+```
+
+The reader needs only this script, standard Python and a trusted archive.
+It checks the saved case digest. The first command emits JSON including
+the inputs, raw readings and comparison. With a mode ID it emits CSV
+of complex peak E and H in **bench** xyz, at observation grid centers.
+Omit step for the final plane. These fields are simulated values before
+any following mask, distinct from integrated detector pixels. Use
+--restart at an intermediate stop to recover a local-frame JSON input
+for the installed solver. The remaining masks are applied once.
+
+读取端仅需脚本、标准库和可信档案。核对记录摘要后，默认输出含原始读数、
+判据和比较的 JSON。指定模式后改为 CSV，给出观察网格中心在台架 xyz 中的
+模拟复电磁场峰值，省略步号取末面。场位于后续光阑之前，与积分像元功率分列。
+在中间面加 --restart 可恢复局部坐标输入，由安装的求解器续算余下光阑。
