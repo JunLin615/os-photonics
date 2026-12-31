@@ -75,3 +75,14 @@ with TemporaryDirectory() as folder:
     aperture_tiles.write(name,path=path,tile_shape=[3,2])
     scalar = aperture_path.solve(**path)["steps"][-1]["plane"]["field"]
     assert read(name)["fields"]==dict(field=[row[2:5] for row in scalar[1:4]])
+
+    pieces = [Path(folder)/f"piece{i}.zip" for i in range(2)]
+    for i,piece in enumerate(pieces):
+        aperture_tiles.write(piece,path=path,tile_shape=[3,2],tile_rows=[i,i+1],share_paths=bool(i))
+    command = [sys.executable,"-I","-S",str(reader),*map(str,pieces),"--first","1","2","--shape","3","3"]
+    combined = json.loads(subprocess.check_output(command))
+    assert combined["fields"]==read(name)["fields"]
+    assert [t["archive_index"] for t in combined["tiles"]]==[0,0,1,1]
+    duplicate = subprocess.run(command[:4]+[str(pieces[0])]+command[4:],capture_output=True)
+    assert duplicate.returncode and b"overlapping tiles" in duplicate.stderr
+    read(pieces[0],"incomplete")

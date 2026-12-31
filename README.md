@@ -864,3 +864,16 @@ requires reuse=False.
 stream 每面生成一次，提前结束需关闭迭代器。每个观测点重读源面，
 速度受磁盘影响，临时目录需容纳相邻两面并保护私有数据。输入、掩膜、
 探测结果和单块仍需内存。归档按块独立复算，可共享路径，不能再启用整面复用。
+
+Split a large final observation into separate archives using
+`aperture_tiles.write(...,tile_rows=[start,stop])`. Count tile rows from
+zero, excluding stop. Keep the identical path, including key order, and
+reuse setting for all files. Read across files with
+`python -I -S examples/read_tiles.py a.zip b.zip --first 1 2 --shape 3 3`.
+The window must be covered exactly once. archive_index counts files from
+zero in argument order. Readers verify selected records and their path
+digests against each trusted manifest.
+
+按块行号的左闭右开区间分档，路径内容、键顺序及复用设置需相同。
+可混读 archive/1 与 /2，所选窗口不能重复覆盖或缺块。仅校验选中记录、
+相关路径和登记信息，仍需可信清单。

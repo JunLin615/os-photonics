@@ -71,7 +71,7 @@ def stream(*, path, tile_shape, strip_columns=None):
         yield solve(**args)
 
 
-def write(filename, *, path, tile_shape, project=None, reuse=False, share_paths=False, strip_columns=None):
+def write(filename, *, path, tile_shape, project=None, reuse=False, share_paths=False, strip_columns=None, tile_rows=None):
     """Use one archive case per window. A failed tile does not suppress later tiles."""
     if type(reuse) is not bool:
         raise ValueError("reuse must be boolean")
@@ -79,6 +79,11 @@ def write(filename, *, path, tile_shape, project=None, reuse=False, share_paths=
         raise ValueError("use strip_columns without full boundary reuse")
     prepared = boundary(path) if reuse else path
     windows = _windows(prepared,tile_shape)
+    if tile_rows is not None:
+        if (not _pair(tile_rows,0) or not _pair(tile_shape,1)
+                or not 0<=tile_rows[0]<tile_rows[1]<=(path["steps"][-1]["shape"][0]+tile_shape[0]-1)//tile_shape[0]):
+            raise ValueError("supply a nonempty half-open range of tile row indices")
+        windows = (w for w in windows if tile_rows[0]<=w["first"][0]//tile_shape[0]<tile_rows[1])
     first = next(windows)
 
     def rows():
