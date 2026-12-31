@@ -1318,16 +1318,14 @@ heights at cladding column centres and adds their snapped cuts inside
 the occupied axial span. relief.clad_sections lists original section
 indices in padded x-fast order. A −1 marks no tracked host, including
 a vacated core column. A section without a clad law retains its scalar
-cladding. Only strain varies here. The background index is shared and
-no transverse cladding thermo-optic update is included. Check convergence
+cladding. The background index is shared. For temperature feedback see below. Check convergence
 of the centre and axial approximations separately.
 
 在 relief_sweep 的 mechanics.laws 各段中可独立添加 clad 表，来源和采样
 格式同芯层。实体组需覆盖该段孔洞和填充柱。按参考柱裁剪应变，按包层
 柱心的取整端高在芯层总轴向范围内分段。relief.clad_sections 按含填充
 的 x 快序列原段号，−1 代表没有跟踪的宿主，含芯层让出的空位。未给表
-的段保留标量包层。各段背景折射率相同，此处只反馈包层应变，不含包层
-横温热光更新。柱心近似和轴向离散仍需单独检查。
+的段保留标量包层。各段背景折射率相同，横温反馈见下节。柱心近似和轴向离散仍需单独检查。
 Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_clad.py`
 with OS Physics 51155b9 for synthetic volume, tensor and heat checks.
 
@@ -1358,3 +1356,24 @@ instrument channel order. Retain both input reports and fit checks.
 输入和检查记录，成功后配器件报告和仪器通道顺序调用接收器。
 Run `python -BI tests/guide_register.py` for a displaced synthetic
 absorbing section with complex left analyzers and swapped right modes.
+
+### Transverse heat across joints / 跨接缝横向热光反馈
+
+Set settings.transverse=true with mechanics.relief_sweep=true.
+Add a clad thermal law inside each materials entry needing host
+feedback, independently of strain laws. Finite columns use volume
+means from the portions of swept slabs belonging to their original
+section. Check returned.column_K in padded x-fast order. Every
+column must retain positive mapped volume. The infinite background
+and exposed spaces beyond moved ends keep the cold cladding index.
+Temperatures are averaged axially per original section. Use
+axial_slices to refine this approximation. band.save_traces=true
+keeps aligned_H on hot returns for subsequent port registration.
+
+在 relief_sweep 下启用 transverse，可给各段 materials 独立添加 clad
+热光律。按原段归属把各跨接缝薄层体积加权回每个芯层与包层柱。
+returned.column_K 含填充且 x 快变，每柱需有正映射体积。外部背景与
+端面移走后的空位沿用冷态包层。原段轴向取均温，可用 axial_slices
+细分。save_traces 在热态保留模态场以便端口对齐。
+Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_temperature.py`
+with Physics 51155b9 for a synthetic two-material host and heat balance.

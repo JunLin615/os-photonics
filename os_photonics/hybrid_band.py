@@ -373,6 +373,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
     reference = None
     table = dict(source=source, model="hybrid_band", parameters=parameters, power_unit="W",
                  reference_ohm=str(Fraction(str(reference_ohm))))
+    if save_traces:
+        table["save_traces"] = True
     if exterior_planes_nm is not None:
         if (not isinstance(exterior_planes_nm,list) or len(exterior_planes_nm)!=2
                 or any(type(z) not in (int,float) or not math.isfinite(z) for z in exterior_planes_nm)

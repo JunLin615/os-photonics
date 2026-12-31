@@ -488,9 +488,20 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_no
                 or (strain and (not relief_sweep or set(projection)-{"zero_shear_below"}!=
                                 {"tolerance_m","groups","laws","strain_kind"}))):
             raise ValueError("use both sectors and tolerance_m, optionally groups, laws and strain_kind with relief_sweep")
-        profile = relief_stack(layers=params["layers"],solid=body,result=result,
+        layers = [dict(layer) for layer in params["layers"]]
+        columns = [layer.pop("column_index",None) for layer in layers]
+        transverse = any(row is not None for row in columns)
+        if transverse and (not relief_sweep or any(row is None for row in columns)):
+            raise ValueError("use column feedback on every swept section")
+        profile = relief_stack(layers=layers,solid=body,result=result,
                          tolerance_m=tol,snap_nm=relief_snap_nm,sweep=relief_sweep,
-                         track_clad=any("clad" in law for law in projection.get("laws",[])))
+                         track_clad=transverse or any("clad" in law for law in projection.get("laws",[])))
+        if transverse:
+            for slab,cores,hosts in zip(profile["layers"],profile["column_sections"],profile["clad_sections"]):
+                for j,(core,host) in enumerate(zip(cores,hosts)):
+                    owner = max(core,host)
+                    if owner>=0:
+                        slab["column_index"][j] = columns[owner][j]
         if profile["planes_nm"][0]!=0:
             raise ValueError("relief requires first occupied entrance at bench z=0 after snapping")
         if strain:

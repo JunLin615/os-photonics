@@ -441,6 +441,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
         raise ValueError("require complete thermal mapping, positive grid temperatures and one law per layer")
     if type(transverse) is not bool or (transverse and params["polarization"]!="both"):
         raise ValueError("transverse feedback requires both sectors")
+    swept = mechanics is not None and mechanics.get("relief_sweep",False)
     columns = []
     clad_means = [None]*len(layers)
     means = []
@@ -460,7 +461,11 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
                 raise ValueError("cladding feedback needs padding and keep_weights=True, clad_weights=True")
             tc = math.fsum(temperature_K[i]*w for i,w in weights)
             clad_means[section["index"]] = tc
-            _update_index(layer,"n_clad","k_clad",law.pop("clad"),weights,temperature_K,tc)
+            # In swept sections update only finite host columns. Leave
+            # the infinite exterior and vacated core cells at the cold index.
+            host = law.pop("clad")
+            if not (swept and transverse):
+                _update_index(layer,"n_clad","k_clad",host,weights,temperature_K,tc)
         _update_index(layer,"n_core","k_core",law,section["core_weights"],temperature_K,t)
     if expansion_per_K is not None:
         if (not isinstance(expansion_per_K,list) or len(expansion_per_K)!=len(layers)
@@ -478,6 +483,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
     request = dict(source=table["source"]+" (thermal return)",parameters=params,min_overlap=cold["min_overlap"],
                 frequencies_Hz=[_decimal(r["frequency_Hz"]) for r in cold["samples"]],
                 reference_ohm=float(Fraction(table["reference_ohm"])),
+                save_traces=table.get("save_traces",False),
                 assignment_gap=table.get("assignment_gap"),retain=table.get("retain"),
                 project_waves=table.get("project_waves"),exterior_planes_nm=table.get("exterior_planes_nm"),
                 exterior_leads=table.get("exterior_leads"))
@@ -528,7 +534,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
                 expansion_per_K=expansion_per_K,**outcome)
 
 
-def _joint_mapping(mapping,profile,count):
+def _joint_mapping(mapping,profile,count,transverse=False):
     """Return each original material's volume mean across all shared slabs."""
     weights = np.zeros((count,len(mapping["core_fraction"])))
     slabs = mapping["sections"]
@@ -545,6 +551,35 @@ def _joint_mapping(mapping,profile,count):
             raise ValueError("missing material after joint partition")
         sections.append(dict(index=j,core_weights=[[int(i),float(row[i]/norm)]
                                                     for i in np.flatnonzero(row)]))
+    if transverse:
+        width = len(profile["column_sections"][0])
+        by_column = [[{} for _ in range(width)] for _ in sections]
+        regions = [[None]*width for _ in sections]
+        for slab,cores,hosts in zip(slabs,profile["column_sections"],profile["clad_sections"]):
+            for j,(core,host) in enumerate(zip(cores,hosts)):
+                owner = max(core,host)
+                if owner<0:
+                    continue
+                regions[owner][j] = "core" if core>=0 else "clad"
+                row = by_column[owner][j]
+                for k,w in slab["column_weights"][j]:
+                    row[k] = row.get(k,0.)+slab["column_volume_m3"][j]*w
+
+        def normalized(row):
+            norm = math.fsum(row.values())
+            if not norm:
+                raise ValueError("missing column after joint partition")
+            return [[i,w/norm] for i,w in row.items()]
+
+        for section,columns,labels in zip(sections,by_column,regions):
+            section.update(column_weights=[normalized(row) for row in columns],column_regions=labels)
+            host = {}
+            for row,label in zip(columns,labels):
+                if label=="clad":
+                    for i,w in row.items():
+                        host[i] = host.get(i,0.)+w
+            if host:
+                section["clad_weights"] = normalized(host)
     mapping.update(slabs=slabs,sections=sections)
 
 
@@ -594,8 +629,8 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     clad = [m["clad"]["reference_K"] if "clad" in m else None for m in materials]
     use_clad = any(t is not None for t in clad)
     moving_faces = mechanics is not None and mechanics.get("relief_snap_nm") is not None
-    if moving_faces and (transverse or use_clad):
-        raise ValueError("moving relief requires one mean core law per section")
+    if moving_faces and (transverse or use_clad) and not (transverse and mechanics.get("relief_sweep")):
+        raise ValueError("moving column feedback requires transverse and relief_sweep")
     joint = moving_faces and len(materials)>1
     partitioned = joint or (moving_faces and mechanics.get("relief_sweep",False))
     lead_K = {}
@@ -619,7 +654,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         if partitioned:
             if "relief" in report:
-                _joint_mapping(mapping,report["relief"],len(materials))
+                _joint_mapping(mapping,report["relief"],len(materials),transverse)
         elif moving_faces:
             _relief_mapping(mapping)
         problem = dict(kind="thermal",grid=dict(mapping["grid"],**thermal))
@@ -677,7 +712,9 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             history[-1].update(mechanical_residual_N=update["mechanical"]["residual_N"])
             if moving_faces:
                 profile = update["report"]["relief"]
-                names = ["entrance_nm","exit_nm"]
+                names = ["entrance_nm","exit_nm","planes_nm"]
+                if "clad_sections" in profile:
+                    names.append("clad_sections")
                 if joint:
                     names.append("joints_nm")
                 if "swept_faces_nm" in profile:
