@@ -147,3 +147,35 @@ for smooth matrix entries. Deficits include interpolation loss.
 独立标准库脚本可读取可信表。接收锥边缘会改变收集结果，仍须新波长
 独立核验。测试中 605 nm 用于段内检验，607 nm 另算整机功率。
 未保证区间误差，插值功率缺口不能作热源。
+
+### Joint wavelength and incidence grid / 谱角联合复表
+
+Run `python -I tests/order_grid.py` after installation. Pass a trusted
+order bank with fixed azimuth, exterior indices and the same device at
+every node. Supply consistent material dispersion. For example
+
+```python
+from os_photonics import order_spectrum as grid
+table = grid.reduce_grid(bank, knots_nm=[600,610], angles_deg=[18,20,22],
+                         max_step_nm=10, max_step_deg=2, tolerance=.002)
+orders = grid.read_grid(table,607,19.3)
+result = grid.receive_grid(table,lines=lines,axis=[0,0,1],half_angle_deg=80)
+```
+
+Save the table as JSON for `python -I -S os_photonics/order_spectrum.py table.json 607 19.3`.
+Use order_meter line conventions. Each rectangle needs all corners and
+a strictly interior test. Noncorner edge tests constrain both neighbors.
+On a shared edge either accepted rectangle suffices. Interpolate complex
+power-normalized local p,s entries bilinearly in nm and degrees. Rebuild
+axes and direction from the grating equation. Check possible additional
+orders in the coarse harmonic set using the minimum transverse wave number
+over the rectangle in wavelength and sine of incidence. Avoid basis flips.
+Sampling can miss resonances. Neither harmonic change nor held matrix error
+bounds the continuum. No interpolated layer heat. Receiver lines sum
+incoherently. A direction close to the acceptance rim needs a separate check.
+
+限定同一器件、方位角和外介质，材料色散由调用方保证一致。每格需角点与
+内部留出点。按波长与角度对局域 p,s 复振幅双线性插值，按光栅方程重建方向，
+拒绝级次截止与基翻转。无留出格标未决，域外光线另计。合成示例留出矩阵差
+0.001734，谐波差 0.007500。两条新光线共 2 mW，接收插值 1.968601 mW，
+直接求解 1.968866 mW。仅作离散比较，不能据此保证带内误差或分层吸收。
