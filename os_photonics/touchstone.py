@@ -1,5 +1,6 @@
 """Offline optical modal S2P import and exact-frequency circuit assembly."""
 import argparse
+from decimal import Decimal, localcontext
 from fractions import Fraction
 import hashlib
 import json
@@ -43,7 +44,7 @@ def _pair(a, b, fmt, direction, line):
 
 def read_s2p(*, text, channels, reference_planes_nm, source, kind, phase, basis):
     """Read explicit Touchstone 1.x S, one complete two-port row per frequency."""
-    if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured", "simulated", "fitted")
+    if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic", "measured", "simulated", "fitted", "calculated")
             or not isinstance(channels, list) or len(channels) != 2
             or not all(isinstance(k, str) and k.strip() for k in channels) or channels[0] == channels[1]
             or not isinstance(reference_planes_nm, list) or len(reference_planes_nm) != 2
@@ -96,17 +97,104 @@ def read_s2p(*, text, channels, reference_planes_nm, source, kind, phase, basis)
                 input_format=fmt, input_unit=unit, samples=rows[::-1])
 
 
-def solve(*, components, links=None, incident=None):
+def _hz(token):
+    if not isinstance(token, str) or not _NUMBER.fullmatch(token) or _number(token, "Hz") <= 0:
+        raise ValueError("frequency_Hz must be a positive decimal string")
+    return str(Fraction(token))
+
+
+def _component(*, shift=None, **component):
+    table = read_s2p(**component)
+    if shift is None:
+        return table
+    common = {"propagation_source", "target_planes_nm", "outward_sign", "tolerance"}
+    params = {"beta_rad_m", "alpha_power_m_inv", "beta_error_rad_m", "alpha_error_power_m_inv",
+              "extension_error_nm", "absolute_error"}
+    if not isinstance(shift, dict) or set(shift) - common - params - {"samples"}:
+        raise Unsupported("use matched portdata shift parameters only")
+    req = {k: v for k, v in shift.items() if k != "samples"}
+    by_hz = {}
+    if "samples" in shift:
+        if "beta_rad_m" in req:
+            raise ValueError("provide shared beta_rad_m or per-frequency beta_rad_m")
+        for r in shift["samples"]:
+            if "beta_rad_m" not in r or "frequency_Hz" not in r or set(r) - params - {"frequency_Hz"}:
+                raise ValueError("shift samples need frequency_Hz, beta_rad_m and optional path data")
+            hz = _hz(r["frequency_Hz"])
+            if hz in by_hz:
+                raise ValueError("duplicate shift frequency")
+            by_hz[hz] = {k: v for k, v in r.items() if k != "frequency_Hz"}
+    rows = []
+    for row in table["samples"]:
+        hz = row["frequency_Hz"]
+        if "samples" not in shift or hz in by_hz:
+            rows.append(dict(row, **by_hz.get(hz, {})))
+    if not rows:
+        raise ValueError("no shift samples coincide with imported frequencies")
+    moved = kernel(dict(task="portdata", channels=table["channels"], source=table["source"],
+                        reference_planes_nm=table["reference_planes_nm"], kind=table["kind"],
+                        samples=rows, **req))["result"]
+    results = iter(moved.pop("samples"))
+    samples = []
+    for row in table["samples"]:
+        data = dict(row, input_S=row["S"])
+        if "samples" in shift and row["frequency_Hz"] not in by_hz:
+            data.update(status="missing_propagation", S=None)
+        else:
+            data.update(next(results), status="solved")
+        samples.append(data)
+    return dict(table, samples=samples, reference_planes_nm=moved["reference_planes_nm"],
+                kind="calculated", shift=shift, transformation=moved)
+
+
+def _decimal(ratio):
+    # Exact terminating decimal for a reduced rational from a decimal input.
+    q = Fraction(ratio)
+    with localcontext() as ctx:
+        ctx.prec = len(str(q.numerator)) + q.denominator.bit_length()
+        return format(Decimal(q.numerator) / Decimal(q.denominator), "f")
+
+
+def export_s2p(report, *, phase="exp(-iwt)"):
+    """Return a reusable component with only available samples, plus inline S2P text."""
+    if phase not in ("exp(-iwt)", "exp(+iwt)"):
+        raise ValueError("choose exp(-iwt) or exp(+iwt)")
+    tables = report["tables"]
+    if report["status"] == "imported":
+        if len(tables) != 1:
+            raise ValueError("export a single component or a connected circuit")
+        model = tables[0]
+        samples = [r for r in model["samples"] if r["S"] is not None]
+    else:
+        samples = [r for r in report["samples"] if r["status"] == "solved"]
+        model = samples[0] if samples else {}
+    if not samples or len(model["channels"]) != 2:
+        raise ValueError("need a solved two-port response")
+    lines = [f"! OS Photonics {phase}, orthogonal power waves, sampled frequencies only",
+             "# Hz S RI R " + _decimal(tables[0]["reference_ohm"])]
+    for row in reversed(samples):
+        s = row["S"]
+        fields = [_decimal(row["frequency_Hz"])]
+        for x, y in (s[0][0], s[1][0], s[0][1], s[1][1]):
+            fields.extend((str(x), str(y if phase == "exp(-iwt)" else -y)))
+        lines.append(" ".join(fields))
+    return dict(text="\n".join(lines)+"\n", source="OS Photonics export of " +
+                ", ".join(t["source"] for t in tables), kind="calculated", phase=phase,
+                channels=model["channels"], reference_planes_nm=model["reference_planes_nm"],
+                basis="orthogonal_power_waves")
+
+
+def solve(*, components, links=None, incident=None, frequencies_Hz=None):
     """Import named devices, optionally connect their matched mode channels."""
     if not components:
         raise ValueError("require at least one component")
-    tables = [read_s2p(**c) for c in components]
+    tables = [_component(**c) for c in components]
     labels = [k for t in tables for k in t["channels"]]
     if len(labels) != len(set(labels)):
         raise ValueError("channel labels must be globally distinct")
     if links is None:
-        if incident is not None:
-            raise ValueError("incident requires a circuit")
+        if incident is not None or frequencies_Hz is not None:
+            raise ValueError("incident and frequencies_Hz require a circuit")
         return dict(status="imported", tables=tables)
     if not links:
         raise ValueError("provide connections or omit links for import only")
@@ -117,10 +205,20 @@ def solve(*, components, links=None, incident=None):
         raise Unsupported("supply channels, source and either through or slab per connection")
     by_hz = [{r["frequency_Hz"]: r for r in t["samples"]} for t in tables]
     requests, missing, frequencies = [], [], []
-    for hz in sorted(set().union(*by_hz), key=Fraction, reverse=True):
+    grid = set().union(*by_hz)
+    if frequencies_Hz is not None:
+        grid = {_hz(f) for f in frequencies_Hz}
+        if not isinstance(frequencies_Hz, list) or not grid or len(grid) != len(frequencies_Hz):
+            raise ValueError("require a nonempty list of distinct frequencies_Hz")
+    for hz in sorted(grid, key=Fraction, reverse=True):
         absent = [t["channels"] for t, rows in zip(tables, by_hz) if hz not in rows]
-        if absent:
-            missing.append(dict(frequency_Hz=hz, missing_channels=absent))
+        unavailable = [t["channels"] for t, rows in zip(tables, by_hz)
+                       if hz in rows and rows[hz]["S"] is None]
+        if absent or unavailable:
+            gap = dict(frequency_Hz=hz, missing_channels=absent)
+            if unavailable:
+                gap["missing_propagation"] = unavailable
+            missing.append(gap)
             continue
         blocks = [dict(source=t["source"], channels=t["channels"],
                        reference_planes_nm=t["reference_planes_nm"], S=rows[hz]["S"])
@@ -162,6 +260,9 @@ def solve(*, components, links=None, incident=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path, help="one .s2p per component, replacing omitted text")
+    parser.add_argument("--export", type=Path, help="write available response to a new .s2p")
+    parser.add_argument("--phase", choices=("exp(+iwt)", "exp(-iwt)"), default="exp(-iwt)",
+                        help="export phase convention")
     args = parser.parse_args()
     try:
         request = json.load(sys.stdin)
@@ -171,7 +272,13 @@ def main():
                 raise ValueError("provide one file per component and omit inline text")
             for component, path in zip(components, args.files):
                 component["text"] = path.read_bytes()
-        print(json.dumps(solve(**request), allow_nan=False))
+        report = solve(**request)
+        if args.export:
+            exported = export_s2p(report, phase=args.phase)
+            with args.export.open("x", encoding="ascii") as output:
+                output.write(exported.pop("text"))
+            report["export"] = exported
+        print(json.dumps(report, allow_nan=False))
     except (ValueError, OSError, KeyError, TypeError, OverflowError) as exc:
         parser.error(str(exc))
 

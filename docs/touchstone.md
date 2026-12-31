@@ -100,3 +100,57 @@ DB，角度用度。正时间指数输入取共轭，输出负时间指数，矩
 连接时用全局唯一通道名及显式互易连接（固定值或平板导模）。逐点查看
 无源性、功率和病态诊断，未估计测量误差。关键字块、噪声数据、非 S
 参数、缺失选项和不同参考电阻直接级联等均不支持，命令行非零退出。
+
+## Move the planes and export / 逐频移面和导出
+
+Apply a [matched portdata shift](portdata.md) to a component before
+connecting it. Links are defined **between the new planes**. Supply
+the remaining path only. A negative outward distance removes propagation.
+The following synthetic line adds a quarter wave at the splice at 193 THz.
+
+```python
+from os_photonics.touchstone import solve, export_s2p, read_s2p
+from os_photonics.utilities import guide
+from math import pi
+
+q = guide("touchstone")["example"]
+q["components"][0]["shift"] = dict(
+    propagation_source="synthetic matched line", outward_sign=[-1, 1],
+    target_planes_nm=[0, 2250], samples=[
+        dict(frequency_Hz="193e12", beta_rad_m=[2*pi*1e6]*2)])
+r = solve(**q, frequencies_Hz=["193e12", "194e12", "196e12"])
+print(r["samples"][0]["S"][1][0], r["uncovered"])
+component = export_s2p(r, phase="exp(+iwt)")
+print(read_s2p(**component)["samples"])
+```
+
+Expect −0.4 forward. Only 193 THz is exported. Use decimal strings
+for Hz. A requested grid replaces the union and can include frequencies
+absent everywhere. For a constant shift model use beta_rad_m directly
+instead of samples. Per-frequency beta_rad_m requires at least one
+matching row. No interpolation. Shift rows lacking propagation remain
+in the imported table with input_S and null S. Optional loss and error
+arrays follow portdata. The shift error bounds apply to the individual
+component. The subsequent circuit uses nominal shifted values.
+Shifted tables preserve the input digest, original planes and input kind
+under sha256 and transformation metadata. Check status and uncovered
+before interpreting results.
+
+```sh
+python -I -m os_photonics.touchstone --export new.s2p examples/touchstone/input.s2p examples/touchstone/filter.s2p < examples/touchstone/splice.json
+```
+
+Export a single imported device or a solved two-port circuit. CLI writes
+a **new** file with increasing Hz, RI, default exp(−iωt). Pass
+`--phase 'exp(+iwt)'` to conjugate for that convention. Keep the JSON
+report and original request with the file. The export field provides
+the metadata for re-import with the file. Exported kind is calculated.
+The file alone omits coverage gaps, calibration, uncertainty and plane
+coordinates. Never infer a continuous band from adjacent exported rows.
+
+移面先于级联，连接段应按新平面重新给定，避免重复计算传播。外向距离为负可
+去嵌已知路径。示例在 193 THz 增加四分之一波长，前向振幅变为 −0.4。
+频率用十进制字符串，指定清单后可检查所有文件都缺失的频点。色散移面表需
+至少一行匹配，未匹配行保留 input_S，移面结果为空。器件误差界不传播到级联。
+导出仅含可用频点，需另存请求、报告、参考面和误差证据。命令行拒绝覆盖。
+用 export 元数据及原文件读回，按计算结果处理，不当作原始测量。
