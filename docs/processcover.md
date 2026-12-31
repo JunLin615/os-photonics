@@ -912,6 +912,70 @@ transfer_standards 只填编号、来源和预先确定的比例区间。跨文�
 `python -BI tests/process_transfer.py` 以合成三文件复算，第二台表的
 标准件误差 ±5 计数对应增益 1990–2010，独立预报 741.4–748.6 计数。
 
+### Certificate and line scan import / 证书、仪器线型与盲选补测
+
+In process_lots.solve add either or both files below to raw_csv. Each
+has source, kind (measured or synthetic) and text. Preserve original
+UTF-8 including line endings. The result records digests and line numbers.
+Use certificates together with standards above, omitting transfer_standards.
+Each certified fraction interval belongs to one stable standard, common to
+all its acquisitions. A certified acquisition can replace the mandatory
+reference on a shared meter. One meter suffices here. Insufficient
+constraints can still leave gain poorly known.
+
+```csv
+standard,min_fraction,max_fraction
+black,0,0
+gray,0.499,0.501
+```
+
+In profiles give **integrated** positive bin weights including source
+and instrument response, with any nonuniform bin widths already applied.
+These are discrete incoherent lines. No extrapolation or estimate of
+missing wings. On observe or prospective rows give profile by name and
+omit wavelength_nm from samples. Each sample's angular/polarization weight
+multiplies each bin. Leave relative_response blank unless using response_axis
+as above. The profile must apply to all instruments and lots on that row.
+Use separate row ids for different responses. Preserve independent evidence
+of spectral calibration and stable gain.
+
+```csv
+profile,wavelength_nm,weight,relative_response
+blue,400,1,
+blue,420,2,
+```
+
+A prospective row specifies a new measurement without a reading. In
+count_options give 1–12 forecast queries on prospective or observe rows,
+each with additional unique id, nonnegative error_counts and positive
+integer cost. Set count_budget in the same caller-defined units. Inspect
+count_plan. For each retained material pair an option separates if blind
+count intervals enlarged by the stated error are strictly disjoint.
+Missing predictions earn no credit. Enumerate subsets within budget,
+maximizing distinct pairs separated, then minimizing cost and number
+of options. Ties use the first bit mask in input order. No holdout counts
+enter this choice. This criterion distinguishes materials, without
+resolving all thickness ambiguities or assigning probabilities. Joint
+validation still uses all recorded holdouts and the same calibration.
+
+在 raw_csv 中加入 certificates 或 profiles，逐文件给 source、kind
+（measured 或 synthetic）和原始 text。证书与 standards 采集文件配对，
+不再给 transfer_standards。每件标准的比例在证书区间内取同一未知值，
+可只测一台表，也可代替该表单独的定值参考。需独立确认标准稳定及适用性。
+线型按已含光源、仪器响应及谱格宽度的正积分权重给出。observe 或
+prospective 行给 profile 名，样本只给角度、偏振和权重等，不填波长，
+与各谱格相乘。相对响应斜率留空或配 response_axis。同行各仪器各批须
+共用线型。离散非相干积分未计未测翼部或谱格误差。
+
+prospective 行无读数。count_options 给 1–12 个留出批预报查询，可选
+新行或已有观测，另加唯一 id、非负计数误差 error_counts 及正整数 cost。
+在 count_budget 内穷举，优先区分最多保留材料对，再取代价与项数最小。
+扩大误差后闭区间分离才计入，缺预报不计。留出计数只参与联合验收。
+运行 `python -BI tests/process_protocol.py`，合成 0.499–0.501 标准件及
+双色线型经独立 Airy 公式核对，蓝光补测两候选约 211.46–212.18 和
+273.26–274.23 计数。留出改为 900 后联合排除，补测选择不变。
+代价和标定均为合成输入，无实测验收。
+
 ### Coherent two-sided launch and calibration bounds / 双侧相干照明与标定界
 
 Declare both R and T for each of two distinct sides of one converter device.

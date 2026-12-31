@@ -36,11 +36,13 @@ def check_windows(meters,lots,repeats,standards):
     ids = set()
     for standard in standards:
         lo,hi = _pair(standard["fraction"])
-        if (set(standard)!={"id","source","fraction","readings"}
+        certified = standard.get("certified") is True
+        fields = {"id","source","fraction","readings"}
+        if (set(standard)!=(fields|{"certified"} if certified else fields)
                 or not all(isinstance(standard[k],str) and standard[k].strip() for k in ("id","source"))
                 or standard["id"] in ids or not 0<=lo<=hi<=1
-                or len({r["instrument"] for r in standard["readings"]})<2):
-            raise ValueError("name distinct sourced transfer standards observed on multiple meters")
+                or len({r["instrument"] for r in standard["readings"]})<(1 if certified else 2)):
+            raise ValueError("name distinct sourced transfer standards with sufficient observations")
         ids.add(standard["id"])
         for row in standard["readings"]:
             if set(row)!={"instrument","time_s","counts","error_counts"} or row["instrument"] not in by_id:
@@ -258,8 +260,9 @@ def assess(meters, records, limit, repeats=None, standards=()):
         raise ValueError("positive integer max_groups required")
     if not meters or len({m["id"] for m in meters}) != len(meters):
         raise ValueError("supply distinct shared instruments")
+    certified = {r["instrument"] for s in standards if s.get("certified") for r in s["readings"]}
     for m in meters:
-        if not all(isinstance(m[k],str) and m[k].strip() for k in ("id","source")) or not m["references"]:
+        if not all(isinstance(m[k],str) and m[k].strip() for k in ("id","source")) or (not m["references"] and m["id"] not in certified):
             raise ValueError("name and source each shared meter with timed references")
         _project(m, [], False)
     groups = []
