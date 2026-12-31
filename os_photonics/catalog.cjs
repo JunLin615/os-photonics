@@ -460,7 +460,7 @@ module.exports = {
   },
   "yee2d": {
     "group": "Scattering / 散射",
-    "description": "Periodic 2D time-domain Maxwell fields / 二维周期时域麦克斯韦求解",
+    "description": "Periodic 2D Maxwell pulses with Lorentz dispersion / 二维周期洛伦兹色散时域求解",
     "guide": "docs/yee2d.md"
   },
   "cylinder": {
