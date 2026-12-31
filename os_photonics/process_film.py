@@ -211,6 +211,8 @@ def _stacks(system,indices,point,selected,box):
 def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=None):
     """Bind calibration evidence and simulated two-port films to fresh process cells."""
     from . import process_lots, session
+    from copy import deepcopy
+    study,films = deepcopy((study,films))
     systems = {s["id"]:s for s in study["systems"]}
     system = systems[system_id]
     selected = {f["device"]:f for f in films}

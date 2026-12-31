@@ -24,7 +24,7 @@ def _warm(layer,width,law,span):
     return dict(n=n,thickness_nm=d*factor),(radius,err)
 
 
-def _cell(run,data,cell,box,paths,laws,matrix,steps,columns):
+def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices):
     selected = {f["converters"][0]["device"]:f for f in cell["films"]}
     indices = data["materials"][cell["model"]]["indices"]
     cold = list(pf._stacks(data["system"],indices,cell["point"],selected,box))
@@ -53,21 +53,31 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns):
             samples = [{k:v for k,v in s.items() if k!="launch"} for s in film["samples"]]
             hot = pf._solve(run,name,film["source"],dict(stack,layers=layers),samples,distances,spread,True)
             updated["films"].append(dict(hot,**info))
-        result = pt._trace_cell(updated,paths)
-        power = []
-        for a in laws:
-            loads = result["loads"].get(a["device"])
-            power.append(loads["layer_ranges_W"][a["layer"]] if loads else [0,0])
-        if columns is None:
-            image = [[pt._power(fsum(k*q[i] for k,q in zip(row,power))) for i in (0,1)] for row in matrix]
+        def evaluate(paths):
+            result = pt._trace_cell(updated,paths)
+            power = []
+            for a in laws:
+                loads = result["loads"].get(a["device"])
+                power.append(loads["layer_ranges_W"][a["layer"]] if loads else [0,0])
+            if columns is None:
+                image = [[pt._power(fsum(k*q[i] for k,q in zip(row,power))) for i in (0,1)] for row in matrix]
+            else:
+                from ._process_column import rise
+                image = [None]*len(laws)
+                for name,depth in geometry.items():
+                    order = [lookup[name,i] for i in range(len(depth))]
+                    bounds = rise(thickness_nm=depth,power_W=[power[i] for i in order],**columns[name])
+                    for i,span in zip(order,bounds):
+                        image[i] = span
+            return result,image
+
+        if vertices is None:
+            result,image = evaluate(paths)
         else:
-            from ._process_column import rise
-            image = [None]*len(laws)
-            for name,depth in geometry.items():
-                order = [lookup[name,i] for i in range(len(depth))]
-                bounds = rise(thickness_nm=depth,power_W=[power[i] for i in order],**columns[name])
-                for i,span in zip(order,bounds):
-                    image[i] = span
+            traces,images = zip(*(evaluate(v) for v in vertices))
+            result = dict(model=cell["model"],index=cell["index"],vertices=list(traces))
+            image = [[min(a for a,b in spans),max(b for a,b in spans)]
+                     for spans in zip(*images)]
         history.append(dict(rise_K=spans,image_K=image))
         if len(history)==1 and any(b>v for (_,b),(_,v) in zip(image,spans)):
             return None,dict(result,history=history,status="unresolved")
@@ -82,13 +92,21 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns):
     return updated,dict(result,history=history,status="enclosed")
 
 
-def solve(*,bundle,paths,rows,layers,source,response_K_W=None,columns=None,steps=4,max_samples=4096):
+def solve(*,bundle,rows,layers,source,paths=None,response_K_W=None,columns=None,steps=4,max_samples=4096,
+          illumination_vertices=None):
     """Enclose every fixed point in the specified rise box, testing initial invariance."""
     data = bundle["data"]
     n = len(layers)
+    if illumination_vertices is not None:
+        if (paths is not None or not illumination_vertices or not all(illumination_vertices)
+                or len(illumination_vertices)!=len(rows)):
+            raise ValueError("supply heating and detector lists at each vertex instead of paths")
+        detectors = [r for vertex in rows for r in vertex]
+    else:
+        detectors = rows
     if ("thermal" in data or data["format"]!="process-films-2" or bundle["sha256"]!=pt._digest(data)
-            or not isinstance(source,str) or not source.strip() or not n or not paths
-            or not rows or any("paths" not in row for row in rows)
+            or not isinstance(source,str) or not source.strip() or not n or not (paths or illumination_vertices)
+            or not rows or any("paths" not in row for row in detectors)
             or (response_K_W is None)==(columns is None)
             or response_K_W is not None and (len(response_K_W)!=n or any(len(row)!=n for row in response_K_W))
             or type(steps) is not int or steps<1 or type(max_samples) is not int or max_samples<1):
@@ -105,13 +123,15 @@ def solve(*,bundle,paths,rows,layers,source,response_K_W=None,columns=None,steps
         raise ValueError("thermal film sample budget exceeded")
     settings = dict(source=source,paths=paths,layers=layers,response_K_W=response_K_W,
                     cold_sha256=bundle["sha256"],steps=steps,columns=columns)
+    if illumination_vertices is not None:
+        settings.update(illumination_vertices=illumination_vertices)
     base = data["base"]
     models = {m["id"]:m for m in base["models"]}
     cells,reports = [],[]
     with session() as run:
         for cell in data["cells"]:
             box = models[cell["model"]]["process_boxes"][cell["index"]]
-            updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps,columns)
+            updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps,columns,illumination_vertices)
             reports.append(report)
             if updated:
                 cells.append(updated)
@@ -122,8 +142,9 @@ def solve(*,bundle,paths,rows,layers,source,response_K_W=None,columns=None,steps
     # Cold power-only channels must never leak into the hot replay.
     empty = [dict(m,ranges=[[] for _ in m["process_boxes"]]) for m in base["models"]]
     hot = dict(data,cells=cells,base=dict(base,domain=[],models=empty),thermal=settings)
-    export = dict(data=hot,sha256=pt._digest(hot))
-    receiver = pt.replay(bundle=export,rows=rows)
+    from copy import deepcopy
+    export = dict(data=deepcopy(hot),sha256=pt._digest(hot))
+    receiver = (pt.mixture if illumination_vertices is not None else pt.replay)(bundle=export,rows=rows)
     return dict(result,status="enclosed",bundle=export,receiver=receiver,acceptance=receiver["acceptance"])
 
 

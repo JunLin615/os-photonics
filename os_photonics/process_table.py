@@ -748,7 +748,7 @@ def _context(data):
     base = data["base"]
     fields = {"conditioning":base["conditioning"]} if "conditioning" in base else {}
     if "thermal" in data:
-        fields.update(thermal_sha256=_digest(data["thermal"]),thermal_state="fixed_heating_paths")
+        fields.update(thermal_sha256=_digest(data["thermal"]),thermal_state=("illumination_hull" if "illumination_vertices" in data["thermal"] else "fixed_heating_paths"))
     return fields
 
 
@@ -801,6 +801,33 @@ def replay(*, bundle, rows, calibration_budget=False):
                 transfer=base["transfer"],decision=decision,
                 acceptance=decision if base["transfer"]=="feasible" else "unresolved",
                 **_context(data))
+
+
+def mixture(*,bundle,rows):
+    """Enclose detector watts or signed current over incoherent illumination mixtures."""
+    if not rows or any(not vertex for vertex in rows):
+        raise ValueError("give detector rows at each illumination vertex")
+    contract = [{k:v for k,v in row.items() if k!="paths"} for row in rows[0]]
+    if any([{k:v for k,v in row.items() if k!="paths"} for row in vertex]!=contract
+           or any("paths" not in row for row in vertex) for vertex in rows):
+        raise ValueError("keep detector definitions fixed across illumination vertices")
+    settings = bundle["data"].get("thermal",{})
+    if len(settings.get("illumination_vertices",rows))!=len(rows):
+        raise ValueError("match the number of heating vertices")
+    reports = [replay(bundle=bundle,rows=vertex) for vertex in rows]
+    cells = []
+    for group in zip(*(r["cells"] for r in reports)):
+        channels = []
+        for col in zip(*(g["channels"] for g in group)):
+            unit = "A" if "limits_A" in col[0] else "W"
+            key = "predicted_"+unit
+            span = [min(c[key][0] for c in col),max(c[key][1] for c in col)]
+            channels.append({"id":col[0]["id"],key:span})
+        cells.append(dict(model=group[0]["model"],index=group[0]["index"],channels=channels))
+    # Opposite violations at two vertices need not exclude their mixtures.
+    passed = all(r["acceptance"]=="pass" for r in reports)
+    return dict(vertices=reports,cells=cells,acceptance="pass" if passed else "unresolved",
+                **_context(bundle["data"]))
 
 
 def _heat_weights(launch):
@@ -959,6 +986,10 @@ def trace(*,bundle,paths):
 
 if __name__=="__main__":
     request = json.load(sys.stdin)
+    if "mixture_rows" in request:
+        request["rows"] = request.pop("mixture_rows")
+        json.dump(mixture(**request),sys.stdout,allow_nan=False)
+        sys.exit(0)
     run = attach if "converters" in request or "observations" in request else plan if "options" in request else read
     if "bundle" in request:
         run = trace if "paths" in request else reheat if "illuminations" in request else replay

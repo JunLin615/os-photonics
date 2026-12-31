@@ -374,3 +374,30 @@ recombination, back-coupled cavity or additional splitting on one exit.
 分光膜与共用前段仅计一次吸收。不同入射项仍独立累加。探测行继续
 分别用 steps，不计相干合束和腔反馈。运行 python -BI tests/process_branches.py
 检查两个器件、三次访问、四个出口及热反馈输入的功率守恒。
+
+### Uncertain beam mixtures / 连续照明混合
+
+Pass illumination_vertices=[paths_A,paths_B,...] instead of paths to
+process_feedback.solve. Set rows=[rows_A,rows_B,...] in matching order,
+changing only detector paths. Each vertex is a full source scenario in
+watts. The same nonnegative fractions summing to one mix the heating
+and readout scenarios incoherently. At each trial temperature box the
+thermal response is linear in launch powers for a fixed physical state.
+Take extrema **after** applying thermal couplings, then iterate one common
+box over every mixture. Interpolating hot endpoint solutions is unsafe.
+max_samples counts optical solves, not downstream route evaluations.
+
+Use process_table.mixture(bundle=hot,rows=rows) or JSON keys bundle and
+mixture_rows in the standalone reader. Inspect vertices for per-port
+coverage, contrast and linearity. The receiver is accepted only if every
+vertex passes on the common box. A failed vertex alone cannot exclude
+interior mixtures. The box may lose correlations. For different heating
+profiles restart at the cold bundle. Exports retain independent snapshots
+when the study and thermal input dictionaries change.
+
+每个顶点给出整套入射和对应探测行，探测定义保持相同，仅路径可变。
+用同一组非负、和为一的比例混合各组功率。先在共同温区内计算各顶点
+热响应再取包络，逐步收紧。不能直接插值端点热态。离线接收给出逐顶点
+证据，若各端点分别超出相反的限值，内部仍可能通过，保留未决。
+运行 python -BI tests/process_illumination.py，独立 Airy 迭代检查 41 组
+分光比例。合成电流包络约 485.824–531.465 µA。无相干合束或实测。
