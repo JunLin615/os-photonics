@@ -1379,3 +1379,56 @@ space_transit and space_motion. A solved finite tree can omit later ghosts.
 接收按到达帧界面。分别细化发射帧、轨迹节点、网格和反射上限。限慢速运动、
 透明均匀介质和窄带近轴包络，不含多普勒、运动做功、帧内脉冲展宽、逐像元时钟、
 任意 FIR 滤波、曲面和边缘散射。沿用原单调余量和时钟判据。有限树成功仍可能漏掉高阶鬼像。
+
+## Heated masks and pixel clocks / 遮挡片吸热与像元时钟
+
+With the sweep dependencies, including OS Optics b13db29, run
+
+    python -BI -m os_photonics.space_exposure --example | python -BI -m os_photonics.space_exposure
+    python -BI tests/space_exposure.py
+
+Use space_exposure.solve with space_sweep inputs. A frame can replace
+source with emissions, a list of {start_s, source} starting exactly at the
+frame start. Each drive holds until the next entry or frame end. Include
+dark intervals. Geometry and interface laws resample at every entry using
+the current temperatures. History and flight frame indices address
+intervals, a zero-based list of [frame, emission]. stop_at counts complete
+original frames. Resume with the returned checkpoint and same inputs.
+
+Channel mask_zones maps native surface IDs such as X/dump to thermal
+zone indices. Only assigned nonscattering planar masks thermalize their
+entire clipped wave at the chief crossing. Read the complex columns in
+sweep.mask_taps and actual history carrier mask_W by path index string and
+surface. Use path.motion and motion_mm_K to feed temperature back to
+position. A repeated hit on one assigned mask in the same discovery tree
+returns unresolved_mask_return. Different paths represent independent
+illuminations for heating. Optional pixel_delays=true groups equal group
+times across the detector before projection onto collect modes. Delay
+changes by the pixel displacement along the final chief divided by group
+speed. Keep the detector fixed during each flight, with no trajectory on
+that observation. Phase, power normalization and other limits follow sweep.
+
+For channels using either option, each output row (including each clipped
+polarization sample) splits weight across delays in proportion to row
+norm. Cauchy–Schwarz bounds coherent received power by the sum of squared
+row outputs divided by those weights, omitting zero rows. The summed
+launch quadratic form must fit the identity or unresolved_allocation
+results. Unallocated launch power enters the bench gap at the last delay.
+Overtaking uses the weights of currently arriving packets, with unchanged
+clock and gain guards. This sufficient test can reject passive paths.
+
+合成例在一帧内发射两次，中间留暗段。首脉冲的三分之一在 X/dump 截获，
+55.594 fJ 按到达时刻更新热容；热位移让下一脉冲通过。首帧末在途
+166.782 fJ。斜探测器三像元分别约 64.308、148.263、64.308 fJ。把暗段
+也点亮可因遮挡前后延迟末位差触发追及未决，不合并时刻或放宽判据。
+
+沿用 sweep 的基准、单位与局限。帧内可用 emissions 代替 source，每项
+给绝对 start_s 和 source，从帧首起分段保持，每段开始按当时温度重新
+登记位姿和界面。历史及在途帧号查 intervals 的原帧、段号，均从零起。
+stop_at 计完整原帧。channel.mask_zones 按原生面名指定热区，仅这些无散射
+平面遮挡片在主光线到达时把被挡复场全部转热。按 path.motion、motion_mm_K
+回馈。单位列见 sweep.mask_taps，实际瓦数见各载波 mask_W。同树重复命中
+同一登记面未决，各独立光路热量相加。pixel_delays 按探测点沿末段方向的
+投影距离除以群速修正到时，等时合组后再投模，观测面不可指定连续轨迹。
+每行按各延迟行范数分权，检验发射功率二次型及到达权重和，剩余功率在
+最晚延迟计光路缺口。判据为充分条件，未决不输出门积分。

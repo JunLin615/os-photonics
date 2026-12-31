@@ -151,7 +151,11 @@ class _Carrier:
             self.setup += len(c["taps"])*(1 if fir is None else len(fir))
             if self.setup > remaining:
                 raise _SetupLimit(self.setup)
-            taps = _taps(c, n, m, fir)
+            if "allocation" in c:
+                taps = c["allocation"]
+                receive = receive+c["sinks"]
+            else:
+                taps = _taps(c, n, m, fir)
             line = []
             for delay, A, weight in taps:
                 line.append((delay, A[n:], weight, len(self.delays)))

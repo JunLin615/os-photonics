@@ -236,7 +236,8 @@ def _planes(dark, lengths, mask_slices):
 
 
 def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, field_sqrt_W,
-           vector=False, pixel_delays=False, angular_delays=False, mask_slices=None, max_delay_fields=None, previous=None):
+           vector=False, pixel_delays=False, angular_delays=False, mask_slices=None,
+           max_delay_fields=None, previous=None, capture_mask=None):
     """Transport one paraxial envelope, with carrier referred to detector origin."""
     from os_optics.contracts import ProjectSnapshot
     from os_optics.config import NumericalConfig
@@ -341,6 +342,8 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
             for j, (dark, near, far) in enumerate(_planes(shadow, lengths, mask_slices)):
                 row = march(origin+far*d, [key, face, choice])
                 clipped = _power(field[dark])
+                if capture_mask is not None:
+                    capture_mask.append(np.where(dark[..., None], field, 0.).ravel())
                 field[dark] = 0
                 for u in packets.values():
                     u[dark] = 0
