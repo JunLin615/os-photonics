@@ -14,7 +14,7 @@ def _vector(values, n):
     return a.astype(float)
 
 
-def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s):
+def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s, drift=None):
     """Factor one backward Euler operator. Return a callable for arbitrary initial Q and G."""
     import numpy as np
     from scipy.sparse import coo_matrix, diags
@@ -36,6 +36,16 @@ def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s):
     volume = abs(np.linalg.det(xyz[:,1:]-xyz[:,:1]))/6
     if (volume <= 0).any() or not np.isfinite(volume).all():
         raise ValueError("invalid SI volumes")
+    velocity = np.zeros((n,3))
+    if drift is not None:
+        field = np.asarray(drift["field_V_m"])
+        mobility = _vector(drift["mobility_m2_Vs"],n)
+        sign = tetra_mesh._number(drift["sign"])
+        if (field.shape!=(n,3) or field.dtype.kind not in "fiu" or
+                not np.isfinite(field).all() or sign not in (-1,1)):
+            raise ValueError("require one finite field vector per cell and carrier sign ±1")
+        velocity = sign*mobility[:,None]*field
+    drift_rows,drift_cols,drift_values = [],[],[]
     owners = {}
     rows, cols, values = [], [], []
 
@@ -49,6 +59,17 @@ def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s):
                 owners[face] = i
                 continue
             j = owners.pop(face)
+            if drift is not None:
+                # Upwind flux of unsigned charge. Orient area from i to j.
+                a,b,c = points[list(face)]
+                normal = np.cross(b-a,c-a)/2
+                if normal @ (xyz[j].mean(axis=0)-xyz[i].mean(axis=0)) < 0:
+                    normal = -normal
+                flow = normal @ ((velocity[i]+velocity[j])/2)
+                donor = i if flow>=0 else j
+                drift_rows.extend((i,j))
+                drift_cols.extend((donor,donor))
+                drift_values.extend((flow,-flow))
             if d[i] and d[j]:
                 # Normal distance from centroid to face = 3 V / (4 A).
                 g = 4*area(face)**2/(3*(volume[i]/d[i]+volume[j]/d[j]))
@@ -56,6 +77,7 @@ def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s):
                 cols.extend((i,j,j,i))
                 values.extend((g,g,-g,-g))
     diffusion = coo_matrix((values,(rows,cols)),shape=(n,n)).tocsc()
+    advection = coo_matrix((drift_values,(drift_rows,drift_cols)),shape=(n,n)).tocsc()
     extraction = np.zeros(n)
     contacts = {}
     for name,speed in contacts_m_s.items():
@@ -66,7 +88,7 @@ def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s):
             extraction[i] += g
             links.append((i,g))
         contacts[name] = links
-    matrix = dt*diffusion + diags(volume*(1+dt*decay)+dt*extraction)
+    matrix = dt*(diffusion+advection) + diags(volume*(1+dt*decay)+dt*extraction)
     if not np.isfinite(matrix.data).all():
         raise ArithmeticError("nonfinite transport matrix")
     factor = splu(matrix.tocsc())
@@ -82,8 +104,16 @@ def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s):
         collected = extraction*density
         lost = decay*q
         outward = diffusion@density
-        residual = q-rhs+dt*(outward+collected+lost)
-        return dict(carrier_C=q.tolist(), collected_A=collected.tolist(),
+        drift_out = advection@density
+        residual = q-rhs+dt*(outward+drift_out+collected+lost)
+        by_cell = {}
+        for name,links in contacts.items():
+            flux = np.zeros(n)
+            for i,g in links:
+                flux[i] += g*density[i]
+            by_cell[name] = flux.tolist()
+        return dict(contact_cells_A=by_cell, drift_out_A=drift_out.tolist(),
+                    carrier_C=q.tolist(), collected_A=collected.tolist(),
                     recombined_A=lost.tolist(), diffusion_out_A=outward.tolist(),
                     contacts_A={name:math.fsum(g*density[i] for i,g in links)
                                 for name,links in contacts.items()},
@@ -92,8 +122,8 @@ def prepare(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s):
     return advance
 
 
-def step(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s, previous_C, generated_A):
+def step(*, mesh, diffusivity_m2_s, contacts_m_s, recombination_s, dt_s, previous_C, generated_A, drift=None):
     """Advance a single fixed-source interval independently of the optical solver."""
     return prepare(mesh=mesh, diffusivity_m2_s=diffusivity_m2_s, contacts_m_s=contacts_m_s,
-                   recombination_s=recombination_s, dt_s=dt_s)(
+                   recombination_s=recombination_s, dt_s=dt_s,drift=drift)(
                        previous_C=previous_C, generated_A=generated_A)

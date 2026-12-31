@@ -115,3 +115,32 @@ Whitney field reconstruction. Results use synthetic parameters.
 edge_V 是沿小编号到大编号顶点的电场复线积分 V。体内六条边按升序顶点对
 字典序排列，edge_ids 除块长的商和余数给出块号与块内位置。新选项用第二版
 档案，旧档仍可读。合成验证含绝热无流、断点续算与重心复场独立重建。
+
+## Prescribed drift and independent loads / 外场漂移和分路负载
+
+Use the non-editable install with tests/tetra_drift.py for a complete
+synthetic request. In tetra_transport.step or prepare pass drift with
+one field_V_m Cartesian vector and one nonnegative mobility_m2_Vs per
+tetrahedron and a common sign (+1 or −1). In tetra_clock.simulate or
+solve put drift under transport. Positive stored charge represents the
+magnitude for either carrier. The velocity is sign × mobility × field.
+Average velocities across each interior triangle, use the upstream
+density and solve implicitly with diffusion and recombination. Exterior
+extraction remains entirely in contacts_m_s. Inspect drift_out_A apart
+from diffusion_out_A. This fixed field steers transport only. No Poisson
+solve, field work, velocity saturation or independent Joule heating.
+The electrical ledger uses the supplied total bias per extracted charge.
+
+For separate parallel RC branches set detector.resistance_ohm,
+detector.load_cell and top-level capacitance_F to dictionaries keyed
+exactly like transport.contacts_m_s. Scalar inputs retain a common load.
+Each branch has zero initial voltage, the same bias and its own conversion
+heat in the collecting cells. Resistive heat goes to its assigned cell.
+Inspect summary.branches and voltage_V by contact, and the aggregate
+capacitor change and implicit loss. Drift or branch jobs use tetra-clock-3.
+Earlier files remain readable with the same reader.
+
+按 tests/tetra_drift.py 给每体电场和迁移率，统一载流子符号。电荷按绝对值记账，
+内面平均速度取上游密度，边界只按接触速度抽取。场仅用于输运，未解自洽电势，
+不另加电场功及焦耳热，偏置为每库仑总输入。各支路电阻、负载单元和电容按
+接触同名给字典，共偏置、独立电压、分别沉积电阻热。标量参数仍共用负载。

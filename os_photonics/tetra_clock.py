@@ -51,6 +51,8 @@ def _advance(job, old, start, end, scale):
                    detector_residual_J=d["residual_W"]*dt)
     if transport_step:
         summary.update({k:d[k] for k in ("contacts_A","charge_residual_C","max_cell_residual_C")})
+    if "branches" in d:
+        summary["branches"] = d["branches"]
     summary["line_source_J"] = [dt*math.fsum(a["ports"]["source_net_W"]) for a in r["lines"]]
     for name in ("carrier_change_J","capacitor_change_J","implicit_loss_J"):
         summary[name] = d[name]
@@ -88,7 +90,7 @@ def _save(db, step, r, summary, state, job):
                  cell_K=r["thermal"]["cell_K"][i], optical_K=r["optical_temperature_K"][i],
                  **{k:r["detector"][k][i] for k in ("carrier_C","generated_A","collected_A",
                                                       "recombination_W","conversion_W","prompt_W",
-                                                      "diffusion_out_A","recombined_A")
+                                                      "diffusion_out_A","drift_out_A","recombined_A")
                      if k in r["detector"]}))
 
 
@@ -102,11 +104,14 @@ def solve(*, network, times_s, amplitude_scale, capacity_J_K, capacitance_F,
             raise ValueError("require nonnegative scale per interval or per line")
     if edge_block is not None and (type(edge_block) is not int or edge_block < 1 or filename is None):
         raise ValueError("positive edge_block requires a file")
+    split = isinstance(capacitance_F,dict)
+    if split != isinstance((network.get("detector") or {}).get("resistance_ohm"),dict):
+        raise ValueError("use both per-contact R and C or both shared")
     if (n < 1 or len(amplitude_scale) != n or
             any(type(x) not in (float,int) or not math.isfinite(x)
                 for x in times_s) or
             any(b<=a or not math.isfinite(b-a) for a,b in zip(times_s,times_s[1:])) or
-            not tetra_device._positive(capacitance_F) or
+            not all(map(tetra_device._positive,capacitance_F.values() if split else [capacitance_F])) or
             not tetra_device._positive(network["initial_K"]) or not network.get("detector")):
         raise ValueError("require increasing clock, nonnegative amplitudes, F, uniform K and detector")
     stop = n if stop_at is None else stop_at
@@ -116,7 +121,7 @@ def solve(*, network, times_s, amplitude_scale, capacity_J_K, capacitance_F,
     job = dict(format="tetra-clock-1", network=dict(network,mesh=mesh), times_s=times_s,
                amplitude_scale=amplitude_scale, capacity_J_K=capacity_J_K, capacitance_F=capacitance_F)
     if transport is not None:
-        if (not isinstance(transport,dict) or set(transport)!={"diffusivity_m2_s","contacts_m_s"}
+        if (not isinstance(transport,dict) or set(transport)-{"drift"}!={"diffusivity_m2_s","contacts_m_s"}
                 or network["detector"]["collection_s"] is not None):
             raise ValueError("transport requires diffusivity, contacts and null collection_s")
         job.update(transport=transport)
@@ -124,8 +129,10 @@ def solve(*, network, times_s, amplitude_scale, capacity_J_K, capacitance_F,
         job.update(edge_block=edge_block)
     if transport is not None or edge_block is not None or any(isinstance(x,(list,tuple)) for x in amplitude_scale):
         job["format"] = "tetra-clock-2"
+    if split or (transport and "drift" in transport):
+        job["format"] = "tetra-clock-3"
     state = dict(node_K=[network["initial_K"]]*len(mesh["vertices_nm"]),
-                 carrier_C=[0.]*len(mesh["regions"]), voltage_V=0.)
+                 carrier_C=[0.]*len(mesh["regions"]), voltage_V=dict.fromkeys(capacitance_F,0.) if split else 0.)
     done = 0
     summary = None
     uri = ":memory:"
