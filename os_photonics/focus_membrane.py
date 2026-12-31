@@ -118,3 +118,62 @@ def shift_origin(c,depth):
         out["receivers"] = [translated(r,-depth) if r["side"]=="front" else r
                             for r in c["receivers"]]
     return out
+
+
+def thermal_grid(grid,*,voxel_backing,support_layers,materials,layer_names,background):
+    """Assign aligned finite backing and remaining planar layers to Physics material tables."""
+    from itertools import product
+    from math import prod
+
+    if (grid.get("frame")!="bench" or set(grid)&{"materials","k_W_mK","capacity_J_m3K"}
+            or len(layer_names)!=len(support_layers) or set(materials)!=set(layer_names)|{background}
+            or not all(isinstance(x,str) and x.strip() for x in materials)
+            or any("nodes" in row for row in materials.values())):
+        raise ValueError("use a bare bench grid, named layer and background tables without nodes")
+    nx,ny,nz = grid["shape"]
+    spacing = [x*1e9 for x in grid["spacing_m"]]
+    origin = [x*1e9 for x in grid["origin_m"]]
+    if (not all(type(x)==int and x>0 for x in grid["shape"]) or len(spacing)!=3 or len(origin)!=3
+            or not all(map(isfinite,spacing+origin)) or min(spacing)<=0):
+        raise ValueError("invalid bench grid")
+
+    def boundary(axis,coordinate):
+        value = (coordinate-origin[axis])/spacing[axis]
+        i = round(value)
+        if abs(value-i)>1e-9 or not 0<=i<=grid["shape"][axis]:
+            raise ValueError("align grid faces to backing edges and cover the full depth")
+        return i
+
+    pitch = voxel_backing["pitch_nm"]
+    layers = voxel_backing["layers"]
+    if (type(layers)!=int or not 0<layers<len(layer_names) or not 0<pitch<float("inf")
+            or len(voxel_backing["shape_xy"])!=2 or len(voxel_backing["origin_xy_nm"])!=2):
+        raise ValueError("require a finite backing and remaining planar layers")
+    extent = []
+    for axis,(x,m) in enumerate(zip(voxel_backing["origin_xy_nm"],voxel_backing["shape_xy"])):
+        if type(m)!=int or m<1:
+            raise ValueError("invalid backing footprint")
+        span = range(boundary(axis,x-pitch/2),boundary(axis,x+(m-.5)*pitch))
+        if not span:
+            raise ValueError("resolve the backing footprint on the thermal grid")
+        extent.append(span)
+    owner = [background]*prod(grid["shape"])
+    depth = 0.
+    for j,(row,name) in enumerate(zip(support_layers,layer_names)):
+        d = row["thickness_nm"]
+        if (not 0<d<float("inf") or (j<layers and
+                (round(d/pitch)<1 or abs(d/pitch-round(d/pitch))>1e-12))):
+            raise ValueError("give positive layers and whole backing cubes")
+        first,last = boundary(2,-depth-d),boundary(2,-depth)
+        if first>=last:
+            raise ValueError("resolve each layer on the thermal grid")
+        xs,ys = extent if j<layers else (range(nx),range(ny))
+        for z,y,x in product(range(first,last),ys,xs):
+            owner[x+nx*(y+ny*z)] = name
+        depth += d
+    groups = {}
+    for i,name in enumerate(owner):
+        if name not in groups:
+            groups[name] = dict(materials[name],nodes=[])
+        groups[name]["nodes"].append(i)
+    return dict(grid,materials=groups)

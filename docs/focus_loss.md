@@ -739,3 +739,27 @@ covariance. Individual arm noise entries still show independent terms only.
 差分和跨门矩阵另列共源贡献并计入总量。忽略相对时延，不含有色噪声。
 python -BI tests/focus_shared.py 用独立脉冲积分核对两个重叠门和匹配臂抵消。
 合成首门 X、Y 共源标准差约 4.52、4.70 nA。
+
+### Finite backing thermal materials / 有限背衬热格材料
+
+Call focus_membrane.thermal_grid as in tests/focus_material_grid.py
+before passing grid to focus_feedback.run. Use the same voxel_backing
+and optical support_layers. Give one material name per layer and a
+background name for **all** other cells, including any volume above z=0.
+Use a bare bench grid with faces on each material boundary. The backing
+origin locates the first cube center in x,y. The remaining layers fill
+the thermal window laterally. This fixed registration does not assign
+separate front particles. Inspect materials[name].nodes in x-fastest order.
+
+Each material supplies k_W_mK as a source and csv_text table. For a
+transient supply density_kg_m3 and a cp_J_kgK table as well. Keep the
+temperature range inside every relevant table. Test with OS Physics
+a403e35a8b0c92edafcd54cd4e042b11e58c1270. Grid conductivity and storage
+are evaluated by Physics. The optical solver retains layer-mean temperatures
+for the nonvoxelized part of the stack.
+
+按上例生成分材热格。先给无材料的 bench 网格、光学层序和有限背衬，网格面须
+对齐所有材料边界。剩余平面层铺满热窗，其余格全部归背景，包括前方粒子所在
+区域。热格按 x 最快编号。每种材料给有来源的温变导热率 CSV，瞬态另给密度和
+温变比热 CSV。运行 python -BI tests/focus_material_grid.py，合成 45 格、0.1 ns
+算例最大温升约 0.818 K，独立焓积分为 1.728×10⁻¹⁶ J。未体元化的光学层仍均温。
