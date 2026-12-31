@@ -844,3 +844,22 @@ OS Photonics 是面向智能体和工程软件的波动光学与计算电磁学�
 
 [云端任务书](CLOUD.md)包含两个项目的启动、分工和交接说明。Dot 和获授权的实施团队可以自主检验、自审并合并各自的 PR，无需等待协调者批准。正式发版需另行授权。
 
+
+### Intermediate field strips / 中间面按需传播
+
+For tilted finite paths pass `strip_columns=64` to aperture_tiles.solve,
+stream or write. Run `python -I tests/aperture_strips.py` after installation.
+Use stream to prepare each intermediate stop once and request final tiles
+lazily. Close a partly consumed iterator to release temporary files. Every
+observation needs all contributing source pixels. This trades repeated
+local reads for bounded intermediate field memory. Two adjacent screened
+boundaries may coexist on disk. Original illumination, masks, detector
+output and one target tile still need memory. Use a private temporary
+directory for sensitive data. For independent archive replay, write
+recomputes intermediate stops per tile and accepts share_paths=True but
+requires reuse=False.
+
+倾斜有限孔径路径可按行分条暂存中间面，保留所有源点及原求和顺序。
+stream 每面生成一次，提前结束需关闭迭代器。每个观测点重读源面，
+速度受磁盘影响，临时目录需容纳相邻两面并保护私有数据。输入、掩膜、
+探测结果和单块仍需内存。归档按块独立复算，可共享路径，不能再启用整面复用。

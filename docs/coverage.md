@@ -65,4 +65,4 @@ unless marked public. No device qualification follows from a match.
 | Exchange / 热学交换 | partial 部分 | voxelheat, volumegrid, feedback.steady, pupilheat | examples/joint.py, examples/receiver_exchange.py, examples/volume_heat.py, tests/voxelheat.cjs | OS Physics required for coupled runs. Bench m, integrated W / 核对坐标、功率、质心及覆盖，见 #7 |
 | Local access / 离线批量 | implemented 已实现 | solve_iter, archive.write, archive.read, archive.replay, study.replay | tests/archive.py, examples/workflow_archive.py | Trusted ZIP, manifest and one case in memory / 可信归档，清单和单例需放入内存 |
 | Project replay / 项目环境 | partial 部分 | archive.write, project.compare | tests/project.py | Optional native binary hashes / 提交自报，可核对原生包，需另存构建参数 |
-| Field windows / 大场分块 | partial 部分 | aperture_tiles.solve, aperture_tiles.stream, aperture_tiles.write, archive.read | tests/aperture_tiles.py | Shared inputs in archive/2 / 末面分块、共同边界引用，中间面仍需整面内存 |
+| Field windows / 大场分块 | partial 部分 | aperture_tiles.solve, aperture_tiles.stream, aperture_tiles.write, archive.read | tests/aperture_tiles.py, tests/aperture_strips.py | Disk strips and archive/2 / 中间面按条暂存，输入掩膜仍需内存 |
