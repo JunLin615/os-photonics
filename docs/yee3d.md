@@ -165,3 +165,32 @@ time bins. Local equilibrium at optical time scales needs separate evidence.
 网格。空隙也需自行指定热物性。排除吸收边界耗散与可逆储能，另查尾场、
 时间加密与热化模型。安装 Physics 92f75eb 后运行 tests/yee_heat.py 核对
 合成绝热盒逐格转热和总储能，不能据此认定飞秒尺度局部热平衡成立。
+
+## Resume across jobs / 跨作业续算
+
+Use Python with the same complete JSON request and numerical environment
+for every segment. Write to fresh binary files, keep the last good copy
+until the next write closes successfully. Supply only trusted archives.
+
+~~~python
+from os_photonics.yee3d import advance
+with open("first.npz","xb") as f:
+    progress = advance(request,stop_step=12,output=f)
+with open("first.npz","rb") as f:
+    result = advance(request,resume=f)
+~~~
+
+An intermediate stop counts completed steps, strictly before the end.
+Pass both resume and a separate output for further segments. The final
+call returns the regular solve result including the entire probe history,
+spectrum and heat when requested. Versioned NumPy archives store padded
+fields, oscillator states, histories and cumulative losses. A request
+digest guards against changing the discretization or source. Allow disk
+for all six fields, loss volume and histories. Material coefficients
+are rebuilt per job. Splitting in time limits job duration only.
+
+每段使用完全相同的 JSON 输入和计算环境。仅加载可信存档，使用新的二进制
+文件保存，写完后再替换旧档。中途停止步为已算步数，须小于总步数。续段
+可同时传入旧档和新输出，末段省略停止步和输出，返回完整结果。存档含扩展
+场、振子状态、历史和累计损耗，需预留磁盘，材料系数逐次重建。分时段只能
+限制单次作业时长。tests/yee_restart.py 验证跨热源分段、脉冲和边界的精确续算。
