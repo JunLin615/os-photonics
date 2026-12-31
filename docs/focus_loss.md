@@ -347,3 +347,31 @@ python -I tests/focus_replay.py
 
 Both stationary and gated feedback report `status="missing_dependency"`
 without NumPy. 稳态和分段反馈都需要 NumPy，缺少时返回依赖清单。
+
+### 3D thermal window / 三维热窗
+
+Run `python -I tests/focus_volume.py` with NumPy and OS Physics
+3b4f004. Use its data dictionary in `focus_feedback.run(**data)` or
+feed the same JSON to `python -I -m os_photonics.focus_feedback`.
+Supply a list of mutually incoherent cases sharing geometry, one list
+of laws per line (layers then cubes, optional dn_dK, film dn_z_dK and
+heat_fraction), reference_K, valid_K, source, tolerance_K,
+power_tolerance_W and a Physics Cartesian grid in bench m aligned with
+optical xyz about the same origin. Films extend toward negative z.
+Set k_W_mK and faces explicitly. The grid must span the depth and cubes.
+
+Each iteration samples optical density at each clipped film/grid overlap
+midpoint (prepended to near_nm), and distributes cube watts by reference
+volume. line_heat_W uses x fastest. layer_minus_window_W compares whole
+layer loss with midpoint integration before thermalization. It includes
+truncation and quadrature error, can be negative, and is never put back
+as heat. Refine the grid and enlarge the window separately. One planar
+index per layer uses its window volume mean temperature. Each dipole
+uses its own volume mean. Check unrelaxed residual_K and bath imbalance.
+No local lateral scattering from the film temperature gradient is modeled.
+
+同一坐标原点下输入多束非相干光、逐线逐层及逐体元温变系数与热化率。
+按交叠体积中点积分膜层吸收，体元按参考体积分热。逐格温度更新各体元折射率，
+平膜只取窗内分层体平均。整层与窗内差值含截断和求积误差，不补入热网格。
+需另做扩窗与加密。合成例 15 格热源约 16.20 µW，温度 305.31–318.83 K，
+以独立六邻点热平衡复核。径向 20 点未决，32 点通过同一角谱判据。

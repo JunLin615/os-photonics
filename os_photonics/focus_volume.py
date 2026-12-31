@@ -1,0 +1,118 @@
+"""Finite thermal window for incoherent focused lines on one planar stack."""
+from math import prod, isfinite
+
+from .focus_feedback import deform
+from .focus_loss import solve
+
+
+def _registration(np, case, grid):
+    shape = grid["shape"]
+    if (grid["frame"]!="bench" or "generation_W_m3" in grid or len(shape)!=3
+            or any(type(n)!=int or n<1 for n in shape)):
+        raise ValueError("supply a positive Cartesian bench grid without generation")
+    origin, spacing = (np.asarray(grid[key],float)*1e9 for key in ("origin_m","spacing_m"))
+    if (origin.shape!=(3,) or spacing.shape!=(3,) or not np.isfinite([origin,spacing]).all()
+            or min(spacing)<=0):
+        raise ValueError("invalid thermal box")
+    low = origin+np.indices(shape).reshape(3,-1,order="F").T*spacing
+    high = low+spacing
+    weights, parts = [],[]
+    top = 0.
+    for layer in case["support_layers"]:
+        bottom = top-layer["thickness_nm"]
+        z0,z1 = np.maximum(low[:,2],bottom),np.minimum(high[:,2],top)
+        ids = np.flatnonzero(z1>z0)
+        if not len(ids) or bottom<origin[2]-1e-9 or top>max(high[:,2])+1e-9:
+            raise ValueError("grid must span stack depth")
+        centers = low[ids]+spacing/2
+        centers[:,2] = (z0[ids]+z1[ids])/2
+        volume = (z1[ids]-z0[ids])*prod(spacing[:2])*1e-27
+        parts.append((ids,centers.tolist(),volume))
+        weights.append(np.bincount(ids,weights=volume/volume.sum(),minlength=len(low)))
+        top = bottom
+    for cell in case.get("cells",[]):
+        p = case["pitch_nm"]
+        c = np.asarray(cell["center_nm"],float)
+        size = np.maximum(0,np.minimum(high,c+p/2)-np.maximum(low,c-p/2))
+        fraction = np.prod(size/p,axis=1)
+        if not abs(fraction.sum()-1)<1e-10:
+            raise ValueError("grid must contain every reference cube")
+        weights.append(fraction)
+    return parts,np.array(weights)
+
+
+def steady(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tolerance_W,
+           max_steps=20,relaxation=1):
+    """Map layer midpoint density and integrated cube losses to Physics, x fastest."""
+    try:
+        import numpy as np
+        from os_physics import solve as physics
+    except ImportError as exc:
+        return dict(status="missing_dependency",requires=[exc.name])
+    if (not isinstance(source,str) or not source.strip() or not case
+            or not 0<valid_K[0]<=reference_K<=valid_K[1]<float("inf")
+            or not 0<tolerance_K<float("inf") or not 0<power_tolerance_W<float("inf")
+            or type(max_steps)!=int or max_steps<1 or not 0<relaxation<=1):
+        raise ValueError("require provenance, temperature domain and positive solver settings")
+
+    def geometry(c):
+        return ([x["thickness_nm"] for x in c["support_layers"]],
+                [x["center_nm"] for x in c.get("cells",[])],c.get("pitch_nm"))
+
+    if len(case)!=len(line_laws) or any(geometry(c)!=geometry(case[0]) for c in case):
+        raise ValueError("supply common ordered geometry and one law list per line")
+    parts,weights = _registration(np,case[0],grid)
+    points = [p for _,rows,_ in parts for p in rows]
+    for laws in line_laws:
+        if len(laws)!=len(weights) or any(set(law)-{"heat_fraction","dn_dK","dn_z_dK"}
+                or not 0<=law.get("heat_fraction",1)<=1 for law in laws):
+            raise ValueError("supply optical slopes and heat fractions per layer then cube")
+    state = np.full(weights.shape[1],reference_K,float)
+    history = []
+    for step in range(max_steps):
+        rise = weights@(state-reference_K)
+        hot,results,lines,differences = [],[],[],[]
+        for c,laws in zip(case,line_laws):
+            current = deform(c,laws,rise.tolist())
+            current["near_nm"] = points+list(c.get("near_nm",()))
+            result = solve(**current)
+            hot.append(current)
+            results.append(result)
+            density = np.array([r["density_W_m3"] for r in result["rows"]])
+            heat = np.zeros_like(state)
+            gap = []
+            start = 0
+            for j,(ids,_,volume) in enumerate(parts):
+                watts = volume*density[start:start+len(ids)]
+                heat[ids] += watts*laws[j].get("heat_fraction",1)
+                gap.append(float(result["absorbed_W"][j]-watts.sum()))
+                start += len(ids)
+            for j,power in enumerate(result.get("cell_absorbed_W",[]),len(parts)):
+                heat += weights[j]*power*laws[j].get("heat_fraction",1)
+            lines.append(heat.tolist())
+            differences.append(gap)
+        total = np.sum(lines,axis=0)
+        record = dict(temperature_K=state.tolist(),material_rise_K=rise.tolist(),
+                      line_heat_W=lines,layer_minus_window_W=differences,
+                      heat_W=float(total.sum()),receiver_W=[
+                          [r["total_W"] for r in o.get("receivers",[])] for o in results])
+        history.append(record)
+        out = dict(source=source,history=history,case=hot,optical=results)
+        if any(o["status"]!="computed" for o in results):
+            return dict(out,status="quadrature_unresolved")
+        generation = total/prod(grid["spacing_m"])
+        thermal = physics(dict(kind="thermal",grid=dict(grid,generation_W_m3=generation.tolist())))
+        out.update(thermal=thermal)
+        target = np.asarray(thermal["temperature_K"])
+        delta = target-state
+        residual = float(max(abs(delta)))
+        imbalance = float(total.sum()-sum(thermal["environment_W"]))
+        record.update(residual_K=residual,imbalance_W=imbalance)
+        if not isfinite(imbalance) or abs(imbalance)>power_tolerance_W:
+            return dict(out,status="thermal_balance_unresolved")
+        if not np.all((target>=valid_K[0])&(target<=valid_K[1])):
+            return dict(out,status="temperature_out_of_range")
+        if residual<=tolerance_K:
+            return dict(out,status="computed")
+        state += relaxation*delta
+    return dict(out,status="thermal_unresolved")
