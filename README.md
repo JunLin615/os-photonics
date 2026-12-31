@@ -31,6 +31,31 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 [Check published filter readings](docs/paired.md) across two aperture configurations.
 用公开历史读数核对测量条件变化时的迁移误差。
 
+## Reproduce a workflow / 按工程任务复算
+
+After installation, run from the matching checkout with new ZIP names.
+The examples are synthetic. Input CSV, fields and recipes can be sensitive.
+Keep private archives local.
+
+| Question | Installed interface | Example or limitation |
+| --- | --- | --- |
+| Which designs pass together? / 哪些候选联合通过 | [coating_record](docs/coating_batch.md) or coating_files.run | `python -I examples/plate_lot.py` checks a two-sided plate against separate witness and product spectra. A passing witness alone cannot qualify a receiver. |
+| Where should a line sensor go? / 线阵应放在哪一面 | [screens, screen_power, field_csv](docs/screens.md) | `python -I examples/line_camera.py new-camera.zip` compares three planes. Patterned layers use a local near-axis approximation. |
+| How do missing tiles change collection? / 缺片怎样影响收集 | [array_patch and cubepolar](docs/array_patch.md) | `python -I examples/patch_spectrum.py` compares periodic and finite structures. Check solver, missing wavelengths and collection apertures separately. |
+| Which modal lines are covered? / 哪些模式和频率可用 | [touchstone, vector_path, port_receiver](docs/touchstone.md) | `python -I examples/touchstone/tracked.py` keeps ambiguous and absent modes unresolved. |
+| Can another program reuse the result? / 如何跨程序复用 | [archive and study](#batch-archives--批量场档案) | `python -I -S examples/read_field.py new-camera.zip wide --mode 500 --step 0` exports one complex plane without the solver. |
+
+Run `python -I examples/workflow_archive.py new-workflows.zip` for eight
+Python utility examples and three kernel examples. Each line reports the
+case, selected value and number of replayed numeric leaves. The script
+also checks the utility CLIs. Inspect `none_pass` and `partial` results
+before drawing conclusions. Exact replay only checks repeatability in
+this installation.
+
+按表中命令从对应仓库运行，归档请用新文件名。混合归档示例逐例核对复算值，
+并对照八个 Python 工具的命令行结果。复算一致仅表示本次安装可重复。
+部分覆盖和无合格候选均保留。光谱、配方和场数据涉及隐私时请只在本地使用。
+
 ## From coating design to a system model / 从膜系到整机
 
 [Check the same coating across receiver bands](docs/coating_batch.md) with
