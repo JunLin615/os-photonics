@@ -168,3 +168,48 @@ continuous source sampling require separate checks.
 仪器响应与角度和偏振无关。合成例见 `python -I tests/wedge_lsf.py`，
 三线在 μ=0、0.5、1 时的合计通道功率约为 315.307、316.414、317.471 µW。
 没有真实仪器标定或标定不确定度。
+
+## Two-face lot qualification / 双面镀膜批次判定
+
+```sh
+python -m os_photonics --python-example wedge_lot | python -m os_photonics.wedge_lot
+python -I tests/wedge_lot.py
+```
+
+Pass the same keywords to `wedge_lot.solve` or use utility wedge_lot in
+a study. Use deposition.import_batch spec, constants_csv and thickness_csv
+as embedded UTF-8 text. Set spec.conditions to the wedge plate keywords
+except source, layers, back_layers and coherence. Give substrate thickness
+at x=0. At each registered site use d + x_mm × 10⁶ tan α. Center the
+local front and rear slit coordinate origins vertically above one another
+at the site's x. All sites share illumination, receiver settings and μ.
+Assume uniform films over each beam and its returns. Both faces use
+the registered thicknesses in front then rear layer order. Every site
+must meet channels. Site weights do not average away a local failure.
+
+Give observations unique ids distinct from system channels. Each names
+a site, split fit or holdout, port and either weights or the calibrated
+response and bin_nm. Use reading_W ± atol_W as a closed acceptance
+interval. Keep observation records separate and reserve independent
+data for holdout. Only fit rows constrain μ. Without them use the entire
+range. Each site channel describes the original prior. The fit, excluded
+and undecided panels summarize joint agreement with the fit readings.
+Evaluate holdout and system independently. A violation on a fully fitted
+panel gives fail. Pass requires a fully fitted panel and compliance on
+all panels still possible, including undecided fit boundaries. Complete
+exclusion gives inconsistent_fit. Other inconclusive outcomes stay
+unresolved. A missing holdout is absent. Inspect per-channel unknown
+weights and unchecked intervals before deciding whether to measure again.
+
+将沉积折射率和双面膜厚 CSV 原文嵌入请求，层号从前膜接到背膜。
+基底厚度以 x=0 为准，按测点横坐标和楔角重算当地厚度。光斑与
+回波范围内各层视作均匀。所有点共用同一照明和相干度，逐点判定，
+不以平均值代替局部要求。观测以瓦数和绝对容差给出，拟合仅约束
+共同相干度，留出与系统各自检验，互不筛选。没有拟合数据时使用
+原区间。拟合无解不判通过。通过要求至少一段拟合成立且所有仍有
+可能的区间均达标。留出不符时即使系统预测为通过也需复查模型。
+
+合成例仅按原区间判系统失败，加入 A 点拟合后确定相容区间
+[0.40625,0.6015625]，两侧各宽 1/128 的边界段未决。B 点留出和
+两点系统指标在所有可能区间均通过。人为改错留出值会单独触发
+留出失败。该例无实测，未建模同一光斑内部膜厚变化或真实批次概率。

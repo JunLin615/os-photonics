@@ -17,6 +17,7 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "wedge_lot": ("solve", "wedge", _wedge_lot()),
         "wedge_system": ("solve", "wedge", dict(plate=_wedge(),coherence_range=[0,1],
             channels=[dict(id="pump",port="T",weights=[1,0],max_W=.00043),
                       dict(id="signal",port="T",weights=[0,1],min_W=.00043)])),
@@ -455,6 +456,7 @@ def guide(name=None):
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("coating_record","coating_lot","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","fiber_lines","fiber_trace","path_ports","open_path","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+    catalog["wedge_lot"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge_system"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["optics_coating"]["requires_node"] = True
@@ -887,3 +889,26 @@ def _wedge():
                 slit_R_nm=[-20000,40000], slit_T_nm=[-12000,48000], atol_W=1e-9,
                 beams=[dict(wavelength_nm=w, angle_deg=12, polarization=p, waist_nm=30000,
                             power_W=.0005) for w,p in [(532,"s"),(660,"p")]])
+
+
+def _wedge_lot():
+    plate = _wedge()
+    plate.pop("source")
+    plate["substrate_n"] = dict(source="synthetic",samples=[[500,1.501,0],[700,1.5,0]])
+    spec = dict(source="synthetic two-site wedge", kind="synthetic", instrument="mock",
+                batch="A", layers=[dict(material_id="H",thickness_nm=75)],
+                back_layers=[dict(material_id="L",thickness_nm=90)], conditions=plate)
+    constants = ("material_id,wavelength_nm,n,k\nH,500,2,.01\nH,700,1.95,.01\n"
+                 "L,500,1.32,0\nL,700,1.31,0\n")
+    thickness = ("site,x_mm,y_mm,weight,layer,material_id,thickness_nm\n"
+                 "A,0,0,1,0,H,74\nA,0,0,1,1,L,90\n"
+                 "B,1,0,1,0,H,77\nB,1,0,1,1,L,92\n")
+    response = dict(source="synthetic",offsets_nm=[-2,0,2],rows=[
+        dict(wavelength_nm=w,response_per_nm=[0,.4,0]) for w in [500,700]])
+    return dict(spec=spec, constants_csv=constants, thickness_csv=thickness, coherence_range=[0,1],
+                observations=[dict(id="o1",split="fit",site="A",port="T",response=response,
+                                   bin_nm=[531,533],reading_W=.0002134,atol_W=.00000035),
+                              dict(id="o2",split="holdout",site="B",port="T",response=response,
+                                   bin_nm=[659,661],reading_W=.000222,atol_W=.000001)],
+                channels=[dict(id="pump",port="T",weights=[1,0],max_W=.000367),
+                          dict(id="signal",port="T",weights=[0,1],min_W=.000368)])
