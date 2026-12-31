@@ -208,13 +208,53 @@ def probe_spectrum(*, optical, wavelengths_nm, gates=None):
 
 def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
           pulses, integrator="backward_euler", substrate=None,
-          feedback=False, sample_s=(), source_steps=(), peak_limit=None, spatial_error=None, probe_readout=None):
+          feedback=False, sample_s=(), source_steps=(), peak_limit=None, spatial_error=None, probe_readout=None,
+          resume=None, stop_at=None, output=None, plane_stream=None):
     """Rebuild the optical material at each isolated pulse's initial temperature."""
     try:
         import numpy as np
         from os_physics import solve as physics
     except ImportError as exc:
         return dict(status="missing_dependency",package=exc.name)
+    segmented = resume is not None or stop_at is not None or output is not None
+    saved = None
+    if plane_stream is not None:
+        if (not hasattr(plane_stream,"write") or plane_stream is output or plane_stream is resume
+                or not request.get("plane_readout")):
+            raise ValueError("use plane_readout and a separate fresh binary plane stream")
+    if segmented or plane_stream is not None:
+        if not feedback or (resume is not None and resume is output):
+            raise ValueError("use feedback and separate input and output streams")
+        schedule = dict(request=request,reference_K=reference_K,valid_K=valid_K,slopes=slopes,
+                        thermal=thermal,initial_K=initial_K,pulses=pulses,integrator=integrator,
+                        substrate=substrate,feedback=feedback,sample_s=sample_s,source_steps=source_steps,
+                        peak_limit=peak_limit,spatial_error=spatial_error,probe_readout=probe_readout)
+        if stop_at is not None:
+            pulse_stop,step_stop = stop_at
+            if (type(pulse_stop)!=int or not 0<=pulse_stop<len(pulses)
+                    or type(step_stop)!=int or not 0<step_stop<request["steps"]):
+                raise ValueError("stop_at requires a pulse index and an interior step count")
+        else:
+            pulse_stop = step_stop = None
+        digest,_,_,_ = _checkpoint(dict(schedule=schedule,steps=request["steps"]),
+                                   resume,step_stop,output)
+        if resume is not None:
+            with np.load(resume,allow_pickle=False) as archive:
+                if archive["schema"].item()!="yee3d-train-1" or archive["digest"].item()!=digest:
+                    raise ValueError("train checkpoint version or schedule mismatch")
+                saved = json.loads(archive["train"].item())
+                saved_step = archive["step"].item()
+                if stop_at is not None and pulse_stop<saved["pulse"]:
+                    raise ValueError("cannot stop before saved pulse")
+            resume.seek(0)
+        if plane_stream is not None:
+            steps = request["steps"]
+            start = saved["pulse"]*steps+saved_step if saved else 0
+            stop = pulse_stop*steps+step_stop if stop_at is not None else len(pulses)*steps
+            if stop<=start:
+                raise ValueError("advance beyond the checkpoint step")
+            header = dict(schema="yee-train-planes-1",schedule=schedule,start=start,stop=stop)
+            np.save(plane_stream,np.array(json.dumps(header,allow_nan=False)),allow_pickle=False)
     cells = request["cells"]
     heat = request.get("heat")
     if not cells or not heat or "clock" in heat:
@@ -331,6 +371,10 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
                   sampled_peak_K=float(state.max()),heat_J=0.)
     if tables:
         result["material_tables"] = [dict(cell_index=i,**slopes[i]) for i in tables]
+    if saved is not None:
+        result = saved["result"]
+        runs = result["pulses"]
+        state = np.asarray(saved["state"])
     for pulse_index,pulse in enumerate(pulses):
         if spatial_error is not None:
             # Positive overlap transfer preserves componentwise absolute bounds.
@@ -346,7 +390,13 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
             spatial_K += rate*duration
             if not math.isfinite(spatial_K):
                 raise ValueError("nonfinite spatial error budget")
+        # Recompute only the small cumulative error budget for earlier pulses.
+        if saved is not None and pulse_index<saved["pulse"]:
+            continue
+        restoring = saved is not None and pulse_index==saved["pulse"]
         material = state[sites] if substrate is None else weights @ state
+        if restoring:
+            material = np.asarray(runs[-1]["material_K"])
         hot = properties(material)
         drives = [dict(d,J_A_m2=[j*pulse["current_scale"] for j in d["J_A_m2"]])
                   for d in request["drives"]]
@@ -358,7 +408,10 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
             run["initial_cells"] = hot
         if peak_limit is not None:
             run["peak_upper_K"] = float(state.max())+error
-        runs.append(run)
+        if restoring:
+            run = runs[-1]
+        else:
+            runs.append(run)
 
         def refresh(native,a,b,density):
             nonlocal state
@@ -385,8 +438,20 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
 
         case = dict(request,cells=hot,drives=drives)
         if feedback:
-            run["updates"] = []
-            optical = _solve(**case,refresh=refresh,source_steps=source_steps)
+            if not restoring:
+                run["updates"] = []
+            checkpoint = None
+            if segmented and (restoring or pulse_index==pulse_stop):
+                checkpoint = (digest,resume if restoring else None,
+                              step_stop if pulse_index==pulse_stop else None,output)
+
+            def snapshot(changes):
+                return dict(result=result,state=state.tolist(),pulse=pulse_index,changes=changes)
+
+            optical = _solve(**case,refresh=refresh,source_steps=source_steps,
+                             checkpoint=checkpoint,snapshot=snapshot,plane_stream=plane_stream)
+            if optical["status"]=="paused":
+                return dict(optical,pulse_index=pulse_index)
             if optical["status"]=="temperature_out_of_range":
                 run["partial"] = optical
                 result["heat_J"] += optical["heat_J"]
@@ -536,7 +601,7 @@ def _samples(planes,shape,previous,e,h,pad):
         yield number,fields
 
 
-def _projection(request,specs,dt,wavelengths_nm):
+def _projection(request,specs,dt,wavelengths_nm,storage=None,prefix=""):
     import numpy as np
     lines = np.asarray(wavelengths_nm)
     if (lines.ndim!=1 or not len(lines) or lines.dtype.kind not in "fiu"
@@ -545,17 +610,23 @@ def _projection(request,specs,dt,wavelengths_nm):
     phase = 2*np.pi*C*dt/(lines*1e-9)
     area = (request["pitch_nm"]*1e-9)**2
     planes,accum = [],[]
+    flux = np.zeros(len(specs))
+    if storage is not None:
+        storage[prefix+"flux"] = flux
     for p in specs:
         i = "xyz".index(p["axis"])
         u,v = (i+1)%3,(i+2)%3
         planes.append(dict(p,basis=["xyz"[u],"xyz"[v]],flux_J=0.))
         accum.append(np.zeros((len(lines),4,request["shape"][u],request["shape"][v]),complex))
 
+        if storage is not None:
+            storage[prefix+str(len(accum))] = accum[-1].view(np.float64)
+
     def add(step,i,f):
-        plane,a = planes[i],accum[i]
+        a = accum[i]
         if f.shape!=a.shape[1:] or f.dtype!=np.float64 or not np.isfinite(f).all():
             raise ValueError("invalid Yee plane sample")
-        plane["flux_J"] += float(dt*area*np.sum(f[0]*f[3]-f[1]*f[2]))
+        flux[i] += float(dt*area*np.sum(f[0]*f[3]-f[1]*f[2]))
         for row,weight in zip(a,dt*np.exp(1j*(step+.5)*phase)):
             row += weight*f
 
@@ -563,7 +634,8 @@ def _projection(request,specs,dt,wavelengths_nm):
         def pairs(a):
             return np.stack((a.real,a.imag),axis=-1).tolist()
 
-        for plane,a in zip(planes,accum):
+        for plane,a,energy in zip(planes,accum,flux):
+            plane["flux_J"] = float(energy)
             cross = a[:,0]*a[:,3].conj()-a[:,1]*a[:,2].conj()
             plane.update(E_V_s_m=pairs(a[:,:2]),H_A_s_m=pairs(a[:,2:]),
                          flux_J_Hz=(2*area*cross.real.sum(axis=(1,2))).tolist())
@@ -574,24 +646,62 @@ def _projection(request,specs,dt,wavelengths_nm):
     return add,finish
 
 
-def _receiver(request,dt,*,planes,wavelengths_nm,gates=None):
+def _gated(request,dt,storage,*,planes,wavelengths_nm,gates=None):
     shape = request["shape"]
     _validate_planes(planes,shape)
     windows = _windows(wavelengths_nm,gates,request["steps"],dt)
-    receivers = [_projection(request,planes,dt,wavelengths_nm) for _ in windows]
-    previous = {}
-
-    def observe(step,e,h,pad,dt):
-        for i,f in _samples(planes,shape,previous,e,h,pad):
-            for (start,stop),(add,_) in zip(windows,receivers):
-                if start<=step<stop:
-                    add(step,i,f)
+    receivers = [_projection(request,planes,dt,wavelengths_nm,storage,f"gate{i}_")
+                 for i in range(len(windows))]
+    def sample(step,i,f):
+        for (start,stop),(add,_) in zip(windows,receivers):
+            if start<=step<stop:
+                add(step,i,f)
 
     def finish():
         return dict(phase="exp(-iwt)",time_origin="pulse_start",
                     gates=[dict(done(),indices=g) for g,(_,done) in zip(windows,receivers)])
 
-    return observe,finish
+    return sample,finish
+
+
+def project_train(streams, *, readouts):
+    """Yield one pulse at a time, sharing each raw sample across named readouts."""
+    import numpy as np
+    if (not isinstance(readouts,dict) or not readouts or
+            any(not isinstance(k,str) or not k for k in readouts)):
+        raise ValueError("supply named spectral readouts")
+    cursor = 0
+    for stream in streams:
+        header = json.loads(np.load(stream,allow_pickle=False).item())
+        lo,hi = header["start"],header["stop"]
+        if cursor==0:
+            schedule = header["schedule"]
+            case = schedule["request"]
+            steps = case["steps"]
+            total = steps*len(schedule["pulses"])
+            planes = case["plane_readout"]["planes"]
+            geometry = {k:case[k] for k in ("source","pitch_nm","shape","steps")}
+            dt = case["courant"]*(case["pitch_nm"]*1e-9)/C
+        if (header["schema"]!="yee-train-planes-1" or schedule!=header["schedule"]
+                or type(lo)!=int or type(hi)!=int or lo!=cursor or not lo<hi<=total):
+            raise ValueError("inconsistent train or nonconsecutive plane segments")
+        for position in range(lo,hi):
+            pulse,step = divmod(position,steps)
+            if step==0:
+                receivers = {k:_gated(geometry,dt,None,planes=planes,**spec)
+                             for k,spec in readouts.items()}
+            for i in range(len(planes)):
+                fields = np.load(stream,allow_pickle=False)
+                for sample,_ in receivers.values():
+                    sample(step,i,fields)
+            if step+1==steps:
+                yield dict(pulse_index=pulse,schedule=schedule,
+                           readouts={k:finish() for k,(_,finish) in receivers.items()})
+        if stream.read(1):
+            raise ValueError("unexpected data after train segment")
+        cursor = hi
+    if not cursor or cursor!=total:
+        raise ValueError("incomplete train archive")
 
 
 def directions(maps, *, index):
@@ -661,7 +771,7 @@ def _checkpoint(request,resume,stop_step,output):
 
 def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False,
            vacuum_padding=None, absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None,
-           disk=False, plane_readout=None, checkpoint=None, observe=None, refresh=None, source_steps=()):
+           disk=False, plane_readout=None, checkpoint=None, observe=None, refresh=None, source_steps=(), snapshot=None, plane_stream=None):
     try:
         import numpy as np
     except ModuleNotFoundError as exc:
@@ -681,11 +791,19 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     dx = pitch_nm*1e-9
     dt = courant*dx/C
 
+    spectra = {}
     if plane_readout is not None:
-        if checkpoint is not None or observe is not None:
-            raise ValueError("use plane_readout on a complete solve or pulse train")
+        if observe is not None:
+            raise ValueError("omit plane_readout for raw archives")
         geometry = dict(source=source,pitch_nm=pitch_nm,shape=shape,steps=steps)
-        observe,finish = _receiver(geometry,dt,**plane_readout)
+        sample,finish = _gated(geometry,dt,spectra,**plane_readout)
+        endpoints = {}
+
+        def observe(step,e,h,pad,dt):
+            for i,f in _samples(plane_readout["planes"],geometry["shape"],endpoints,e,h,pad):
+                if plane_stream is not None:
+                    np.save(plane_stream,f,allow_pickle=False)
+                sample(step,i,f)
     region = shape
     pad = 0
     if absorber is not None:
@@ -956,10 +1074,12 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     midpoints = [volume(a.shape) for a in e] if disk else None
     history = [[] for _ in probes]
     first,stop = 0,steps
+    changes = []
+    schema = "yee3d-train-1" if snapshot else "yee3d-1"
     if checkpoint:
         digest,resume,stop_step,output = checkpoint
         stop = stop_step or steps
-        arrays = {"loss":loss,"damping":damping,**memories}
+        arrays = {"loss":loss,"damping":damping,**memories,**spectra}
         for i in axes:
             arrays[f"e{i}"],arrays[f"h{i}"] = e[i],h[i]
             if i in oscillators:
@@ -968,8 +1088,10 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
             arrays["previous"] = previous
         if resume is not None:
             with np.load(resume,allow_pickle=False) as archive:
-                if archive["schema"].item()!="yee3d-1" or archive["digest"].item()!=digest:
+                if archive["schema"].item()!=schema or archive["digest"].item()!=digest:
                     raise ValueError("checkpoint version or request mismatch")
+                if snapshot:
+                    changes = json.loads(archive["train"].item())["changes"]
                 first = archive["step"].item()
                 if type(first)!=int or not 0<first<stop:
                     raise ValueError("advance beyond the checkpoint step")
@@ -1017,8 +1139,7 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
 
     if observe is not None:
         observe(first,e,None,pad,dt)
-    changes = []
-    def switch(updated):
+    def switch(updated,restoring=False):
         # At the jump D and oscillator state are continuous. Include the
         # staggered magnetic cross term in the external modulation work.
         for cell in updated:
@@ -1038,7 +1159,8 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                 field = e[i][inside[i]][slab]
                 displacement = field*eps[i][slab]
                 before = field.copy()
-                field *= eps[i][slab]/new
+                if not restoring:
+                    field *= eps[i][slab]/new
                 change += np.sum(displacement*(field-before))
                 eps[i][slab] = new
                 conductance[i][slab] = average(sigma[region_slice],i)
@@ -1066,6 +1188,9 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                 change -= dt*np.sum(h[i][slab]*curl(e,i,slab))
         return float(change*dx**3/2)
 
+    if changes:
+        # Saved E, P and V already belong to the post-jump material.
+        switch(changes[-1]["cells"],restoring=True)
     sampled = np.zeros(len(drives))
     for step in range(first,stop):
         for i in axes:
@@ -1154,7 +1279,9 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
             arrays["generation"] = np.asarray(generation).reshape(len(generation),int(extent.prod()))
         if not all(np.isfinite(a[s]).all() for a in arrays.values() for s in slabs(len(a))):
             raise ValueError("nonfinite checkpoint")
-        np.savez(output,schema="yee3d-1",digest=digest,step=stop,**arrays)
+        if snapshot:
+            arrays["train"] = json.dumps(snapshot(changes),allow_nan=False)
+        np.savez(output,schema=schema,digest=digest,step=stop,**arrays)
         return dict(status="paused",source=source,completed_steps=stop,time_s=stop*dt,
                     request_sha256=digest)
 
