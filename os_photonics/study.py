@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import json
+import shutil
+from importlib import import_module, metadata
 import math
 import platform
 import subprocess
@@ -15,9 +17,32 @@ def engine():
     root = Path(__file__).parent
     files = sorted([*root.glob("*.cjs"), *root.glob("*.py")])
     digests = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-    return dict(files_sha256=digests, python=platform.python_version(),
-                node=subprocess.check_output(["node", "--version"], text=True).strip(),
+    packages = {}
+    for name in ("numpy", "scipy", "python-flint"):
+        try:
+            packages[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            packages[name] = None
+    return dict(packages=packages, files_sha256=digests, python=platform.python_version(),
+                node=subprocess.check_output(["node", "--version"], text=True).strip() if shutil.which("node") else None,
                 machine=platform.machine(), system=platform.system())
+
+
+def _utility(request):
+    """Only installed guide entries are eligible for Python study calls."""
+    from .utilities import guide
+    name = request.get("utility")
+    if (set(request) != {"utility", "arguments"} or not isinstance(name, str)
+            or not isinstance(request["arguments"], dict)):
+        raise ValueError("expected utility name and arguments object")
+    entry = guide().get(name)
+    if not entry:
+        raise ValueError("unknown Python utility")
+    function = getattr(import_module(entry["module"]), entry["function"])
+    arguments = json.loads(json.dumps(request["arguments"], allow_nan=False))
+    result = function(**arguments)
+    return dict(kind="calculation", input=request,
+                result=json.loads(json.dumps(result, allow_nan=False)))
 
 
 def record(request, *, source):
@@ -28,7 +53,7 @@ def record(request, *, source):
         raise ValueError("supply one physical calculation")
     if request.get("task") == "select" and request.get("echo") is False:
         raise ValueError("study records need the input, enable echo or save a separate selection")
-    solved = solve(request)
+    solved = _utility(request) if "utility" in request else solve(request)
     if solved["kind"] == "selection":
         # The compact response echoes only the nested physical request.
         # Keep paths and id as part of the replayable input.
@@ -139,7 +164,7 @@ def main():
         print(json.dumps(result, allow_nan=False))
         if args.mode == "replay" and not result["matches"]:
             sys.exit(1)
-    except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
+    except (LookupError, TypeError, ValueError, ArithmeticError, ImportError, RuntimeError, OSError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 
 

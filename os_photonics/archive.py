@@ -1,12 +1,13 @@
 """Write once, inspect summaries and recover complete study records offline."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from . import session
-from .study import engine
+from .study import engine, _utility
 
 
 SCHEMA = "os-photonics/archive/1"
@@ -37,7 +38,8 @@ def write(filename, rows, *, source):
     manifest = dict(schema=SCHEMA, engine=engine(), source=source, entries=entries)
     seen = set()
     with ZipFile(filename, "x", compression=ZIP_DEFLATED) as out:
-        with session() as run:
+        with ExitStack() as stack:
+            run = None
             for line, raw in enumerate(rows, 1):
                 entry = dict(line=line, ok=False)
                 entries.append(entry)
@@ -55,10 +57,20 @@ def write(filename, rows, *, source):
                     if not isinstance(request, dict) or not isinstance(paths, list):
                         raise ValueError("expected one request object and a list of paths")
                     _encode(row)
-                    solved = run(request)
+                    if "utility" in request:
+                        try:
+                            solved = _utility(request)
+                        except Exception as exc:
+                            # Preserve row isolation across optional numerical backends.
+                            raise ValueError(f"{type(exc).__name__}: {exc}") from exc
+                        entry["utility"] = request["utility"]
+                    else:
+                        if run is None:
+                            run = stack.enter_context(session())
+                        solved = run(request)
                     if not isinstance(solved, dict) or solved.get("kind") != "calculation":
                         raise ValueError("expected a physical calculation")
-                except (ValueError, TypeError, OverflowError) as exc:
+                except (ValueError, TypeError, OverflowError, FileNotFoundError) as exc:
                     entry["error"] = str(exc)
                     continue
                 result = solved["result"]

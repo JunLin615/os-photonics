@@ -276,7 +276,7 @@ python -I -m os_photonics.archive read cases.zip slit | python -I -m os_photonic
 In Python use `from os_photonics import archive`, then
 `archive.write(filename, rows, source=note)` with JSON lines or dictionaries,
 `archive.index(filename)` and `archive.read(filename, name)["result"]["field"]`.
-Only run and replay need Node. The ZIP holds `manifest.json` (archive/1) and
+Node kernels require Node only for run and replay. The ZIP holds `manifest.json` (archive/1) and
 one `<line>.json` per solved case, numbered from one. Check SHA-256 against
 the corresponding manifest entry before using the JSON. Use trusted files.
 The digest detects accidental changes and provides no authentication.
@@ -285,7 +285,7 @@ result. A unique ID is reserved even if the solve fails. Keep original
 input lines for failed cases. Discard interrupted archives without a manifest.
 
 按行求解并另存到新 ZIP，禁止覆盖。路径从 result 开始，数组从零编号。
-清单和单例可离线读取，复算需要 Node。清单与单例各需能放入内存。
+清单和单例可离线读取，内核复算需要 Node。清单与单例各需能放入内存。
 请保留原始输入和可信归档，摘要校验不能证明来源。若有行失败，run
 退出码为 1，后续行仍处理。缺路径时完整结果仍可读。ok 仅表示计算和
 提取完成，仍须检查模型状态、单位、适用范围和诊断。
@@ -293,6 +293,39 @@ input lines for failed cases. Discard interrupted archives without a manifest.
 A failed row or missing path sets ok to false and run exits 1 after processing
 later rows. Missing paths leave the full record readable. Always inspect
 physical status and diagnostics separately from extraction success.
+
+### Python utilities and independent reading / Python 工具和独立读场
+
+```python
+from os_photonics import archive
+from os_photonics.utilities import guide
+from os_photonics.study import replay
+rows = [dict(id=name, request=dict(utility=name, arguments=guide(name)["example"]),
+             paths=[["status"]]) for name in ("delay_alias", "touchstone")]
+archive.write("mixed.zip", rows, source="synthetic examples")
+print(replay(archive.read("mixed.zip", "delay_alias"), atol=0, rtol=0)["matches"])
+```
+
+Use the same request with study record or alongside kernel requests.
+Only named guide entries are callable. Install each utility's dependencies.
+A missing dependency or invalid utility input is a row error. Keep environment
+pins separately. The engine note includes detected NumPy, SciPy and python-flint
+versions and may show null for missing packages or Node.
+
+Run these commands from the checkout. The second needs just the script,
+the trusted ZIP and standard Python. It emits complex fields in exp(−iωt)
+convention with the first sample at (0,0). Omit --step for the final plane.
+Keep the record for provenance and detector coverage.
+
+```sh
+python -I examples/screen_study.py new-fields.zip
+python -I -S examples/read_field.py new-fields.zip 480 --step 0
+```
+
+归档和单例都可指定已收录的 Python 工具及参数。纯 Python 工具按各自依赖运行，
+缺依赖或输入有误会记录该行失败。复算时另存依赖锁定信息。第二条命令只用标准库，
+按实虚分列输出选面的复场，首点为原点，指定电场标度后输出峰值 V/m，否则保留
+输入单位。省略 --step 取末面。请保留原档的来源和覆盖信息。
 
 ### Single study / 单例复算
 

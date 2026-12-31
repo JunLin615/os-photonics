@@ -41,3 +41,25 @@ with tempfile.TemporaryDirectory() as directory:
         raise AssertionError("digest ignored")
     except ValueError as exc:
         assert "digest" in str(exc)
+
+    from os_photonics.utilities import guide
+    def utility(name):
+        return dict(id=name, request=dict(utility=name, arguments=guide(name)["example"]),
+                    paths=[["status"]])
+
+    with patch.dict(os.environ, PATH=""):
+        target = target.with_name("pure.zip")
+        result = archive.write(target, [rows[0], utility("delay_alias")], source="synthetic")
+        assert [e["ok"] for e in result["entries"]] == [False, True]
+        assert result["engine"]["node"] is None
+        pure = archive.read(target, "delay_alias")
+        assert replay(pure, atol=0, rtol=0)["matches"]
+
+    target = target.with_name("mixed.zip")
+    mixed = [utility("delay_alias"), dict(id="unknown", request=dict(utility="sys", arguments={})),
+             dict(id="bad", request=dict(utility="touchstone", arguments={})),
+             rows[0], utility("touchstone")]
+    result = archive.write(target, mixed, source="synthetic")
+    assert [e["ok"] for e in result["entries"]] == [True, False, False, True, True]
+    assert result["entries"][-1]["selected"][0]["value"] == "partial"
+    assert replay(archive.read(target, "touchstone"), atol=0, rtol=0)["matches"]
