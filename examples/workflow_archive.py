@@ -10,9 +10,9 @@ from os_photonics.utilities import guide
 
 
 def rows():
-    utilities = ("coating_record", "field_csv", "screen_power", "touchstone",
+    utilities = ("coating_lot", "coating_record", "field_csv", "screen_power", "touchstone",
                  "slab_path", "vector_path", "port_receiver", "cubepolar",
-                 "fiber_path", "path_ports", "fiber_trace", "field_relay",
+                 "fiber_lines", "fiber_path", "path_ports", "fiber_trace", "field_relay",
                  "field_coupler", "finite_aperture")
     for key in utilities:
         yield dict(id=key, request=dict(utility=key, arguments=guide(key)["example"]),
