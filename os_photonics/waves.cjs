@@ -193,6 +193,65 @@ function boxFlux(depth,rect,X,Y,E,H,unit,lambda,n,dx,dy) {
     electric_j,magnetic_j,reactive_w,closure_w};
 }
 
+// A common order shift cancels between E and H*. Place the contiguous
+// signed band in slots 0..n-1, padding to resolve every difference order.
+function pixels(spec,a,b,hx,hy,unit,dx,dy) {
+  const {shape,center_nm,pitch_nm,active_nm=pitch_nm}=spec??{};
+  const positive=x=>Number.isFinite(x)&&x>0;
+  const pair=(v,f)=>Array.isArray(v)&&v.length===2&&v.every(f);
+  if (!pair(shape,v=>Number.isInteger(v)&&v>=1&&v<=256) ||
+      !pair(center_nm,Number.isFinite)||!pair(pitch_nm,positive)||!pair(active_nm,positive)||
+      active_nm.some((v,i)=>v>pitch_nm[i])||
+      Object.keys(spec).some(k=>!['shape','center_nm','pitch_nm','active_nm'].includes(k)))
+    throw Error('invalid vector detector geometry');
+  const h=a.length,w=a[0].length;
+  const padded=n=>2**Math.ceil(Math.log2(2*n-1));
+  const H=padded(h),W=padded(w);
+  function expand(g) {
+    return transform(grid(H,W,(y,x)=>y<h&&x<w?
+      g[(y+Math.ceil(h/2))%h][(x+Math.ceil(w/2))%w]:[0,0]),true);
+  }
+  function cross(e,m) {
+    const E=expand(e),M=expand(m);
+    return grid(H,W,(y,x)=>correlation(E[y][x],M[y][x]));
+  }
+  const p=cross(a,hy),q=cross(b,hx);
+  const coefficients=transform(grid(H,W,(y,x)=>times(minus(p[y][x],q[y][x]),unit/2)));
+  // The origin is the first field sample. Clip to the surrounding
+  // sample cells instead of integrating periodic copies outside them.
+  function windows(axis,n,d,N) {
+    const count=shape[1-axis],pitch=pitch_nm[axis],size=active_nm[axis],period=n*d;
+    return Array.from({length:count},(_,i)=>{
+      const c=center_nm[axis]+(i-(count-1)/2)*pitch;
+      const lo=Math.max(-d/2,c-size/2),hi=Math.min(period-d/2,c+size/2);
+      if (!Number.isFinite(c)||!(c+size/2>c-size/2)) throw Error('unresolved pixel');
+      const length=Math.max(0,hi-lo);
+      const coverage=length/size;
+      if (!Number.isFinite(coverage)||coverage>1+1e-10) throw Error('unresolved coverage');
+      const weights=Array.from({length:N},(_,k)=>{
+        if (!length) return [0,0];
+        const order=2*k<N?k:k-N;
+        const arg=Math.PI*order*length/period;
+        const phase=Math.PI*order*(hi+lo)/period;
+        const v=length*1e-9*(arg?Math.sin(arg)/arg:1);
+        return [v*Math.cos(phase),v*Math.sin(phase)];
+      });
+      return {coverage,weights};
+    });
+  }
+  const X=windows(0,w,dx,W),Y=windows(1,h,dy,H);
+  const dot=(weights,at)=>weights.reduce((s,v,k)=>plus(s,product(v,at(k))),[0,0]);
+  const rows=coefficients.map(row=>X.map(x=>dot(x.weights,k=>row[k])));
+  const pixel_coverage=Y.map(y=>X.map(x=>y.coverage*x.coverage));
+  const pixel_covered_flux_W=Y.map(y=>X.map((_,i)=>dot(y.weights,k=>rows[k][i])));
+  const pixel_W=pixel_covered_flux_W.map((row,j)=>row.map((z,i)=>
+    Math.abs(pixel_coverage[j][i]-1)<=1e-12?z[0]:null));
+  const covered_flux_W=pixel_covered_flux_W.flat().reduce(plus,[0,0]);
+  const full=!pixel_W.some(row=>row.includes(null));
+  return {shape,center_nm,pitch_nm,active_nm,status:full?'covered':'partial',
+    pixel_coverage,pixel_covered_flux_W,pixel_W,covered_flux_W,active_W:full?covered_flux_W[0]:null};
+}
+
 function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux, raw) {
   const {field_unit_v_m:unit, rectangle_nm:rect, box_depth_nm:depth} = options ?? {};
   if (!(Number.isFinite(unit) && unit>0)) throw Error('positive field_unit_v_m required');
@@ -240,6 +299,8 @@ function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux, raw) {
   const forward_w = unit*unit*admittance*flux*area*w*h/2;
   const closure_w = cell_flux_w[0]-forward_w;
   const out = {h_a_m,complex_flux_w_m2,cell_flux_w,forward_w,closure_w};
+  if (options.detector!==undefined)
+    out.detector=pixels(options.detector,a,b,magnetic[0],magnetic[1],unit,dx,dy);
   if (rect !== undefined) {
     const {center,size} = rect ?? {};
     if (![center,size].every(v=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite))) {
