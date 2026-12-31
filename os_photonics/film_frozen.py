@@ -50,8 +50,15 @@ def _seal(study,boxes,history,budget,schedule,quotes,pending=()):
 
 
 def freeze(study,boxes):
+    from .film_parallel import stations
     quotes = _quotes(study)
+    if "stations" in study["schedule"]:
+        meters = study.get("instruments") or (boxes[0]["gain"]["meters"] if boxes else {})
+        stations(study["schedule"],meters)
     for _,q in quotes.values():
+        if "refund" in q and ("parallel" not in study["schedule"] or
+                type(q["refund"])!=int or not 0<=q["refund"]<=q["cost"]):
+            raise ValueError("parallel missed-slot refund must be within quote cost")
         if "booking" in q and not q["booking"].strip():
             raise ValueError("identify mutually exclusive slots")
     return _seal(study,boxes,[],study["budget"],study["schedule"],quotes)
@@ -66,7 +73,7 @@ def verify(archive,expected_prediction):
     return packet
 
 
-def update(*,archive,expected_prediction,receipt_csv,source,permission):
+def update(*,archive,expected_prediction,receipt_csv=None,source,permission,missed=None,resolved_s=None):
     """Condition one purchase or a nonempty subset of a reserved batch."""
     packet = verify(archive,expected_prediction)
     study,design = packet["study"],packet["design"]
@@ -75,7 +82,10 @@ def update(*,archive,expected_prediction,receipt_csv,source,permission):
         raise ValueError("need selected purchase and provenance")
     all_quotes = _quotes(study)
     if packet["schema"]==_BATCH:
-        return _receive(packet,expected_prediction,receipt_csv,source,permission,all_quotes)
+        return _receive(packet,expected_prediction,receipt_csv,source,permission,all_quotes,
+                        [] if missed is None else missed,resolved_s)
+    if missed is not None or resolved_s is not None or receipt_csv is None:
+        raise ValueError("serial campaign requires a receipt without batch options")
     lot,q = all_quotes[key]
     row = raw._read(receipt_csv,{(lot,key):q})[lot,key]
     boxes = []
@@ -92,7 +102,8 @@ def update(*,archive,expected_prediction,receipt_csv,source,permission):
                  dict(packet["schedule"],start_s=q["time_s"]),quotes)
 
 
-def _receive(packet,digest,text,source,permission,quotes):
+def _receive(packet,digest,text,source,permission,quotes,missed,resolved_s):
+    from .finite_aperture import _number
     design = packet["design"]
     selected = design["selected"]
     available = set(packet["available"])
@@ -101,14 +112,32 @@ def _receive(packet,digest,text,source,permission,quotes):
         # Commit the entire reservation before looking at any received value.
         budget -= design["cost"]
         schedule = dict(schedule,start_s=design["end_s"])
-        bookings = {quotes[k][1]["booking"] for k in selected if "booking" in quotes[k][1]}
-        available = {k for k in available if k not in selected and
-                     quotes[k][1].get("booking") not in bookings}
-    allowed = {(quotes[k][0],k):quotes[k][1] for k in selected}
-    names = {(lot,k) for lot,k,*_ in raw._rows(text,raw._READINGS)}
-    if not names or not names<=allowed.keys():
-        raise ValueError("only outstanding batch readings are accepted")
-    received = raw._read(text,{k:allowed[k] for k in names})
+        available.difference_update(selected)
+        if design.get("switches"):
+            stations = dict(schedule["stations"])
+            for change in design["switches"]:
+                name = change["station"]
+                stations[name] = dict(stations[name],active=change["active"])
+            schedule["stations"] = stations
+    if resolved_s is not None:
+        if not _number(resolved_s) or resolved_s<schedule["start_s"]:
+            raise ValueError("resolution clock must be at or after batch end and prior updates")
+        schedule = dict(schedule,start_s=resolved_s)
+    if (not isinstance(missed,list) or any(k not in selected for k in missed)
+            or len(set(missed))!=len(missed) or (not missed and text is None)):
+        raise ValueError("identify distinct outstanding no-shows or supply readings")
+    budget += sum(quotes[k][1].get("refund",0) for k in missed)
+    received = {}
+    if text is not None:
+        allowed = {(quotes[k][0],k):quotes[k][1] for k in selected if k not in missed}
+        names = {(lot,k) for lot,k,*_ in raw._rows(text,raw._READINGS)}
+        if not names or not names<=allowed.keys():
+            raise ValueError("only outstanding batch readings are accepted")
+        received = raw._read(text,{k:allowed[k] for k in names})
+    # Only a real receipt exhausts its alternative booking. The reserved
+    # batch still prevents all replanning until every slot is accounted for.
+    bookings = {r["booking"] for r in received.values() if "booking" in r}
+    available = {k for k in available if quotes[k][1].get("booking") not in bookings}
     boxes = []
     for b in packet["boxes"]:
         gain = b["gain"]
@@ -118,10 +147,14 @@ def _receive(packet,digest,text,source,permission,quotes):
                 break
         else:
             boxes.append(dict(b,gain=gain))
-    pending = [k for k in selected if (quotes[k][0],k) not in received]
+    pending = [k for k in selected if k not in missed and (quotes[k][0],k) not in received]
     history = packet["history"]+[dict(parent=digest,design=design,source=source,permission=permission,
         raw=text,pending=pending,overrun=[k for (_,k),r in received.items()
             if (r["limits"][1]-r["limits"][0])/2>r["halfwidth"]])]
+    if missed:
+        history[-1]["refunds"] = {k:quotes[k][1].get("refund",0) for k in missed}
+    if resolved_s is not None:
+        history[-1]["resolved_s"] = resolved_s
     return _seal(packet["study"],boxes,history,budget,schedule,
                  {k:quotes[k] for k in available},pending)
 

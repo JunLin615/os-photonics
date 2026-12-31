@@ -165,3 +165,82 @@ resources 登记的共享设备同时限用一次，booking 互斥跨时段。�
 搜索随批大小呈指数增长。新档 selected 为列表，首次回填扣整批费用。允许分次乱序
 回填，每次重新冻结摘要，reserved 期间只列待收编号，拒读盲测。收齐再安排下批。
 结束补采后方可一次性开盲，文件隔离由操作者负责。独立读器只复核边际区间。
+
+## Switching meters and missed appointments / 仪器切换与失约重排
+
+For an automated selector, extend the parallel input **before** solving.
+In the installed instrument_wafer example the candidate costs are at least
+one budget unit. A refund can range from zero (default) through the
+individual integer cost. Register later retry slots with different IDs
+and the same booking as the first attempt.
+
+```python
+a["schedule"].update(parallel=2, stations=dict(
+    bench=dict(instruments=["blue","red"], active="blue",
+               switch_s=1, switch_cost=1)))
+for meter in a["instruments"].values():
+    meter["reference"] = dict(id="reference-1", offset=[-.01,.01])
+for lot in a["lots"].values():
+    for q in lot["candidates"]:
+        q["refund"] = 1
+```
+
+A station can use only one listed meter at a time. Meter lists must be
+disjoint. Each change occupies that station immediately before acquisition.
+It consumes time and budget even if the sample fails to arrive. No operator,
+sample or additional resource is required during the automated change.
+The fixed plan records switches in time order and carries the final active
+meter to the next planning round. Other meters remain independent.
+
+Optional reference IDs model a **common additive gain error** δ across
+instruments and lots, constant in time and wavelength. With nominal meter
+controls g the predicted optical reading is (δ + w·g) times the slit-averaged
+power fraction. All members of a group must give the same dimensionless
+offset interval and guarantee positive gain. One joint control vector binds
+observations on every member, including calibration standards. Raw CSV
+denominators and dark errors remain individually bounded. This model needs
+a separately justified common bias. For a physical reference that cannot
+occupy two instruments at once, also declare a shared resources string.
+
+After saving the forecast digest, use the installed film_frozen.update
+operation in Python or workflow. For example, for a selected missed ID:
+
+```python
+b = f.update(archive=a_saved, expected_prediction=prior_digest,
+             missed=["spectrumAEarly"], source="synthetic log",
+             permission="public example")
+```
+
+Use the actual selected ID. Optionally include receipt_csv for other
+outstanding shots in the same call. Set resolved_s to the time of receipt
+in seconds if later than the batch end. It cannot move backwards. The
+history records refunds and raw text (null for misses alone). A miss adds
+no observation, so its uncertainty remains. A received slot exhausts all
+alternatives for that booking. A miss consumes only that slot. The planner
+uses the remaining budget and eligible times after the last outstanding
+slot resolves. Save the new packet and digest before acting on its design.
+Old partial packets can only use alternatives still in their available
+list. Use the updated solver for all stages. Keep all targets isolated
+until acquisition ends and check the final frozen digest once.
+
+Run `python -BI tests/film_refreeze.py` after installation. In the synthetic
+case an X reading of 21 ± 0.1 against 100 with zero dark, known R=0.2
+and unit local gain gives δ in [0.045,0.055]. Thus Y with local gain
+[0.99,1.01] and target R=0.5 predicts [0.5175,0.5325]. The test also
+exercises the optical workflow on a reduced registration.
+
+在并行计划中，每组自动切换台独占所列仪器，组间不得重复。active 指初始仪器，
+切换紧接在采集前，耗时 switch_s 秒，收费 switch_cost，自动切换不占操作员、
+样片或其他资源。失约仍落实切换并保留末态。不同 ID 共用 booking 可预登记改期。
+各候选 refund 为零至本次报价的整数，默认零。失约仅退登记金额，不退切换费。
+
+可选 reference 的同名仪器共用一个与时间、波长无关的无量纲增益加性偏差 δ，
+区间须一致且总增益保持正值。预测为狭缝平均功率比乘以 δ + w·g，跨台联合约束。
+仅适用于有该偏差依据的标定，原始参考和暗计数误差仍逐行外包。实物参考片互斥
+另用 resources 登记。合成手算中 X 的参考归一化读数 0.21 ± 0.001、反射率 0.2、
+本机增益 1，推得 δ 在 [0.045,0.055]，Y 留出读数外界 [0.5175,0.5325]。
+
+每轮先另存预测和摘要，按实际预约 ID 给 missed，可与其他读数一起提交。迟到时
+用 resolved_s 标明不早于批末和上次更新的时间。缺测不收缩可行集，既有缺件仍计入
+合格上界。实收才取消同 booking 其他时段，整批结清后再选，重新冻结后再操作。
+旧档已删除的备选时段无法恢复。全程使用新求解器，最终冻结前隔离全部盲目标。

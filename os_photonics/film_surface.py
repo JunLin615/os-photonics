@@ -22,7 +22,24 @@ def register(specs):
                             bounds=bounds,strips=[])
     if not meters:
         raise ValueError("register at least one instrument")
-    return dict(meters=meters)
+    groups = {}
+    for name,spec in sorted(specs.items()):
+        if "reference" not in spec:
+            continue
+        ref = spec["reference"]
+        key = ref["id"]
+        x,y = ref["offset"]
+        if (not isinstance(key,str) or not key.strip() or not all(map(_number,(x,y))) or x>y
+                or any(a+x<=0 or not _number(b+y) for a,b in meters[name]["bounds"])):
+            raise ValueError("require named reference with ordered offsets and positive effective gain")
+        group = groups.setdefault(key,dict(bounds=[[x,y]],strips=[]))
+        if group["bounds"][0]!=[x,y]:
+            raise ValueError("shared reference offset priors disagree")
+        meter = meters[name]
+        meter.update(reference=key,start=len(group["bounds"]))
+        group["bounds"].extend(meter.pop("bounds"))
+        del meter["strips"]
+    return dict(meters=meters,groups=groups) if groups else dict(meters=meters)
 
 
 @lru_cache(512)
@@ -42,7 +59,13 @@ def setting(state,row):
     t = row["time_s"]
     if (not all(map(_number,(l,h,t))) or not a<=l<=h<=b or not 0<=t<=meter["duration_s"]):
         raise ValueError("setting outside instrument domain")
-    return meter,_basis(*meter["shape"],t/meter["duration_s"],((l-a)+(h-l)/2)/(b-a))
+    w = _basis(*meter["shape"],t/meter["duration_s"],((l-a)+(h-l)/2)/(b-a))
+    if "reference" not in meter:
+        return meter,w
+    # Group vector = shared additive correction followed by local control nets.
+    group = state["groups"][meter["reference"]]
+    i = meter["start"]
+    return group,(1.,)+(0.,)*(i-1)+w+(0.,)*(len(group["bounds"])-i-len(w))
 
 
 def _range(weights,bounds):
@@ -89,6 +112,12 @@ def constrain(state,row,limits):
                     changed = True
         if not changed:
             break
+    key = row["instrument"]
+    modified = dict(meter,bounds=bounds,strips=strips)
+    if "reference" in state["meters"][key]:
+        groups = dict(state["groups"])
+        groups[state["meters"][key]["reference"]] = modified
+        return dict(state,groups=groups)
     meters = dict(state["meters"])
-    meters[row["instrument"]] = dict(meter,bounds=bounds,strips=strips)
-    return dict(meters=meters)
+    meters[key] = modified
+    return dict(state,meters=meters)
