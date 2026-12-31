@@ -1149,3 +1149,32 @@ Check the physical status inside results separately from CLI completion.
 hot_patch 和 mounted 分别用 OS Physics 做有限条回热及受约束引线
 热网回读，zones 用 OS Optics 更新分支界面。另查 results 内物理状态、
 热网覆盖、截断与缺频。均为合成演示。
+
+### Partial clock observations / 部分相关观测
+
+Run `python -BI -m os_photonics.workflow --example paired_clocks | python -BI -m os_photonics.workflow`
+with the timing dependencies. In film_lots.joint_jitter supply optional
+observations. Each row names two selected gates in order, source, kind
+(synthetic or measured) and one of the following inclusive intervals.
+
+* rho bounds the Pearson correlation of their trigger offsets in seconds.
+  Fixed marginal means and nonzero standard deviations turn the normalized
+  product into a linear cost on every possible pair of bins.
+* lag_s selects second offset minus first. probability bounds the mass
+  inside that window, including endpoints. Use the exact histogram units.
+
+All rows constrain the same coupling at each node. Supply intervals from
+an independently characterized clock population. No sampling confidence
+or metrology is inferred. The report copies the rows, lists attained
+values in observation order and omits independence or shared-offset
+comparisons incompatible with the bounds. inconsistent_observations is
+a numerical infeasibility report from HiGHS. No node probability follows.
+Dense extra storage scales with observations times histogram product.
+The frozen report and its original training split remain unchanged.
+
+每条 observations 给有序门对 gates、来源 source、类别 kind（synthetic
+或 measured）。rho 约束两门触发偏移的皮尔逊相关系数，或用 lag_s 指定
+第二门减第一门的闭区间，以 probability 限制落窗概率。各节点内所有约束
+共用同一联合分布。按输入顺序返回达到值，排除不相容的独立和同步对照。
+不可行单列，不当作器件失败。区间及来源由调用者提供，不推断抽样置信度，
+不修改原训练与留出。额外稠密存储随约束数与直方图长度乘积增长。

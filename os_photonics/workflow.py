@@ -639,6 +639,13 @@ def example(operation):
         from .film_grid import recipe_example, route_example
         return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=route_example() if operation=="routes" else recipe_example())],
                     outputs={"$result":["case"]})
+    if operation == "paired_clocks":
+        job = example("multi_jitter")
+        job["steps"][-1]["arguments"]["observations"] = [
+            dict(gates=["assembled","late"],kind="synthetic",source="clock pair A",rho=[.4,.65]),
+            dict(gates=["late","middle"],kind="synthetic",source="clock pair B",
+                 lag_s=[0.,0.],probability=[.6,.8])]
+        return job
     if operation == "multi_jitter":
         job = example("joint_jitter")
         rows = job["steps"][-2]["arguments"]["records"]
