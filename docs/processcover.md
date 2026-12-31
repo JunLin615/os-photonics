@@ -88,3 +88,50 @@ for the same discrete beam. Broad boxes can leave [0,1] bounds.
 左闭右开的 layer_span，按法向通量差保留有损层内干涉。吸收比例相对于
 入射功率，另需热化依据。上述安装测试还用双色斜入射、第一层有损而
 第二层透明的特征矩阵通量亏损核对全膜与选层吸收区间。
+
+## Joint raw calibration / 原始计数联合标定
+
+Run `python -I tests/process_meter.py` for a complete synthetic study.
+Add `instruments` to the request, for example
+
+```json
+[{"id":"ccd","source":"synthetic dark and unity","dark_counts":[0,50],
+  "gain_counts":[500,2000],"references":[
+    {"power":0,"counts":20,"error_counts":1},
+    {"power":1,"counts":1020,"error_counts":1}]}]
+```
+
+For a fit, verify or holdout row replace value and abs_error with
+`"instrument":"ccd","counts":20,"error_counts":2`. Counts are raw
+readings with inclusive absolute errors. Use a single ID only for a
+stable linear channel with common exposure, illumination and responsivity.
+Its prediction is dark + gain × weighted power fraction. Gain is positive
+in counts per unit fraction. Supply independent dark and gain intervals
+and at least one reference with known power fraction. Reference readings
+always constrain the channel. Use different IDs for independent calibrations.
+Targets and prospective probe errors remain in power fractions.
+
+For each process box, calibration reports the outer gain_range per channel.
+A power interval [l,h] and reading interval [a,b] require
+a − gain × h ≤ dark ≤ b − gain × l for possible overlap. Intersect all
+lower versus upper inequalities, including references and dark limits.
+A witness uses the reversed power endpoints to fit the whole box at once.
+Only a replayable witness for each channel supports an inside box.
+joint_calibration includes verification, with null for incompatible raw
+constraints. Holdouts test individual overlap under the corresponding
+shared calibration and never select boxes. The test independently
+intersects rational boundary lines to check gain extrema for each box.
+The optical bounds still relax within-box correlations. These extrema
+apply to the relaxed calibration polygon, with floating point arithmetic
+in the solver. Drift, clipping and uncertain reference powers are outside
+this model.
+
+按上述示例给出独立暗计数、正增益区间及至少一个已知功率比例的参考读数。
+fit、verify、holdout 行用 instrument、counts、error_counts 取代归一化值与误差。
+同一编号要求曝光、照明和响应稳定，预测计数为暗计数加增益乘加权功率比例。
+参考始终参与约束。每个工艺盒联合消去暗计数，给出增益外包络和能覆盖整盒
+的标定见证。补测另算联合解，单条留出只检查相容性。目标和探针仍用功率比例。
+合成例 600 nm 拟合后保留 22 盒，400 nm 补测后 11 盒，合格数范围从
+[0,1] 收至 [1,1]，留出与补测冲突仍可见。用有理数枚举边界交点独立核算
+松弛多边形增益极值。未证明连续光学全局极值，未处理漂移、饱和和参考功率
+不确定度，无实测验收。
