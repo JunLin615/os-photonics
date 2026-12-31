@@ -1526,3 +1526,26 @@ See tests/guide_pressure.py with OS Physics.
 边界接触可按物理高度变化与有符号斜率计算压力，在热网格配准前求值。
 表按压力递增，线性插值面热阻，超范围拒绝。相邻迭代另查压力差。
 这是给定夹具关系，未将反力送回机械求解，也不描述分离。
+
+### Fixture reaction and release / 夹具反力和脱离
+
+Add unilateral to pressure_law, for example
+
+    dict(support_N_m=.125,gap_k_W_mK=.1,tolerance_m=1e-12)
+
+Use a nonzero slope and a table starting at zero pressure. The preload
+is the blocked pressure before support compliance. For projected area A,
+divide positive blocked pressure by 1 + A |slope| / support_N_m. The
+reaction_z_N on the guide opposes compression along the bench axis.
+Negative blocked pressure opens a gap equal to its magnitude divided
+by |slope|, with zero reaction. Add gap_m / gap_k_W_mK to the zero-load
+resistance. Require unchanged separation state and settled gap in
+addition to pressure. This is an effective gap law. Specify calibrated
+coefficients for the scale studied. One support per patch. No reaction
+fed back to solid nodes or change to optical geometry from contact force.
+
+给定独立支座刚度、有效间隙热导率与间隙收敛容差。预压按支座锁死时
+定义，接触刚度为投影面积乘压力斜率绝对值，与支座串联，反力沿台架轴
+阻碍压缩。拉开后反力为零，零压面热阻另串联间隙热阻。须同时检查
+开闭状态与间隙收敛。未将反力回施固体节点。实际间隙系数需要标定。
+See tests/guide_release.py for a synthetic thermal release with OS Physics.
