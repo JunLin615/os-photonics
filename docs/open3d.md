@@ -1,0 +1,74 @@
+# Open 3D Yee lattice / 三维非周期频域网格
+
+~~~sh
+python -I -m os_photonics --python-example open3d | python -I -m os_photonics.open3d
+OPENBLAS_NUM_THREADS=1 python -I tests/open3d.py
+~~~
+
+Install with NumPy. Call open3d.solve with source provenance, vacuum
+wavelength_nm, pitch_nm and cells. Each cube has center pitch_nm × ijk
+(integer xyz) and isotropic absolute n or [n,k] for n+ik with n positive
+and k nonnegative. Nonmagnetic, vacuum outside. No repeated cell, periodic
+image, substrate or truncation layer. Use 1–128 complete cubes in a box
+of up to ten pitches per axis, at most 640 distinct electric edges.
+Require 0.15 ≤ t = 2π pitch_nm / wavelength_nm ≤ 1. Dense solve cost grows
+cubically in edge count. Green quadrature work grows at least cubically
+in nodes (8–48, default 24, doubled internally).
+
+Use exp(−iωt), direction a real unit vector d (default +z), polarization
+a transverse xyz electric vector normalized internally (default +x,
+components real or [real,imag]). For lattice momentum p = 2 sin(q/2)
+componentwise, the incident wave has p = t d and phase q·x / pitch_nm,
+zero at the coordinate origin. Thus d is transverse to incident E but
+generally differs from the phase and group directions. edge_E gives the
+total complex electric component along edge_axis (0,1,2) at edge_xyz_nm.
+
+For contrast χ = n²−1 averaged over the four cubes touching each edge,
+solve E = Einc + G χ E. The infinite staggered curl-curl inverse times t²
+has symbol (t²I − ppᵀ)/(p·p − t² − i0). Compute the scalar denominator
+inverse first by tensor midpoint integration on q = u − 0.65i sin u
+over the Brillouin zone with the complex Jacobian. This outgoing
+deformation makes the denominator imaginary part negative away from
+stationary corners, which are off shell for these t. Apply staggered
+second differences at the edge offsets. No dipole self term is added.
+
+Cross sections in nm² use incident unit electric amplitude and the
+continuum vacuum reference intensity. Extinction is t h² Im(Einc†χE),
+h = pitch_nm. Each cube absorbs t h² Im(n²) times the sum of |E|² on
+its twelve edges divided by four. For each unit vector u in rays
+(default ±z), differential_nm2_sr uses the solid angle of p/t = u,
+not physical group angle. Project the Fourier sum of χE transverse
+to u, square its norm and multiply by (h t²/4π)² divided by the product
+of cos(qᵢ/2) at p = t u. Integrate this exact discrete shell using
+Gauss polar cosine and uniform azimuth. balance_nm2 is extinction
+minus absorption and scattering. The reported max_change checks maximum
+absolute edge change, fine residual, changes in all three total cross
+sections and fine imbalance (last four relative to fine absorption plus
+scattering when nonzero). rtol defaults to 0.001. Individual rays and
+local losses are outside this check. Grid refinement is always unverified.
+
+安装 NumPy 后用上述命令复算。真空背景，沿 xyz 输入完整立方格中心整数坐标
+和被动复折射率。每轴至多十格，最多 128 格和 640 条电场边。采用负时间相位，
+坐标原点相位为零。默认沿 +z、+x 电偏振，复偏振向量归一后与格点动量正交。
+以无限网格出射格林张量求解所有电场边，复积分路径下移避开传播极点。
+输出各边位置、分量号与归一复电场，逐格损耗按相邻四分之一电场对偶体分配。
+截面以真空连续参考强度归一。方向样本及每球面度微分截面使用离散动量方向，
+与相速和群速方向可能不同。求积加倍核验总截面、功率闭合、场变化与线性残差，
+不保证局部吸收、方向样本或空间离散已收敛。
+
+## Independent comparison / 独立计算
+
+Synthetic 80 × 40 × 40 nm rod, n = 1.8+0.02i, 532 nm, +z incidence.
+Use nodes = 16m, pitch 40/m nm and the same subdivision for independent
+[cubewave](cubewave.md) Galerkin volume integration. Entries in nm² give
+Yee / Galerkin. Each passes its own quadrature test. The remaining
+spatial differences are substantial, especially for y polarization.
+
+| m | x scatter | x absorb | y scatter | y absorb |
+|---|---|---|---|---|
+| 1 | 60.81 / 43.30 | 85.58 / 57.18 | 41.31 / 23.85 | 60.27 / 31.85 |
+| 2 | 53.47 / 45.26 | 74.16 / 61.60 | 31.97 / 24.54 | 46.17 / 34.04 |
+| 3 | 50.77 / 46.07 | 70.40 / 63.26 | 29.13 / 25.00 | 42.00 / 35.13 |
+
+合成介质条保持总体积逐级加密，每栏左为出射格点计算，右为独立体积分法。
+两者各自求积达标，但空间偏差仍大，尤其是 y 偏振。未作实测验证。
