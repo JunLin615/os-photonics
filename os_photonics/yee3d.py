@@ -10,12 +10,12 @@ EPS = 1/(MU*C*C)
 
 
 def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None,
-          absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None, disk=False):
+          absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None, disk=False, plane_readout=None):
     """Integrate edge E and face H with prescribed half-step free currents."""
     return _solve(source=source, shape=shape, pitch_nm=pitch_nm, courant=courant, steps=steps,
                   cells=cells, drives=drives, probes=probes, save_fields=save_fields,
                   vacuum_padding=vacuum_padding, absorber=absorber, wavelengths_nm=wavelengths_nm,
-                  nodes=nodes, heat=heat, block_x=block_x, disk=disk)
+                  nodes=nodes, heat=heat, block_x=block_x, disk=disk, plane_readout=plane_readout)
 
 
 def _overlaps(request, xyz, substrate):
@@ -103,15 +103,7 @@ def _material_table(law,cell,reference,low,high,real):
     return evaluate
 
 
-def probe_spectrum(*, optical, wavelengths_nm, gates=None):
-    """Finite-record probe integrals, also valid after time-dependent material changes."""
-    import numpy as np
-    steps,dt = optical["steps"],optical["dt_s"]
-    traces = np.asarray([p["E_V_m"] for p in optical["probes"]])
-    if (optical["status"]!="computed" or not len(traces) or traces.shape!=(len(traces),steps)
-            or traces.dtype.kind not in "fiu" or not np.isfinite(traces).all()
-            or type(dt) not in (int,float) or not 0<dt<math.inf):
-        raise ValueError("require completed optical probe traces")
+def _windows(wavelengths_nm,gates,steps,dt):
     if (not isinstance(wavelengths_nm,list) or not wavelengths_nm or
             not all(type(x) in (int,float) and 2*C*dt*1e9<x<math.inf for x in wavelengths_nm)
             or len(set(wavelengths_nm))!=len(wavelengths_nm)):
@@ -122,6 +114,19 @@ def probe_spectrum(*, optical, wavelengths_nm, gates=None):
             any(not isinstance(g,list) or len(g)!=2 or not all(type(i) is int for i in g)
                 or not 0<=g[0]<g[1]<=steps for g in gates)):
         raise ValueError("give nonempty half-open sample index ranges")
+    return gates
+
+
+def probe_spectrum(*, optical, wavelengths_nm, gates=None):
+    """Finite-record probe integrals, also valid after time-dependent material changes."""
+    import numpy as np
+    steps,dt = optical["steps"],optical["dt_s"]
+    traces = np.asarray([p["E_V_m"] for p in optical["probes"]])
+    if (optical["status"]!="computed" or not len(traces) or traces.shape!=(len(traces),steps)
+            or traces.dtype.kind not in "fiu" or not np.isfinite(traces).all()
+            or type(dt) not in (int,float) or not 0<dt<math.inf):
+        raise ValueError("require completed optical probe traces")
+    gates = _windows(wavelengths_nm,gates,steps,dt)
     records = []
     for start,stop in gates:
         samples = np.arange(start+1,stop+1,dtype=float)
@@ -373,10 +378,7 @@ def record(request, *, planes, output, resume=None, stop_step=None, checkpoint=N
     shape = request["shape"]
     if not planes or not hasattr(output,"write"):
         raise ValueError("supply planes and a fresh binary stream")
-    for p in planes:
-        if (set(p)!={"axis","index"} or p["axis"] not in ("x","y","z")
-                or type(p["index"])!=int or not 0<=p["index"]<shape["xyz".index(p["axis"])]):
-            raise ValueError("require normal axis and a cell index in the physical box")
+    _validate_planes(planes,shape)
     segmented = resume is not None or stop_step is not None or checkpoint is not None
     if output is checkpoint or output is resume or (resume is not None and resume is checkpoint):
         raise ValueError("use separate files for records and checkpoints")
@@ -388,29 +390,7 @@ def record(request, *, planes, output, resume=None, stop_step=None, checkpoint=N
             if segmented:
                 header.update(schema="yee-planes-2",start=step,stop=stop_step or request["steps"])
             np.save(output,np.array(json.dumps(header,allow_nan=False)),allow_pickle=False)
-        for number,p in enumerate(planes):
-            i = "xyz".index(p["axis"])
-            u,v = (i+1)%3,(i+2)%3
-
-            def centre(field,j,electric):
-                # Four parallel edges for E or two opposite faces for H.
-                values = []
-                for offset in product(*[(0,1) if (k!=j)==electric else (0,) for k in range(3)]):
-                    key = [slice(pad+a,pad+a+n) for a,n in zip(offset,shape)]
-                    key[i] = pad+p["index"]+offset[i]
-                    tile = field[j][tuple(key)]
-                    values.append(tile.T if u>v else tile)
-                return np.mean(values,axis=0)
-
-            end = np.stack([centre(e,j,True) for j in (u,v)])
-            if h is None:
-                previous[number] = end
-                continue
-            mid = .5*(previous[number]+end)
-            previous[number] = end
-            fields = np.stack([*mid,centre(h,u,False),centre(h,v,False)])
-            if not np.isfinite(fields).all():
-                raise ValueError("nonfinite plane sample")
+        for _,fields in _samples(planes,shape,previous,e,h,pad):
             np.save(output,fields,allow_pickle=False)
 
     state = _checkpoint(request,resume,stop_step,checkpoint) if segmented else None
@@ -442,6 +422,56 @@ def project(stream, *, wavelengths_nm):
     if not segments or start!=header["request"]["steps"]:
         raise ValueError("incomplete Yee record")
     dt,request = header["dt_s"],header["request"]
+    add,finish = _projection(request,header["planes"],dt,wavelengths_nm)
+    for stream,steps in segments:
+        for step in steps:
+            for i in range(len(header["planes"])):
+                add(step,i,np.load(stream,allow_pickle=False))
+        if stream.read(1):
+            raise ValueError("unexpected data after plane archive")
+
+    return finish()
+
+
+def _validate_planes(planes,shape):
+    if not isinstance(planes,(list,tuple)) or not planes:
+        raise ValueError("supply a list of planes")
+    for p in planes:
+        if (not isinstance(p,dict) or set(p)!={"axis","index"} or p["axis"] not in ("x","y","z")
+                or type(p["index"])!=int or not 0<=p["index"]<shape["xyz".index(p["axis"])]):
+            raise ValueError("require normal axis and a cell index in the physical box")
+
+
+def _samples(planes,shape,previous,e,h,pad):
+    import numpy as np
+    for number,p in enumerate(planes):
+        i = "xyz".index(p["axis"])
+        u,v = (i+1)%3,(i+2)%3
+
+        def centre(field,j,electric):
+            # Four parallel edges for E or two opposite faces for H.
+            values = []
+            for offset in product(*[(0,1) if (k!=j)==electric else (0,) for k in range(3)]):
+                key = [slice(pad+a,pad+a+n) for a,n in zip(offset,shape)]
+                key[i] = pad+p["index"]+offset[i]
+                tile = field[j][tuple(key)]
+                values.append(tile.T if u>v else tile)
+            return np.mean(values,axis=0)
+
+        end = np.stack([centre(e,j,True) for j in (u,v)])
+        if h is None:
+            previous[number] = end
+            continue
+        mid = .5*(previous[number]+end)
+        previous[number] = end
+        fields = np.stack([*mid,centre(h,u,False),centre(h,v,False)])
+        if not np.isfinite(fields).all():
+            raise ValueError("nonfinite plane sample")
+        yield number,fields
+
+
+def _projection(request,specs,dt,wavelengths_nm):
+    import numpy as np
     lines = np.asarray(wavelengths_nm)
     if (lines.ndim!=1 or not len(lines) or lines.dtype.kind not in "fiu"
             or not np.isfinite(lines).all() or np.any(lines*1e-9<=2*C*dt)):
@@ -449,34 +479,53 @@ def project(stream, *, wavelengths_nm):
     phase = 2*np.pi*C*dt/(lines*1e-9)
     area = (request["pitch_nm"]*1e-9)**2
     planes,accum = [],[]
-    for p in header["planes"]:
+    for p in specs:
         i = "xyz".index(p["axis"])
         u,v = (i+1)%3,(i+2)%3
         planes.append(dict(p,basis=["xyz"[u],"xyz"[v]],flux_J=0.))
         accum.append(np.zeros((len(lines),4,request["shape"][u],request["shape"][v]),complex))
-    for stream,steps in segments:
-        for step in steps:
-            weights = dt*np.exp(1j*(step+.5)*phase)
-            for plane,a in zip(planes,accum):
-                f = np.load(stream,allow_pickle=False)
-                if f.shape!=a.shape[1:] or f.dtype!=np.float64 or not np.isfinite(f).all():
-                    raise ValueError("invalid Yee plane sample")
-                plane["flux_J"] += float(dt*area*np.sum(f[0]*f[3]-f[1]*f[2]))
-                for row,weight in zip(a,weights):
-                    row += weight*f
-        if stream.read(1):
-            raise ValueError("unexpected data after plane archive")
 
-    def pairs(a):
-        return np.stack((a.real,a.imag),axis=-1).tolist()
+    def add(step,i,f):
+        plane,a = planes[i],accum[i]
+        if f.shape!=a.shape[1:] or f.dtype!=np.float64 or not np.isfinite(f).all():
+            raise ValueError("invalid Yee plane sample")
+        plane["flux_J"] += float(dt*area*np.sum(f[0]*f[3]-f[1]*f[2]))
+        for row,weight in zip(a,dt*np.exp(1j*(step+.5)*phase)):
+            row += weight*f
 
-    for plane,a in zip(planes,accum):
-        cross = a[:,0]*a[:,3].conj()-a[:,1]*a[:,2].conj()
-        plane.update(E_V_s_m=pairs(a[:,:2]),H_A_s_m=pairs(a[:,2:]),
-                     flux_J_Hz=(2*area*cross.real.sum(axis=(1,2))).tolist())
-    result = dict(request=request,dt_s=dt,wavelengths_nm=lines.tolist(),planes=planes)
-    json.dumps(result,allow_nan=False)
-    return result
+    def finish():
+        def pairs(a):
+            return np.stack((a.real,a.imag),axis=-1).tolist()
+
+        for plane,a in zip(planes,accum):
+            cross = a[:,0]*a[:,3].conj()-a[:,1]*a[:,2].conj()
+            plane.update(E_V_s_m=pairs(a[:,:2]),H_A_s_m=pairs(a[:,2:]),
+                         flux_J_Hz=(2*area*cross.real.sum(axis=(1,2))).tolist())
+        result = dict(request=request,dt_s=dt,wavelengths_nm=lines.tolist(),planes=planes)
+        json.dumps(result,allow_nan=False)
+        return result
+
+    return add,finish
+
+
+def _receiver(request,dt,*,planes,wavelengths_nm,gates=None):
+    shape = request["shape"]
+    _validate_planes(planes,shape)
+    windows = _windows(wavelengths_nm,gates,request["steps"],dt)
+    receivers = [_projection(request,planes,dt,wavelengths_nm) for _ in windows]
+    previous = {}
+
+    def observe(step,e,h,pad,dt):
+        for i,f in _samples(planes,shape,previous,e,h,pad):
+            for (start,stop),(add,_) in zip(windows,receivers):
+                if start<=step<stop:
+                    add(step,i,f)
+
+    def finish():
+        return dict(phase="exp(-iwt)",time_origin="pulse_start",
+                    gates=[dict(done(),indices=g) for g,(_,done) in zip(windows,receivers)])
+
+    return observe,finish
 
 
 def directions(maps, *, index):
@@ -546,7 +595,7 @@ def _checkpoint(request,resume,stop_step,output):
 
 def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False,
            vacuum_padding=None, absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None,
-           disk=False, checkpoint=None, observe=None, refresh=None, source_steps=()):
+           disk=False, plane_readout=None, checkpoint=None, observe=None, refresh=None, source_steps=()):
     try:
         import numpy as np
     except ModuleNotFoundError as exc:
@@ -566,6 +615,11 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
     dx = pitch_nm*1e-9
     dt = courant*dx/C
 
+    if plane_readout is not None:
+        if checkpoint is not None or observe is not None:
+            raise ValueError("use plane_readout on a complete solve or pulse train")
+        geometry = dict(source=source,pitch_nm=pitch_nm,shape=shape,steps=steps)
+        observe,finish = _receiver(geometry,dt,**plane_readout)
     region = shape
     pad = 0
     if absorber is not None:
@@ -1020,6 +1074,9 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                                 heat_J=float(previous@heat["fractions"]),changes=changes)
                 if step+1<steps and step+1 in material_steps:
                     energy = switch(updated)
+                    if plane_readout is not None:
+                        # New left endpoint for the next midpoint, after the D-preserving jump.
+                        observe(step+1,e,None,pad,dt)
                     changes.append(dict(step=step+1,modulation_J=energy,cells=updated))
         work -= sum(row["J_A_m2"][step]*value for value,row in zip(sampled,drives))*dt*dx**3
         for trace,(i,key) in zip(history,monitors):
@@ -1057,6 +1114,8 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                   cells=records,oscillator_J=material,
                   work_J=float(work),dissipated_J=total,stored_J=float(electric+magnetic+material),
                   balance_J=float(work-total-electric-magnetic-material))
+    if plane_readout is not None:
+        result["plane_spectrum"] = finish()
     if refresh is not None:
         energy = sum(change["modulation_J"] for change in changes)
         result.update(changes=changes,modulation_J=energy,balance_J=result["balance_J"]+energy)
