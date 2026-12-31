@@ -10,6 +10,8 @@ from . import solve
 def main():
     parser = argparse.ArgumentParser(description="Read optical requests on stdin.")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--coverage", nargs="?", const="", metavar="TEXT",
+                      help="search installed PLAN coverage by substring")
     mode.add_argument("--python-guide",nargs="?",const="",metavar="NAME",
                       help="list selected Python utilities or read one bundled guide")
     mode.add_argument("--python-example",metavar="NAME",
@@ -18,6 +20,10 @@ def main():
                         help="report one outcome per line and continue after invalid requests")
     args = parser.parse_args()
     try:
+        if args.coverage is not None:
+            from .coverage import search
+            print(json.dumps(search(args.coverage), ensure_ascii=False))
+            return
         if args.python_guide is not None or args.python_example is not None:
             from .utilities import guide
             data = guide(args.python_example if args.python_example is not None else args.python_guide or None)

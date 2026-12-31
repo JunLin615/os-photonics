@@ -31,6 +31,9 @@ for item in solve([dict(case, polarization=p) for p in ("s","p")]):
 [Check published filter readings](docs/paired.md) across two aperture configurations.
 用公开历史读数核对测量条件变化时的迁移误差。
 
+Search the [PLAN coverage table / 功能覆盖表](docs/coverage.md) offline
+with `python -I -m os_photonics --coverage fiber`. 省略关键词可列出全部入口、验收和限制。
+
 ## Reproduce a workflow / 按工程任务复算
 
 After installation, run from the matching checkout with new ZIP names.
