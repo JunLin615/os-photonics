@@ -1759,3 +1759,37 @@ joint 阶段。单次输入亦可用上述 budget 和 rounds 列表。旧式单�
 `tests/process_decision_counts.py` checks a synthetic budget of 2, two
 unit-cost acquisitions retaining only n=1.6, and refusal of a third.
 合成总预算 2，两次各耗 1 后仅留 n=1.6，第三次超支被拦。
+
+### Return raw counts from the selected plan / 选点后回填原始计数
+
+For a nonempty selection on the latest joint stage without recheck or
+latest multiround recheck, keep the planning report. Its plan.ticket
+binds the archive inputs and selected options to the decision evidence
+(digest of receivers, regions and plan before ticket and account).
+Use this alternative round descriptor with process_files.write and
+the same previous archive. Include the total budget on the first round
+as above.
+
+```python
+acquired = dict(id="acquired",ticket=result["plan"]["ticket"],
+                counts={"precise":167},source="synthetic",kind="synthetic")
+descriptor = dict(round=acquired)
+```
+
+Supply one raw count per selected ID. The archived ticket retains times,
+meter, lot, query, declared cost and absolute count error. Each observation
+uses its original count and error directly in the rational constraints.
+If calibration or costs change use explicit windows and actual costs
+instead. The archive append checks the previous input digest. Standalone
+replay checks ticket contents but has no previous archive to authenticate.
+These digests detect edits, they do not authenticate a source.
+
+在无复测记录的 joint 或最新多轮 recheck 阶段，选点非空时保存计划报告。
+将 plan.ticket 和按选项编号填写的原始计数按上例传给 process_files.write，
+previous 仍用选点时的归档，首轮另给总预算。保留仪表、批次、采样时间、
+选项、费用、绝对计数误差和决策摘要。直接用原始计数和误差建立有理约束。
+费用或标定变化时改用显式窗口和实际费用。归档追加核对上一份输入摘要，
+独立重放仅核对票据自身。摘要可检出改动，不能认证来源。
+`tests/process_decision_counts.py` checks synthetic 167 ± 1 against
+[166,168], and rejects edited and stale tickets. 合成对照验证两种输入
+等价，篡改及过期的票据均被拒收。

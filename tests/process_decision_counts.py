@@ -137,3 +137,19 @@ with TemporaryDirectory() as work:
     wide = mixed(.0003,[.00025,.0003])
     assert all(v["acceptance"]=="fail" for v in wide["receivers"][0]["result"]["vertices"])
     assert all(r["decision"]=="unresolved" for r in wide["regions"])
+
+    # The meter only needs to supply keyed counts and their source.
+    ticket = select([dict(q,cost=1)])["ticket"]
+    raw = dict(id="acquired",ticket=ticket,counts=dict(precise=167),source="synthetic",kind="synthetic")
+    jobfile.write_text(json.dumps(dict(round=raw)))
+    observed = folder/"observed.zip"
+    process_files.write(observed,[("test",jobfile)],source="synthetic",previous=one)
+    replay = process_files.remeasure(observed,"test",query,stage="recheck")
+    assert replay["predictions"]==answer["predictions"]
+    assert replay["conditioning"]["recheck"]["rounds"][-1]==raw
+    stale = process_files.write(folder/"stale.zip",[("test",jobfile)],source="synthetic",previous=two)
+    assert "another study or round" in stale["entries"][0]["error"]
+    ticket["data"]["options"][0]["time_s"] = 6
+    jobfile.write_text(json.dumps(dict(round=raw)))
+    invalid = process_files.write(folder/"edited.zip",[("test",jobfile)],source="synthetic",previous=one)
+    assert "invalid repeat ticket" in invalid["entries"][0]["error"]
