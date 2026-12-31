@@ -638,3 +638,41 @@ request 仅保留来源与几何、步数。每个完整脉冲按半开区间分
 断点。tests/yee_plane_hot.py 联用 OS Physics e719253b，三轴冷态与外存一致。
 合成两脉冲以四边探针和电位移连续独立核对切换前后两条谱线，z 截面
 有符号能量分别为 4.489 和 2.196 fJ。此为离散插值诊断，非实测。
+
+### Two electric source sheets / 双向电流片
+
+~~~python
+from os_photonics.yee3d import sheet_drives
+geometry = dict(shape=[6,7,8],pitch_nm=40,courant=.5,steps=60)
+line = dict(wavelength_nm=600.,angle_deg=20.,azimuth_deg=30.,
+            forward_V_m=[[1,.3],[.1,-.5]],backward_V_m=[[0,-.4],[.3,.8]])
+drives = sheet_drives(**geometry,axis="z",indices=[2,4],lines=[line])
+~~~
+
+Use the returned drives in solve or train with the same geometry. Specify
+two interior **node** planes, ordered along the positive normal. Each
+line targets two independent outgoing tangential peak E phasors (s,t)
+in infinite continuous vacuum, real/imaginary pairs at time zero. In
+the cyclic u,v frame, t points along azimuth from u toward v and s is
+normal cross t. Both directions have the same transverse wavevector.
+Use angle from each propagation normal. Reference forward at the upper
+sheet and backward at the lower, both at transverse origin.
+
+Each sheet emits −K/(2Y) to both sides, with surface current K and
+admittance Y as in directions. Superpose the waves after propagation
+between sheets. Change spacing if the absolute sine of the normal phase
+advance is below 1e−12. Nearby spacings can amplify cancellation errors.
+Sample K/pitch at staggered edge centres and half steps. Optional window
+multiplies the summed real currents at each step. Drive memory scales
+with sheet area times duration. Finite aperture, start and stop, window,
+grid dispersion, boundaries and scatterers alter the realized waves.
+Check empty and loaded runs. This is a prescribed source with no
+enforced incoming field or one-way boundary.
+
+以正法向递增的两张内部节点面为源。每谱线按 s、t 给切向峰值复电场实虚对，
+方位角从 u 朝 v 量取，t 沿此方向，s 为正法向叉乘 t。正反波横向波矢相同，
+极角相对各自传播法线。相位零点取时间零、横向原点，正向参考上片，反向
+参考下片。按无限连续真空分解双片电流，近半波间隔可能病态。实际在交错
+边心半步注入，window 可逐步乘实数窗。有限孔径、时窗及散射会改变实场，
+不保证单向。tests/yee_plane_source.py 合成双谱三轴反解两侧偏振，另验有限
+格两面净通量方向与离散收支。不能据此确认实物照明精度。

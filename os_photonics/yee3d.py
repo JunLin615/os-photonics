@@ -9,6 +9,72 @@ MU = 4e-7*math.pi
 EPS = 1/(MU*C*C)
 
 
+def sheet_drives(*, shape, pitch_nm, courant, steps, axis, indices, lines, window=None):
+    """Sample two finite electric sheets for counterpropagating vacuum reference waves."""
+    import numpy as np
+
+    def real(x):
+        return type(x) in (float,int) and math.isfinite(x)
+
+    if (len(shape)!=3 or any(type(n)!=int or n<2 for n in shape)
+            or axis not in ("x","y","z") or type(steps)!=int or steps<1
+            or not real(courant) or not 0<courant<1/math.sqrt(3)
+            or not real(pitch_nm) or pitch_nm<=0 or not lines):
+        raise ValueError("supply Yee geometry, normal and spectral lines")
+    i = "xyz".index(axis)
+    u,v = (i+1)%3,(i+2)%3
+    if (len(indices)!=2 or not all(type(j) is int for j in indices)
+            or not 0<indices[0]<indices[1]<shape[i]):
+        raise ValueError("give increasing interior sheet node indices")
+    if window is None:
+        window = [1.]*steps
+    if len(window)!=steps or not all(map(real,window)):
+        raise ValueError("give a finite real multiplier per half step")
+    dx = pitch_nm*1e-9
+    time = (np.arange(steps)+.5)*courant*dx/C
+    separation = (indices[1]-indices[0])*dx
+    waves = []
+    for line in lines:
+        if set(line)!={"wavelength_nm","angle_deg","azimuth_deg","forward_V_m","backward_V_m"}:
+            raise ValueError("specify wavelength, angles and both tangential amplitudes")
+        wavelength,angle,azimuth = (line[k] for k in ("wavelength_nm","angle_deg","azimuth_deg"))
+        if (not all(map(real,(wavelength,angle,azimuth))) or not 0<=angle<90
+                or wavelength<=2*courant*pitch_nm):
+            raise ValueError("require positive sub-Nyquist lines and polar angle in [0,90)")
+        pairs = np.asarray([line["forward_V_m"],line["backward_V_m"]])
+        if pairs.shape!=(2,2,2) or pairs.dtype.kind not in "fiu" or not np.isfinite(pairs).all():
+            raise ValueError("give complex pairs for s and t in both directions")
+        theta,phi = map(math.radians,(angle,azimuth))
+        k = math.tau/(wavelength*1e-9)
+        t = np.array([math.cos(phi),math.sin(phi)])
+        basis = np.array([[-t[1],t[0]],t])
+        cosine = math.cos(theta)
+        admittance = np.array([cosine,1/cosine])/(MU*C)
+        phase = k*cosine*separation
+        if abs(math.sin(phase))<1e-12:
+            raise ValueError("change sheet spacing to separate the outgoing waves")
+        p = np.exp(1j*phase)
+        # Reference forward at the upper sheet and backward at the lower sheet.
+        emitted = np.linalg.solve([[p,1],[1,p]],pairs[...,0]+1j*pairs[...,1])
+        currents = (-2*admittance*emitted)@basis/dx
+        waves.append((currents,k*math.sin(theta)*t,np.exp(-1j*C*k*time)))
+
+    drives = []
+    for side,node in enumerate(indices):
+        for component,j in enumerate((u,v)):
+            other = v if j==u else u
+            for a,b in product(range(shape[j]),range(1,shape[other])):
+                ijk = [0]*3
+                ijk[i],ijk[j],ijk[other] = node,a,b
+                xy = dx*np.array([ijk[q]+.5*(q==j) for q in (u,v)])
+                trace = sum(J[side,component]*np.exp(1j*(kt@xy))*clock for J,kt,clock in waves)
+                values = window*trace.real
+                if not np.isfinite(values).all():
+                    raise ValueError("nonfinite sheet drive")
+                drives.append(dict(axis="xyz"[j],ijk=ijk,J_A_m2=values.tolist()))
+    return drives
+
+
 def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None,
           absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None, disk=False, plane_readout=None):
     """Integrate edge E and face H with prescribed half-step free currents."""
