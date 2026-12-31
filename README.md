@@ -423,6 +423,10 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 
 ### Coatings / 膜系
 
+[Joint phase and power design](docs/phase_design.md) · [Raw calibration and continuous process](docs/processcover.md) · [Lossy focused layers](docs/focus_loss.md)
+膜厚量化设计、连续工艺标定和有损聚焦层场。
+
+
 - [pairband](docs/pairband.md) · Periodic filter band enclosures / 周期膜斜入射范围
 - [jonestable](docs/jonestable.md) · Interpolated Jones matrices / 琼斯矩阵响应表
 - [oscfit](docs/oscfit.md) · Passive spectral line fitting / 被动色散拟合
@@ -499,6 +503,10 @@ Run `solve({"task":"catalog"})` for task descriptions and repository-relative gu
 - [coherence](docs/coherence.md) · mutual coherence / 互相干传播
 
 ### Scattering / 散射
+
+[Open 3D fields](docs/open3d.md) · [Multilayer time-domain diffraction](docs/yee2d.md) · [Two-sided finite masks](docs/aperture_return.md)
+三维非周期场、多层时域及双向薄屏。请分别核对求积、网格与时窗。
+
 
 [Modal RCWA](docs/rcwa.md) · Unequal-width multilayer cells / 任意分段宽度多材料光栅
 
