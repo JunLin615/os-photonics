@@ -85,8 +85,29 @@ def _detector(spec, sample, check=None, flux_density=_flux):
                 active_W=fsum(map(fsum, fine)), active_change_W=fsum(map(fsum, delta)), **extra)
 
 
+def _sources(plane,subcells,origin_nm,first=(0,0)):
+    vector = "ex" in plane
+    field = plane["ex" if vector else "field"]
+    dx,dy = plane["dx_nm"],plane["dy_nm"]
+    if vector:
+        unit,other = plane["field_unit_v_m"],plane["ey"]
+    area = dx*dy/subcells**2
+
+    for j, row in enumerate(field):
+        for i, pair in enumerate(row):
+            weights = (complex(*pair)*area,)
+            if vector:
+                weights = (weights[0]*unit, complex(*other[j][i])*area*unit)
+            if not any(weights):
+                continue
+            for b in range(subcells):
+                for a in range(subcells):
+                    u = origin_nm[0]+dx*(first[1]+i+(a+.5)/subcells-.5)
+                    v = origin_nm[1]+dy*(first[0]+j+(b+.5)/subcells-.5)
+                    yield u, v, *weights
+
 def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
-               subcells, input_z_nm, detector, frame=None, capture=None, first=(0,0)):
+               subcells, input_z_nm, detector, frame=None, capture=None, first=(0,0), emitters=None):
     """Integrate constant source pixels into point samples in the forward half space."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the aperture and illumination")
@@ -116,20 +137,8 @@ def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_n
                        or not all(map(_pair, row)) for row in other)):
             raise ValueError("expected matching ey and a positive peak V/m scale")
     k = tau*n/wave
-    area = dx*dy/subcells**2
-    emitters = []
-    for j, row in enumerate(field):
-        for i, pair in enumerate(row):
-            weights = (complex(*pair)*area,)
-            if vector:
-                weights = (weights[0]*unit, complex(*other[j][i])*area*unit)
-            if not any(weights):
-                continue
-            for b in range(subcells):
-                for a in range(subcells):
-                    u = origin_nm[0]+dx*(i+(a+.5)/subcells-.5)
-                    v = origin_nm[1]+dy*(j+(b+.5)/subcells-.5)
-                    emitters.append((u, v, *weights))
+    if emitters is None:
+        emitters = list(_sources(plane,subcells,origin_nm))
 
     minimum = gap_nm
 
