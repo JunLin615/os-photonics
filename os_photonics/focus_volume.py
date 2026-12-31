@@ -484,3 +484,75 @@ def _response(pieces,gates,local,detuning_Hz,bandwidth_Hz,common_gain,beat_gain,
                                         fsum(q.imag for q in mixed)/width]
         gate.update(end_IQ_A=[last.real,last.imag],
                     integrated_IQ_C=[fsum(q.real for q in charges),fsum(q.imag for q in charges)])
+
+
+def assess(result,*,readout,limits,source,time_sqrt_W,model_sqrt_W):
+    """Push attributed uniform complex trace radii through causal filters and gates."""
+    from math import expm1,pi,fsum
+    if not isinstance(source,str) or not source.strip() or not limits:
+        raise ValueError("supply error provenance and gate limits")
+    if result["status"]!="computed":
+        return dict(status="unresolved",reason=result["status"])
+    record = detect(result,**readout)
+    e = readout.get("electronics")
+    if not e:
+        raise ValueError("current limits require receiver electronics")
+    if "arms" in e:
+        arms = [(a["bandwidth_Hz"],a["responsivity_A_W"],a["responsivity_A_W"])
+                for a in e["arms"]]
+    else:
+        r = e["responsivity_A_W"]
+        a,b = r if isinstance(r,(tuple,list)) else (r,r)
+        arms = [(e["bandwidth_Hz"],abs(a-b),a+b)]
+    local = abs(complex(*readout["local_sqrt_W"]))
+    intervals = result["intervals"]
+    if any(len(v)!=len(intervals) or any(type(d) not in (float,int) or not 0<=d<float("inf")
+           for d in v) for v in (time_sqrt_W,model_sqrt_W)):
+        raise ValueError("supply a nonnegative field radius per interval for each source")
+    checks = []
+    for test in limits:
+        i,key,j = test["gate"],test["channel"],test["component"]
+        lo,hi = test["range"]
+        if (type(i)!=int or not 0<=i<len(record["gates"]) or type(j)!=int or j not in (0,1)
+                or key not in ("end_IQ_A","integrated_IQ_C","demodulated_XY_A")
+                or key not in record["gates"][i] or not -float("inf")<lo<=hi<float("inf")):
+            raise ValueError("give existing channel, component 0 or 1, gate index and ordered limits")
+        gate = record["gates"][i]
+        start,end = gate["start_s"],gate["end_s"]
+        center = gate[key][j]
+
+        def propagate(arm,errors,previous):
+            bandwidth,common,beat = arm
+            rate = 2*pi*bandwidth
+            left = state = 0.
+            charge = []
+            for row,radius,prior in zip(intervals,errors,previous):
+                field = row["endpoint"]["receiver_sqrt_W"][readout["line"]][readout["receiver"]]
+                # Allocate the mixed quadratic term to the model contribution.
+                drive = radius*(common*(abs(complex(*field))+prior+radius/2)+beat*local)
+                right = min(end,row["end_s"])
+                a = min(right,max(start,left))
+                state += (drive-state)*(-expm1(-rate*(a-left)))
+                if right>a:
+                    # Positive exponential kernel. The envelope moves monotonically
+                    # over this segment, so endpoint maximum bounds the integral.
+                    final = state+(drive-state)*(-expm1(-rate*(right-a)))
+                    charge.append((right-a)*max(state,final))
+                    state = final
+                left = right
+                if right==end:
+                    break
+            if key=="end_IQ_A":
+                return state
+            return fsum(charge)*(2/(end-start) if key=="demodulated_XY_A" else 1.)
+
+        time = fsum(propagate(arm,time_sqrt_W,[0.]*len(intervals)) for arm in arms)
+        model = fsum(propagate(arm,model_sqrt_W,time_sqrt_W) for arm in arms)
+        low,high = center-(time+model),center+(time+model)
+        status = ("pass" if lo<=low and high<=hi else
+                  "fail" if high<lo or low>hi else "unresolved")
+        checks.append(dict(test=test,nominal=center,time_error=time,model_error=model,
+                           bounds=[low,high],status=status))
+    return dict(status=next((s for s in ("fail","unresolved") if any(c["status"]==s for c in checks)),
+                            "pass"),checks=checks,source=source,readout=record,
+                time_sqrt_W=time_sqrt_W,model_sqrt_W=model_sqrt_W)
