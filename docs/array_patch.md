@@ -571,10 +571,38 @@ for p,f in zip(r["periodic"]["collections"],r["finite"]["collections"]):
 
 One solve provides upper, ordinary and supercritical collection.
 Use up to 16 [subvoxel](subvoxel.md) apertures, each with independent
-optional analyzer and receive settings. Use individual collection
-for cubepolar export. Empty finite patches omit the finite collections.
+optional analyzer and receive settings. For cubepolar export provide receive
+on each channel. Empty finite patches omit the finite collections.
 Check for shared boundaries before summing discrete periodic orders.
 
 上例一次求解上侧、普通透射和超临界收集，最多 16 个独立孔径，可各自设置
-检偏器和接收端。cubepolar 导出仍用单一 collection。有限片为空时省略
+检偏器和接收端。cubepolar 导出时逐个设置 receive。有限片为空时省略
 有限收集结果。周期离散级次求和前须检查是否重复包含边界。
+
+### Portable receiver bank / 多接收机便携模型
+
+Use the portable glass-side spectrum case with gap_nm=60.
+
+```python
+from os_photonics.cubepolar import build, read_bank
+lower = case["support"].pop("collection")
+upper = dict(lower,side="upper",na=.8,analyzer=[1,0,0])
+case["support"].update(collections=[lower,upper],feedback_rtol=1e-11)
+bank = build(case, wavelengths_nm=[532,600])
+print(read_bank(bank, wavelength_nm=532, angle_deg=17, azimuth_deg=26,
+                ensemble=[[1,[.6,0],[0,.8]]]))
+```
+
+Each objective requires its own receive specification. Pass the same
+single-spectrum query to the isolated reader. For incidence_deg scans
+omit the fixed angles and use read_bank(bank, rays=rays). Each channels
+entry is an independently readable packet in request order. When a
+wavelength fails the joint solve, the builder retries each receiver
+separately to preserve valid channels. Check individual statuses and
+coverage. The energy ledger is shared physical power. Never sum it
+across objectives. See tests/patch_bank.py for a mixed-validity example.
+
+逐个孔径设置 receive。独立读取脚本沿用单光谱查询。多角扫描去掉固定角度，
+传入 rays。channels 按原顺序保存可独立读取的模型。联合求解遇到参数越界
+时在该波长分开重算，保留有效接收机。逐项检查状态与覆盖。各端口的物理
+总功率账对应同一器件，不能跨端口累加。
