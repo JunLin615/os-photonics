@@ -501,7 +501,7 @@ arithmetic on the supplied binary numbers. A feasible witness (rounded for
 display) covers one complete optical box per lot. Discard groups only if
 their interval hulls have no common calibration. Remaining ambiguity or
 exhausting max_groups (default 1024 per search) keeps possible. Optical
-bounds retain their floating point assumptions. No nonlinear drift model.
+bounds retain their floating point assumptions. For curved drift see below.
 
 各批独立工艺坐标，同一仪器共用零时暗场、恒定正增益与每秒线性暗漂移。
 独立标准与各批读数需统一秒表原点。逐批报告尚未加入共用仪器读数，联合
@@ -676,3 +676,31 @@ port 正负号和该波长 responsivity_A_W，在共同工艺盒内做差，额�
 uncovered_A 双向计入。各端可另列约束。python -BI tests/process_detectors.py
 用两束独立合成光分别转 30°、90°，差分 14.32–18.78 µA，核查 101 个
 厚度的 Airy 解析解及再转 60° 后 21 个相位的复场计算。无实测标定。
+
+### Curved dark drift and separate holdouts / 曲线暗漂移与独立留出文件
+
+A shared meter can add a quadratic_counts_s2 interval. The dark level
+then includes q times time_s squared, with one common q in that interval.
+After offset elimination, intersect the gain, slope and q box with each
+constraint. When a cut excludes the current witness, clip its boundary
+plane against all preceding constraints. Convexity guarantees that if
+the intersection survives it also meets this plane. Rational arithmetic
+retains equality constraints. Use modest record counts as each pair of
+observations can generate a cut. The chosen law needs independent
+physical justification over the whole time window.
+
+For a second acquisition file set raw_csv.holdout to its own source
+and text with the same header. The first file contains only standards
+and fit lots. The second contains only holdout samples. Acquisition ids
+must be globally unique. Inspect raw_csv.fit and raw_csv.holdout in the
+result for separate digests and line numbers. This enforces the declared
+split but cannot establish sample independence or authenticity.
+
+共用仪器可加 quadratic_counts_s2 区间，在暗场中叠加 q 乘秒数平方。
+消元后在增益、斜率和二次系数三维盒上逐面裁剪，保留等式约束。原始
+raw_csv 可另带 holdout 对象，仍给 source、text 与同一表头。主文件仅
+含标准及训练批，留出文件仅含独立批样本，采集号跨文件唯一，分别记录
+摘要和行号。样品来源及时间窗内漂移模型需另行核实。运行
+python -BI tests/process_quadratic.py，合成标准在 −10、0、10 秒暗场
+分别 15、20、75，恢复每秒 3 计数和 q=0.25，20 秒留出 540 计数可行，
+改至 550 后排除而训练及盲算不变。无实测。
