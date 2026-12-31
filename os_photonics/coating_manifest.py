@@ -197,7 +197,7 @@ def _combined(field, results):
                 acquisitions=baseline["acquisitions"])
 
 
-def solve(*, material_tables=None, **arguments):
+def _materials(*, material_tables=None, **arguments):
     """Apply one deposited n,k table to all parts and all receiver alternatives."""
     baseline = _shapes(**arguments)
     if material_tables is None:
@@ -218,7 +218,18 @@ def solve(*, material_tables=None, **arguments):
     return _combined("materials", results)
 
 
-def supplement(saved, *, spectra=None, exposure_files=None, thickness=None):
+def solve(*, verification=None, **arguments):
+    """Keep supplementary validation separate from original acceptance."""
+    result = _materials(**arguments)
+    if verification is not None:
+        from .lot_probes import _compare
+        if not isinstance(verification, list) or not verification:
+            raise ValueError("expected a nonempty list of independent spectra")
+        result["verification"] = [_compare(result, **item) for item in verification]
+    return result
+
+
+def supplement(saved, *, spectra=None, exposure_files=None, thickness=None, verification=None):
     """Return a new study request. Never overwrite an acquisition or the old study."""
     request = deepcopy(saved["input"])
     if request.get("utility") != "coating_manifest":
@@ -234,7 +245,10 @@ def supplement(saved, *, spectra=None, exposure_files=None, thickness=None):
         job["spectra"].update(spectra)
     if exposure_files is not None:
         job["exposure_files"] = (job.get("exposure_files") or []) + exposure_files
-    prepare(**{k: v for k, v in job.items() if k not in ("shared_gain", "references", "response_shapes", "material_tables")})
+    if verification is not None:
+        job["verification"] = (job.get("verification") or []) + verification
+    settings = ("shared_gain", "references", "response_shapes", "material_tables", "verification")
+    prepare(**{k: v for k, v in job.items() if k not in settings})
     return request
 
 

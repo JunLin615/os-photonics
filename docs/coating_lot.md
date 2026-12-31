@@ -366,3 +366,44 @@ A new 532 nm, 45° s probe predicts 0.03659 and 0.12848 reflection, leaving
 须自行包含模型与仪器偏差。未作光束平均。索引从零起，区分重复工况与新观测。
 合成例在 600 nm 重合，另用 532 nm、45°、s 时扣除两侧各 0.01 后相隔
 0.07189，仅为预测。
+
+## Compare fresh spectra / 新光谱独立验证
+
+```python
+from os_photonics.lot_probes import compare
+from os_photonics.coating_manifest import supplement
+
+spectrum = dict(source="synthetic", instrument="ideal", kind="synthetic",
+                specimen="A", wavelength_unit="um", power_unit="percent",
+                text="wavelength,angle_deg,polarization,R,abs_error_R,T,abs_error_T\n"
+                     ".532,45,s,3.66,1,96.34,1\n")
+band = dict(source="synthetic", coordinate="nm", width=2, bins=2,
+            angle_width_deg=2, angle_bins=2)
+observation = dict(unit="A", spectrum=spectrum, band=band)
+check = compare(saved=saved, **observation)
+new_request = supplement(saved, verification=[observation])
+```
+
+Continue the previous two-design example. Use [bounded spectra](spectra.md)
+with explicit absolute errors, matching specimen to unit and measured
+or synthetic kind to the lot. Keep observations independent of fit and
+prior acceptance. The optional band in plan and compare applies uniform
+incoherent midpoint quadrature in nm or inverse cm and degrees. Unpolarized
+means equal s and p power. Without band the comparison is pointwise.
+Check quadrature separately. No implicit interpolation of missing readings.
+
+Supply spectrum instead of probes to the CLI. Each model is compared
+against every observed R or T in that file. An out-of-bound residual
+rules it out under the stated assumptions. Missing predictions leave
+agreement unresolved unless a different row already rules it out.
+Compatibility tests individual bounds only. Check unavailable separately.
+The synthetic example is compatible with 150 nm and incompatible with
+300 nm. Archive the new request for replay. Verification is additional
+evidence and never changes original grades, fits or thresholds.
+
+沿用上例的两套膜厚。按件号、测量类别和实际单位提供独立光谱，逐项给绝对
+误差界。plan 和 compare 的 band 可按波长或波数及角度做均匀非相干中点
+求积，非偏振按 s、p 等功率。另查求积误差。命令行用 spectrum 替换 probes。
+按每个模型核对全份 CSV 内所有已给 R、T，任何一项超限则不相容，缺预测且
+无超限则未决。另查 unavailable。合成例与 150 nm 相容，与 300 nm 不相容。
+核实独立采集。verification 另行归档复算，不改原评分和入选模型。
