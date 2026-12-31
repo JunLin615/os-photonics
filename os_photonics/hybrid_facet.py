@@ -26,7 +26,7 @@ def _basis(count, width, scale, k, center, full):
     return [(a*(half*weights)) @ a.T for a in (even,odd)], derivative
 
 
-def _operator(side, scale, k, n, sector, loss):
+def _operator(side, scale, k, n, sector, loss, clad_loss):
     if not isinstance(side, dict) or set(side) - {"center_nm"} != {"core_nm","n_core","n_clad"}:
         raise ValueError("require core_nm, n_core and n_clad")
     a, c = side["n_core"], side["n_clad"]
@@ -61,10 +61,12 @@ def _operator(side, scale, k, n, sector, loss):
         curl_core = np.kron(x[ix],y[iy])
     if loss:
         a = complex(a,loss)
+    if clad_loss:
+        c = complex(c,clad_loss)
     K = np.eye(n*n)/c**2 + (1/a**2-1/c**2)*curl_core
     P = np.eye(2*n*n)-D.T @ K @ D
     Q = np.eye(2*n*n)*c**2+(a*a-c*c)*core-G.T @ G
-    if a == c:
+    if a == c and not clad_loss:
         # Homogeneous medium has repeated polarizations with a real symmetric product.
         values, h = np.linalg.eigh(c*c*np.eye(2*n*n)-D.T @ D-G.T @ G)
     else:
@@ -72,15 +74,15 @@ def _operator(side, scale, k, n, sector, loss):
     return values,h,P,Q,D
 
 
-def _admittance(side, scale, k, n, sector, length=None, loss=0):
-    values,h,P,Q,curl = _operator(side, scale, k, n, sector, loss)
+def _admittance(side, scale, k, n, sector, length=None, loss=0, clad_loss=0):
+    values,h,P,Q,curl = _operator(side, scale, k, n, sector, loss, clad_loss)
     c = side["n_clad"]
     if np.min(abs(values)) < 1e-12 or np.linalg.cond(h) > 1e10:
         raise ValueError("unresolved grazing or defective basis")
     b = np.sqrt(values.astype(complex))
     # Roundoff in a repeated forward eigenvalue can create a conjugate pair.
     near_real = (b.real > c) & (abs(b.imag) < 1e-12)
-    if not loss:
+    if not loss and not clad_loss:
         b[near_real] = b[near_real].real
     b[b.imag < 0] *= -1
     u = (P @ h)/b
@@ -145,7 +147,7 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
             y,propagate,next_details = modes[1][0],eye,None
         else:
             y,propagate,next_details = _admittance(layer["guide"],scale,k,n,sector,layer["length_nm"],
-                                      layer.get("k_core",0))
+                                      layer.get("k_core",0),layer.get("k_clad",0))
         F = np.linalg.solve(z+y,2*z)
         R = F-eye
         # Left and right reflections R, -R. Transmissions I+R and I-R.
@@ -271,11 +273,17 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
     if layers is None:
         layers = []
-    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","shape","nodes"} != {"guide","length_nm"}
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes"} != {"guide","length_nm"}
             or type(t.get("k_core",0)) not in (int,float) or not 0 <= t.get("k_core",0) < math.inf
+            or type(t.get("k_clad",0)) not in (int,float) or not 0 <= t.get("k_clad",0) < math.inf
             or not _positive(t["length_nm"]) for t in layers):
         raise ValueError("supply ordered guide sections with positive length_nm")
     for layer in layers:
+        if "padding" in layer:
+            pad = layer["padding"]
+            if ("shape" not in layer or not isinstance(pad,list) or len(pad)!=2
+                    or any(type(x) is not int or x<0 for x in pad)):
+                raise ValueError("supply shape and nonnegative [x,y] padding in cells")
         if "shape" in layer or "nodes" in layer:
             shape = layer.get("shape")
             if (not isinstance(shape,list) or len(shape) != 3
