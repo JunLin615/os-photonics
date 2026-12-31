@@ -126,3 +126,23 @@ terms. See tests/hybrid_cascade.py for phase, splitting and reversal.
 及倏逝分量，匹配全部切向场并解双向往返。即使气隙无导模也能回耦至出口。
 均匀段解析相位、分段不变和次序反转见上述测试。长距离传播时离散连续谱
 可能引起虚假返回，示例为有限投影，不保证精度。
+
+## Section absorption / 分段吸收
+
+Each finite layer may include k_core ≥ 0 for index n_core+i k_core.
+Claddings and external guides remain lossless. During reverse substitution
+recover both directions on both faces, propagating only toward decay.
+Integrate the Hermitian part of H†U on entrance minus exit including
+cross terms. The absorption matrices and drive(...)[“absorbed_W”]
+follow the original layer order. Split a layer to resolve longitudinal
+deposition. Recovering internal amplitudes stores dense blocks per layer.
+These are absorbed optical watts. No assumption about thermalization
+or transverse heat distribution is made. Roundoff residuals are retained.
+In tests/hybrid_absorption.py a 1 W left input deposits 0.04061 and
+0.01321 W in two synthetic sections. Compare coherent drives, reversal
+and a 130+370 nm partition at fixed basis.
+
+内部有限段可另给非负消光系数 k_core，外端和包层无损。回代逐段恢复两端
+双向场，保留干涉项，取入口与出口净通量之差。按原次序返回吸收矩阵与瓦数，
+可细分轴向位置。每段需保存稠密矩阵。不推断横向分布或转热比例，保留舍入
+残差。测试含双向相干入射、倒序与分段对照。
