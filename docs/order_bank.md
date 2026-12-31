@@ -811,6 +811,19 @@ tests/order_layout.py 在玻璃上以两种弱吸收材料拼片，独立展开�
 核对两档吸收与上半空间散射 6.54549、6.35018 × 10⁻²⁰ W，再读合成光电流。
 相同求解器核配准，非实测。未计直达镜面光。
 
+For larger supported layouts set support=dict(max_cells=96,
+feedback_steps=24, feedback_rtol=1e-11, panels=6). Budget both pitches.
+The [reciprocal matrix](subvoxel.md) permits up to 256 occupied cubes.
+The old height and span limits still apply. Model a real stand-off
+using a host layer in all screened designs so that the periodic
+reference includes it. Changing the gap also changes the optical device.
+
+tests/order_growth.py 合成 3×3 异质阵列，与玻璃间有 30 nm 空气层。
+两片先核对压缩与原矩阵的做功、吸收、散射及收集。九片粗格默认反馈
+下功率未决，细格 72 点超过默认预算。收紧反馈并将预算设为 96，
+两档上方收集 1.26108、1.23152 aW，细格吸收 10.0765 aW，复算光电流。
+压缩张量占 378432 字节，未测总峰值。高度及横向跨度限制不变。
+
 ### Focused total-field ports / 聚焦总场端口
 
 To include the specular background self-consistently in patch, switch

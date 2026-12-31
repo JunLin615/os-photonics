@@ -299,7 +299,9 @@ The periodic model appends a positive host gap when present and uses glass as su
 Its transmitted phase plane is interface_z_nm. At most 11 pattern layers
 in compare leave one layer for the gap. For gap_nm=0 all 12 layers are available. The finite solve switches to [subvoxel](subvoxel.md),
 with point dipoles and reflected interaction. Its height, lateral span
-and feedback restrictions apply to the occupied sites, up to 64.
+and feedback restrictions apply to the occupied sites. support.max_cells
+defaults to 64 and allows up to 256. The tile limit is the larger of
+64 and this budget.
 Use support controls panels, azimuth_nodes, feedback_steps, feedback_rtol,
 quadrature_rtol, rtol, max_iterations, restart and collection as needed.
 No cubewave receivers or iterative options. The direct voxel_model
@@ -317,7 +319,7 @@ Empty patches have zero scattered power and omit the collection report.
 
 设 support.n 为透明基底折射率，gap_nm 为末层与基底间的非负间隙。
 正间隙时周期模型追加背景层，透射参考面移至界面。有限片采用 subvoxel
-点偶极与界面反馈，最多 64 格，另受高度和横向跨度限制。零间隙时
+点偶极与界面反馈，support.max_cells 默认 64 格，最多 256 格，另受高度和横向跨度限制。零间隙时
 周期模型可用满 12 层。出射收集用 support.collection，另查其状态。有限模型、
 入射参数与收集使用上式坐标系，入射相位已按界面位置换算。sites
 坐标仍属原阵列。work_W 含镜面背景场对散射体做功，散射不含背景。
