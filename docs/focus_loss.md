@@ -745,11 +745,14 @@ python -BI tests/focus_shared.py 用独立脉冲积分核对两个重叠门和�
 Call focus_membrane.thermal_grid as in tests/focus_material_grid.py
 before passing grid to focus_feedback.run. Use the same voxel_backing
 and optical support_layers. Give one material name per layer and a
-background name for **all** other cells, including any volume above z=0.
+background name for unassigned cells. Omit voxel_backing for planar layers.
 Use a bare bench grid with faces on each material boundary. The backing
 origin locates the first cube center in x,y. The remaining layers fill
-the thermal window laterally. This fixed registration does not assign
-separate front particles. Inspect materials[name].nodes in x-fastest order.
+the thermal window laterally. To assign front cubes pass the same
+finite_support and/or membrane as in the optical job, with support_names
+in material ID order and membrane_names in layer order. Each occupied
+cube must fit, with all faces aligned and no overlap. Unspecified front
+particles keep the background material. Geometry stays fixed. Inspect materials[name].nodes in x-fastest order.
 
 Each material supplies k_W_mK as a source and csv_text table. For a
 transient supply density_kg_m3 and a cp_J_kgK table as well. Keep the
@@ -758,11 +761,17 @@ a403e35a8b0c92edafcd54cd4e042b11e58c1270. Grid conductivity and storage
 are evaluated by Physics. The optical solver retains layer-mean temperatures
 for the nonvoxelized part of the stack.
 
-按上例生成分材热格。先给无材料的 bench 网格、光学层序和有限背衬，网格面须
-对齐所有材料边界。剩余平面层铺满热窗，其余格全部归背景，包括前方粒子所在
-区域。热格按 x 最快编号。每种材料给有来源的温变导热率 CSV，瞬态另给密度和
+按上例生成分材热格。先给无材料的 bench 网格、光学层序和可选有限背衬，网格面须
+对齐所有材料边界。剩余平面层铺满热窗，前方可复用光学 finite_support 和 membrane，
+分别按材料编号和层序给 support_names 和 membrane_names。体元须完整对齐、
+不重叠，未指定区域归背景。热格按 x 最快编号。每种材料给有来源的温变导热率 CSV，瞬态另给密度和
 温变比热 CSV。运行 python -BI tests/focus_material_grid.py，合成 45 格、0.1 ns
 算例最大温升约 0.818 K，独立焓积分为 1.728×10⁻¹⁶ J。未体元化的光学层仍均温。
+
+Run python -BI tests/focus_front_grid.py with the same Physics commit
+for a 60-cell transient including two supports, a patterned cap and
+finite backing. 合成 0.1 ns 最大温升 0.804 K，按各格材料独立积分焓变
+2.141×10⁻¹⁶ J，同时检查无背衬、空洞、重叠与错位。
 
 ### Delayed colored intensity noise / 共源时延与有色强度噪声
 
