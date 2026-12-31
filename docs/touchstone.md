@@ -377,3 +377,31 @@ A solver_error preserves the diagnostic, including material or V limits.
 独立调用给真空波长列表，级联用 fiber 键并删去 wavelengths_nm。
 TE01 在 2200 nm 截止，导出只含有解频点，需另存原报告。安装后运行上方
 测试，135 THz 截止，194 THz 缺测，193 THz 输入 1 W 得 exp(−0.001) W。
+
+### Export a guide directly / 直接导出导波段
+
+```python
+from os_photonics import path_ports, touchstone
+from os_photonics.utilities import guide
+case = guide("path_ports")["example"]
+report = path_ports.solve(**case)
+print(report["samples"])
+component = touchstone.export_s2p(report)
+print(component["text"])
+```
+
+Use `python -I -m os_photonics --python-example path_ports | python -I -m os_photonics.path_ports`
+for the same report, usable with port_receiver. Supply positive decimal Hz
+strings. Select model fiber, vector or slab with the corresponding
+fiber_path, vector_path or slab_path parameters except wavelengths_nm.
+Reference planes run from start_nm (default zero) to start_nm + length_nm.
+Choose reference_ohm for file exchange only. Waves are normalized to W
+(slab W/m). The through factors are reciprocal with zero reflection in
+matched modal bases. Save the report and channel metadata alongside
+Touchstone text. Only resolved samples are exported, without interpolation.
+A fully unavailable report remains readable but cannot produce a file.
+
+独立导出无需夹具。频率用十进制 Hz 字符串，模型参数省去波长列表。
+参考面从 start_nm 到该值加段长。参考电阻仅用于文件交换。两端同模匹配，
+无反射，平板按 W/m，圆纤和 PEC 盒按 W。示例只导出 193 THz，
+135 THz 截止原因仍在完整报告中。全部缺失时不能导出。
