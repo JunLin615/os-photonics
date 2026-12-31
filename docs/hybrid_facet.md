@@ -508,3 +508,38 @@ thermal boundary, stress-dependent absorption law or stability guarantee.
 应力自由温度另给，受约束位移与自由膨胀不能叠加。随动接收机至少比较两轮
 全网格与段均温，固定接收机保留出口移动状态。检查机械残差与热平衡。
 此例只给正应变光弹系数，未模拟剪切光弹、移动热边界和应力相关损耗。
+
+### Coupled archive / 联算归档
+
+With Physics, NumPy and SciPy installed and BLAS restricted to one thread,
+use the installed example. Set physics_source to the actual revision and
+save build details separately. This field is user supplied. Utilities with
+missing dependencies return missing_dependency. Inspect the physical status
+even when the ZIP entry was written successfully.
+
+```sh
+python -I -m os_photonics --python-example hybrid_loop | python -I -m os_photonics.hybrid_loop
+python -I tests/guide_loop_archive.py
+```
+
+For reuse call archive.write with a new filename, a list containing
+`dict(id="hot", request=dict(utility="hybrid_loop", arguments=case), paths=[["status"]])`
+and a source note. Obtain case with utilities.guide("hybrid_loop")["example"].
+A trusted archive can be read without either solver. For the example use
+new output filenames and the original heat fraction.
+
+```sh
+python -I -S examples/read_guide_loop.py run.zip hot --field report > hot.json
+python -I -S examples/read_guide_loop.py run.zip hot --field drive | python -I -S os_photonics/port_receiver.py hot.json --heat-fraction 0.5
+```
+
+Omit --field for the final thermal grid, temperatures, solid request and
+response, residual and returned optical state. The last thermal solve used
+the previous optical iterate. output_power is independently evaluated on
+the returned state. Their difference need not vanish. A one-step unresolved
+record remains replayable but cannot be exported as a steady result.
+
+安装两仓后按上述命令归档和复算，版本来源为调用者自报。标准库脚本仅导出收敛
+记录，默认包含热网格、温度、固体输入、应力位移、残差、端口与接收功率。
+末次导热的输入与回读光学态相差一次迭代，不能假定完全相同。缺依赖和未收敛
+均须看物理状态。只读取可信文件，摘要用于检查意外损坏。

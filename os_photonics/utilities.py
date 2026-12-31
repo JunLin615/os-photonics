@@ -76,6 +76,7 @@ def _records():
             source="synthetic circular guide", channels=["TE01-in", "TE01-out"],
             frequencies_Hz=["135e12", "193e12"], reference_ohm=50, model="fiber",
             parameters=dict(radius_nm=500, n_core=1.8, n_clad=1, branch="TE01", length_nm=10000))),
+        "hybrid_loop": ("solve", "hybrid_facet", _guide_loop()),
         "hybrid_mechanics": ("solve", "hybrid_facet", _mechanics()),
         "hybrid_bend": ("solve", "hybrid_facet", dict(
             wavelength_nm=1550,offset_nm=[80,0],length_nm=900,slices=2,scale_nm=[160,160],terms=5,
@@ -423,6 +424,7 @@ def guide(name=None):
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["open_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_facet"]["requires_python_packages"] = ["numpy"]
+    catalog["hybrid_loop"]["requires_python_packages"] = ["numpy","scipy","os-physics"]
     catalog["hybrid_mechanics"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_band"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_bend"]["requires_python_packages"] = ["numpy"]
@@ -792,3 +794,32 @@ def _mechanics():
     law = dict(source="synthetic bench tensor",samples=samples,
                strain=[[0,.001,0],[.001,0,0],[0,0,.002]])
     return dict(band=band,sections=[dict(face_m=[[0,0],[0,0],[0,1e-9]],photoelastic=law)])
+
+
+def _guide_loop():
+    import itertools
+    case = _mechanics()
+    law = case["sections"][0]["photoelastic"]
+    law.pop("strain")
+    # Independent synthetic calibration of normal components only.
+    for _,coeff in law["samples"]:
+        for i in range(3,6):
+            coeff[i][i]=0
+    nodes = [[x,y,z] for z in [0,500e-9] for y in [-125e-9,125e-9] for x in [-125e-9,125e-9]]
+    cells = [[0,a,a+b,7] for a,b,c in itertools.permutations([1,2,4])]
+    solid = dict(kind="solid",frame="bench",nodes_m=nodes,tetrahedra=cells,
+                 fixed=[i for i in range(24) if i<12 or i%3!=2],
+                 materials=[dict(E_Pa=7e10,nu=.25,alpha_per_K=2e-5)],material_ids=[0]*6)
+    mechanics = dict(solid=solid,groups=[list(range(6))],laws=[law],strain_kind="elastic",
+                     stress_free_K=300,tolerance_m=1e-18)
+    receiver = dict(source="synthetic",channels=["left0","left1","right0","right1"],
+                    reference_planes_nm=[0,0,500,500],phase="exp(-iwt)",power_unit="W",
+                    lines=[dict(frequency_Hz=f,incident=[[.003,0],[0,0],[0,0],[0,0]])
+                           for f in case["band"]["frequencies_Hz"]])
+    settings = dict(materials=[dict(reference_K=300,valid_K=[299,340],dn_dK=.001,dk_dK=.0001)],
+                    thermal=dict(k_W_mK=1,faces={"z-":dict(temperature_K=300)}),heat_fraction=.5,
+                    target=dict(frame="bench",origin_m=[-125e-9,-125e-9,0],shape=[1,1,4],
+                                spacing_m=[250e-9,250e-9,130e-9]),tolerance_K=1e-6,
+                    mechanics=mechanics,max_steps=8,follow_exit=True)
+    return dict(band=case["band"],settings=settings,receiver=receiver,
+                physics_source="synthetic, tested with OS Physics 2ff79c8")
