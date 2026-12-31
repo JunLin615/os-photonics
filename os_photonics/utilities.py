@@ -23,6 +23,17 @@ def _records():
             source="synthetic square aperture", origin_nm=[0,0], target_origin_nm=[-400,0],
             plane=dict(field=[[[1,0]]], dx_nm=500, dy_nm=500, wavelength_nm=500),
             shape=[1,3], dx_nm=400, dy_nm=400, gap_nm=1500, subcells=16)),
+        "aperture_path": ("solve", "finite_aperture", dict(
+            source="synthetic tilted aperture and sensor",
+            plane=dict(ex=[[[1,0]]], ey=[[[0,1]]], dx_nm=200, dy_nm=200,
+                       wavelength_nm=500, field_unit_v_m=2),
+            frame=dict(origin_nm=[0,0,0], u=[1,0,0], v=[0,1,0]),
+            steps=[dict(frame=dict(origin_nm=[-80,-100,1060], u=[.8,0,-.6], v=[0,1,0]),
+                        shape=[3,3], dx_nm=100, dy_nm=100, subcells=6),
+                   dict(frame=dict(origin_nm=[0,0,2000], u=[1,0,0], v=[0,1,0]),
+                        shape=[1,1], dx_nm=100, dy_nm=100, subcells=4,
+                        detector=dict(shape=[1,1], center_nm=[0,0], pitch_nm=[200,200],
+                                      samples_per_axis=2))])),
         "field_coupler": ("solve", "field_relay", dict(
             source="synthetic phase-locked arms", wavelength_nm=500, shape=[1,2],
             target_origin_nm=[-50,0], dx_nm=100, dy_nm=200, steps=[dict(gap_nm=125)],
