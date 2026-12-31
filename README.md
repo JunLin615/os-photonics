@@ -44,13 +44,15 @@ Keep private archives local.
 | --- | --- | --- |
 | Which designs pass together? / 哪些候选联合通过 | [coating_record](docs/coating_batch.md) or coating_files.run | `python -I examples/plate_lot.py` checks a two-sided plate against separate witness and product spectra. A passing witness alone cannot qualify a receiver. |
 | How many parts can pass? / 批中有几件合格 | [coating_lot](docs/coating_lot.md) | Three synthetic units, one missing record. The pass count stays between one and two. |
+| Where does radiation return? / 辐射怎样回耦 | [hybrid_facet](docs/hybrid_facet.md) | `python -I tests/hybrid_cascade.py` with NumPy. Open guides and a finite air gap. Check term and scale changes. |
+| Which camera configurations pass? / 倾斜相机验收 | [aperture_camera](docs/finite_aperture.md) | `python -I examples/image_project.py new.zip --revision "$(git rev-parse HEAD)"` compares nominal, attenuated and missing-response runs. |
 | How does an offset change modal power? / 纤轴偏移如何影响导模功率 | [fiber_trace and fiber_lines](docs/touchstone.md) | `python -I examples/aperture_fiber.py` projects a prescribed vector field at two offsets. |
 | Where should a line sensor go? / 线阵应放在哪一面 | [screens, screen_power, field_csv](docs/screens.md) | `python -I examples/line_camera.py new-camera.zip` compares three planes. Patterned layers use a local near-axis approximation. |
 | How do missing tiles change collection? / 缺片怎样影响收集 | [array_patch and cubepolar](docs/array_patch.md) | `python -I examples/patch_spectrum.py` compares periodic and finite structures. Check solver, missing wavelengths and collection apertures separately. |
 | Which modal lines are covered? / 哪些模式和频率可用 | [touchstone, vector_path, port_receiver](docs/touchstone.md) | `python -I examples/touchstone/tracked.py` keeps ambiguous and absent modes unresolved. |
 | Can another program reuse the result? / 如何跨程序复用 | [archive and study](#batch-archives--批量场档案) | `python -I -S examples/read_field.py new-camera.zip wide --mode 500 --step 0` exports one complex plane without the solver. |
 
-Run `python -I examples/workflow_archive.py new-workflows.zip` for 20
+Run `python -I examples/workflow_archive.py new-workflows.zip` for 24
 Python utility examples (requires NumPy) and four kernel examples. Each line reports the
 case, selected value and number of replayed numeric leaves. The script
 also checks the utility CLIs. Inspect `none_pass` and `partial` results
@@ -58,7 +60,7 @@ before drawing conclusions. Exact replay only checks repeatability in
 this installation.
 
 按表中命令从对应仓库运行，归档请用新文件名。混合归档示例逐例核对复算值，
-并对照 20 个 Python 工具的命令行结果。复算一致仅表示本次安装可重复。
+并对照 24 个 Python 工具的命令行结果。复算一致仅表示本次安装可重复。
 部分覆盖和无合格候选均保留。光谱、配方和场数据涉及隐私时请只在本地使用。
 
 ## From coating design to a system model / 从膜系到整机
