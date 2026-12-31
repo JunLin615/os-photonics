@@ -1069,6 +1069,67 @@ def _intersection(equations):
     return [r[-1] for r in matrix]
 
 
+def _moving_split(mask,maps,readings,t,scale,key):
+    """Intersect one rotating segment with the residual current polygon."""
+    from fractions import Fraction
+    from itertools import product
+    lo,hi = mask[key]
+    dark = maps[0][0]
+    if any(d!=dark for d,f in maps):
+        raise ValueError("varying split needs a common dark pair")
+    fixed = {}
+    normals = {(1,0),(0,1)}
+    for other,(a,b) in mask.items():
+        if other==key or not b:
+            continue
+        pair = maps[0][1][other][1:]
+        if any(f[other][1:]!=pair for d,f in maps):
+            raise ValueError("varying split needs anchor-independent responses in remaining illuminated cells")
+        fixed[other] = pair
+        if a!=b and any(pair):
+            normals.add((pair[1],-pair[0]))
+    # Divide the reading rectangle minus dark by the positive monitor.
+    # Its swept convex hull has axis edges and potentially radial edges.
+    corners = list(product(*[(mid-d-r,mid-d+r) for (mid,r),d in zip(readings,dark)]))
+    if scale and scale[0]!=scale[1]:
+        normals.update((y,-x) for x,y in corners if x or y)
+    polygon = [(x/s,y/s) for x,y in corners for s in (scale or [1])]
+    constraints = []
+    for x,y in sorted(normals):
+        for sign in (-1,1):
+            u,v = sign*x,sign*y
+            minimum = min(u*a+v*b for a,b in polygon)
+            for other,(a,b) in fixed.items():
+                c = u*a+v*b
+                minimum -= c*mask[other][int(c>=0)]
+            values = [u*f[key][1]+v*f[key][2] for _,f in maps]
+            if t is not None:
+                values = [s*w for s in (1-t,t) for w in values]
+            constraints.append((values,minimum))
+    if not lo and all(m<=0 for _,m in constraints):
+        return  # Zero watts works at every mixture.
+    yield from _eliminate_scale(constraints,lo,hi)
+
+
+def _eliminate_scale(constraints,lo,hi):
+    """Project out one positive multiplier, possibly with no positive floor."""
+    from fractions import Fraction
+    lower,upper = [],[]
+    for values,target in constraints:
+        if not target:
+            yield [-v for v in values],-target
+        else:
+            (upper if target>0 else lower).append([v/target for v in values])
+    if lo:
+        for a in lower:
+            yield a,1/lo
+    for b in upper:
+        yield [-v for v in b],-1/hi
+    for a in lower:
+        for b in upper:
+            yield [v-w for v,w in zip(a,b)],Fraction(0)
+
+
 def _illumination_planes(mask,maps,readings,t,scale):
     """Separate a two-contact power zonotope from the reading rectangle."""
     from fractions import Fraction
@@ -1078,12 +1139,13 @@ def _illumination_planes(mask,maps,readings,t,scale):
             continue
         directions = {a/(a+b) for _,f in maps for _,a,b in [f[key]] if a+b}
         if len(directions)>1:
-            raise ValueError("uncertain cell power requires a common collection ratio for that cell")
+            yield from _moving_split(mask,maps,readings,t,scale,key)
+            return
         for p in directions:
             normals.add((1-p,-p))
     # Require max projected signal >= min projected reading for each
     # oriented facet normal of the Minkowski difference (also for segments).
-    lower,upper = [],[]
+    constraints = []
     for x,y in sorted(normals):
         for sign in (-1,1):
             axis = (sign*x,sign*y)
@@ -1098,19 +1160,12 @@ def _illumination_planes(mask,maps,readings,t,scale):
                 values.append(v)
             if t is not None:
                 values = [s*v for s in (1-t,t) for v in values]
-            if not scale or not target:
-                yield [-v for v in values],-target
+            if scale:
+                constraints.append((values,target))
             else:
-                # target / shared_scale <= projected signal
-                (upper if target>0 else lower).append([v/target for v in values])
+                yield [-v for v in values],-target
     if scale:
-        for a in lower:
-            yield a,1/scale[0]
-        for b in upper:
-            yield [-v for v in b],-1/scale[1]
-        for a in lower:
-            for b in upper:
-                yield [v-w for v,w in zip(a,b)],Fraction(0)
+        yield from _eliminate_scale(constraints,*scale)
 
 
 def _frozen_masks(report,raw,alternatives):
