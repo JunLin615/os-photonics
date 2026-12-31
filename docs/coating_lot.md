@@ -247,3 +247,31 @@ though each could pass separately.
 标定失败的方案仍按未决计入，成品留出不选谱形。只包络给出的离散方案，
 不插值、不赋概率。报告按方案分行，combined_status 和 combined_lot_status
 给出联合判定。合成两件例中每套都恰有一件通过，但不能指定哪一件。
+
+## Raw deposition maps / 逐件膜厚图
+
+In coating_manifest, supply `deposition=dict(spec=spec, constants=text,
+thickness={"A": map_a, "B": map_b})` using [deposition](deposition.md)
+metadata and UTF-8 CSV texts. Use design with targets and no candidates.
+The batch defines one reference stack and common material dispersion.
+Omit other site maps. Register product specimens and rays to site IDs.
+Absolute thicknesses become offsets from the reference stack, including
+back layers in front-then-back order. Design scenario increments apply
+on top of those offsets. Use an empty scenarios list to screen just
+the recorded map. Check that increments represent real alternatives and
+do not double count errors already measured. Map weights do not replace
+ray powers.
+
+Omit unavailable maps and inspect acquisitions.deposition.pending or
+pending_thickness in the units CSV. Add them with
+`supplement(saved, thickness={"B": map_b})`. Keep the original study.
+In tests/lot_deposition.py a synthetic 200 nm map explains zero reflection
+at 400 nm but fails the pump leakage requirement. The lot count changes
+from [1,3] to [1,2]. Spectral agreement alone cannot qualify the part.
+
+用 deposition 给共用沉积参数和材料光学常数原文，thickness 按件号给原始
+膜厚 CSV。design 留下指标，省略候选和其他测点图。以批次为一个参考膜系，
+成品和光线按测点编号配准。先正后背，绝对膜厚转为相对参考膜系的增量。
+另加设计工况会继续叠加偏差，仅检查所测图时请用空 scenarios。光线功率
+另给。缺图暂不评分，可从旧档增补并另存。合成 200 nm 例能解释 400 nm
+零反射，但激发泄漏超限。

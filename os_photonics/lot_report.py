@@ -38,6 +38,7 @@ def rows(saved, *, view="units"):
         if view == "units":
             missing = [b for b in args.get("required_holdouts") or [] if (name, b) not in observed]
             yield dict(entry, pending_spectra=raw["pending"].get(name, []),
+                       pending_thickness=name in raw.get("deposition", {}).get("pending", []),
                        pending_exposures=missing, candidates=len(report.get("checks", [])),
                        guaranteed=unit.get("guaranteed"), possible=unit.get("possible"))
             continue
