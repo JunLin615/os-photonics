@@ -195,16 +195,61 @@ def _window(path,first,shape,normal,digest,used,fields,canonical):
                 **{"canonical_sha256" if canonical else "path_sha256":digest})
 
 
+def detect(filename,first,shape,channels,canonical=False):
+    """Integrate signed normal flux with rectangular, piecewise constant receivers."""
+    from fractions import Fraction
+    _check(_pair(first,0) and _pair(shape,1) and isinstance(channels,list) and channels,
+           "give window and nonempty channel list")
+    totals = {}
+    for c in channels:
+        _check(isinstance(c,dict) and set(c)=={"id","rows","columns","A_W"}
+               and isinstance(c["id"],str) and c["id"].strip() and c["id"] not in totals
+               and _sample(c["A_W"],True) and c["A_W"]>=0,"invalid receiver")
+        for bounds,start,n in zip((c["rows"],c["columns"]),first,shape):
+            _check(_sample(bounds,False) and start<=bounds[0]<bounds[1]<=start+n,
+                   "receiver outside window")
+        totals[c["id"]] = Fraction()
+    count = 0
+    digest = "canonical_sha256" if canonical else "path_sha256"
+    for tile in stream(filename,first,shape,canonical):
+        _check("flux_z_W_m2" in tile["fields"],"receiver requires vector flux")
+        count += 1
+        y,x = tile["first"]
+        ny,nx = tile["shape"]
+        area = tile["dx_nm"]*tile["dy_nm"]*1e-18
+        for c in channels:
+            top,bottom = c["rows"]
+            left,right = c["columns"]
+            for j in range(max(y,math.floor(top)),min(y+ny,math.ceil(bottom))):
+                row = tile["fields"]["flux_z_W_m2"][j-y]
+                height = min(j+1,bottom)-max(j,top)
+                for i in range(max(x,math.floor(left)),min(x+nx,math.ceil(right))):
+                    width = min(i+1,right)-max(i,left)
+                    # Sum rounded binary products exactly, independent of tile ordering.
+                    totals[c["id"]] += Fraction(row[i-x]*area*height*width)
+    readings = [dict(c,power_W=float(totals[c["id"]]),
+                     current_A=float(totals[c["id"]]*Fraction(c["A_W"]))) for c in channels]
+    return dict(status="complete",windows=count,first=first,shape=shape,channels=readings,
+                **{k:tile[k] for k in (digest,"source","wavelength_nm","n","normal","full_frame",
+                                       "full_shape","dx_nm","dy_nm")})
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",nargs="+")
     parser.add_argument("--first",type=int,nargs=2,required=True)
     parser.add_argument("--shape",type=int,nargs=2,required=True)
-    parser.add_argument("--stream",action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stream",action="store_true")
+    mode.add_argument("--detect",type=argparse.FileType("r",encoding="utf8"))
     parser.add_argument("--canonical",action="store_true")
     args = parser.parse_args()
     try:
-        if args.stream:
+        if args.detect:
+            with args.detect as fp:
+                channels = json.load(fp)
+            print(json.dumps(detect(args.archive,args.first,args.shape,channels,args.canonical),allow_nan=False))
+        elif args.stream:
             count = 0
             for tile in stream(args.archive,args.first,args.shape,args.canonical):
                 print(json.dumps(tile,allow_nan=False))

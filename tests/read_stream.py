@@ -37,3 +37,29 @@ with TemporaryDirectory() as folder:
     assert "incomplete" in read(files[:2],"--canonical")
     assert "overlapping" in read([files[0],files[1],files[0]],"--canonical")
     print(len(rows),len(points))
+
+    # Fractional rectangular contacts, independent E cross H integration.
+    ref = aperture_path.solve(**path)["steps"][-1]
+    step = path["steps"][-1]
+    def power(j,i):
+        ex,ey = [complex(*ref["plane"][k][j][i]) for k in ("ex","ey")]
+        hx,hy = [complex(*ref["H_A_m"][k][j][i]) for k in ("x","y")]
+        return .5*(ex*hy.conjugate()-ey*hx.conjugate()).real*step["dx_nm"]*step["dy_nm"]*1e-18
+    channels = [dict(id="all",rows=[1,5],columns=[2,7],A_W=.3),
+                dict(id="small",rows=[1.5,3],columns=[3,4.25],A_W=.45)]
+    def detect(names):
+        return subprocess.run([sys.executable,"-IS",reader,*names,"--canonical",
+            "--first","1","2","--shape","4","5","--detect","-"],
+            input=json.dumps(channels),capture_output=True,text=True)
+    result = json.loads(detect(files).stdout)
+    assert result==json.loads(detect(files[::-1]).stdout)
+    assert result["windows"]==9
+    from math import isclose
+    for r,w in zip(result["channels"],[sum(power(j,i) for j,i in points),
+            .5*power(1,3)+.125*power(1,4)+power(2,3)+.25*power(2,4)]):
+        assert isclose(r["power_W"],w,rel_tol=1e-13)
+        assert isclose(r["current_A"],w*r["A_W"],rel_tol=1e-13)
+    print(result["channels"])
+    for names in (files[:-1],files+[files[0]]):
+        failed = detect(names)
+        assert failed.returncode and not failed.stdout
