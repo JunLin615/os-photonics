@@ -48,6 +48,12 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Which measurement distinguishes hot instruments? / 同批复测与热态分歧 | [process_files.plan_counts and process_lots.posterior](docs/processcover.md) | tests/process_decision_counts.py and tests/process_recheck.py |
+| Do internal returns change heat? / 腔回耦和横向热扩散 | [process_table.trace and process_feedback.solve](docs/process_cells.md) | tests/process_cavity.py and tests/process_lateral.py |
+| Do finite-array contrasts survive holdout? / 有限片差分留出 | [order_process.photocurrent](docs/order_bank.md) | tests/order_holdouts.py |
+| Where does a finite beam lose power? / 有限束间隔总损耗 | [sheet_edges.solve and extend](docs/finite_aperture.md) | tests/sheet_beam.py and tests/sheet_budget.py |
+| What if the two directions interfere? / 端口双向通量 | [port_metric.signed](docs/touchstone.md) | tests/port_flux.py |
+| What uncertainty reaches the gate? / 探测门限 | [focus_volume.assess](docs/focus_loss.md) | tests/focus_limits.py |
 | Will a splitter pass after heating? / 分支光路与热态逐盒判定 | [process_table.trace and process_feedback.solve](docs/process_cells.md) | tests/process_branches.py and tests/process_feedback.py |
 | What can a later measurement resolve? / 连续线型与同批复测 | [process_files.remeasure](docs/processcover.md) | tests/process_mix.py, tests/process_regions.py and tests/process_files.py |
 | How do fabrication and calibration constrain current? / 工艺与标定电流 | [order_process.currents and photocurrent](docs/order_bank.md) | tests/order_currents.py and tests/order_objectives.py |
