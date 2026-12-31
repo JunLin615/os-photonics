@@ -32,6 +32,8 @@ def _change(a, b):
 
 
 def solve(*, source, solver, geometry, nodes, harmonics, tolerance):
+    if solver=="rcwa" and rcwa.np is None:
+        return dict(status="missing_dependency", package="numpy")
     if solver not in ("rcwa","crossed") or not isinstance(source,str) or not source.strip():
         raise ValueError("require source and rcwa or crossed")
     if not nodes or not geometry["layers"] or set(geometry)-{"layers","period_nm","period_y_nm"}:
@@ -73,7 +75,8 @@ def solve(*, source, solver, geometry, nodes, harmonics, tolerance):
             rows.append(dict(input=node, coarse=coarse, orders=fine, matrix_change=change,
                              solver_diagnostic=residual,
                              status="within_tolerance" if max(change,residual)<=tolerance else "unresolved"))
-    return dict(schema="os-photonics/order-bank/1", solver=solver, geometry=geometry,
+    status = "within_tolerance" if all(r["status"]=="within_tolerance" for r in rows) else "unresolved"
+    return dict(status=status, schema="os-photonics/order-bank/1", solver=solver, geometry=geometry,
                 nodes=rows, **settings)
 
 

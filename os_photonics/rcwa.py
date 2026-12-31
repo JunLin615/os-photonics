@@ -3,7 +3,12 @@ import json
 import math
 import sys
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError as exc:
+    if exc.name != "numpy":
+        raise
+    np = None
 
 
 def _real(x, positive=True):
@@ -120,6 +125,8 @@ def _run(layers, period, wavelength, angle, front, back, tm, M, samples):
 
 def solve(*, source, wavelength_nm, period_nm, layers, polarization, harmonics,
           tolerance, incident_n=1, substrate_n=1, angle_deg=0, samples=None):
+    if np is None:
+        return dict(status="missing_dependency", package="numpy")
     if not isinstance(source, str) or not source.strip() or polarization not in ("p", "s"):
         raise ValueError("source and s or p required")
     if not layers or abs(_real(angle_deg, False)) >= 90:

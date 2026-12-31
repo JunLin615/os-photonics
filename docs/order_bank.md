@@ -40,3 +40,7 @@ watts are separate and never assigned to the detector.
 两级截断复矩阵合并差及求解器诊断分别检验，不能据此保证绝对误差。
 独立脚本仅用标准库读取可信表，按单位轴与半角筛选，分列缺失与未决瓦数。
 逐线非相干求和，功率缺口包括数值误差，不直接用作热源。
+
+Without NumPy, the RCWA branch reports missing_dependency. Crossed banks
+can still use Node and standard Python. 未安装 NumPy 时条纹分支报告缺依赖，
+双周期分支仍可用。顶层 status 对所有节点汇总，接收时按节点判断。
