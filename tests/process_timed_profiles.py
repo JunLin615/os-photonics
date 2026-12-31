@@ -98,3 +98,17 @@ for steps in (1,3):
     assert band==[0,500/2**steps] and usage["relaxed_extrema"]==1
 usage = dict(limit=1,splits=0,relaxed_extrema=0)
 assert remeasure(*args,windows=[[400,400]],product_usage=usage) is None
+
+# Exclude the same conflicting reading while building the posterior.
+from os_photonics.process_drift import assess
+repeat["C","witness"] = [read(1,400)]
+meters[0].update(source="synthetic",drift_counts_s=[0,0],
+                 references=[dict(time_s=0,power=1,counts=1000,error_counts=0)])
+box = dict(box=[[0,1]],inside=True,ranges=[[0,1],[0,1]],
+           profiles=dict(a=[[1,1],[0,1]],b=[[0,0],[0,0]]))
+records = [(dict(lots[0],role="fit"),dict(boxes=[box],row_ids=["cal","witness"]))]
+kwargs = dict(repeats=repeat,mixture=args[6],regions=True)
+assert assess(meters,records,1,**kwargs)["status"]=="possible"
+refined = assess(meters,records,1,**kwargs,max_product_splits=1)
+print(refined)
+assert refined["status"]=="excluded" and refined["product_usage"]["splits"]==1
