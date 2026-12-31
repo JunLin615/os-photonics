@@ -209,7 +209,50 @@ def _mixed_report(pt,bundle,rows):
     return report
 
 
-def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits=None,max_pairs=65536):
+def _job_bounds(base,box):
+    """Pull back each finished cell to physical witness coordinates."""
+    from fractions import Fraction
+    if "latent_axes" not in base:
+        return dict(enumerate(box))
+    bounds = {}
+    for link in base["latent_axes"]:
+        i,a,b = link["job"]
+        j,l,h = link["system"]
+        x,y = box[j]
+        slope = (Fraction(b)-Fraction(a))/(Fraction(h)-Fraction(l))
+        if link["sign"]>0:
+            bounds[i] = (Fraction(a)+slope*(Fraction(x)-l),Fraction(a)+slope*(Fraction(y)-l))
+        else:
+            bounds[i] = (Fraction(b)-slope*(Fraction(y)-l),Fraction(b)-slope*(Fraction(x)-l))
+    return bounds
+
+
+def _cohort(region,required,usage):
+    """Can all required receivers avoid failure on one common process point?"""
+    from itertools import product
+    for lot,systems in required.items():
+        choices = [list(group.values()) for group in systems.values()]
+        for witness in region["lots"][lot]["boxes"]:
+            for cells in product(*choices):
+                if usage["tested"]>=usage["limit"]:
+                    return "budget"
+                usage["tested"] += 1
+                bounds = {}
+                for cell in cells:
+                    for i,(low,high) in cell.items():
+                        a,b = bounds.get(i,witness[i])
+                        bounds[i] = max(low,a),min(high,b)
+                if all(a<=b for a,b in bounds.values()):
+                    break
+            else:
+                continue
+            break
+        else:
+            return "excluded"
+    return "possible"
+
+
+def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits=None,max_pairs=65536,max_joins=None):
     """Cover opposing system decisions with count options, after validation."""
     from itertools import combinations_with_replacement,product
     from . import process_protocol as protocol, process_table as pt
@@ -233,6 +276,9 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
     view = posterior(saved["result"],stage=stage)
     tables = {s["id"]:s["table"]["data"] for s in view["systems"] if "same_lot" in s}
     digest = pt._digest(args)
+    _limits(max_joins=max_joins)
+    usage = dict(limit=max_joins,tested=0)
+    cohorts = {}
     scores = {}
     reports = []
     for request in receivers:
@@ -258,12 +304,23 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
         reports.append(dict(bundle_sha256=bundle["sha256"],rows=request["rows"],result=report))
         links = base["conditioning"]["cell_regions"]
         grades = {}
+        candidates = {}
+        boxes = {m["id"]:m["process_boxes"] for m in base["models"]}
         for cell in report["cells"]:
             model = cell["model"]
             for ref in links[model][cell["index"]]:
                 key = model,ref["profile"],ref["region"]
                 grades.setdefault(key,set()).add(cell["decision"])
+                if max_joins and cell["decision"]!="fail":
+                    idx = cell["index"]
+                    candidates.setdefault(key,{})[idx] = _job_bounds(base,boxes[model][idx])
         for key,values in grades.items():
+            if max_joins:
+                systems = cohorts.setdefault(key,{}).setdefault(base["same_lot"],{})
+                active = candidates.get(key,{})
+                if system in systems:
+                    active = {i:c for i,c in active.items() if i in systems[system]}
+                systems[system] = active
             scores.setdefault(key,[]).append(next(iter(values)) if len(values)==1 else "unresolved")
 
     # A counterexample in any required configuration excludes a region.
@@ -277,10 +334,16 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
             if len(values)!=len(receivers):
                 raise ValueError("incomplete process region links")
             grade = "fail" if "fail" in values else "pass" if set(values)=={"pass"} else "unresolved"
+            context = {}
+            if max_joins and grade=="unresolved":
+                status = _cohort(case["regions"][i],cohorts[key],usage)
+                context["joint_cells"] = status
+                if status=="excluded":
+                    grade = "fail"
             token = str(len(regions))
             groups[grade].append(token)
             regions.append(dict(id=token,model=key[0],profile=key[1],region=i,
-                                decisions=values,decision=grade))
+                                decisions=values,decision=grade,**context))
     yes,no,unknown = groups["pass"],groups["fail"],groups["unresolved"]
     p,f,u = len(yes),len(no),len(unknown)
     if p*f+(p+f)*u+u*(u+1)//2>max_pairs:
@@ -300,6 +363,7 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
     if account:
         plan["account"] = account
     return dict(plan=plan,regions=regions,receivers=reports,conditioning=view["conditioning"],
+                **(dict(join_usage=usage) if max_joins else {}),
                 status=view["status"],**(dict(lp_usage=counts["lp_usage"]) if lp_limits else {}))
 
 
