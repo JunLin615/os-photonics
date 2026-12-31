@@ -1153,3 +1153,17 @@ job descriptor including raw stream digests for field-strips/1.
 仅当末行 complete 且程序正常退出才能确认完整。清单、边界、单块和
 角点计数仍需内存。可选 --canonical 允许跨档对象键重排，仍区分数组顺序
 及外置原文摘要。运行 python -BI tests/read_stream.py 验证。
+
+### Page the field manifest / 分片场清单
+
+Pass `page_size=512` to `field_archive.write` or `field_resume.assemble`
+to store up to 512 tile summaries per hashed index member (field-strips/2).
+Replay and examples/read_tiles.py scan one page at a time. Worker runtime
+indices travel with the tile. The default remains field-strips/1.
+ZIP directory, page descriptors, unique runtimes and coverage corners
+still need memory. Consume the complete audit to verify all pages.
+
+写档或多机合档时可给正整数 page_size，按块数分页并保留各块的执行环境索引。
+复算与独立读窗均按页校验，旧档仍可读。ZIP 目录、页摘要、不同运行环境及
+覆盖角点仍占内存。须读到末尾才能确认所有页。见 tests/field_archive.py 和
+tests/field_workers.py。

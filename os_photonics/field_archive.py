@@ -43,12 +43,13 @@ def _results(z,job,include=None,cache=None):
                             illumination=stream(job["illumination"]),screens=screens,include=include,_cache=cache)
 
 
-def write(filename, *, path, tile_shape, strip_columns, source_shape, illumination, screens=None):
+def write(filename, *, path, tile_shape, strip_columns, source_shape, illumination, screens=None, page_size=None):
     """Use a fresh ZIP. Each iterable must supply physical lines including newlines."""
+    _check_page(page_size)
     with ZipFile(filename,"x",compression=ZIP_DEFLATED) as z:
         manifest,job = _prepare(z,path,tile_shape,strip_columns,source_shape,illumination,screens)
         with closing(_results(z,job)) as tiles:
-            _finish(z,manifest,tiles)
+            _finish(z,manifest,tiles,page_size)
     return manifest
 
 
@@ -66,16 +67,55 @@ def _prepare(z,path,tile_shape,strip_columns,source_shape,illumination,screens=N
     return manifest,job
 
 
-def _finish(z,manifest,tiles):
+def _check_page(page_size):
+    if page_size is not None and (type(page_size) is not int or page_size<1):
+        raise ValueError("expected positive integer page_size")
+
+
+def _entries(z,manifest):
+    if manifest["schema"]!="os-photonics/field-strips/2":
+        yield from manifest["entries"]
+        return
+    for number,page in enumerate(manifest["pages"]):
+        raw = z.read(f"index/{number}.json")
+        if hashlib.sha256(raw).hexdigest()!=page["sha256"]:
+            raise ValueError("index digest mismatch")
+        entries = json.loads(raw)
+        if not isinstance(entries,list) or len(entries)!=page["count"] or not entries:
+            raise ValueError("invalid index page")
+        yield from entries
+
+
+def _finish(z,manifest,tiles,page_size=None):
+    entries = manifest["entries"]
+    if page_size:
+        del manifest["entries"]
+        manifest.update(schema="os-photonics/field-strips/2",pages=[])
+        runtimes = manifest.pop("tile_runtime_indices",None)
+
+    def flush():
+        pages = manifest["pages"]
+        raw = _encode(entries)
+        z.writestr(f"index/{len(pages)}.json",raw)
+        pages.append(dict(count=len(entries),sha256=hashlib.sha256(raw).hexdigest()))
+        entries.clear()
+
     key = manifest["path_sha256"]
     for line,tile in enumerate(tiles,1):
         j,i = tile["first"]
         args = dict(path=dict(sha256=key),first=tile["first"],shape=tile["shape"])
         payload = _encode(dict(input=dict(utility="aperture_tiles",arguments=args),result=tile))
         z.writestr(f"{line}.json",payload)
-        manifest["entries"].append(dict(id=f"{j},{i}",utility="aperture_tiles",ok=True,line=line,
+        entries.append(dict(id=f"{j},{i}",utility="aperture_tiles",ok=True,line=line,
             sha256=hashlib.sha256(payload).hexdigest(),path_sha256=key,
             selected=[dict(path=[k],value=tile[k]) for k in ("first","shape","full_shape","status")]))
+        if page_size:
+            if runtimes is not None:
+                entries[-1]["runtime_index"] = runtimes.pop()
+            if len(entries)==page_size:
+                flush()
+    if page_size and entries:
+        flush()
     z.writestr("manifest.json",_encode(manifest))
 
 
@@ -138,14 +178,14 @@ def replay(filename,*,tolerances=None):
     from itertools import zip_longest
     with ZipFile(filename) as z:
         manifest = json.loads(z.read("manifest.json"))
-        if manifest["schema"]!=SCHEMA:
+        if manifest["schema"] not in (SCHEMA,"os-photonics/field-strips/2"):
             raise ValueError("expected a field strip archive")
         key = manifest["path_sha256"]
         raw = z.read(f"paths/{key}.json")
         if hashlib.sha256(raw).hexdigest()!=key:
             raise ValueError("job digest mismatch")
         with closing(_results(z,json.loads(raw))) as tiles:
-            for line,(entry,tile) in enumerate(zip_longest(manifest["entries"],tiles),1):
+            for line,(entry,tile) in enumerate(zip_longest(_entries(z,manifest),tiles),1):
                 if entry is None or tile is None:
                     raise ValueError("incomplete tile list")
                 data = z.read(f"{line}.json")
@@ -161,7 +201,9 @@ def replay(filename,*,tolerances=None):
                 if current is not None:
                     original = manifest["engine"]
                     runtime = {k:v for k,v in original.items() if k!="files_sha256"}
-                    if "tile_runtime_indices" in manifest:
+                    if "runtime_index" in entry:
+                        runtime = manifest["tile_runtimes"][entry["runtime_index"]]
+                    elif "tile_runtime_indices" in manifest:
                         idx = manifest["tile_runtime_indices"][line-1]
                         runtime = manifest["tile_runtimes"][idx]
                     report.update(_compare(saved["result"],tile,tolerances),

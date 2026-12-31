@@ -51,3 +51,10 @@ if __name__=="__main__":
         else:
             prepare(root)
             assert check(root)
+
+            out = root.parent/"paged.zip"
+            manifest = field_resume.assemble(root,out,page_size=3)
+            assert "tile_runtime_indices" not in manifest
+            reports = list(field_archive.replay(out,tolerances={}))
+            assert len(reports)==4 and all(r["worker"]==manifest["tile_runtimes"][0]
+                                           and r["matches"] for r in reports)

@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from .aperture_tiles import _windows
 from .archive import _encode
-from .field_archive import _prepare, _results, _finish, _raw, _feed
+from .field_archive import _prepare, _results, _finish, _check_page, _raw, _feed
 from .study import engine
 
 _FORMAT = "os-photonics/field-checkpoint/1"
@@ -163,8 +163,9 @@ def resume(directory, *, limit=None, cache_planes=False, strip_limit=None, shard
         return result
 
 
-def assemble(directory, filename):
+def assemble(directory, filename, *, page_size=None):
     """Build a standard replayable archive without recomputing the final field."""
+    _check_page(page_size)
     root = Path(directory)
     with ZipFile(root/"inputs.zip") as z:
         manifest,job = _read(z)
@@ -187,7 +188,7 @@ def assemble(directory, filename):
                 _raw(out,entry["name"],_feed(z,entry))
             path = f"paths/{key}.json"
             out.writestr(path,z.read(path))
-            _finish(out,manifest,records())
+            _finish(out,manifest,records(),page_size)
     return manifest
 
 def collect(directory, workers):
