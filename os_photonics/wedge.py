@@ -36,6 +36,11 @@ def _flux(paths, slit, mu):
             kernel = np.sinc((k[:,None]-p)*width/(2*pi))
             eh = (e[:,None]*f.conj()).real*(y[:,None]+z)/2
             gram[i,j] = gram[j,i] = np.sum(kernel*eh)*width/(2*pi)
+    if mu is None:
+        # Lag coefficients of the full and last-order-deleted powers.
+        def coefficients(matrix):
+            return [np.trace(matrix,offset=i)*(2 if i else 1) for i in range(len(paths))]
+        return coefficients(gram), coefficients(gram[:-1,:-1])
     order = np.arange(len(paths))
     weights = mu[:,None,None] ** np.abs(order[:,None]-order)
     return (weights*gram).sum(axis=(1,2)), (weights[:,:-1,:-1]*gram[:-1,:-1]).sum(axis=(1,2))
@@ -89,12 +94,12 @@ def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, *,
                      zip((reflected,transmitted),slits)])
 
 
-def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
+def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
           layers=(), back_layers=(), samples=64, returns=6):
-    """Sum mutually incoherent beam watts at each round-trip coherence."""
+    """coherence=None requests polynomial coefficients for continuous studies."""
     slits = (slit_R_nm,slit_T_nm)
-    mu = np.asarray(coherence,dtype=float)
+    mu = np.asarray([0] if coherence is None else coherence,dtype=float)
     if (not isinstance(source,str) or not source.strip() or not beams
             or not all(isfinite(v) and v>0 for v in
                        (incident_n,substrate_n,exit_n,substrate_thickness_nm,atol_W))
@@ -108,16 +113,34 @@ def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
     if any(substrate_thickness_nm+x*slope <= 0
            for slit,slope in zip(slits,(np.tan(tilt),np.sin(tilt))) for x in slit):
         raise ValueError("slit crosses wedge apex")
+    if coherence is None:
+        mu = None
     records = []
     with session() as run:
         for beam in beams:
             fine, coarse = [_beam(run,m,returns,incident_n,substrate_n,exit_n,layers,
                                   back_layers,substrate_thickness_nm,tilt,
                                   slits,mu,**beam) for m in (samples,samples//2)]
-            records.append((fine[:,0],abs(fine[:,0]-coarse[:,0]),abs(fine[:,0]-fine[:,1])))
-    powers, grid, tail = np.sum(records,axis=0)
+            records.append((fine[:,0],fine[:,0]-coarse[:,0],fine[:,0]-fine[:,1]))
     if not np.all(np.isfinite(records)):
         raise ValueError("nonfinite flux")
+    return np.asarray(records)
+
+
+def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
+          slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
+          layers=(), back_layers=(), samples=64, returns=6):
+    """Sum mutually incoherent beam watts at each round-trip coherence."""
+    if coherence is None:
+        raise ValueError("expected coherence list")
+    records = _records(source=source,substrate_n=substrate_n,
+                       substrate_thickness_nm=substrate_thickness_nm,wedge_deg=wedge_deg,
+                       beams=beams,slit_R_nm=slit_R_nm,slit_T_nm=slit_T_nm,coherence=coherence,
+                       atol_W=atol_W,incident_n=incident_n,exit_n=exit_n,layers=layers,
+                       back_layers=back_layers,samples=samples,returns=returns)
+    records[:,1:] = abs(records[:,1:])
+    mu = np.asarray(coherence,dtype=float)
+    powers, grid, tail = np.sum(records,axis=0)
     def ports(v):
         return dict(slit_R_W=float(v[0]),slit_T_W=float(v[1]))
     cases = [dict(coherence=float(m), **ports(powers[:,i]),

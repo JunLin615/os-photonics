@@ -17,11 +17,10 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
-        "wedge": ("solve", "wedge", dict(source="synthetic two-line wedge", substrate_n=1.5,
-            substrate_thickness_nm=60000, wedge_deg=.08, coherence=[0,.5,1],
-            slit_R_nm=[-20000,40000], slit_T_nm=[-12000,48000], atol_W=1e-9,
-            beams=[dict(wavelength_nm=w, angle_deg=12, polarization=p, waist_nm=30000,
-                        power_W=.0005) for w,p in [(532,"s"),(660,"p")]])),
+        "wedge_system": ("solve", "wedge", dict(plate=_wedge(),coherence_range=[0,1],
+            channels=[dict(id="pump",port="T",weights=[1,0],max_W=.00043),
+                      dict(id="signal",port="T",weights=[0,1],min_W=.00043)])),
+        "wedge": ("solve", "wedge", dict(_wedge(),coherence=[0,.5,1])),
         "optics_coating": ("solve", "optics_coating", dict(
             source="synthetic absorbing splitter", coating_id="FOLD", kind="BEAMSPLITTER",
             stack=dict(layers=[dict(n=[2,.02], thickness_nm=80)], substrate_n=1),
@@ -451,6 +450,7 @@ def guide(name=None):
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("coating_record","coating_lot","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","fiber_lines","fiber_trace","path_ports","open_path","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+    catalog["wedge_system"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["optics_coating"]["requires_node"] = True
     catalog["camera_readout"]["requires_node"] = True
@@ -873,3 +873,11 @@ def _guide_loop():
                     mechanics=mechanics,max_steps=8,follow_exit=True)
     return dict(band=case["band"],settings=settings,receiver=receiver,
                 physics_source="synthetic, tested with OS Physics 2ff79c8")
+
+
+def _wedge():
+    return dict(source="synthetic two-line wedge", substrate_n=1.5,
+                substrate_thickness_nm=60000, wedge_deg=.08,
+                slit_R_nm=[-20000,40000], slit_T_nm=[-12000,48000], atol_W=1e-9,
+                beams=[dict(wavelength_nm=w, angle_deg=12, polarization=p, waist_nm=30000,
+                            power_W=.0005) for w,p in [(532,"s"),(660,"p")]])
