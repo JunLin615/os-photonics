@@ -82,3 +82,33 @@ def return_focus(packet, **inputs):
         hot["surface"] = packet["surface"]
     hot["solid_projection"] = projection
     return hot
+
+
+def thermal(packet, optical, grid, temperature_K, reference_K, solid, tolerance_m, source):
+    """Interpolate cell temperatures at linear solid nodes with constant edge extension."""
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    from os_physics import solve
+    from itertools import product
+    if (grid.get("frame")!="bench" or "delta_K" in solid or "cell_mean_K" in solid
+            or not isfinite(reference_K) or reference_K<=0 or not isfinite(tolerance_m) or tolerance_m<0):
+        raise ValueError("provide bench grid, reference temperature and an unheated solid")
+    shape = np.array(grid["shape"])
+    values = np.asarray(temperature_K,float).reshape(tuple(shape),order="F")
+    pitch = np.array(grid["spacing_m"])
+    xyz = np.array(solid["nodes_m"])-grid["origin_m"]
+    if not np.isfinite(values).all() or (values<=0).any() or not np.isfinite(xyz).all():
+        raise ValueError("invalid temperatures or vertices")
+    if np.any(xyz < -tolerance_m) or np.any(xyz > pitch*shape+tolerance_m):
+        raise ValueError("solid outside thermal grid")
+    fractional = np.clip(xyz/pitch-.5,0,shape-1)
+    base = fractional.astype(int)
+    part = fractional-base
+    nodal = np.zeros(len(base))
+    for corner in product((0,1),repeat=3):
+        ids = np.minimum(base+corner,shape-1)
+        nodal += np.prod(np.where(corner,part,1-part),axis=1)*values[tuple(ids.T)]
+    body = dict(solid,delta_K=(nodal-reference_K).tolist())
+    result = solve(body)
+    projection = project(packet,body,result,optical["origin_m"],optical["axes_bench"],tolerance_m,source)
+    return dict(projection,solid=body,result=result,nodal_K=nodal.tolist())

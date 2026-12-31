@@ -1284,7 +1284,7 @@ def _sample_focus(packet,result,grid,temperature_K,source,reference_K,valid_K,sl
 
 
 def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K, slopes_per_K,
-                 max_steps, tolerance_K, power_tolerance_W, rotate=False, relaxation=1., *, thermal_solve=None, support_response=None):
+                 max_steps, tolerance_K, power_tolerance_W, rotate=False, relaxation=1., *, thermal_solve=None, support_response=None, mechanics=None):
     """Iterate focused absorption and registered steady conduction from a cold packet."""
     if ("temperature_field" in packet["patch"] or "support_field" in packet["patch"]
             or type(max_steps) is not int or max_steps<1
@@ -1292,6 +1292,14 @@ def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K,
             or not 0<relaxation<=1):
         raise ValueError("provide cold model, positive step limit and temperature tolerance, "
                          "nonnegative power tolerance and relaxation in (0,1]")
+    reference = packet
+    if mechanics is not None:
+        from .focus_solid import thermal as deform
+        if ("displacement_field" in packet["patch"] or set(mechanics)!={"solid","tolerance_m"}
+                or "support_layers" in packet["patch"]["support"]):
+            raise ValueError("use an undeformed finite volume and a solid with registration tolerance")
+        from math import prod
+        state = [reference_K]*prod(grid["shape"])
     if thermal_solve is None:
         from os_physics import solve as thermal_solve
     if set(grid)!={"origin_m","spacing_m","shape","frame","faces","k_W_mK"}:
@@ -1309,9 +1317,21 @@ def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K,
         _return_support(packet,initial,support_response)
         packet = build(initial["request"],**spec)
     for step in range(max_steps):
-        reading = read_focus(packet,exposures)
+        projection = None
+        if mechanics is not None:
+            projection = deform(reference,optical,grid,state,reference_K,source=source,**mechanics)
+            if projection["status"]!="mapped":
+                return dict(history=history,mechanics=projection,status=projection["status"])
+            request = dict(packet["patch"],displacement_field=projection["displacement_field"])
+            packet = build(request,**spec)
+            packet["solid_projection"] = projection
+        if "surface" in reference:
+            packet["surface"] = reference["surface"]
+        reading = curved_power(packet,exposures) if "surface" in packet else read_focus(packet,exposures)
         mapped = _map_focus(reading["device"],optical,grid,slopes_per_K,rotate)
         out = dict(history=history,packet=packet,reading=reading,mapping=mapped)
+        if projection is not None:
+            out.update(mechanical_temperature_K=state)
         if mapped["status"]!="mapped":
             return dict(out,status=mapped["status"])
         receiver = dict(mapped["grid"],faces=grid["faces"],k_W_mK=grid["k_W_mK"])
@@ -1342,6 +1362,8 @@ def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K,
         if previous.keys()!=values.keys():
             raise ValueError("thermal support changed")
         residual = max(abs(values[key]-t) for key,t in previous.items())
+        if mechanics is not None:
+            residual = max(residual,max(abs(t-u) for t,u in zip(thermal["temperature_K"],state)))
         history.append(dict(step=step,residual_K=residual,imbalance_W=difference,
                             absorbed_W=reading["device"]["ledger"]["absorption_W"],
                             heat_W=mapped["total_W"],max_std_K=max(s["std_K"] for s in sites),
@@ -1358,7 +1380,11 @@ def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K,
         if support_response is not None:
             means = [previous[("support",i)] for i in range(len(support_response))]
             _return_support(packet,returned,support_response,means)
-        packet = build(dict(returned["request"],temperature_field=field),**spec)
+        if mechanics is None:
+            packet = build(dict(returned["request"],temperature_field=field),**spec)
+        else:
+            state = [u+relaxation*(t-u) for t,u in zip(thermal["temperature_K"],state)]
+            packet = dict(reference,patch=dict(reference["patch"],temperature_field=field))
 
 
 def check_focus(packet, exposures, holdout):
