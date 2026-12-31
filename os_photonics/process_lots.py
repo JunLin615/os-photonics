@@ -1,6 +1,7 @@
 """Transfer material hypotheses to independent deposition lots."""
 from copy import deepcopy
 import json
+from math import fsum, isfinite
 import sys
 
 from . import solve as kernel
@@ -14,7 +15,7 @@ def _status(parts):
     return "excluded" if "excluded" in parts else "possible" if "possible" in parts else "feasible"
 
 
-def solve(*, job, models, lots):
+def solve(*, job, models, lots, systems=None):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
@@ -87,8 +88,82 @@ def solve(*, job, models, lots):
     joint = [_status([m["status"]]+[h["joint"]["status"] for h in m["holdouts"]]) for m in retained]
     transfer = ("no_training_model" if not joint else "feasible" if "feasible" in joint
                 else "possible" if "possible" in joint else "excluded")
-    return dict(source=job["source"],kind=job["kind"],models=reports,
+    result = dict(source=job["source"],kind=job["kind"],models=reports,
                 retained=[r["id"] for r in retained],status=transfer)
+
+
+    if systems is not None:
+        if not systems or len({s["id"] for s in systems})!=len(systems):
+            raise ValueError("supply distinct system designs")
+        candidates = [m for m in models if m["id"] in result["retained"]]
+        confirmed = any(m["status"]=="feasible" for m in retained)
+        result["systems"] = [_predict(candidates,system,confirmed) for system in systems]
+    return result
+
+
+def _predict(candidates,system,confirmed):
+    """Independent fresh process boxes. Score all channels on each common box."""
+    def power(x):
+        if type(x) not in (int,float) or not isfinite(x) or x<0:
+            raise ValueError("need finite nonnegative watts")
+        return x
+
+    spec = deepcopy(system)
+    name = spec.pop("id")
+    if not _named(name) or set(spec)-{"source","stacks","rows","scale_range","layer_radius_nm",
+                                      "resolution_nm","max_boxes","error_axes"}:
+        raise ValueError("expected named design, process settings and beam rows")
+    channels = []
+    for row in spec["rows"]:
+        low,high = map(power,row.pop("limits_W"))
+        if low>high or set(row)-{"id","device","quantity","samples","layer_span","uncovered_W"}:
+            raise ValueError("require fresh power channels with ordered limits")
+        for ray in row["samples"]:
+            if "weight" in ray:
+                raise ValueError("supply power_W instead of weight")
+            ray["weight"] = power(ray.pop("power_W"))
+        watts = fsum(r["weight"] for r in row["samples"])
+        missing = power(row.pop("uncovered_W",0))
+        power(watts+missing)
+        channels.append(dict(id=row["id"],covered_W=watts,uncovered_W=missing,limits_W=[low,high]))
+        row.update(role="target",limits=[0,1])
+    reports = []
+    for model in candidates:
+        stacks = deepcopy(spec["stacks"])
+        used = set()
+        for device in stacks:
+            for face in ("layers","back_layers"):
+                for layer in device["stack"].get(face,[]):
+                    label = layer.get("material_id")
+                    if label in model["indices"]:
+                        layer["n"] = model["indices"][label]
+                        used.add(label)
+        if not used:
+            raise ValueError("system has no material in common with training")
+        r = kernel(dict(spec,task="processcover",kind="synthetic",stacks=stacks,min_pass=1))["result"]
+        bounds = [[float("inf"),0] for _ in channels]
+        grades = []
+        for box in r["boxes"]:
+            inside,possible = True,True
+            for channel,band,(a,b) in zip(channels,bounds,box["ranges"]):
+                lo = a*channel["covered_W"]
+                hi = b*channel["covered_W"]+channel["uncovered_W"]
+                band[0],band[1] = min(band[0],lo),max(band[1],hi)
+                left,right = channel["limits_W"]
+                inside &= left<=lo and hi<=right
+                possible &= lo<=right and hi>=left
+            grades.append("pass" if inside else "unresolved" if possible else "fail")
+        reports.append(dict(model_id=model["id"],materials=sorted(used),budget=r["budget"],
+                            decision=_decision(grades),boxes=len(grades),ranges_W=bounds))
+    for i,c in enumerate(channels):
+        spans = [m["ranges_W"][i] for m in reports]
+        c["predicted_W"] = [min(a for a,b in spans),max(b for a,b in spans)] if spans else None
+    return dict(id=name,source=spec["source"],channels=channels,models=reports,
+                decision=_decision([m["decision"] for m in reports]) if confirmed else "unresolved")
+
+
+def _decision(grades):
+    return grades[0] if grades and len(set(grades))==1 else "unresolved"
 
 
 if __name__=="__main__":
