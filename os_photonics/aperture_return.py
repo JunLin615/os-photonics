@@ -22,6 +22,9 @@ def _mix(plane, alpha, other=None, beta=0):
 
 
 def _scatter(front, back, direct, reverse):
+    if callable(direct):
+        a = direct(front)
+        return a if back is None else _mix(a,1,reverse(back),1)
     if isinstance(direct, list):
         a = _screen(front, dict(jones=direct))
         # Validate the reverse map even for a dark second input.
@@ -82,6 +85,11 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers
         if optional == {"r","t"} and all(_pair(screen[k]) for k in optional):
             r,t = complex(*screen["r"]),complex(*screen["t"])
             coeff.append((t,r,r,t))
+        elif optional == {"angular_coating"}:
+            from ._angular_sheet import prepare
+            blocks, record = prepare(screen,plane)
+            coeff.append(blocks)
+            films.append(dict(record,index=index))
         elif optional == {"coating"}:
             shape = screen["shape"]
             if not isinstance(shape,list) or len(shape)!=2 or any(type(k) is not int or k <= 0 for k in shape):
@@ -97,7 +105,7 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers
                 raise ValueError("supply t_front, r_back, r_front, t_back Jones grids")
             coeff.append(tuple(blocks[k] for k in names))
         else:
-            raise ValueError("expected complex r,t, coating or four Jones grids")
+            raise ValueError("expected complex r,t, coating, angular_coating or four Jones grids")
         geometries.append({k:v for k,v in screen.items() if k not in optional})
 
     def hop(emitter, target):
