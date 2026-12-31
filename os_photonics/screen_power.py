@@ -4,21 +4,28 @@ import math
 import sys
 
 from . import session
+from .field_relay import solve as relay
 
 
-def solve(*, source, dx_nm, dy_nm, steps, modes, n=1, cameras=None):
+def solve(*, source, dx_nm, dy_nm, steps, modes, n=1, cameras=None, target=None):
     """Specify incident watts per mode over one period, with a common screen train."""
     if not isinstance(source, str) or not source.strip() or not isinstance(modes, list) or not modes:
         raise ValueError("describe source and supply a nonempty mode list")
     if not isinstance(steps, list) or not any("detector" in step for step in steps):
         raise ValueError("at least one step needs a detector")
+    if target is not None and (not isinstance(target, dict) or
+            set(target) != {"shape", "origin_nm"}):
+        raise ValueError("expected common target shape and origin_nm")
     records, planes = [], []
     names = set()
     shape = None
     with session() as run:
         for mode in modes:
-            if set(mode) != {"id", "wavelength_nm", "power_W", "ex", "ey"}:
-                raise ValueError("expected id, wavelength_nm, power_W, ex, ey")
+            required = {"id", "wavelength_nm", "power_W", "ex", "ey"}
+            if target is not None:
+                required.add("object")
+            if set(mode) != required:
+                raise ValueError(f"expected mode keys {sorted(required)}")
             name, power = mode["id"], mode["power_W"]
             if not isinstance(name, str) or not name.strip() or name in names:
                 raise ValueError("unique nonempty mode ids required")
@@ -26,15 +33,34 @@ def solve(*, source, dx_nm, dy_nm, steps, modes, n=1, cameras=None):
             if type(power) not in (int, float) or not math.isfinite(power) or power <= 0:
                 raise ValueError("positive incident watts required")
             wave = mode["wavelength_nm"]
-            result = run(dict(task="screens", wavelength_nm=wave, n=n, steps=steps,
-                              dx_nm=dx_nm, dy_nm=dy_nm, field_unit_v_m=1,
-                              ex=mode["ex"], ey=mode["ey"]))["result"]
+            fields = dict(wavelength_nm=wave, n=n, field_unit_v_m=1,
+                          ex=mode["ex"], ey=mode["ey"])
+            extra = {}
+            if target is None:
+                result = run(dict(task="screens", steps=steps, dx_nm=dx_nm, dy_nm=dy_nm,
+                                  **fields))["result"]
+                base = result["diagnostics"]["incident"]["forward_W"]
+            else:
+                obj = mode["object"]
+                grid_keys = {"dx_nm", "dy_nm", "origin_nm"}
+                if (not isinstance(obj, dict) or not grid_keys <= set(obj)
+                        or set(obj)-grid_keys-{"magnification", "phase_rad", "periodic_extension"}):
+                    raise ValueError("expected object grid and optional relay parameters")
+                transfer = relay(plane=dict(fields, dx_nm=obj["dx_nm"], dy_nm=obj["dy_nm"]),
+                                 origin_nm=obj["origin_nm"], shape=target["shape"],
+                                 target_origin_nm=target["origin_nm"], dx_nm=dx_nm, dy_nm=dy_nm,
+                                 steps=steps, **{k: v for k, v in obj.items() if k not in grid_keys})
+                if transfer["output"] is None:
+                    raise ValueError(f"{name}: incomplete image coverage {transfer['coverage']}")
+                result = transfer.pop("output")
+                transfer.pop("request")
+                extra["relay"] = transfer
+                base = transfer["input"]["forward_W"]
             grid = [len(result["ex"]), len(result["ex"][0])]
             if shape is not None and grid != shape:
                 raise ValueError("modes must share the same window")
             shape = grid
             diagnostics = result["diagnostics"]
-            base = diagnostics["incident"]["forward_W"]
             if base <= 0:
                 raise ValueError("cannot normalize without positive forward power")
             ratio = power/base
@@ -42,7 +68,7 @@ def solve(*, source, dx_nm, dy_nm, steps, modes, n=1, cameras=None):
                 raise ValueError("unresolved power scale")
             records.append(dict(id=name, wavelength_nm=wave, power_W=power,
                                 field_unit_v_m=math.sqrt(ratio), saved=result["saved"],
-                                unit_diagnostics=diagnostics))
+                                unit_diagnostics=diagnostics, **extra))
             for i, exit_plane in enumerate(diagnostics["planes"]):
                 d = exit_plane.get("detector")
                 if i == len(planes):
@@ -64,6 +90,10 @@ def solve(*, source, dx_nm, dy_nm, steps, modes, n=1, cameras=None):
     status = "partial" if any(p.get("status") == "partial" for p in planes) else "covered"
     result = dict(source=source, status=status, shape=shape, planes=planes, modes=records,
                   incident_W=math.fsum(m["power_W"] for m in records))
+    if target is not None:
+        result["target"] = target
+        result["image_W"] = math.fsum(m["field_unit_v_m"]**2 *
+                                      m["unit_diagnostics"]["incident"]["forward_W"] for m in records)
     if cameras is not None:
         if not isinstance(cameras, list) or not cameras:
             raise ValueError("expected a nonempty list of camera checks")

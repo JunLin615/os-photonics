@@ -295,3 +295,36 @@ watts remain unchanged.
 独立相对响应，假定各像元和偏振共用。缺线时保留空预测，负通量不可直接
 当探测功率。示例实际光功率为 1.5 mW，按 500 nm 参考折算为 1.25 mW，
 符合 72.5 DN 的合成留出。未传播响应比误差，需检查饱和、覆盖和有效数。
+
+## Incoherent lines on different grids / 不同网格的非相干谱线
+
+```python
+from os_photonics.screen_power import solve
+from os_photonics.utilities import guide
+case = guide("screen_power")["example"]
+case["target"] = dict(shape=[1, 1], origin_nm=[100, 300])
+green, red = case["modes"]
+green["object"] = dict(dx_nm=100, dy_nm=100, origin_nm=[50, 150], magnification=2)
+red.update(object=dict(dx_nm=200, dy_nm=200, origin_nm=[100, 300]),
+           ex=[[[0, 0]]*2], ey=[[[0, 2]]*2])
+r = solve(**case)
+print(r["incident_W"], r["image_W"], r["planes"][1]["active_W"])
+```
+
+Supply a common target with shape and first sample coordinates, retaining
+the top-level pitches for that target. Each mode needs an object grid.
+Use [field_relay](field_relay.md) conventions for optional magnification,
+phase_rad and periodic_extension on each object. A mode with incomplete
+window coverage stops the sum unless periodic extension was requested.
+Inspect modes[i].relay and unit_diagnostics for filtering and image-plane
+power at unit field scale. Detector coordinates are local to the target.
+The standalone CSV reader includes its origin. The synthetic example
+launches 3 mW, crops half the red period leaving 2 mW total, then
+attenuates the red amplitude by half, giving 1.25 mW.
+
+target 指定公共像面形状和首点坐标，顶层节距用于像面。每个模式用 object
+指定物面网格，可另设倍率、附加相位和周期延拓，约定同 field_relay。
+覆盖不足且未指定周期延拓时停止求和。各模式在物面按入射瓦数归一，检查
+relay 和 unit_diagnostics 获取滤除量和单位场标度下的像面功率。探测器坐标
+相对像面首点，独立 CSV 读取器保留该原点。合成例入射共 3 mW，截去红光
+半个周期后剩 2 mW，红光振幅再减半得到 1.25 mW。
