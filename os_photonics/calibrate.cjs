@@ -354,6 +354,9 @@ module.exports = function calibrate({candidates, observations, probes=[],probe_p
         bias:{fit_best:fit.best,compatible:null}})
     } else scores.push({index,residuals,fit_chi2:score("fit"),holdout_chi2:score("holdout")});
   });
+  // A batch consumer needs the complete rejection ledger even when
+  // no candidate reaches optical scoring. Keep standalone behavior.
+  if (!scores.length && registered) return {scores,rejected,retained:[],status:"process_rejected"};
   check(scores.length, "no process-compatible candidate");
   scores.sort((a,b)=>a.fit_chi2-b.fit_chi2);
   const retained = scores.filter(s=>s.fit_chi2<=scores[0].fit_chi2+delta_chi2).map(s=>s.index);

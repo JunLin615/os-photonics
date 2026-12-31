@@ -84,3 +84,15 @@ for key in ("site", "material_ids"):
     except ValueError:
         continue
     raise AssertionError(key)
+
+# No product is to be assessed if every mapped part violates process.
+case["calibration"]["process"][0]["min_nm"] = 250
+rejected = solve(case)["result"]
+assert rejected["status"] == "process_rejected"
+assert rejected["ranges"] == rejected["products"] == rejected["fail"] == []
+assert [x["id"] for x in rejected["exclusions"]] == ["H150", "H300", "H450"]
+assert rejected["exclusions"][1]["site_violations"] == [{"site":"edge","indices":[0]}]
+only = deepcopy(job)
+only["calibration"]["observations"][0]["samples"][0]["wavelength_nm"] = 400
+out = solve(only)["result"]
+assert [(x["id"],x["reason"]) for x in out["exclusions"]] == [("H150","fit"), ("H450","process")]

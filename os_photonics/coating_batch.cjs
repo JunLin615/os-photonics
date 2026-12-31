@@ -87,6 +87,16 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
     }
   }
   const fitted = calibrate({...calibration, candidates:candidates.map(c => c.stack)},registered);
+  const candidate_ids=candidates.map(x=>x.id);
+  const retained=new Set(fitted.retained);
+  const exclusions=[
+    ...fitted.rejected.map(r=>({...r,id:candidate_ids[r.index],reason:"process"})),
+    ...fitted.scores.filter(s=>!retained.has(s.index)).map(s=>({
+      id:candidate_ids[s.index],index:s.index,reason:"fit",fit_chi2:s.fit_chi2
+    }))
+  ].sort((a,b)=>a.index-b.index);
+  if (!retained.size) return {source,status:"process_rejected",candidate_ids,exclusions,
+    pass:[],fail:[],unresolved:[],products:[],ranges:[],calibration:fitted};
   const scores = new Map(fitted.scores.map(score => [score.index,score]));
   const products = fitted.retained.map(index => {
     const {id,stack} = candidates[index];
@@ -120,5 +130,5 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
       endpoints:[lower.id,upper.id]};
   });
   return {source,status,pass,fail,unresolved,ranges,products,
-    candidate_ids:candidates.map(x => x.id),calibration:fitted};
+    candidate_ids,exclusions,calibration:fitted};
 };

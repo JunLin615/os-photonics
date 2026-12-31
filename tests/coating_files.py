@@ -41,6 +41,10 @@ with tempfile.TemporaryDirectory() as root:
     assert [x["grades"]["holdout"] for x in after["checks"]] == ["fail", "pass"]
     assert report["sources"][1]["raw_sha256"] != after["sources"][1]["raw_sha256"]
     files[0]["band"] = dict(source="synthetic", coordinate="nm", width=1, bins=2)
+    receiver["calibration"]["process"][0]["max_nm"] = 120
+    blocked = run(**job)
+    assert blocked["status"] == "process_rejected" and blocked["checks"] == []
+    assert len(blocked["batch"]["result"]["exclusions"]) == 2
     del receiver["calibration"]["process"]
     for c in design["candidates"]:
         c["stack"].update(substrate_n=1.5, substrate_thickness_nm=1e6, coherence=0,

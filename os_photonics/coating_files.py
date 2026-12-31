@@ -74,7 +74,8 @@ def run(*, design, receiver, files, site_maps=None):
         status = ("fail" if "fail" in grades.values() else
                   "pass" if set(grades.values()) == {"pass"} else "unresolved")
         checks.append(dict(id=lot["id"], grades=grades, status=status))
-    return dict(status="evaluated", sources=sources, design=planned, batch=batch, checks=checks)
+    outcome = "evaluated" if checks else "process_rejected"
+    return dict(status=outcome, sources=sources, design=planned, batch=batch, checks=checks)
 
 
 if __name__ == "__main__":
