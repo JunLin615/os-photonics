@@ -728,16 +728,18 @@ weights sum to one, dark drift and response intervals, reports residuals
 against raw exposure CSVs and compares reconstructed mixed currents.
 To preserve the exact boundary rule it evaluates current thresholds using
 the original rounded ray powers. Counts at these points reuse saved
-design, witness, holdout, site and optical band grades. The check covers
-neither extremality nor joint feasibility of fitted references or shared
-error groups. No operating rows means no feasible shared_rows points were
+design, witness, holdout, site and optical band grades. The calibration block checks every known-power reference against the same
+drift and weights, including per-unit fits. For prescribed mixtures it
+also checks normalized weights and equal fractional positions across
+shared response groups. Inconsistent points raise ValueError. These
+checks do not prove extremality. No operating rows means no feasible shared_rows points were
 checked. An exposure discrepancy may be a verified failure of the device.
 
 可行 shared_rows 档另列 operating，读回合格数两端的有理数标定点，
 检查归一、暗底与响应区间，对原始曝光表输出残差，并核对独立复算混合电流。
 为保持原阈值判定，用存档光线功率判读电流，沿用设计、见证、留出、测点
-与光学波段各项等级复核合格数。未证明极值或独立参考与分组误差的联合
-可行性。无 operating 行表示未校验此类参数点。复核相符可包含不合格件。
+与光学波段各项等级复核合格数。逐点独立检查参考曝光、漂移和逐件权重，给定权重时另核分组误差
+分位一致性。联合不可行时报错，未证明极值。无 operating 行表示未校验此类参数点。复核相符可包含不合格件。
 
 ### Infer each part's meter curve / 逐件反演接收谱形
 
