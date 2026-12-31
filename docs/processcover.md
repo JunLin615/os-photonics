@@ -1684,3 +1684,42 @@ continue into film binding, thermal replay and repeat planning.
 见证片 +3 nm 对应双层成品 −6 nm，64 盒缩至 6 盒，另一层独立偏差 −1、
 0、+1 nm 的 Airy 电流均被包围。Synthetic Airy check with a second
 independent layer error at both ends and center, 64 → 6 boxes.
+
+### Append repeat rounds / 逐轮复测归档
+
+Use a completed process_regions archive with a separate holdout and
+no recheck as `previous` for `process_files.write`. Supply one descriptor
+per study, for example
+
+```json
+{"budget":2,"round":{"id":"survey","cost":1,"source":"synthetic",
+ "kind":"synthetic","queries":[{"lot":"C","row":"witness","time_s":5,"instrument":"M"}],
+ "windows":[[0,500]]}}
+```
+
+Write each subsequent round to a fresh archive from its predecessor,
+omitting budget and using a new round id. Costs are declared positive
+integers in the caller's units for the whole round. Record actual costs
+even when the acquired queries differ from the proposal. Each window
+bounds an expected count with measurement error included. Rebuilding the
+study reapplies all rounds jointly, preserving the blind protocol and
+joint stage. A standalone study can also take `recheck={"budget":2,
+"rounds":[...]}`. Keep the old single-window-set format for one-off use.
+
+Rebind from the new archive with conditioning="recheck". Use
+stage="recheck" for remeasure and plan_counts. The planner limits the
+next proposal to the smaller of requested and remaining budgets and
+reports plan.account. Historical joint-stage projections ignore later
+rounds. No purchase or instrument control occurs.
+
+以已补独立留出、尚无 recheck 的 process_regions 归档为 previous，首轮按
+上例传入总预算和 round。之后逐轮从上一份归档写新文件，省略 budget 并使用
+不同轮次编号。整轮实际费用按用户自定单位填正整数，允许与原提议不同。窗口
+是计入测量误差后的期望计数范围。每次联合重算所有轮次，保留原盲算协议和
+joint 阶段。单次输入亦可用上述 budget 和 rounds 列表。旧式单轮输入仍有效。
+用新归档按 recheck 重新绑定热态系统及选点。plan.account 返回余额，提议以
+本次额度和余额中较小者为限。历史 joint 不含追加记录。不控制设备或付款。
+
+`tests/process_decision_counts.py` checks a synthetic budget of 2, two
+unit-cost acquisitions retaining only n=1.6, and refusal of a third.
+合成总预算 2，两次各耗 1 后仅留 n=1.6，第三次超支被拦。

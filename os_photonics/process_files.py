@@ -13,6 +13,23 @@ def _prepare(name,descriptor,max_bytes,previous):
         if set(data)&{"plan_only","protocol_sha256","recheck"}:
             raise ValueError("the initial descriptor must contain only process_lots inputs")
         return dict(data,plan_only=True)
+    if "round" in data:
+        from .process_drift import round_budget
+        saved = archive.read(previous,name)
+        prior = saved["input"]
+        args = prior.get("arguments",{})
+        if (prior.get("utility")!="process_lots" or args.get("plan_only") or not args.get("process_regions")
+                or "holdout" not in args["raw_csv"]):
+            raise ValueError("append a round to a completed process_regions archive")
+        if "recheck" not in args and set(data)=={"round","budget"}:
+            ledger = dict(budget=data["budget"],rounds=[data["round"]])
+        elif set(data)=={"round"} and "rounds" in args.get("recheck",{}):
+            ledger = args["recheck"]
+            ledger = dict(ledger,rounds=[*ledger["rounds"],data["round"]])
+        else:
+            raise ValueError("supply budget only on the first round and preserve earlier observations")
+        round_budget(ledger)
+        return dict(args,recheck=ledger)
     if "holdout" not in data or set(data)-{"holdout","followup","recheck"}:
         raise ValueError("supplement the frozen plan with holdout and optional followup or recheck")
     saved = archive.read(previous,name)
@@ -185,6 +202,13 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
         raise ValueError("use a completed process_regions archive")
     rows = {r["id"] for r in args["job"]["rows"] if r["role"]!="target"}
     queries = protocol.queries(options,budget,args["shared_instruments"],args["lots"],rows,post=True)
+    account = {}
+    if stage=="recheck" and "rounds" in args.get("recheck",{}):
+        from .process_drift import round_budget
+        ledger = args["recheck"]
+        remaining = round_budget(ledger)
+        account = dict(total=ledger["budget"],remaining=remaining,spent=ledger["budget"]-remaining)
+        budget = min(budget,remaining)
     view = posterior(saved["result"],stage=stage)
     tables = {s["id"]:s["table"]["data"] for s in view["systems"] if "same_lot" in s}
     digest = pt._digest(args)
@@ -242,6 +266,8 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
     cases = [dict(id=r["id"],option_counts=c["predictions"])
              for r,c in zip(regions,counts["regions"],strict=True)]
     plan = protocol.choose(options,budget,cases,pairs=pairs)
+    if account:
+        plan["account"] = account
     return dict(plan=plan,regions=regions,receivers=reports,conditioning=view["conditioning"],
                 status=view["status"],**(dict(lp_usage=counts["lp_usage"]) if lp_limits else {}))
 
