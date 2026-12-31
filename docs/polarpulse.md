@@ -439,3 +439,48 @@ A symmetric gate with a=b provides no discrimination.
 读数 0.3926 是扣暗及校正取样比例后相对整对入射能量的占比。
 绝对误差 ±0.005 能支持 80% 判断，±0.02 不能。提前开门时增益变号。
 假定同步、分析器响应与归一化已标定，未涵盖饱和或频率相关消光。
+
+## Synchronous ensemble calibration / 同步跨频退偏标定
+
+Install NumPy and import fit and propagate from os_photonics.pulse_ensemble.
+Run python -I tests/pulse_ensemble.py for a complete synthetic calibration
+against the polarpulse kernel. Use the same grid, basis, phase sign,
+power normalization and periodic window as above.
+
+~~~python
+model = fit(source=source,clock=clock,planes=planes,trials=trials,
+            omega0_rad_fs=3.,domega_rad_fs=.01,fit_bins=list(range(0,17,2)))
+signal = propagate(model,amplitudes=amplitudes,omega0_rad_fs=3.,domega_rad_fs=.01)
+~~~
+
+Name a common phase clock, incident side and port reference planes.
+Each trial identifies one frozen realization by id with positive weight.
+Provide incident and outgoing arrays indexed by bin, calibration probe,
+x/y and real/imaginary in √(J/m). Use at least two independent known
+polarizations per bin. Least squares fits a Jones matrix to each selected
+bin. Check status for unresolved rank, condition per fitted bin, maximum
+singular value (no passivity correction) and absolute residual norm over
+probes per bin. Omitting fit_bins uses all bins. Otherwise include both
+ends and interpolate complex entries linearly in angular frequency.
+Interior omitted observations only score the fit. They do not constitute
+independent realizations or bound unsampled resonances. Save the raw
+records separately from the JSON model.
+
+Propagate a new coherent input on the identical grid. Within a trial,
+retain spectral phase through the Fourier sum, then average Stokes
+signals with normalized trial weights. This captures correlated spectral
+fluctuations without materializing a dense two-frequency covariance.
+Assume no frequency conversion, a stable ensemble and calibrated complex
+fields. Power spectra or separate single-frequency Mueller data do not
+supply this information. Check window aliasing and sample variation
+independently.
+
+使用上述功率波、频率网格和相位约定，注明共同相位时钟、入射侧及端口
+参考面。每个 trial 为一个冻结状态，给唯一 id、正权重 weight，incident
+和 outgoing 按频点、探测输入、x/y、实虚排列。每频点至少两个线性独立
+偏振，单位 √(J/m)。按选定频点最小二乘恢复 Jones 矩阵，检查秩、条件数、
+最大奇异值和逐频残差，不强制无源。默认全频拟合，指定 fit_bins 时须含
+首尾，按角频率对复元素线性插值，其他频点只作留出检验。原始记录另存。
+对同网格新脉冲先逐状态相干合成再加权平均 Stokes。要求无变频且统计稳定，
+单频 Mueller 或功率测量不足。合成双膜隔点拟合的时域 Stokes 相对差
+约 0.000233，不能代替独立批次实测或排除频间窄峰及时间混叠。
