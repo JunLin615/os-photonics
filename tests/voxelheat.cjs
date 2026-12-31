@@ -154,6 +154,18 @@ check(angular.optical.status==='power_unresolved')
   check(clipped.status==='incomplete' && !clipped.grid)
   near(clipped.unmapped_W,r.heat.power_W[1],1e-27)
   check(voxelheat({...optical,sheet_z_m:0,balance_rtol:0}).heat===null)
+  const local_conversion={source:'synthetic conversion',layer_fractions:[.5,1],
+    overrides:[{at:[1,0,0],value:0}]}
+  const split=voxelheat({...optical,local_conversion,sheet_z_m:60e-9})
+  near(split.heat.power_W[0],direct.tiles[0].absorption_W/2,1e-27)
+  near(split.heat.power_W[1],direct.layer_W[1],1e-27)
+  near(split.heat.total_W+split.conversion.total_other_W,direct.absorption_W,1e-27)
+  const remap=require('../os_photonics/volumegrid.cjs')({optical:{...optical,local_conversion},grid})
+  near(remap.mapped_W,split.heat.total_W,1e-27)
+  near(remap.conversion.total_other_W,split.conversion.total_other_W,1e-27)
+  for(const bad of [{layer_fractions:[1]}, {layer_fractions:[1,1.1]},
+    {overrides:[{at:[0,0,1],value:.4}]},{overrides:Array(2).fill({at:[1,0,0],value:0})}])
+    require("node:assert/strict").throws(()=>voxelheat({...optical,local_conversion:{...local_conversion,...bad}}))
   for(const extra of [{},{iterative:{}}]) {
     const d={...patch,...extra,support:undefined}
     const out=voxelheat({...optical,device:d})

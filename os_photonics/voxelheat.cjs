@@ -43,7 +43,7 @@ module.exports = function voxelheat({
   checkAxes(axes_bench)
   check(sheet_z_m===undefined || Number.isFinite(sheet_z_m),'Invalid local sheet coordinate')
   if (device?.task==="array_patch") {
-    check(focus===undefined && octant_heat===false && local_conversion===undefined &&
+    check(focus===undefined && octant_heat===false &&
       irradiance_W_m2===undefined && (device.operation??"finite")==="finite",
       "Use a finite patch with irradiance on device alone")
     const patch=require("./array_patch.cjs")({...device,operation:"finite"})
@@ -57,10 +57,31 @@ module.exports = function voxelheat({
       && pitch**3>0,"Unresolved patch power or cell volume")
     optical.owners=sites.map(({tile,layer,pixel})=>({tile,layer,pixel}))
     optical.layer_W=finite.layer_W
+    if(local_conversion!==undefined) {
+      const {source:label,layer_fractions,overrides=[],...unknown}=local_conversion
+      const fraction=v=>Number.isFinite(v)&&v>=0&&v<=1
+      check(typeof label==="string" && label.trim() && !Object.keys(unknown).length &&
+        Array.isArray(layer_fractions) && layer_fractions.length===finite.layer_W.length &&
+        layer_fractions.every(fraction) && Array.isArray(overrides),
+        "Provide provenance and one heat fraction per nominal layer")
+      const byTile=new Map()
+      for(const {at,value,...extra} of overrides) {
+        check(!Object.keys(extra).length && Array.isArray(at) && at.length===3 &&
+          at.every(Number.isSafeInteger) && fraction(value),"Use [tile_x,tile_y,layer] and a heat fraction")
+        const [x,y,l]=at
+        const tile=x+device.periods[0]*y
+        const key=tile+","+l
+        check(x>=0 && x<device.periods[0] && y>=0 && y<device.periods[1] && !byTile.has(key) &&
+          sites.some(m=>m.tile===tile && m.layer===l),"Heat override must target a unique occupied tile-layer")
+        byTile.set(key,value)
+      }
+      const fractions=sites.map(m=>[byTile.get(m.tile+","+m.layer)??layer_fractions[m.layer]])
+      local_conversion={source:label,layer_fractions,overrides,fractions}
+    }
     const resolved=Math.abs(balance_error_W)<=balance_rtol*Math.max(Math.abs(input_W),scattering_W+absorption_W)
     return mapHeat({moments:sites,power_W:sites.map(m=>m.absorption_W),absorbed_W:absorption_W,
       supply:work_W===undefined?{extinction_W}:{work_W},scattering_W,balance_error_W,balance_error_nm2,
-      pitch,result:finite,source,origin_m,axes_bench,sheet_z_m,balance_rtol,optical,resolved})
+      pitch,result:finite,local_conversion,source,origin_m,axes_bench,sheet_z_m,balance_rtol,optical,resolved})
   }
   const sphere=device?.sphere!==undefined
   if (sphere) {
@@ -164,7 +185,7 @@ function mapHeat({moments,power_W,absorbed_W,supply,scattering_W,balance_error_W
     const other_W=[],absorbed_by_term_W=[]
     moments.forEach((m,i)=>{
       const f=local_conversion.fractions[octant_heat?Math.floor(i/8):i]
-      const parts=(m.oscillator_nm2??[m.absorption_nm2]).map(v=>v*scale)
+      const parts=m.oscillator_nm2?m.oscillator_nm2.map(v=>v*scale):[power_W[i]]
       audit(parts,power_W[i])
       absorbed_by_term_W.push(parts)
       power_W[i]=parts.reduce((s,x,j)=>s+x*f[j],0)

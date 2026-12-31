@@ -490,3 +490,30 @@ Full coverage gives a centroid shift below 2e−24 m.
 
 同一版 Physics 全覆盖时无漏格，质心偏移小于 2e−24 m。去掉后一半
 三角形后第 1 号格未覆盖，漏功率如上。两次平面距离误差均为零。
+
+### Heat by layer and tile / 分层与局部转热
+
+Before solving the preceding patch, optionally set
+
+```python
+o["local_conversion"] = dict(source="synthetic conversion", layer_fractions=[.5,1],
+                             overrides=[dict(at=[1,0,0],value=0)])
+```
+
+Give one fraction from 0 to 1 for each nominal pattern layer, including
+missing layers. The optional overrides set a replacement fraction on
+all occupied cells of one [tile_x,tile_y,layer]. Empty or duplicate
+targets are rejected. The transparent support contributes no absorption.
+optical.layer_W remains absorption. conversion.fractions is expanded
+in volume order. conversion.total_other_W records energy per second
+outside this local heat model. Its subsequent transport is unspecified.
+
+Here 1.768326007198348e−14 W becomes local heat. The same Physics
+receiver maps 1.7683260071983473e−14 W with full coverage and misses
+6.211015372559691e−15 W with the half mesh.
+
+每个标称图案层给一个 0 至 1 的吸收转热比例，包括缺片层。可按横纵片号
+和层号覆盖一个非空区域的全部体素，拒绝重复目标。透明基底不吸收。
+optical.layer_W 仍为原吸收功率，conversion.fractions 按体素顺序展开，
+total_other_W 记录未在当地转热的功率，不预设其去向。上例与前述
+Physics 接收面联算，全覆盖及半幅遗漏结果见上。
