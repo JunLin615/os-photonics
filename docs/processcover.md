@@ -1998,3 +1998,24 @@ counts and excluded_training_relaxation. It cannot score a separation.
 uses synthetic w0 x = 0, w1 x = 0.4, forcing w0 = 0. Two splits reduce
 the upper blind count from 600.098 to zero. 合成静态响应非零，首时刻权重
 必为零，两次细分把盲测上界从约 600.098 降至零。
+
+### Sample concurrent memory / 采样并发内存
+
+On Linux add `--tree-rss-ms 10` before a process_files subcommand.
+The stderr JSON includes peak_rss fields and a tree object with the
+maximum observed sum of resident bytes, process count at that sample,
+requested interval, sample count and failed scans. Python callers can
+start with `finish = process_files.sample_tree(10)` and call `finish()`
+in a finally block. Each scan links visible /proc stat records by parent
+PID from the calling process, including any unrelated children it owns.
+Scans are sequential and may miss transient, reparented or inaccessible
+processes. RSS counts shared pages repeatedly. This is a sampling
+estimate, not an atomic peak or memory limit. Polling itself adds work.
+
+Linux 下在子命令前给 --tree-rss-ms 10，标准错误同时报告原有峰值和进程树
+各次驻留字节和的最大观测值、该次进程数、设定间隔、样本数和扫描失败数。
+Python 调用需在 finally 中结束采样。每次扫描按父进程号从当前进程追踪可见
+后代，可能包含其他任务。顺序读取可能漏掉短命、已改父或不可见的进程，
+共享页重复计，采样本身也有开销。不能据此保证内存上限。
+tests/process_files.py checks a live child and grandchild with a 16 MB
+allocation. 合成验证包含同时存活的子孙进程和 16 MB 分配。
