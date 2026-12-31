@@ -266,3 +266,41 @@ model before use.
 不同谱线假设非相干，按通道加功率。合成文件例中 5.25 W/m 入射有 0.25 W/m
 未覆盖，仅报告其余两线贡献，全谱输出为空。仅计算标称值，未作无源修正、
 不确定度传播、插值、谱积分或有限曝光拍频。未观测通道不能自动当作零。
+
+## Calibrated reflecting probes / 已标定反射夹具
+
+```sh
+python -I -m os_photonics.touchstone --export recovered.s1p < examples/touchstone/probe.json
+python -I tests/touchstone_fixture.py
+```
+
+A component may use deembed instead of shift and tracking. Provide
+outward_sign in instrument order, a hard absolute_error per measured
+complex entry and **one** of these calibrated models.
+
+* fixtures is one two-port file per channel. Each uses instrument then
+  device channel order on both axes, including at the right port.
+* coupled_fixture is one full file for n instrument channels followed by
+  n device channels (n ≤ 16). Include calibrated cross terms.
+
+Each fixture takes the usual read_snp arguments plus absolute_error.
+Keep text inline or pass bytes from Python. Use the same reference
+resistance, power unit and instrument labels and planes. Links and drives
+refer to the **device** labels and planes, taken from the fixture files.
+Each common frequency goes through [portdata](portdata.md) with all
+returns. Inspect row.deembedding for conditioning, rank, observations
+and S_error_frobenius_bound. The circuit uses the nominal result only.
+A missing calibration or unresolved return withholds that entire matrix.
+Imported status alone acknowledges file handling. Only solved rows export.
+
+At 193 THz the synthetic mirror gives 0.6 − 0.8² × 0.5/(1 − 0.6 × 0.5)
+= 1/7. Removing it recovers +0.5. At 194 THz no calibration is provided.
+At 195 THz the probe transmission vanishes. Neither row exports.
+A second check uses a joint mode rotation to recover diag(0.2, 0.8)
+despite instrument cross terms of 0.288.
+
+组件可用 deembed 提供逐通道双端口夹具或整组混模夹具，不与移面、追踪
+同时指定。按仪器端在前、器件端在后给定行列顺序和参考面。仪器记录和
+每份夹具文件分别给定复数逐项硬误差界。后续连接和激励用器件端名称及
+参考面。逐频考虑多次反射，级联仅用标称值。合成例 193 THz 从 1/7 恢复
+0.5，194 THz 无标定，195 THz 夹具无透射。后两点不导出，详查逐行诊断。

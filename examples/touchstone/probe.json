@@ -1,0 +1,18 @@
+{
+  "components": [
+    {
+      "source":"synthetic measured-side return", "kind":"synthetic", "channels":["probe"],
+      "reference_planes_nm":[-10], "basis":"orthogonal_power_waves", "phase":"exp(-iwt)",
+      "text":"# GHz S RI R 50\n193000 .14285714285714285 0\n194000 .3 0\n195000 1 0",
+      "deembed":{
+        "absolute_error":0.001, "outward_sign":[-1],
+        "fixtures":[{
+          "source":"synthetic reflecting fixture", "kind":"synthetic", "channels":["probe","device"],
+          "reference_planes_nm":[-10,0], "basis":"orthogonal_power_waves", "phase":"exp(-iwt)",
+          "text":"# GHz S RI R 50\n193000 .6 0 0 .8 0 .8 .6 0\n195000 1 0 0 0 0 0 1 0",
+          "absolute_error":0
+        }]
+      }
+    }
+  ]
+}
