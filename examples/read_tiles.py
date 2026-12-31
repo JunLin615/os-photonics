@@ -56,6 +56,20 @@ def _fields(result, path, first, shape, full):
                 flux_z_W_m2=result["flux_z_W_m2"])
 
 
+def _entries(z,manifest):
+    if manifest["schema"]!="os-photonics/field-strips/2":
+        yield from manifest["entries"]
+        return
+    for number,page in enumerate(manifest["pages"]):
+        raw = z.read(f"index/{number}.json")
+        if hashlib.sha256(raw).hexdigest()!=page["sha256"]:
+            raise ValueError("index digest mismatch")
+        entries = json.loads(raw)
+        if not isinstance(entries,list) or len(entries)!=page["count"] or not entries:
+            raise ValueError("invalid index page")
+        yield from entries
+
+
 def _read(filename, first, shape, stream, canonical):
     """Read only intersecting tile records. Reject uncovered or multiply covered samples."""
     _check(_pair(first,0) and _pair(shape,1),"expected first and shape as row,column pairs")
@@ -80,9 +94,9 @@ def _read(filename, first, shape, stream, canonical):
         with ZipFile(part) as z:
             manifest = json.loads(z.read("manifest.json"))
             schema = manifest["schema"]
-            strips = schema=="os-photonics/field-strips/1"
+            strips = schema in ("os-photonics/field-strips/1","os-photonics/field-strips/2")
             _check(strips or schema in ("os-photonics/archive/1","os-photonics/archive/2"),"unknown archive")
-            for line,entry in enumerate(manifest["entries"],1):
+            for line,entry in enumerate(_entries(z,manifest),1):
                 if entry.get("utility")!="aperture_tiles" or not entry["ok"]:
                     continue
                 summary = {s["path"][0]:s["value"] for s in entry["selected"] if len(s["path"])==1}

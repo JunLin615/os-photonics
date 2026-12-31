@@ -38,3 +38,20 @@ with TemporaryDirectory() as folder:
         assert "strip digest" in str(exc)
     else:
         raise AssertionError("changed screen accepted")
+
+    paged = name.with_name("paged.zip")
+    manifest = field_archive.write(paged,path=path,source_shape=[1,1],tile_shape=[2,2],
+        strip_columns=2,illumination=[source],screens={1:[
+            json.dumps(dict(first=[j,i],mask=row[i:i+2]))+"\n"
+            for j,row in enumerate(mask) for i in (0,2)]},page_size=3)
+    assert "entries" not in manifest and [p["count"] for p in manifest["pages"]]==[3,1]
+    assert list(field_archive.replay(paged))==checks
+    command = [sys.executable,"-IS",reader,paged,"--first","1","1","--shape","2","3"]
+    assert subprocess.check_output(command)==raw
+    bad = name.with_name("bad-page.zip")
+    with ZipFile(paged) as a, ZipFile(bad,"x") as b:
+        for k in a.namelist():
+            b.writestr(k,a.read(k)+(b" " if k=="index/1.json" else b""))
+    command[3] = bad
+    failed = subprocess.run(command,capture_output=True)
+    assert failed.returncode and b"index digest mismatch" in failed.stderr
