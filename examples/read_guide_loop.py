@@ -32,10 +32,20 @@ def audit(run,settings):
             if mean!=b:
                 raise ValueError("inconsistent returned mean")
             changes.append(abs(a-mean))
-    if "mechanics" in settings:
+    if settings.get("transverse"):
+        columns = [[math.fsum(temperature[i]*w for i,w in weights)
+                    for weights in s["column_weights"]] for s in sections]
+        previous_columns = last["input_column_K"]
+        if (len(previous_columns)!=len(columns) or
+                any(len(a)!=len(b) for a,b in zip(previous_columns,columns))):
+            raise ValueError("inconsistent transverse history")
+        changes.extend(abs(x-y) for a,b in zip(previous_columns,columns) for x,y in zip(a,b))
+        if columns!=state["column_K"]:
+            raise ValueError("inconsistent transverse temperatures")
+    if "mechanics" in settings or settings.get("transverse"):
         previous = state.get("previous_grid_K")
         if previous is None or len(previous)!=cells:
-            raise ValueError("need save_previous_grid for mechanical audit")
+            raise ValueError("need save_previous_grid for grid audit")
         delta = max(abs(a-b) for a,b in zip(previous,temperature))
         if delta!=last["grid_delta_K"]:
             raise ValueError("inconsistent thermal grid change")

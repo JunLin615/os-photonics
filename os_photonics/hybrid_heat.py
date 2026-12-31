@@ -175,7 +175,7 @@ def _clip(poly, axis, bound, sign):
     return result
 
 
-def _rotated(section,target,z):
+def _rotated(section,target,z,columns):
     """Clip each transverse footprint against candidate target rectangles."""
     src = section["grid"]
     c,s = math.cos(src["angle_rad"]),math.sin(src["angle_rad"])
@@ -188,8 +188,12 @@ def _rotated(section,target,z):
     core = (np.asarray(section["regions"])=="core").reshape(nz,ny,nx)
     heat,volume = np.zeros((2,tz,ty,tx))
     complete = True
+    if columns is not None:
+        depth = z.sum(axis=1)/nz
     for j in range(ny):
         for i in range(nx):
+            if columns is not None:
+                columns.append([])
             corners = [(x0+x*c-y*s,y0+x*s+y*c) for x,y in
                        ((i*dx,j*dy),((i+1)*dx,j*dy),((i+1)*dx,(j+1)*dy),(i*dx,(j+1)*dy))]
             xs,ys = zip(*corners)
@@ -205,6 +209,9 @@ def _rotated(section,target,z):
                     u,v = poly[0]
                     area = abs(math.fsum((x-u)*(b-v)-(y-v)*(a-u)
                                for (x,y),(a,b) in zip(poly,poly[1:])))/2
+                    if columns is not None and area>0:
+                        columns[-1].extend([[int((k*ty+row)*tx+col),float(depth[k]*area/(dx*dy))]
+                                            for k in np.flatnonzero(depth)])
                     total += area/(dx*dy)
                     heat[:,row,col] += power*(area/(dx*dy))
                     volume[:,row,col] += material*(area*dz/(hx*hy*hz))
@@ -213,7 +220,7 @@ def _rotated(section,target,z):
     return heat.ravel(),volume.ravel(),complete
 
 
-def _map(section, target):
+def _map(section, target, columns=None):
     source = section["grid"]
     fractions = []
     complete = True
@@ -232,8 +239,18 @@ def _map(section, target):
         fractions.append(matrix)
 
     if rotated:
-        heat,core,inside = _rotated(section,target,fractions[0])
+        heat,core,inside = _rotated(section,target,fractions[0],columns)
         return heat,core,inside and complete
+
+    if columns is not None:
+        x,y,z = fractions
+        depth = z.mean(axis=1)
+        tx,ty,_ = target["shape"]
+        for row in y.T:
+            for col in x.T:
+                columns.append([[int((k*ty+j)*tx+i),float(depth[k]*row[j]*col[i])]
+                                for k in np.flatnonzero(depth) for j in np.flatnonzero(row)
+                                for i in np.flatnonzero(col)])
 
     def project(values):
         x,y,z = fractions
@@ -245,7 +262,7 @@ def _map(section, target):
     return heat, core*(math.prod(source["spacing_m"])/math.prod(target["spacing_m"])), complete
 
 
-def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=False, **receiver):
+def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=False, column_weights=False, **receiver):
     """Conservatively transfer sampled sections to one bench grid, including S-bends."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -257,6 +274,8 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=
                    for x in target["spacing_m"]+target["origin_m"])
             or min(target["spacing_m"])<=0):
         raise ValueError("supply bench grid with three positive counts and pitches and finite origin")
+    if type(column_weights) is not bool or (column_weights and not keep_weights):
+        raise ValueError("column_weights requires keep_weights=True")
     layers = report["tables"][0]["parameters"].get("layers")
     if not layers or any("shape" not in layer for layer in layers):
         raise ValueError("sample every finite layer with shape")
@@ -269,7 +288,8 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=
         section = data["covered"]
         if section is None:
             return dict(status="uncovered",grid=None,receiver=data["receiver"])
-        mapped, fraction, complete = _map(section,target)
+        columns = [] if column_weights else None
+        mapped, fraction, complete = _map(section,target,columns)
         if not complete:
             missing.append(index)
         heat += mapped
@@ -278,6 +298,14 @@ def assemble(*, report, heat_fraction, target, keep_weights=False, clad_weights=
                               mapped_W=math.fsum(mapped),outside_W=section["outside_W"],
                               flux_loss_W=section["flux_loss_W"],quadrature_delta_W=section["quadrature_delta_W"]))
         if keep_weights and complete:
+            if column_weights:
+                for column in columns:
+                    norm = math.fsum(w for _,w in column)
+                    if abs(norm-1)>1e-9:
+                        raise ValueError("incomplete column coverage")
+                    for entry in column:
+                        entry[1] /= norm
+                summaries[-1].update(column_weights=columns,column_regions=section["regions"][:len(columns)])
             weights = fraction / math.fsum(fraction)
             summaries[-1]["core_weights"] = [[int(i),float(weights[i])] for i in np.flatnonzero(weights)]
             if clad_weights and "clad" in section["regions"]:
@@ -318,12 +346,31 @@ def _update_index(layer,key,loss,law,weights,temperature_K,t):
     layer[loss] = layer.get(loss,0)+delta*law["dk_dK"]
 
 
-def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None):
+def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None, transverse=False):
     """Compute a fresh band from temperatures on the original geometry."""
-    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics)
+    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics,transverse)
 
 
-def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechanics=None):
+def _columns(layer,section,law,temperature_K):
+    weights = section.get("column_weights")
+    if not weights:
+        raise ValueError("assemble with column_weights=True for transverse feedback")
+    temperatures,indices = [],[]
+    for region,column in zip(section["column_regions"],weights):
+        local = dict(layer)
+        key,loss = "n_"+region,"k_"+region
+        rule = law.get("clad") if region=="clad" else {k:v for k,v in law.items() if k!="clad"}
+        t = math.fsum(temperature_K[i]*w for i,w in column)
+        if rule is not None:
+            _update_index(local,key,loss,rule,column,temperature_K,t)
+        index = local["guide"][key]
+        indices.append(index if isinstance(index,dict) else [index,local.get(loss,0)])
+        temperatures.append(t)
+    layer["column_index"] = indices
+    return temperatures
+
+
+def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechanics=None,transverse=False):
     """Re-evaluate internal cores at volume-mean temperatures, holding leads fixed."""
     from .hybrid_band import solve
     from copy import deepcopy
@@ -335,6 +382,9 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
             or any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in temperature_K)
             or not isinstance(materials,list) or len(materials)!=len(layers)):
         raise ValueError("require complete thermal mapping, positive grid temperatures and one law per layer")
+    if type(transverse) is not bool or (transverse and (mechanics is not None or params["polarization"]!="both")):
+        raise ValueError("transverse feedback requires both sectors without mechanical return")
+    columns = []
     clad_means = [None]*len(layers)
     means = []
     for layer,section,law in zip(layers,mapping["sections"],materials):
@@ -345,6 +395,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
         t = math.fsum(temperature_K[i]*w for i,w in section["core_weights"])
         means.append(t)
         law = dict(law)
+        if transverse:
+            columns.append(_columns(layer,section,law,temperature_K))
         if "clad" in law:
             weights = section.get("clad_weights")
             if not weights:
@@ -377,6 +429,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
         if expansion_per_K is not None:
             raise ValueError("choose either constrained mechanics or free expansion")
         outcome = thermal_return(band=request,grid=mapping["grid"],temperature_K=temperature_K,**mechanics)
+    if transverse:
+        outcome["column_K"] = columns
     if any(t is not None for t in clad_means):
         outcome["clad_mean_K"] = clad_means
     return dict(status=outcome["report"]["status"],mean_K=means,materials=materials,
@@ -384,7 +438,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
 
 
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
-           expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, **receiver):
+           expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -402,20 +456,20 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     use_clad = any(t is not None for t in clad)
     report = cold
     history = []
-    previous_grid = None
+    previous_grid = previous_columns = None
     for step in range(max_steps):
         mapping = assemble(report=report,target=target,heat_fraction=heat_fraction,
-                           keep_weights=True,clad_weights=use_clad,**receiver)
+                           keep_weights=True,clad_weights=use_clad,column_weights=transverse,**receiver)
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         result = solve(dict(kind="thermal",grid=dict(mapping["grid"],**thermal)))
         # Update the sampling weights with the geometry but always start from cold dimensions.
-        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics)
+        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics,transverse)
         means = update["mean_K"]
         residual = max(abs(x-y) for x,y in zip(means,temperatures))
         if use_clad:
             residual = max(residual,max(abs(x-y) for x,y in zip(clad,update["clad_mean_K"]) if x is not None))
-        if mechanics is not None:
+        if mechanics is not None or transverse:
             # Different gradients at unchanged mean can still change deformation.
             grid_delta = (None if previous_grid is None else
                           max(abs(x-y) for x,y in zip(previous_grid,result["temperature_K"])))
@@ -423,15 +477,23 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             previous_grid = result["temperature_K"]
             if grid_delta is not None:
                 residual = max(residual,grid_delta)
+        if transverse and previous_columns is not None:
+            residual = max(residual,max(abs(x-y) for a,b in zip(previous_columns,update["column_K"])
+                                        for x,y in zip(a,b)))
         history.append(dict(input_K=temperatures,returned_K=means,residual_K=residual,
                             heat_W=math.fsum(mapping["covered_heat_W"]),
                             environment_W=math.fsum(result["environment_W"]),
                             outside_W=math.fsum(s["outside_W"] for s in mapping["sections"])))
+        if transverse:
+            history[-1]["input_column_K"] = previous_columns
+            previous_columns = update["column_K"]
         if use_clad:
             history[-1].update(input_clad_K=clad,returned_clad_K=update["clad_mean_K"])
             clad = update["clad_mean_K"]
+        if mechanics is not None or transverse:
+            history[-1]["grid_delta_K"] = grid_delta
         if mechanics is not None:
-            history[-1].update(grid_delta_K=grid_delta,mechanical_residual_N=update["mechanical"]["residual_N"],
+            history[-1].update(mechanical_residual_N=update["mechanical"]["residual_N"],
                                spans_nm=[s["spans_nm"] for s in update["report"]["mechanics"]["sections"]])
         planes = update["report"]["tables"][0].get("reference_planes_nm")
         if planes is not None and planes != receiver["reference_planes_nm"]:
@@ -439,13 +501,13 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
                 return dict(status="moved_exit",history=history,mapping=mapping,thermal=result,
                             report=report,returned=update)
             receiver["reference_planes_nm"] = planes
-        settled = residual <= tolerance_K and (mechanics is None or grid_delta is not None)
+        settled = residual <= tolerance_K and ((mechanics is None and not transverse) or grid_delta is not None)
         if settled:
             check = assemble(report=update["report"],target=target,heat_fraction=heat_fraction,**receiver)
             if check["status"]!="mapped":
                 return dict(status="incomplete",history=history,mapping=check,report=update["report"])
         if settled or step+1==max_steps:
-            if mechanics is not None and save_previous_grid:
+            if (mechanics is not None or transverse) and save_previous_grid:
                 update["previous_grid_K"] = prior
             return dict(status="converged" if settled else "unresolved",
                         history=history,mapping=mapping,thermal=result,report=report,returned=update)

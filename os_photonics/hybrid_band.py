@@ -121,6 +121,8 @@ def _materials(parameters, waves):
 
     guides = [parameters["left"],parameters["right"]]+[layer["guide"] for layer in parameters.get("layers",[])]
     needed = any(isinstance(g[k],dict) for g in guides for k in ("n_core","n_clad"))
+    needed = needed or any(isinstance(v,dict) for layer in parameters.get("layers",[])
+                           for v in layer.get("column_index",[]))
     with (session() if needed else nullcontext()) as run:
         for wave in waves:
             if not needed:
@@ -151,6 +153,25 @@ def _materials(parameters, waves):
                         layers[i-2][loss] = k
                 if issue:
                     break
+            cache = {}
+            for i,layer in enumerate(layers):
+                if issue or "column_index" not in layer:
+                    continue
+                values = list(layer["column_index"])
+                for j,spec in enumerate(values):
+                    if not isinstance(spec,dict):
+                        continue
+                    key = json.dumps(spec,sort_keys=True)
+                    if key not in cache:
+                        try:
+                            cache[key] = run(dict(task="materials",material=spec,
+                                            wavelengths_nm=[wave]))["result"]["samples"][0]
+                        except ValueError as exc:
+                            issue = str(exc)
+                            break
+                    values[j] = cache[key]["index"]
+                    evidence.append(dict(guide_index=i+2,field="column_index",column=j,sample=cache[key]))
+                layer["column_index"] = values
             yield local,evidence,issue
 
 
