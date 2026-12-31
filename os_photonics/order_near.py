@@ -419,6 +419,50 @@ def band(table, *, lines, positive, negative, tolerance_A, tolerance_V_m, tolera
     return dict(record,status=status,readings=fine,coarse=coarse,harmonic_change=changes,overload=flags)
 
 
+def calibrate(readout, *, source, kind, positive_A, negative_A, lines):
+    """Propagate independent absolute gain and dark error boxes on a saved band solve."""
+    if (not isinstance(source,str) or not source.strip()
+            or kind not in ("synthetic","measured","fitted") or "bounds" in readout
+            or len(lines)!=len(readout["lines"])):
+        raise ValueError("require attributed errors registered to the original spectral solve")
+    if readout["readings"] is None:
+        return readout
+    contacts = [readout[key] for key in ("positive","negative")]
+    for radius,contact in zip((positive_A,negative_A),contacts):
+        if not 0<=_real(radius)<=contact["dark_A"]:
+            raise ValueError("dark current interval crosses zero or invalid radius")
+    keys = ("positive_A","negative_A","difference_A","sum_A")
+    bounds = {}
+    states = []
+    for level,field in (("readings","cell_absorbed_W"),("coarse","coarse_cell_absorbed_W")):
+        total = positive_A+negative_A
+        terms = [[positive_A,negative_A,total,total]]
+        for errors,line in zip(lines,readout["lines"]):
+            calibration = line["calibration"]
+            if errors["wavelength_nm"]!=calibration["wavelength_nm"]:
+                raise ValueError("register errors in wavelength order")
+            for side in "RT":
+                watts = line["optical"]["faces"][side][field]
+                if len(errors[side])!=len(watts):
+                    raise ValueError("require one responsivity error per cell")
+                for error,row,w in zip(errors[side],calibration[side],watts):
+                    radius = _real(error["A_per_absorbed_W"])
+                    if error["center_nm"]!=row["center_nm"] or not 0<=radius<=row["A_per_absorbed_W"]:
+                        raise ValueError("register cell and keep responsivity nonnegative")
+                    a,b = row["collection"]
+                    terms.append([w*radius*f for f in (a,b,abs(a-b),a+b)])
+        intervals = bounds[level] = {}
+        for key,column in zip(keys,zip(*terms)):
+            value,radius = readout[level][key],math.fsum(column)
+            intervals[key] = [value-radius,value+radius]
+        def exceeds(i):
+            return any(intervals[key][i]>contact["limit_A"] for key,contact in zip(keys,contacts))
+        states.append("overload" if exceeds(0) else "unresolved" if exceeds(1) else "within_tolerance")
+    status = states[0] if states[0]==states[1] and readout["status"]!="unresolved" else "unresolved"
+    errors = dict(source=source,kind=kind,positive_A=positive_A,negative_A=negative_A,lines=lines)
+    return dict(readout,status=status,bounds=bounds,errors=errors)
+
+
 def _prepare(np,table,wavelength_nm,beams,side,tolerance_V_m,tolerance_A_m,include_incident,
              cells,pitch_nm,points_nm,return_bank):
     from .focus_scatter import _cluster
