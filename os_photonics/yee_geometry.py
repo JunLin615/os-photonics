@@ -138,3 +138,74 @@ def spectrum(*, geometry, wavelengths_nm):
                   ijk=[c["ijk"] for c in geometry["cells"]])
     json.dumps(result, allow_nan=False)
     return result
+
+
+def tensors(*, shape, pitch_nm, materials, regions, samples=1):
+    """Rasterize local constitutive tensors into the bench axes of yee_current."""
+    import numpy as np
+    from .yee_current import _tensor
+    local = {}
+    for name,m in materials.items():
+        if not isinstance(name,str) or not name.strip() or not {"epsilon_r","sigma_S_m"} <= set(m):
+            raise ValueError("use named materials with epsilon_r and sigma_S_m")
+        _material(dict(m,epsilon_r=1.,sigma_S_m=0.))
+        local[name] = (_tensor(m["epsilon_r"],1)-np.eye(3),_tensor(m["sigma_S_m"],0))
+    if not materials:
+        raise ValueError("provide materials")
+
+    # Resolve overwrites using distinct paint IDs even for repeated materials.
+    # A void may remove part of one orientation while leaving another intact.
+    proxies = {}
+    paints = []
+    orientation = {}
+    for i,region in enumerate(regions):
+        paint = dict(region)
+        axes = np.asarray(paint.pop("material_rotation",np.eye(3)))
+        if (axes.shape!=(3,3) or axes.dtype.kind not in "fiu" or not np.isfinite(axes).all()
+                or np.linalg.det(axes)<=0
+                or not np.allclose(axes.T@axes,np.eye(3),atol=1e-12,rtol=0)):
+            raise ValueError("material_rotation must be a proper rotation")
+        name = paint["material"]
+        if name is not None:
+            if name not in materials:
+                raise ValueError("unknown material")
+            code = paint["material"] = str(i)
+            proxies[code] = dict(source="geometry",valid_nm=materials[name]["valid_nm"],
+                                 epsilon_r=1.,sigma_S_m=0.)
+            orientation[code] = name,axes
+        paints.append(paint)
+    if not proxies:
+        proxies["void"] = dict(source="geometry",valid_nm=[1,1],epsilon_r=1.,sigma_S_m=0.)
+    grid = build(shape=shape,pitch_nm=pitch_nm,materials=proxies,regions=paints,samples=samples)
+    bench = {}
+    volume = dict.fromkeys(materials,0.)
+    for code,(name,axes) in orientation.items():
+        rotation = np.asarray(paints[int(code)].get("rotation",np.eye(3)))@axes
+        bench[code] = tuple(rotation@a@rotation.T for a in local[name])
+        volume[name] += grid["volume_nm3"][code]
+    def symmetric(a,minimum):
+        # Keep a passive eigenvalue on the allowed side of the boundary
+        # after roundoff in the rotated PSD sum. Inputs were checked strictly.
+        a = (a+a.T)/2
+        low = np.linalg.eigvalsh(a)[0]
+        if low < minimum:
+            a += np.eye(3)*(minimum-low+8*np.spacing(np.max(abs(a))))
+        return a.tolist()
+
+    fractions = []
+    for cell,hits in zip(grid["cells"],grid["fractions"]):
+        epsilon,sigma = np.eye(3),np.zeros((3,3))
+        parts = {}
+        for code,f in hits.items():
+            name = orientation[code][0]
+            parts[name] = parts.get(name,0.)+f
+            delta,loss = bench[code]
+            epsilon += f*delta
+            sigma += f*loss
+        for name,f in parts.items():
+            for pole in materials[name].get("lorentz",[]):
+                cell.setdefault("lorentz",[]).append(dict(pole,delta_epsilon=f*pole["delta_epsilon"]))
+        cell.update(epsilon_r=symmetric(epsilon,1),sigma_S_m=symmetric(sigma,0))
+        fractions.append(parts)
+    grid.update(materials=materials,regions=regions,fractions=fractions,volume_nm3=volume)
+    return json.loads(json.dumps(grid,allow_nan=False))
