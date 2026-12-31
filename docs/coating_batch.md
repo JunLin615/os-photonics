@@ -288,7 +288,7 @@ A missing coefficient leaves the corresponding outgoing watts unknown
 to the detector. Add uncovered_W in full to obtain detector.missing_W.
 For an upper current endpoint provide a common missing_max_A_per_W
 bound, otherwise a positive missing amount gives null. Zero response
-explicitly means insensitive. Noise and
+explicitly means insensitive. Noise and unreported
 calibration uncertainty are external. Inspect each product's band for
 current_A and power_status. Aggregate ranges still describe optical
 fractions only.
@@ -298,7 +298,7 @@ fractions only.
 均达到 80%，H150 仅 0.32 A，H300 为 0.50 A，只有后者满足 0.45 A。
 改为 1200 nm 后 H150 功率比例为 64%，也未达标。缺响应的出射功率与
 未覆盖入射功率相加，若非零且无响应上界则电流上界为 null。显式零才表示
-无响应。噪声和标定误差需另计。总范围仍只针对光功率比例。
+无响应。噪声和未提供的标定误差需另计。总范围仍只针对光功率比例。
 
 ## Replay with embedded spectra / 内嵌光谱复算
 
@@ -459,3 +459,37 @@ receiver even if the prediction correctly anticipated clipping.
 通过，H300 偏高 0.18 A。换为 0.51 A 后判定反转，均仍保留。饱和读数
 改用 saturated=true 并指定探测饱和阈值，省略读数及容差。agreement 只
 检查下界，饱和曝光即使与预测相符也判接收失败。
+
+## Bounded responsivity / 响应度误差界
+
+A response_table row may supply responsivity_A_per_W as an inclusive
+[low, high] pair instead of a scalar. In samples the corresponding
+coating current_A is then also a pair. Use nonnegative finite endpoints.
+This works with supplier_receiver as well. Scalar coefficients directly
+on rays keep their existing meaning.
+
+To derive bounds from the known-power CSV, add both abs_error_W and
+abs_error_A columns, with absolute error limits on reference_W and
+raw_A. Require a strictly positive lower reference power. Assume dark
+and saturation thresholds are exact. A reading interval reaching
+saturation is excluded. An interval wholly below dark is excluded.
+Intersect the remaining net interval with nonnegative current and
+divide its endpoints by the opposite power endpoints. Example:
+
+```text
+wavelength_nm,angle_deg,polarization,reference_W,raw_A,abs_error_W,abs_error_A
+400,0,s,2,1.1,.2,.1
+```
+
+At dark 0.1 A and saturation 2 A the synthetic response is bounded
+by 0.9/2.2 and 1.1/1.8 A/W. H150 transmitting 0.64 W now leaves a
+0.31 A floor unresolved. These are worst-case bounds for freely varying
+errors. They may overestimate the range under correlated calibration.
+
+表行响应度可填有限非负闭区间，逐光线返回相应电流区间。供应商入口同样
+支持。光线自带系数仍用标量。已知功率 CSV 可同时加参考功率与原始电流
+绝对误差列，要求参考功率下限为正。暗底及饱和阈值视为确定值。可能饱和
+或全低于暗底的区间剔除。净电流区间与非负半轴相交后，端点分别除以
+另一侧功率端点。合成例暗底 0.1 A，饱和 2 A，响应为 0.9/2.2 至
+1.1/1.8 A/W。H150 透过 0.64 W 时净下限 0.31 A 未决。若误差相关，
+上述独立变化的最坏界可能偏宽。

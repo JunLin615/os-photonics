@@ -27,6 +27,8 @@ from detector_csv.calibrate can be passed directly with added limits.
 Each current bound uses a separate nonnegative weighted objective over
 the passive s/p region from beam. Unknown response uses zero only for
 the lower bound, and missing_max_A_per_W for the upper if available.
+Response table rows also accept [bounded responsivity](coating_batch.md#bounded-responsivity--响应度误差界).
+响应表也可指定响应度上下界。
 missing_W bounds outgoing watts at missing detector settings including
 the possible contribution from unsampled uncovered_W. absent_condition_W
 counts sampled incident watts without a spectrum at that wavelength and

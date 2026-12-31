@@ -35,7 +35,8 @@ function prepare({id, detector, rays}) {
   const index = new Map();
   table.rows.forEach(({wavelength_nm:w, angle_deg:a, polarization:p, responsivity_A_per_W:q}, row) => {
     check(Number.isFinite(w) && w>0 && Number.isFinite(a) && Math.abs(a)<90 &&
-      ["s","p"].includes(p) && nonnegative(q), "invalid response row "+row+" in "+id);
+      ["s","p"].includes(p) && (nonnegative(q) || (Array.isArray(q) &&
+        q.length===2 && q.every(nonnegative) && q[0]<=q[1])), "invalid response row "+row+" in "+id);
     const k = key(w,a,p);
     check(!index.has(k), "duplicate response in "+id);
     index.set(k,{row, responsivity_A_per_W:q});
@@ -44,15 +45,19 @@ function prepare({id, detector, rays}) {
 }
 
 function accumulate(detector, index) {
-  let known_A=0, unmatched_W=0;
+  let known_A=0, upper_A=0, unmatched_W=0;
   const samples=[];
   function add(ray, i, polarization, output_W) {
     const {wavelength_nm, angle_deg} = ray;
     const match = index?.get(key(wavelength_nm, angle_deg, polarization));
     const q = index ? match?.responsivity_A_per_W : ray.responsivity_A_per_W;
-    const current_A = q === undefined ? null : output_W*q;
+    const current_A = q === undefined ? null : Array.isArray(q) ?
+      q.map(x=>output_W*x) : output_W*q;
     if (current_A === null) unmatched_W+=output_W;
-    else known_A+=current_A;
+    else {
+      known_A+=Array.isArray(current_A) ? current_A[0] : current_A;
+      upper_A+=Array.isArray(current_A) ? current_A[1] : current_A;
+    }
     if (index) samples.push({ray:i, wavelength_nm, angle_deg, polarization, output_W,
       row:match?.row ?? null, responsivity_A_per_W:q ?? null, current_A});
   }
@@ -60,7 +65,8 @@ function accumulate(detector, index) {
   function report(uncovered_W, grade) {
     const cap=detector.missing_max_A_per_W;
     const missing_W=unmatched_W+uncovered_W;
-    const hi=missing_W===0 ? known_A : cap===undefined ? null : known_A+missing_W*cap;
+    check(Number.isFinite(upper_A), "detector current overflow");
+    const hi=missing_W===0 ? upper_A : cap===undefined ? null : upper_A+missing_W*cap;
     check(Number.isFinite(missing_W), "detector power overflow");
     const details={missing_W};
     if (index) Object.assign(details,{kind:detector.response_table.kind, samples, unmatched_W});
