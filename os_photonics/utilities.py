@@ -46,6 +46,11 @@ def _records():
             bath_K=300,bath_W_K=[0,2e-10,1e-10],links=[[0,1,1e-10]],valid_K=[295,330],
             tolerance_K=1e-6,lines=[dict(wavelength_nm=532,irradiance_W_m2=1e6,
                 n=[[1.8,.02],[1.3,.07],[1.5,.15]],dn_dK=[[0,.001],-.001,[.002,.001]])])),
+        "yee3d": ("solve","yee3d",dict(source="synthetic PEC pulse",shape=[10,9,8],
+            pitch_nm=40,courant=.5,steps=40,
+            cells=[dict(ijk=[5,4,4],epsilon_r=2.25,sigma_S_m=10000)],
+            drives=[dict(axis="x",ijk=[2,4,4],J_A_m2=[0,1e6,2e6,0,-2e6,-1e6]+[0]*34)],
+            probes=[dict(axis="x",ijk=[7,4,4])])),
         "open3d": ("solve", "open3d", dict(source="synthetic dielectric rod", wavelength_nm=532,
             pitch_nm=40, cells=[dict(ijk=[i,0,0], n=[1.8,.02]) for i in range(2)])),
         "rcwa": ("solve", "rcwa", dict(source="synthetic ternary cell", wavelength_nm=600,
@@ -478,6 +483,7 @@ def guide(name=None):
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["order_bank"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["open_heat"]["requires_python_packages"] = ["numpy"]
+    catalog["yee3d"]["requires_python_packages"] = ["numpy"]
     catalog["open3d"]["requires_python_packages"] = ["numpy"]
     catalog["rcwa"]["requires_python_packages"] = ["numpy"]
     catalog["focus_loss"]["requires_python_packages"] = ["numpy"]
