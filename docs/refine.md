@@ -191,3 +191,35 @@ uncertainty can be much larger than these arithmetic controls.
 有限基底的吸收目标同时计入前膜平均场、反向非相干余量、基底双向衰减和背膜耗散。
 求导保留背膜反射对前膜场的影响。示例中两层背膜均透明，调整末层厚度仍会改变前膜
 发热。测试分别改变前膜、背膜和基底的损耗来源，固定基底厚度与相干度。
+
+## Shared material drift / 同材料共享偏差
+
+Use [design scenarios](design.md) with strictly positive common and
+material factors. Each layer's derivative with respect to its nominal
+thickness includes both factors. Bounds and ticks cover all scenarios.
+Exchange adds independent offsets in deposited nm to each of these
+roots, preserving drift on both faces. A corner audit still covers
+only the specified corners.
+
+```python
+from os_photonics import solve
+job = solve({"task":"examples"})["refine"]
+job["stack"]["layers"][0]["material_id"] = "H"
+job["scenarios"] = [{"id":"thin","material_relative":{"H":-0.01}}]
+out = solve(dict(job, export_cases=True))["result"]
+print([(p["condition"],p["meets_limits"]) for p in out["products"]])
+```
+
+Pass products directly to coating_batch as candidates. Export selects
+the rounded design when quantum_nm is set, otherwise the continuous
+result. With exchange this is the selected round over the final scenario
+set. Each id encodes ["selected", condition]. To combine several designs
+use design with distinct candidate ids. To replay each product against
+the original targets, use design with these products as candidates and
+no further scenarios. The flag meets_limits checks training only.
+
+共用比例与材料比例均须为正。梯度、工艺范围和步距都纳入两者，exchange
+另在实际沉积厚度上叠加独立偏移，角点检验不覆盖连续区间。
+export_cases 输出最终入选方案的各工况成品，有步距时选量化结果，可直接
+作为 coating_batch 的 candidates。用原 targets 在 design 中复算时清空
+scenarios，避免二次施加偏差。meets_limits 仅表示训练指标是否满足。

@@ -37,4 +37,25 @@ near(replay.layers[0].thickness_nm,148.5);
 near(replay.layers[1].thickness_nm,166);
 near(replay.back_layers[0].thickness_nm,150.5);
 assert.throws(()=>solve({...plate,scenarios:[{id:"bad",material_relative:{X:.1}}]}));
-assert.throws(()=>require("../os_photonics/refine.cjs")(plate),/material_relative/);
+
+// Shared drift across both faces, different offsets and an exchanged box.
+const job = {...plate,task:'refine',stack:plate.candidates[0].stack,
+  quantum_nm:0.5,max_evaluations:12,holdout_targets:plate.targets,
+  scenarios:[...plate.scenarios,{id:'other',relative:.1,material_relative:{L:-.1},delta_nm:[0,1,2]}]};
+delete job.candidates;
+for (const exchange of [undefined,{layer_radius_nm:[1,2,3],rounds:2,corner_audit:true}]) {
+  const output = solve({...job,exchange});
+  const final = output.quantized??output;
+  assert.equal(output.products.length,exchange?27:3);
+  const audit = solve({...plate,scenarios:[],export_cases:false,candidates:output.products});
+  for (const [i,p] of output.products.entries()) {
+    assert.equal(p.condition,final.training.cases[i].condition);
+    assert.deepEqual(audit.evaluated[i].cases[0].metrics,final.training.cases[i].metrics);
+    assert.equal(p.meets_limits,audit.evaluated[i].meets_limits);
+  }
+  const d = final.stack.layers[0].thickness_nm;
+  near(output.products[1].stack.layers[0].thickness_nm,d*.99);
+  near(output.products[2].stack.layers[0].thickness_nm,d*1.1);
+  assert.deepEqual(final.training,final.holdout);
+}
+assert.throws(()=>solve({...job,scenarios:[{id:'zero',material_relative:{H:-1}}]}));
