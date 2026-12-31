@@ -265,6 +265,43 @@ scattering with repeated transmission gives 228.397 and 228.365 µW
 at two process centers. Bilateral heating gives 0.17830–0.17885 K
 in the spacer. 合成两面独立散射复算，另核离线热态回读。
 
+### Continuous joint phase / 连续联合相位
+
+Use phase_law in place of phase_states. For a synthetic partial plate
+with coherence set to 0.4 sin(0.08)/0.08 use
+
+~~~python
+law = [dict(weight=w,one_way_rad=dict(part=x),axes_rad=[dict(part=.04)],bins=[8])
+       for w,x in ((7,0),(3,pi/2))]
+bundle = process_film.bind(study=study,system_id="fresh", films=films,
+                           enclose=True,phase_law=law)
+~~~
+
+Each mixture component adds signed axis coefficients times independent
+uniform coordinates on [−1,1] to its one-way offsets. Name every partial
+plate on each axis, including zero coefficients. All plates share these
+coordinates. Validate the analytic moment exp(2i offset) times the product
+of sinc(2 coefficient), with sinc(x) = sin(x)/x. The tensor grid has
+product(bins) equal masses in that component. Midpoints give approximate
+central powers. Each plate's extra propagation factor carries a disk of
+radius 2 sin(min(π, sum of absolute coefficients divided individually by
+bin count)/2), recorded as matched[3]. Weighted bounds therefore include
+within-bin variation in both scattering and layer dissipation at every
+thermal step. Correlations within each bin are relaxed. Coarse bins can
+give unresolved decisions. Refine bins within both sample budgets.
+The model assumes additive offsets common to all spectral and angle samples.
+
+每个混合分量由若干独立均匀坐标驱动，各片共享坐标，带符号的系数
+控制相关性。按解析往返矩核对相干度。各格中点给近似中心值，单程
+传播因子的弦长界包围格内变化，随吸收与散射进入每轮热反馈和门限。
+同片各波长角度的附加相位相同。格内相关性放宽可能导致未决，可在
+冷态、热态预算内增加分格数。
+
+Run python -BI tests/process_phase_law.py. Dense independent repeated
+transmission integration gives 228.364 µW within 215.726–241.363 µW
+for the first process center. 合成双程独立积分，首盒基板温升
+0.17629–0.18085 K。
+
 ### Follow optical paths offline / 沿整机路径离线累计层热
 
 With heat_basis on every visited device, pass the same Jones paths

@@ -61,7 +61,8 @@ def _matched(indices,h,wave,layers,widths,plate,p,incident=None):
     """Scattering disks or bilateral loss forms with a matched attenuation segment."""
     from ._film_box import _wave, _div, _mul, _side, _fields, _sum, _heat
     from math import expm1
-    at,alpha,phase = plate
+    at,alpha,phase = plate[:3]
+    phase_error = plate[3] if widths is not None and len(plate)>3 else 0
     widths = widths or [(0,0)]*len(layers)
     for (n,k),(_,dn) in zip(indices[1:-1],widths):
         if n<=abs(dn.real) or k<abs(dn.imag):
@@ -78,7 +79,7 @@ def _matched(indices,h,wave,layers,widths,plate,p,incident=None):
     modes = [_wave(idx,h,e,p) for idx,e in zip(indices,errors)]
     q,y = modes[at+1]
     length,dl = _mul((d,dd),_div((n,abs(dn)),q))
-    depth[at] = (d,dd,(exp(1j*phase-.5e-9*alpha*length),min(1,.5e-9*alpha*dl)))
+    depth[at] = (d,dd,(exp(1j*phase-.5e-9*alpha*length),min(2,phase_error+min(1,.5e-9*alpha*dl))))
     if incident is None:
         return _side(modes,depth,wave)+_side(modes[::-1],depth[::-1],wave)
     x,b = (complex(*z) for z in incident)
@@ -311,7 +312,46 @@ def _stacks(system,indices,point,selected,box,phases=None):
         yield d["id"],*_plate(stack,layers,widths,shift,spread,(phases or {}).get(d["id"]))
 
 
-def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=None,phase_states=None):
+def _quadrature(law,partial,budget):
+    """Integrate mixtures of affine maps of shared independent uniforms."""
+    from itertools import product
+    from math import isfinite, prod, sin
+    states = []
+    moments = {name:[] for name in partial}
+    for component in law:
+        if set(component)!={"weight","one_way_rad","axes_rad","bins"} or not pt._power(component["weight"]):
+            raise ValueError("give weighted uniform components")
+        bins = component["bins"]
+        offset = component["one_way_rad"]
+        axes = component["axes_rad"]
+        if (not bins or len(axes)!=len(bins) or any(type(n) is not int or n<1 for n in bins)
+                or any(set(row)!=set(partial) or any(type(x) not in (int,float) or not isfinite(x)
+                       for x in row.values()) for row in [offset,*axes])):
+            raise ValueError("give phase offsets and signed axes on every partial plate with positive bin counts")
+        count = prod(bins)
+        if len(states)+count>budget:
+            raise ValueError("film sample budget exceeded")
+        weight = component["weight"]
+        radii = {}
+        for name in partial:
+            widths = [a[name] for a in axes]
+            moment = exp(2j*offset[name])*prod(sin(2*w)/(2*w) for w in widths if w)
+            moments[name].append(weight*moment)
+            radius = fsum(abs(w)/n for w,n in zip(widths,bins))
+            radii[name] = 2*sin(min(pi,radius)/2)
+        for index in product(*(range(n) for n in bins)):
+            point = [(2*i+1)/n-1 for i,n in zip(index,bins)]
+            phase = {name:offset[name]+fsum(x*a[name] for x,a in zip(point,axes)) for name in partial}
+            states.append(dict(weight=weight/count,one_way_rad=phase,chord_radius=radii))
+    total = fsum(c["weight"] for c in law)
+    if not states or any(not pt._power(s["weight"]) for s in states) or any(
+            abs(sum(moments[k])/total-mu)>1e-12 for k,mu in partial.items()):
+        raise ValueError("continuous phase law must reproduce first round-trip moment")
+    return states
+
+
+def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=None,phase_states=None,
+         phase_law=None):
     """Bind calibration evidence and simulated two-port films to fresh process cells."""
     from . import process_lots, session
     from copy import deepcopy
@@ -326,12 +366,20 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
                    for f in films)
             or type(max_samples) is not int or max_samples<1):
         raise ValueError("export process boxes and give distinct system films, samples and a positive budget")
-    if phase_states is not None:
+    if phase_states is not None or phase_law is not None:
         from math import isfinite
         partial = {d["id"]:d["stack"]["coherence"] for d in system["stacks"]
                    if d["id"] in selected and d["stack"].get("coherence",1)!=1}
-        if not enclose or not phase_states or not partial:
-            raise ValueError("give continuous films and nonempty partial phase states")
+        if not enclose or not partial:
+            raise ValueError("give continuous films and partial plates")
+        if phase_law is not None:
+            if phase_states is not None:
+                raise ValueError("choose either discrete states or a continuous law")
+            phase_law = deepcopy(phase_law)
+            phase_states = _quadrature(phase_law,partial,max_samples)
+    if phase_states is not None and phase_law is None:
+        if not phase_states:
+            raise ValueError("give nonempty partial phase states")
         for state in phase_states:
             if (set(state)!={"weight","one_way_rad"} or not pt._power(state["weight"])
                     or set(state["one_way_rad"])!=set(partial)
@@ -358,6 +406,8 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
                 study_sha256=pt._digest(study),evidence=evidence,materials=models,cells=[],
                 shared_instruments=study.get("shared_instruments",[]))
     if phase_states:
+        if phase_law:
+            data["phase_law"] = phase_law
         # The power table uses wrapped Cauchy moments, not this joint law.
         base = dict(base,domain=[],models=[dict(m,ranges=[[] for _ in m["process_boxes"]])
                                           for m in base["models"]])
@@ -371,6 +421,8 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
                     phases = state["one_way_rad"] if state else None
                     outputs = []
                     for name,stack,widths,info in _stacks(system,models[m["id"]]["indices"],point,selected,box,phases):
+                        if phase_law and name in partial:
+                            info["matched"].append(state["chord_radius"][name])
                         f = selected[name]
                         film = _solve(run,name,system["source"],stack,f["samples"],
                                       f.get("distance_nm",(0,0)),widths if enclose else None,
