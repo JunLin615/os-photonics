@@ -205,3 +205,25 @@ near(storedEv.stored.correction_j/fixedEv.electric_j,1/3);
 rejects({...hostCase,n:{...host,terms:[[-.1,90000]]}},'nonnegative Sellmeier');
 rejects({...hostCase,n:{...host,valid_nm:[700,900]}},'valid wavelength range');
 rejects({...hostCase,n:{...host,terms:[[1,550**2]]}},'poles outside');
+
+// Shift every populated bin by (+1,-1), away from the envelope Nyquist
+// edges. Compare against direct, fully sampled electric plane waves.
+{
+  const combine = (k,l) => {
+    const p=plane(5,5,k,l), q=plane(5,5,k-1,l+1,.4,.7);
+    return p.map((row,j)=>row.map((z,i)=>z.map((x,t)=>x+q[j][i][t])));
+  };
+  const args = {...base,vector_flux:{field_unit_v_m:1e6,
+    rectangle_nm:{size:[500,800],center:[250,100]},box_depth_nm:140,
+    detector:{shape:[2,2],pitch_nm:[300,250],center_nm:[350,360]}}};
+  const plain = waves({...args,ex:combine(1,-1),ey:plane(5,5,1,0,1,.6)});
+  const shifted = waves({...args,ex:combine(0,0),ey:plane(5,5,0,1,1,.6),carrier_uv:[.6,-.6]});
+  const a=plain.vector_flux,b=shifted.vector_flux;
+  near(a.cell_flux_w,b.cell_flux_w);
+  near(a.rectangle_flux_w,b.rectangle_flux_w);
+  near(a.detector.pixel_W,b.detector.pixel_W);
+  near(Object.values(a.box.outward_w),Object.values(b.box.outward_w));
+  near(plain.diagnostics.normalized_forward_flux,shifted.diagnostics.normalized_forward_flux);
+  if (!shifted.diagnostics.undersampled_propagating_disk) throw Error('missing shifted sampling warning');
+  rejects({field:plane(1,1,0,0),carrier_uv:[1,0]},'carrier_uv');
+}

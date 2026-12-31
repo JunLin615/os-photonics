@@ -282,3 +282,28 @@ diagnostics.host 给出相位折射率、每 nm 的导数和群折射率。数�
 For a finite vector array pass [detector](screens.md#vector-detector-planes--矢量探测面)
 inside vector_flux alongside field_unit_v_m. Read result.vector_flux.detector.
 有限像元阵列放在 vector_flux.detector，坐标、覆盖和单位同多面薄屏。
+
+## Oblique carrier / 斜入射载波
+
+Set optional `carrier_uv=[u0,v0]` with u0²+v0²<1. Input and output
+fields, including magnetic fields, are periodic **envelopes**. Multiply
+by exp(i 2π (u0 x + v0 y)/λ_medium) to recover the physical field,
+using the same origin as the samples. Keep the carrier when propagating
+again. Every Fourier bin uses its own shifted direction (u+u0,v+v0)
+for propagation, longitudinal reconstruction and power. This allows
+an arbitrary tilt without folding it onto the sampled grid. The common
+factor cancels in local flux, rectangle, box and pixel readings.
+For coherence with method=waves, two-point correlations are between
+envelopes. Only use carrier_uv in tasks supporting it.
+
+The disk sampling warning now tests the shifted bandwidth on each axis,
+e.g. dx ≤ λ_medium/(2(1+|u0|)) to cover the entire propagating disk in x.
+Even a coarser grid can represent a single constant envelope exactly.
+Check convergence of the envelope spectrum separately. In tests/waves.cjs
+a shift by (+1,−1) bins reproduces the explicitly sampled flux and detector.
+
+给出载波的两个横向方向余弦，输入与返回的电场和磁场都是周期复包络。
+在首点相位为零，再传播时沿用同一载波。各级次按平移后的横向波矢
+重建纵向分量并传播。功率积分中公共相位抵消，跨点相干量针对包络。
+斜入射平面波可用常数包络精确表示，通带采样告警针对完整传播圆盘。
+对有空间结构的包络仍需加密检查。

@@ -139,14 +139,14 @@ function axial(a,b) {
 
 // Integrate each E_i x H_j* and the two energy densities independently.
 // The coefficients are already propagated to the lower z face.
-function boxFlux(depth,rect,X,Y,E,H,unit,lambda,n,dx,dy) {
+function boxFlux(depth,rect,X,Y,E,H,unit,lambda,n,dx,dy,carrier) {
   const h = E[0].length, w = E[0][0].length;
   const [sx,sy] = rect.size;
   const walls = (count,pitch,i) => [-1,1].map(side =>
     interval(count,pitch,rect.center[i],rect.size[i],side));
   const sides = [walls(w,dx,0),walls(h,dy,1)];
   const bins = grid(h,w,(y,x) => {
-    const u = direction(x,w,dx,lambda), v = direction(y,h,dy,lambda);
+    const u = direction(x,w,dx,lambda)+carrier[0], v = direction(y,h,dy,lambda)+carrier[1];
     const q = 1-u*u-v*v;
     const t = Math.abs(q)<1e-14 ? 0 : Math.sqrt(Math.abs(q));
     return {x,y,prop:q>0?t:0,decay:q<0?t:0,
@@ -252,7 +252,7 @@ function pixels(spec,a,b,hx,hy,unit,dx,dy) {
     pixel_coverage,pixel_covered_flux_W,pixel_W,covered_flux_W,active_W:full?covered_flux_W[0]:null};
 }
 
-function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux, raw) {
+function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux, raw, carrier) {
   const {field_unit_v_m:unit, rectangle_nm:rect, box_depth_nm:depth} = options ?? {};
   if (!(Number.isFinite(unit) && unit>0)) throw Error('positive field_unit_v_m required');
   const [a,b,c] = spectra, h = a.length, w = a[0].length;
@@ -262,7 +262,7 @@ function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux, raw) {
   const admittance = n / 376.730313;
   const magnetic = [0,1,2].map(() => grid(h,w,() => [0,0]));
   for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
-    const u = direction(x,w,dx,lambda), v = direction(y,h,dy,lambda);
+    const u = direction(x,w,dx,lambda)+carrier[0], v = direction(y,h,dy,lambda)+carrier[1];
     const q = 1-u*u-v*v;
     const s = Math.abs(q)<1e-14 ? 0 : Math.sqrt(Math.abs(q));
     const kz = q<0 ? [0,s] : [s,0];
@@ -274,7 +274,7 @@ function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux, raw) {
   }
   if(raw){
     raw.bins=grid(h,w,(y,x)=>{
-      const u=direction(x,w,dx,lambda),v=direction(y,h,dy,lambda)
+      const u=direction(x,w,dx,lambda)+carrier[0],v=direction(y,h,dy,lambda)+carrier[1]
       const q=1-u*u-v*v
       const k=Math.abs(q)<1e-14?0:tau*Math.sqrt(Math.abs(q))/lambda
       return {E:spectra.map(g=>times(g[y][x],unit)),H:magnetic.map(g=>g[y][x]),
@@ -308,7 +308,7 @@ function vectorFlux(options, spectra, result, lambda, n, dx, dy, flux, raw) {
     }
     const X = interval(w,dx,center[0],size[0]);
     const Y = interval(h,dy,center[1],size[1]);
-    if (depth !== undefined) out.box = boxFlux(depth,rect,X,Y,spectra,magnetic,unit,lambda,n,dx,dy);
+    if (depth !== undefined) out.box = boxFlux(depth,rect,X,Y,spectra,magnetic,unit,lambda,n,dx,dy,carrier);
     out.rectangle_flux_w = times(minus(average(a,magnetic[1],X,Y),average(b,magnetic[0],X,Y)),
       unit*size[0]*size[1]*1e-18/2);
   }
@@ -361,6 +361,11 @@ function waves(input,raw) {
   checkGrid(first, h, w);
   if (vector) checkGrid(ey, h, w);
 
+  // Periodic envelopes measured relative to exp(i k (u0 x + v0 y)).
+  // A shared carrier drops out of E x H* and all difference orders.
+  const {carrier_uv:carrier=[0,0]} = input;
+  if (!Array.isArray(carrier) || carrier.length!==2 || !carrier.every(Number.isFinite)
+      || !(Math.hypot(...carrier)<1)) throw Error('expected a propagating carrier_uv pair');
   const lambda = wavelength_nm / n;
   const distance = tau * z_nm / lambda;
   if (!(lambda > 0) || ![lambda, distance, lambda / dx_nm, lambda / dy_nm].every(Number.isFinite)) {
@@ -372,9 +377,9 @@ function waves(input,raw) {
   let inputNorm = 0, outputNorm = 0, evanescent = 0, nyquist = 0, flux = 0;
   let grazingResidual = 0;
   for (let y = 0; y < h; y++) {
-    const v = direction(y, h, dy_nm, lambda);
+    const v = direction(y, h, dy_nm, lambda)+carrier[1];
     for (let x = 0; x < w; x++) {
-      const u = direction(x, w, dx_nm, lambda);
+      const u = direction(x, w, dx_nm, lambda)+carrier[0];
       const q = 1 - u * u - v * v;
       if (!Number.isFinite(q)) throw Error('frequency overflow');
       const grazing = Math.abs(q) < 1e-14;
@@ -408,19 +413,21 @@ function waves(input,raw) {
   if (grazingResidual > 1e-24 * inputNorm) throw Error('incompatible grazing vector bin');
   const diagnostics = {
     ...(host ? {host} : {}),
+    ...(input.carrier_uv===undefined ? {} : {carrier_uv:carrier}),
     input_transverse_mean_square: inputNorm,
     output_transverse_mean_square: outputNorm,
     evanescent_fraction: inputNorm ? evanescent / inputNorm : null,
     nyquist_fraction: inputNorm ? nyquist / inputNorm : null,
     normalized_forward_flux: flux,
-    undersampled_propagating_disk: dx_nm > lambda / 2 || dy_nm > lambda / 2
+    undersampled_propagating_disk: dx_nm > lambda/(2*(1+Math.abs(carrier[0]))) ||
+      dy_nm > lambda/(2*(1+Math.abs(carrier[1])))
   };
   const result = vector ? {ex: transform(a, true), ey: transform(b, true), ez: transform(c, true)}
     : {field: transform(a, true)};
   for (const values of Object.values(result)) checkGrid(values, h, w);
   if (input.vector_flux !== undefined) {
     if (!vector) throw Error('vector_flux requires ex and ey');
-    result.vector_flux = vectorFlux(input.vector_flux,[a,b,c],result,lambda,n,dx_nm,dy_nm,flux,raw);
+    result.vector_flux = vectorFlux(input.vector_flux,[a,b,c],result,lambda,n,dx_nm,dy_nm,flux,raw,carrier);
     const box = result.vector_flux.box;
     if (box && host) box.stored = storedEnergy(box,host);
   }
