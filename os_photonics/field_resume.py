@@ -110,8 +110,11 @@ class _Planes:
         return data["plane"]
 
 
-def resume(directory, *, limit=None, cache_planes=False, strip_limit=None):
+def resume(directory, *, limit=None, cache_planes=False, strip_limit=None, shard=None):
     """Verify tiles and optionally persist intermediate propagation strip by strip."""
+    if shard is not None and (not isinstance(shard,(list,tuple)) or len(shard)!=2
+            or any(type(i) is not int for i in shard) or not 0<=shard[0]<shard[1]):
+        raise ValueError("shard requires zero-based index and positive worker count")
     if type(cache_planes) is not bool or (strip_limit is not None and
             (not cache_planes or type(strip_limit) is not int or strip_limit<=0)):
         raise ValueError("strip_limit requires cache_planes=True and a positive count")
@@ -126,12 +129,14 @@ def resume(directory, *, limit=None, cache_planes=False, strip_limit=None):
             raise ValueError("use the original solver sources")
         runtime = {k:v for k,v in current.items() if k!="files_sha256"}
         missing = set()
-        reused = 0
-        for window in _windows(job["path"],job["tile_shape"]):
+        reused = skipped = 0
+        for index,window in enumerate(_windows(job["path"],job["tile_shape"])):
             name = _file(root,window["first"])
             if name.exists():
                 _load(name,key,window)
                 reused += 1
+            elif shard is not None and index%shard[1]!=shard[0]:
+                skipped += 1
             else:
                 missing.add(tuple(window["first"]))
         count = 0
@@ -150,7 +155,9 @@ def resume(directory, *, limit=None, cache_planes=False, strip_limit=None):
                         count += 1
                 except _Pause:
                     pass
-        result = dict(reused=reused,computed=count,remaining=len(missing)-count)
+        result = dict(reused=reused,computed=count,remaining=len(missing)-count+skipped)
+        if shard is not None:
+            result.update(shard_remaining=len(missing)-count)
         if cache is not None:
             result.update(strips_reused=cache.reused,strips_computed=cache.computed)
         return result
@@ -182,3 +189,31 @@ def assemble(directory, filename):
             out.writestr(path,z.read(path))
             _finish(out,manifest,records())
     return manifest
+
+def collect(directory, workers):
+    """Import verified final windows from closed worker copies, never overwrite."""
+    root = Path(directory)
+    copied = duplicates = 0
+    with ZipFile(root/"inputs.zip") as z:
+        manifest,job = _read(z)
+        key = _registration(manifest)
+    for worker in workers:
+        child = Path(worker)
+        with ZipFile(child/"inputs.zip") as z:
+            other,_ = _read(z)
+            if _registration(other)!=key:
+                raise ValueError("worker job mismatch")
+        for window in _windows(job["path"],job["tile_shape"]):
+            tile = _file(child,window["first"])
+            if not tile.exists():
+                continue
+            data = _load(tile,key,window)
+            dest = root/tile.name
+            if dest.exists():
+                if _encode(_load(dest,key,window)["tile"])!=_encode(data["tile"]):
+                    raise ValueError("different results for the same window")
+                duplicates += 1
+            else:
+                _commit(dest,data)
+                copied += 1
+    return dict(copied=copied,duplicates=duplicates)
