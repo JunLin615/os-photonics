@@ -5,7 +5,7 @@ from math import fsum, isfinite
 import sys
 
 from . import solve as kernel
-from .process_drift import assess
+from .process_drift import assess, check_windows
 
 
 def _named(value):
@@ -112,6 +112,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     used.update(r["instrument"] for group in repeats.values() for r in group)
     if shared != used:
         raise ValueError("match every timed reading to a shared meter")
+    if shared_instruments:
+        check_windows(shared_instruments,lots,repeats)
     cases = []
     for model in models:
         if set(model["indices"])!=keys:
@@ -180,6 +182,9 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 retained=[r["id"] for r in retained],status=transfer)
 
 
+    if shared_instruments:
+        result["meter_domains"] = [dict(id=m["id"],source=m["source"],valid_s=m.get("valid_s"))
+                                   for m in shared_instruments]
     if raw_csv is not None:
         result["raw_csv"] = evidence
     if systems is not None:
