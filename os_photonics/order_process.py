@@ -504,7 +504,47 @@ def _contrast(values,fits,waves,*,coefficients,window_A,tolerance_A):
     return dict(status=status,current_ranges_A=bounds,mesh_bound_A=mesh)
 
 
-def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,envelopes=None):
+def _finite_holdouts(designs,channels,contrasts,holdouts_csv):
+    """Compare frozen readout ranges with separately attributed observations."""
+    required = {"channels":channels,"contrasts":contrasts}
+    groups = {d:{(group,key):[] for group,specs in required.items() for key in specs}
+              for d in designs}
+    columns = "design scenario group name observed_A tolerance_A kind source".split()
+    for record in _csv_rows(holdouts_csv,columns):
+        d,label,group,key = (record[k] for k in columns[:4])
+        observed,tol = (_real(float(record[k]),False) for k in columns[4:6])
+        if (d not in groups or label not in designs[d]["scenarios"] or (group,key) not in groups[d]
+                or record["kind"] not in ("measured","synthetic","independent_numerical","analytic")
+                or tol<0):
+            raise ValueError("require registered holdout, provenance and nonnegative tolerance")
+        spec = required[group][key]
+        item = designs[d]["scenarios"][label][group][key]
+        result = dict(record=record,status="unresolved")
+        groups[d][group,key].append(result)
+        if "reason" in item:
+            result["reason"] = item["reason"]
+            continue
+        if item.get("mesh_change_A",item.get("mesh_bound_A",0))>spec["tolerance_A"]:
+            result["reason"] = "mesh"
+            continue
+        ranges = item.get("current_ranges_A")
+        values = [v for pair in ranges for v in pair] if ranges else item["current_A"]
+        low,high = min(values)-observed,max(values)-observed
+        result.update(residual_A=[low,high])
+        if -tol<=low and high<=tol:
+            result.update(status="pass")
+        elif high < -tol or low>tol:
+            result.update(status="fail")
+    output = {}
+    for d,groups_by_key in groups.items():
+        missing = [[g,k] for (g,k),rows in groups_by_key.items() if not rows]
+        comparisons = [r for rows in groups_by_key.values() for r in rows]
+        states = [r["status"] for r in comparisons]+["unresolved"]*len(missing)
+        output[d] = dict(status=_decision(states),missing=missing,comparisons=comparisons)
+    return output
+
+
+def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,envelopes=None,holdouts_csv=None):
     """Read independent objective currents from a two-pitch finite patch archive."""
     if (report["status"]!="computed" or not channels or not source.strip()
             or kind not in ("synthetic","measured","fitted")):
@@ -592,7 +632,10 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
             entry = designs[design]
             entry.update(sampled_status=entry["status"],continuous=checks,status=_decision(states))
     accepted = [k for k,v in designs.items() if v["status"]=="pass"]
+    validation = _finite_holdouts(designs,channels,contrasts,holdouts_csv) if holdouts_csv is not None else {}
     return dict(status="computed",designs=designs,channels=channels,source=source,kind=kind,
+                holdouts_csv=holdouts_csv,validation=validation,
+                accepted_with_holdouts=[k for k in accepted if validation.get(k,{}).get("status")=="pass"],
                 objectives=job["objectives"],lines=job["lines"],fits=fits,background=background,
                 contrasts=contrasts,process=process,envelopes=envelopes,accepted=accepted)
 

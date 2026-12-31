@@ -1128,3 +1128,29 @@ window. Never extrapolate a calibration to a new line.
 10⁻²⁸ A 模型误差，差分外包约 [−7.157,−3.011] × 10⁻²⁷ A。
 改用每单位 4 × 10⁻²⁷ A 变化率即未决。缺标定、波长超域和未解节点
 亦未决。未验证真实工艺和探测器。
+
+### Independent finite comparisons / 有限片留出联判
+
+Optionally supply holdouts_csv to photocurrent with this header
+
+~~~csv
+design,scenario,group,name,observed_A,tolerance_A,kind,source
+~~~
+
+Use group channels or contrasts. Use measured, synthetic, analytic or
+independent_numerical for kind. Freeze standards, blank, process models
+and windows first. Check independence and exact experimental conditions
+outside the program. Compare each named node prediction minus observation
+to ±tolerance_A without absorbing model or lattice errors into the
+tolerance. Keep mesh and overload checks. accepted is unchanged.
+accepted_with_holdouts additionally requires at least one observation per
+requested channel and contrast for that design and all comparisons passing.
+Inspect validation for missing entries and repeated observations. Passing
+a synthetic comparison or one node cannot validate a real fabrication box.
+
+固定名单后按设计、工艺点和读数登记独立留出。保留原判据，预测减观测
+的残差全在容差内才通过，完全分离为失败，部分重叠未决。所有请求的
+通道和差分各至少一次且全部通过才能进入附带留出的名单。调用者核对
+独立性。tests/order_holdouts.py 的合成差分 −5 × 10⁻²⁷ A，半宽
+3 × 10⁻²⁷ A 通过，缩至 1 × 10⁻²⁷ A 未决，再加反号记录失败，
+均不改变原工艺名单。非实测验证。

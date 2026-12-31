@@ -41,6 +41,8 @@ assert read(models)["status"]=="unresolved"
 channel["standards_csv"]=csv
 contrast["window_A"]=[1e-27,1e-26]
 assert read(models)["status"]=="fail"
+original = archive
+archive = json.loads(json.dumps(original))
 archive["designs"]["spot"]["nominal"]["status"]="unresolved"
 assert read(models)["status"]=="unresolved"
 for standard,reason in [(None,"missing_calibration"),(csv.replace("600","610"),"standard_outside_grid")]:
