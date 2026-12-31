@@ -197,14 +197,30 @@ scale never multiplies substrate thickness. The exported stack and
 all heat vectors include the substrate at zero-based substrate_index.
 The exterior rear port is now in the exit medium. The stack coherence
 describes internal round trips, independent of launch coherence.
-Use the existing power table for partial round-trip coherence or
-nonzero alpha_power_m_inv. Neither alone specifies Jones amplitudes.
+For partial round-trip coherence use the power table.
+With alpha_power_m_inv ≥ 0 the substrate is a matched attenuating
+path with real propagating index. Multiply each traversal amplitude
+by exp(−α d n/(2 q)), q = sqrt(n²−h²), h the transverse index, d
+in metres. The stored matched array records substrate index in the
+layer list, attenuation per metre and extra one-way phase (zero here).
+Keep the interface admittance unchanged. Sum both directional losses
+inside the spacer and integrate the coherent field within each coating.
+Temperature and dimension intervals also affect the refracted path
+length. Hold α fixed and use zero dk_K_inv for this substrate.
 
 solve 和 bind 可处理有限厚相干基板，参数见上。背膜由基板向出口
 排列。工艺误差依次编号正背膜，基板厚度仅用独立指定的有符号轴系数，
 不乘镀膜比例。导出膜系和层热向量均在从零起的 substrate_index
 处插入基板，背端口在出口介质。往返相干度与双侧入射的相干度分开。
-部分相干往返和另给体衰减的情形仍用功率表，不能据此推得复幅。
+部分相干往返仍用功率表。可用 alpha_power_m_inv 指定沿折射光线的
+匹配功率衰减，保持界面导纳，双向体损耗相加，膜内保留干涉。
+基板须为实折射率且全盒可传播，热态允许改变折射率和厚度，固定衰减系数。
+
+Run python -BI tests/process_attenuation.py. Against the independent
+backside kernel, synthetic 120 µm glass at 36° and α = 2000 m⁻¹ absorbs
+147.929 and 174.929 µW in the substrate for 1 mW s and p launches.
+A separate bilateral process case gives 0.17338–0.17389 K substrate rise.
+合成独立功率核对照，另测双侧部分相干入射、工艺区间及热态接收。
 
 python -BI tests/process_faces.py compares both s,p ports at 36°
 with independent characteristic matrices over two process cells.

@@ -51,7 +51,7 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps,columns,vertices):
                               for l,(e,_) in zip(layers,spread)]
             distances = [c["samples"][0]["reference"]["distance_nm"] for c in film["converters"][::2]]
             samples = [{k:v for k,v in s.items() if k!="launch"} for s in film["samples"]]
-            hot = pf._solve(run,name,film["source"],dict(stack,layers=layers),samples,distances,spread,True)
+            hot = pf._solve(run,name,film["source"],dict(stack,layers=layers),samples,distances,spread,True,info.get("matched"))
             updated["films"].append(dict(hot,**info))
         def evaluate(paths):
             result = pt._trace_cell(updated,paths)
