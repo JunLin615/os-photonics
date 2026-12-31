@@ -45,10 +45,14 @@ def _audit(packet):
     return floors
 
 
-def build(request, input_x=None, source=None, wavelengths_nm=None, incidence_deg=None):
+def build(request, input_x=None, source=None, wavelengths_nm=None, incidence_deg=None, focus_lines=None):
     """Generate a JSON-compatible response and one independent holdout."""
     from . import solve
     case = deepcopy(request)
+    if focus_lines is not None:
+        if any(v is not None for v in (input_x,source,wavelengths_nm,incidence_deg)):
+            raise ValueError("focus_lines supplies wavelengths, glass pupils and receiver settings")
+        return _chromatic_table(case, deepcopy(focus_lines))
     if wavelengths_nm is not None:
         if input_x is not None or source is not None:
             raise ValueError("use the patch source and p,s basis")
@@ -664,6 +668,44 @@ def _focus_line(case, w, objectives):
                 indices_at_wavelength=rows[0].get("indices_at_wavelength", {}))
 
 
+def _chromatic_table(case, lines):
+    """Keep one registration per channel and per exact wavelength."""
+    if (not isinstance(lines,list) or not lines or
+            {"glass_pupil","collection","collections"} & case.get("support",{}).keys()):
+        raise ValueError("move the glass pupil and objectives into focus_lines")
+    wavelengths = [line["wavelength_nm"] for line in lines]
+    _validate_wavelengths(wavelengths)
+    phases = None
+    rows = []
+    for line in lines:
+        if set(line)!={"wavelength_nm","glass_pupil","objectives"}:
+            raise ValueError("provide wavelength_nm, glass_pupil and objectives per line")
+        pupil,objectives = line["glass_pupil"],line["objectives"]
+        if not _wavelength(pupil["power_W"]) or not isinstance(objectives,list) or len(objectives)>16:
+            raise ValueError("require positive power and up to sixteen objective slots")
+        if phases is None:
+            phases = [None]*len(objectives)
+        if len(phases)!=len(objectives):
+            raise ValueError("preserve objective order and use null for missing receivers")
+        for i,c in enumerate(objectives):
+            if c is None:
+                continue
+            steps = c["receive"]["phase_rad"]
+            if phases[i] is not None and phases[i]!=steps:
+                raise ValueError("phase steps for each receiver must agree across wavelengths")
+            phases[i] = steps
+        present = [c for c in objectives if c is not None]
+        support = dict(case["support"],glass_pupil=pupil,collections=present)
+        row = _focus_table(dict(case,support=support),[line["wavelength_nm"]])["rows"][0]
+        if row["status"]=="computed":
+            ports = iter(row["channels"])
+            row["channels"] = [next(ports) if c is not None else dict(status="missing_receiver")
+                               for c in objectives]
+        rows.append(dict(row,objectives=objectives,power_W=pupil["power_W"]))
+    table = _focus_summary(case,rows,[None]*len(phases))
+    return dict(table,focus_lines=lines)
+
+
 def _focus_table(case, wavelengths):
     _validate_wavelengths(wavelengths)
     support = dict(case["support"])
@@ -684,6 +726,10 @@ def _focus_table(case, wavelengths):
         except ValueError as exc:
             line = dict(status="error", error=str(exc))
         rows.append(dict(line,wavelength_nm=w))
+    return _focus_summary(case,rows,objectives)
+
+
+def _focus_summary(case,rows,objectives):
     valid = [r for r in rows if r["status"] == "computed"]
     domains = [[r["wavelength_nm"] for r in valid if r["channels"][i]["status"] == "computed"]
                for i in range(len(objectives))]
@@ -756,22 +802,24 @@ def read_focus(packet, exposures):
     if len(table)!=len(packet["rows"]):
         raise ValueError("duplicate wavelength")
     samples = []
-    power = packet["patch"]["support"]["glass_pupil"]["power_W"]
+    default_power = packet["patch"]["support"].get("glass_pupil",{}).get("power_W")
     for exposure in exposures:
         w, weight = exposure["wavelength_nm"], exposure["weight"]
+        row = table.get(w,dict(status="outside_domain"))
+        power = row.get("power_W",default_power)
         incident = exposure.get("power_W",power)
-        if (type(incident) not in (float,int) or not isfinite(incident) or incident<0
-                or not _wavelength(power) or not isfinite(incident/power)):
-            raise ValueError("expected nonnegative pupil power with finite scale")
-        scale = incident/power
+        if type(incident) not in (float,int) or not isfinite(incident) or incident<0:
+            raise ValueError("provide nonnegative pupil power, including for unlisted chromatic lines")
         if (not _wavelength(w) or type(weight) not in (float,int) or not isfinite(weight)
                 or weight<0 or set(exposure)-{"power_W"}!={"wavelength_nm","weight","ensemble"}):
             raise ValueError("expected wavelength, nonnegative dwell fraction and ensemble")
         states = [(p,complex(*x),complex(*y)) for p,x,y in exposure["ensemble"]]
         _check_states(states)
-        row = table.get(w,dict(status="outside_domain"))
         sample = dict(wavelength_nm=w,weight=weight,power_W=incident,status=row["status"])
         if row["status"]=="computed":
+            if not _wavelength(power) or not isfinite(incident/power):
+                raise ValueError("invalid pupil power scale")
+            scale = incident/power
             if w not in packet["valid_wavelengths_nm"] or len(row["channels"])!=len(packet["objectives"]):
                 raise ValueError("inconsistent focused domain")
             sample.update({k:scale*fsum(p*_power(row["flux"][k],x,y) for p,x,y in states) for k in _FLUX})
@@ -784,8 +832,8 @@ def read_focus(packet, exposures):
                     dict({k:v for k,v in site.items() if k!="holdout_error_W"},
                          absorption_W=scale*fsum(p*_power(site["absorption_W"],x,y) for p,x,y in states))
                     for site in local["sites"]])
-            sample["channels"] = [_focus_receive(port,c["receive"],states,scale)
-                                  for port,c in zip(row["channels"],packet["objectives"])]
+            sample["channels"] = [_focus_receive(port,c["receive"] if c else None,states,scale)
+                                  for port,c in zip(row["channels"],row.get("objectives",packet["objectives"]))]
         samples.append(sample)
     if abs(fsum(s["weight"] for s in samples)-1)>1e-12:
         raise ValueError("dwell fractions must sum to one")
@@ -841,7 +889,8 @@ def _sample_focus(packet,result,grid,temperature_K,source,reference_K,valid_K,sl
     if any(not low<=s["temperature_K"]<=high for s in sites):
         return dict(out,status="outside_domain")
     # Replacing the previous temperature field avoids compounding index shifts.
-    return dict(out,status="mapped",request=dict(packet["patch"],temperature_field=field))
+    return dict(out,status="mapped",request=dict(packet["patch"],temperature_field=field),
+                focus_lines=packet.get("focus_lines"))
 
 
 def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K, slopes_per_K,
@@ -898,7 +947,9 @@ def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K,
             previous[key] = t+relaxation*(values[key]-t)
             updated.append(dict(ijk=list(key),temperature_K=previous[key]))
         field = dict(returned["temperature_field"],sites=updated)
-        packet = build(dict(packet["patch"],temperature_field=field),wavelengths_nm=wavelengths)
+        spec = (dict(focus_lines=packet["focus_lines"]) if "focus_lines" in packet else
+                dict(wavelengths_nm=wavelengths))
+        packet = build(dict(packet["patch"],temperature_field=field),**spec)
 
 
 def _check_states(states):
