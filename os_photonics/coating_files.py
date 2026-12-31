@@ -4,6 +4,7 @@ import json
 import sys
 
 from . import session
+from .detector_csv import attach
 from .spectra import observations, read_spectrum, rectangular_band
 
 
@@ -33,10 +34,12 @@ def prepare(files):
     return rows, sources
 
 
-def run(*, design, receiver, files, site_maps=None):
+def run(*, design, receiver, files, site_maps=None, detector_files=None):
     """Export compatible trials and evaluate the unchanged products across all bands."""
     if design.get("task") not in ("design", "refine"):
         raise ValueError("expected design or refine")
+    if detector_files is not None:
+        receiver = attach(receiver, detector_files)
     calibration = receiver["calibration"]
     if (receiver.get("task", "coating_batch") != "coating_batch" or
             "candidates" in receiver or "observations" in calibration or
