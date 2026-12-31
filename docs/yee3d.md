@@ -1444,3 +1444,74 @@ alongside the weights and use only with the same bank.
 已有分层存档时按保存的激励顺序给出引线网络。terminate 校验存档并返回
 匹配和回反两组复权重，仅 computed 状态可重配。请按存档摘要绑定复权重，
 勿跨频或跨设备使用。
+
+### Local layer heating / 分层局部热反馈
+
+With NumPy and OS Physics installed (tested with
+[7b2c4f4](https://github.com/JunLin615/os-physics/tree/7b2c4f46258903d98e70aef07133d30d408e1b6a)),
+run a synthetic coherent illumination, unequal grids and steady feedback.
+
+安装 NumPy 及 OS Physics 后可用下述合成复激励、异格映射和稳态迭代。
+
+~~~sh
+python -BI -m os_photonics.yee_volume --example | python -BI -m os_photonics.yee_volume
+python -BI tests/yee_volume.py
+~~~
+
+~~~python
+from os_photonics import yee_stack, yee_volume
+job = yee_volume.example()
+bank = yee_stack.freeze(**job["case"])
+v = yee_volume.resolve(bank=bank, **{k: job[k] for k in ("first","shape","weights")})
+m = yee_volume.project(volume=v, **{k: job[k] for k in ("grid","bandwidth_Hz","repetition_Hz")})
+print(v["window_J_Hz"], v["outside_J_Hz"], m["mapped_W"], m["unassigned_W"])
+hot = yee_volume.steady(**job)
+~~~
+
+* resolve uses an absorbing bank and one [real, imaginary] weight per drive
+  (same references as reweight). first and shape are xy cell indices and
+  counts. The first support face is at (interface − ½) pitches in +z.
+  End depths_cells at an integer. Keep the total sampled depth including
+  finite layers and the lateral spans including source edges within 24 pitches.
+  On the deformed transverse contour, propagate each interface amplitude
+  from its own face. Add both polarizations, directions and drives before
+  squaring each staggered electric edge field. Each cell takes one quarter
+  of each of its twelve edge intensities times Im εᵣ and the Yee work
+  factor. heat_J_Hz is indexed [z][y][x]. outside_J_Hz subtracts these sums
+  from the independent whole-plane real-axis flux differences, per layer
+  and for the finite substrate slab. Preserve signs including quadrature
+  errors. Check nodes and pitch independently, especially near weak loss.
+* project multiplies by a positive-frequency quadrature weight in Hz
+  and pulse rate in Hz. Use a single representative bin or sum independent
+  bin powers before an external thermal solve. Uniform voxel heat maps by
+  exact box overlap to a parallel bench grid, SI corner origin, x fastest.
+  unassigned_W sums missed_grid_W, outside_W, deeper tail_W and finite
+  scatterer voxel_W. Vacuum radiation and balance_W stay separate.
+* steady solves only the mapped load. It needs full grid coverage of the
+  chosen window, otherwise returns incomplete_coverage. Feed back the
+  overlap-volume mean K of each sampled layer, including the sampled
+  substrate, as a uniform temperature of that entire medium. Update
+  complex relative permittivity and free axial thickness linearly from
+  reference_K within valid_K. Round finite thickness to pitches, report
+  signed rounded minus continuous snap_error_nm and re-register from the
+  fixed first face. Thermal properties and grid remain prescribed. Require
+  unchanged rounded counts at the proposed update and maximum layer
+  residual within tolerance_K. Exhaustion gives unresolved. This approximation
+  omits lateral index gradients, constrained strain, surface curvature,
+  subpitch motion and any heating by the unassigned power.
+
+resolve 采用吸收基底，权重与 reweight 同相位参考，每路给实虚对。first、shape
+按 xy 格心序号及格数给出，首面在正 z 的 interface 减半格处。末深度取整格，
+含有限层的总深度及含源边的横向跨度均限 24 格。变形积分路径上从两端面分别
+传播，先叠加各方向、偏振和激励的电场，再取十二条边强度各四分之一乘本格
+介电常数虚部及 Yee 功因子，输出按 z、y、x 排。逐层及有限基底段的窗外量
+来自独立实轴整面通量差减窗内热，保留带符号求积误差。弱损时应独立细化积分
+和空间网格。project 乘单个正频率积分权重与脉冲重复率，按均匀体元重合量
+映射到平行热网，原点为米制角点，x 最快。热网漏接、横向窗外、深处尾热及
+有限散射体热合计为未分配功率，真空辐射及收支差另列。
+
+steady 要求热网覆盖所选窗口，仅用映射功率。按重叠体积回采各层均温，以
+采样基底段代表整个半空间。相对介电常数和自由轴向膨胀从参考温度线性更新，
+限 valid_K。首面固定，有限层厚度就近取整格并重映射，记录取整减连续厚度。
+热参数和热网固定。层温最大残差达标且建议更新不再改变格数才收敛。未含横向
+折射率变化、约束变形、曲面、亚格位移及未分配功率的加热。

@@ -27,7 +27,7 @@ def check(layers, *, absorbing=False):
     return max(abs(permittivity(row)) for row in layers)
 
 
-def waves(t,rho2,layers):
+def waves(t,rho2,layers,*,fields=None):
     """TE, TM tangential E, referenced to the first and final interfaces."""
     import numpy as np
     def medium(e):
@@ -52,6 +52,9 @@ def waves(t,rho2,layers):
     heat = []
     for row,(ratio,back,step,far,admittance) in zip(layers,reversed(transfers)):
         f = f*ratio
+        if fields is not None:
+            # Incoming amplitudes at near and far faces, respectively.
+            fields.append((f,f*step*far))
         if "cells" in row:
             def flux(r):
                 return ((1+r).conj()*admittance*(1-r)).real
