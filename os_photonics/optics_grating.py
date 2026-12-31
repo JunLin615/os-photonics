@@ -66,3 +66,37 @@ def convert(bank, *, side):
                     orders=modes, efficiency_te=efficiency(0), efficiency_tm=efficiency(1))
     return dict(kind="diffraction_grating", mode="reflection" if side == "R" else "transmission",
                 period_nm=period, grating_vector_local=[1, 0, 0], orders=modes, response=response)
+
+
+def budgets(bank, *, balance_atol):
+    """Separate native R/T traces with a shared, independently integrated layer loss."""
+    if not math.isfinite(balance_atol) or balance_atol<0:
+        raise ValueError("supply a nonnegative power fraction tolerance")
+    traces = {side:convert(bank,side=side) for side in ("R","T")}
+    reflected, transmitted = (traces[s]["response"] for s in ("R","T"))
+    nodes = {(r["input"]["wavelength_nm"],r["input"]["angle_deg"]):r for r in bank["nodes"]}
+    count = len(nodes)
+    if any((len(t["response"]["orders"])+1)*count*2>8192 for t in traces.values()):
+        raise ValueError("split the grid to include absorption")
+    rows = []
+    for wave in reflected["wavelength_nm"]:
+        for angle in reflected["aoi_deg"]:
+            node = nodes[wave,angle]
+            row = dict(wavelength_nm=wave,angle_deg=angle)
+            for pol,axis in (("s","te"),("p","tm")):
+                layers = node.get("layer_absorption",{}).get(pol,[])
+                if len(layers)!=len(bank["geometry"]["layers"]) or any(
+                        not math.isfinite(v) or v < -balance_atol for v in layers):
+                    raise ValueError("missing or invalid RCWA layer absorption, rebuild bank")
+                loss = math.fsum(layers)
+                r,t = [math.fsum(g["efficiency_"+axis][len(rows)::count])
+                       for g in (reflected,transmitted)]
+                residual = 1-r-t-loss
+                if abs(residual)>balance_atol or loss < -balance_atol:
+                    raise ValueError("order powers disagree with layer flux")
+                # Native absorptions must be nonnegative. Keep signed evidence.
+                for response in (reflected,transmitted):
+                    response.setdefault("absorption_"+axis,[]).append(max(0.,loss))
+                row[pol] = dict(R=r,T=t,A=loss,balance_error=residual)
+            rows.append(row)
+    return dict(source=bank["source"],balance_atol=balance_atol,nodes=rows,**traces)

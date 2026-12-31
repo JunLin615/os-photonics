@@ -18,7 +18,8 @@ def _strip(device, settings):
                              s_axis=[0,1,0], p_axis=[z,0,-x],
                              jones=[[a["amplitude"],[0,0]],[[0,0],b["amplitude"]]]))
         return rows
-    return orders("coarse"), orders("fine"), max(p["max_change"],s["max_change"])
+    flux = {pol:r["fine"]["layer_absorption"] for pol,r in (("p",p),("s",s))}
+    return orders("coarse"), orders("fine"), max(p["max_change"],s["max_change"]), flux
 
 
 def _change(a, b):
@@ -31,7 +32,9 @@ def _change(a, b):
                          for x,y in zip(left[k],right[k]) for u,v in zip(x,y)))
 
 
-def solve(*, source, solver, geometry, nodes, harmonics, tolerance):
+def solve(*, source, solver, geometry, nodes, harmonics, tolerance, include_layer_absorption=False):
+    if type(include_layer_absorption) is not bool or (include_layer_absorption and solver!="rcwa"):
+        raise ValueError("layer absorption requires strip RCWA")
     if solver=="rcwa" and rcwa.np is None:
         return dict(status="missing_dependency", package="numpy")
     if solver not in ("rcwa","crossed") or not isinstance(source,str) or not source.strip():
@@ -70,11 +73,13 @@ def solve(*, source, solver, geometry, nodes, harmonics, tolerance):
                     raise ValueError("strip incidence requires xz plane and x period only")
                 device["layers"] = [dict(layer,segments=[[w,material(n)] for w,n in layer["segments"]])
                                     for layer in layers]
-                coarse, fine, residual = _strip(device, settings)
+                coarse, fine, residual, flux = _strip(device, settings)
             change = _change(coarse,fine)
             rows.append(dict(input=node, coarse=coarse, orders=fine, matrix_change=change,
                              solver_diagnostic=residual,
                              status="within_tolerance" if max(change,residual)<=tolerance else "unresolved"))
+            if include_layer_absorption:
+                rows[-1]["layer_absorption"] = flux
     status = "within_tolerance" if all(r["status"]=="within_tolerance" for r in rows) else "unresolved"
     return dict(status=status, schema="os-photonics/order-bank/1", solver=solver, geometry=geometry,
                 nodes=rows, **settings)
