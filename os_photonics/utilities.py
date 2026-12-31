@@ -68,6 +68,9 @@ def _records():
             source="synthetic circular guide", channels=["TE01-in", "TE01-out"],
             frequencies_Hz=["135e12", "193e12"], reference_ohm=50, model="fiber",
             parameters=dict(radius_nm=500, n_core=1.8, n_clad=1, branch="TE01", length_nm=10000))),
+        "open_path": ("solve", "open_path", dict(
+            wavelengths_nm=[1548,1550,1552], n_core=3.48, n_clad=1.44, core_nm=[500,220],
+            scale_nm=[200,112], polarization="Ex", length_nm=10000, min_overlap=.99)),
         "fiber_path": ("solve", "touchstone", dict(
             wavelengths_nm=[1500, 1550, 2200], radius_nm=500, n_core=1.8, n_clad=1,
             branch="TE01", length_nm=10000)),
@@ -387,7 +390,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("coating_record","coating_lot","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","fiber_lines","fiber_trace","path_ports","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("coating_record","coating_lot","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","fiber_lines","fiber_trace","path_ports","open_path","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
