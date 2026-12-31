@@ -813,13 +813,13 @@ the error envelope at the fine quadrature. rin_outside_radius uses a
 frequency-independent bound from integrating absolute exponential
 impulse terms, losing cancellations between arms. covariance_min and
 covariance_max include independent noise. They bound entries separately
-under these assumptions, conditional on the in-band quadrature. They
+under these assumptions, including a conditional in-band integration bound. They
 are not covariance matrices to sample. Inspect rin_quadrature_change.
 
 各频点给单边谱密度绝对误差，点间线性连接。带外上限是两端合计的
 相对功率方差，无量纲，省略则不输出总范围。按各冲激项幅度积分包络
 估计带外贡献，可能很宽。上下限逐元素给出，不能整体当协方差采样。
-未计带内求积误差。运行 python -BI tests/focus_tails.py，
+含带内求积误差项。运行 python -BI tests/focus_tails.py，
 用四种标定端点和三条独立解析窄线核对。合成末电流方差标称
 1.287e−8 A²，条件上限 2.296e−8 A²。
 
@@ -842,3 +842,21 @@ changes for through-thickness resistance and peak temperature.
 e81b41c 运行 python -BI tests/focus_mixed.py，30 nm 光学体元与
 32×40×16 nm 热格、变密度和温变比热下，独立 1 nm 子格积分
 储热 2.898e−16 J。窗口和离散均改变，不能直接当作网格收敛检验。
+
+### In-band integration / 带内积分
+
+rin_quadrature_radius is an entrywise upper estimate for the fine
+Gauss rule in exact arithmetic. Assume all admissible spectra interpolate
+linearly between uncertain knots. For interval width h and time span D
+including arm delay, expand each Fourier phase difference about the
+interval center. Degree 4 nodes − 2 times a linear density integrates
+exactly. The remainder is bounded by (π h D)^(4 nodes − 1)/(4 nodes − 1)!,
+or use zero polynomial with unit error. Count both the integral and
+positive-weight rule, using the upper PSD envelope and absolute impulse
+integrals. The combined ranges still require outside_variance_max.
+No roundoff, model, unresolved spectral features or time-step errors.
+
+假设真实谱在不确定节点间线性插值，逐段以相位泰勒余项和冲激响应绝对积分
+约束带内求积误差，已计延迟。与节点标定误差、带外方差分列。
+不含舍入、时步和未建模尖峰。运行 python -BI tests/focus_inband.py
+核对四个标定角点与独立自适应积分。

@@ -198,20 +198,33 @@ def spectral_rin(total,pieces,gates,local,detuning_Hz,arms,mixer,*,
     covariance = total["covariance"]+fine
     if not np.isfinite(covariance).all() or not np.isfinite(coarse).all():
         return dict(status="noise_unresolved")
-    extra = {}
+    # 2*nodes Gauss integrates a linear PSD times the Taylor polynomial
+    # through degree 4*nodes-2. Bound both integral and positive rule errors.
+    from math import lgamma,log,exp as real_exp
+    magnitude = [fsum(abs(c)*_integral(z.real,width).real
+                      for c,z,_,width in row) for row in terms]
+    span = (max((t for row in terms for _,_,t,_ in row),default=0.)
+            -min((t-width for row in terms for _,_,t,width in row),default=0.))
+    order = 4*nodes-1
+    peak = [a+b for a,b in zip(psd_Hz_inv,psd_error_Hz_inv or [0]*len(frequency_Hz))]
+    def remainder(width):
+        arg = pi*width*span
+        return real_exp(min(0.,order*log(arg)-lgamma(order+1))) if arg else 0.
+    scale = fsum((b-a)*(p+q)*remainder(b-a)
+                 for a,b,p,q in zip(frequency_Hz,frequency_Hz[1:],peak,peak[1:]))
+    bound = scale*np.outer(magnitude,magnitude)
+    if not np.isfinite(bound).all():
+        return dict(status="noise_unresolved")
+    extra = dict(rin_quadrature_radius=bound.tolist())
     if psd_error_Hz_inv is not None or outside_variance_max is not None:
         extra.update(rin_calibration_radius=radius.tolist(),rin_outside_radius=None)
         if outside_variance_max is not None:
-            # Triangle inequality on each exponential impulse segment.
-            # Time shifts and imaginary frequencies have unit modulus.
-            magnitude = [fsum(abs(c)*_integral(z.real,width).real
-                              for c,z,_,width in row) for row in terms]
             outside = outside_variance_max*np.outer(magnitude,magnitude)
             extra.update(rin_outside_radius=outside.tolist())
-            upper = covariance+radius+outside
-            lower = covariance-radius-outside
+            upper = covariance+radius+outside+bound
+            lower = covariance-radius-outside-bound
             diag = np.diag_indices_from(lower)
-            lower[diag] = np.maximum(np.asarray(total["covariance"])[diag],(covariance-radius)[diag])
+            lower[diag] = np.maximum(np.asarray(total["covariance"])[diag],(covariance-radius-bound)[diag])
             if not np.isfinite(upper).all() or not np.isfinite(lower).all():
                 return dict(status="noise_unresolved")
             extra.update(covariance_min=lower.tolist(),covariance_max=upper.tolist())
