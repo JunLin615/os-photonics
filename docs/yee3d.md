@@ -12,7 +12,7 @@ pitch_nm and courant = c dt / dx strictly between zero and 1/√3.
 The origin is the low corner. All six walls are perfect electric conductors.
 Fields start at zero. Vacuum surrounds distinct cells at zero-based ijk
 with real epsilon_r >= 1, sigma_S_m >= 0 and vacuum permeability. Use
-nondispersive materials only over the drive bandwidth. No optical constants
+material data valid over the drive bandwidth. No optical constants
 are inferred from a single complex index. The vacuum convention here uses
 c = 299792458 m/s and μ₀ = 4π × 10⁻⁷ H/m.
 
@@ -41,7 +41,7 @@ trace includes wall echoes. See the finite-time vacuum option below.
 脉冲可留静电荷。探针返回每步结束时的边电场。可选末场按分量、x、y、z 排列，
 磁场落后半步，位于面心。每体元按平行四边的中点场平方平均积分欧姆损耗。
 源功、焦耳损耗和交错储能的差额仅核算法，不能替代加密检查。时序含壁面
-回波，短时开放选项见下，尚无宽带材料色散。
+回波，短时开放选项见下，色散模型见下。
 
 ## Finite-time open vacuum / 有限时窗开放真空
 
@@ -72,3 +72,26 @@ measure asymptotic radiation or irreversible loss.
 时窗内与无限离散格一致。内存随扩展后三维体积增长，长时需另用吸收边界。
 域内按四条平行边及相对两面分配离散储能，域外差额含反应场，不能当作
 远场辐射或不可逆耗散。
+
+## Lorentz oscillators / 洛伦兹振子
+
+Give each cell an optional lorentz list. For example a synthetic pole with
+omega_rad_s=2.5e15, gamma_s_inv=4e13 and delta_epsilon=1.5 obeys
+
+    P″ + γ P′ + ω₀² P = ε₀ Δε ω₀² E
+
+Use positive angular frequency and strength, nonnegative damping and
+epsilon_r for the instantaneous background. The implicit midpoint rule
+couples each pole to its edge. Sum currents from all sharing cells with
+one-quarter weights. Damping integrates γ P′²/(ε₀ Δε ω₀²) using midpoint
+velocity. Each oscillator stores (P′² + ω₀² P²)/(2 ε₀ Δε ω₀²).
+stored_J includes oscillator_J. Only ohmic_J and damping_J contribute to
+dissipated_J. Fields alone cannot restart a dispersive solve. Check time
+resolution against the poles separately from the Courant condition.
+Run python -I tests/yee3d_material.py to compare the first step to an
+independent linear system and lossless storage to damped neighbours.
+
+可逐体元指定多个极点。背景介电常数表示瞬时项，频率用正角频率，强度
+为正，阻尼非负。隐式中点法联立边电场与振子，共边四格各占四分之一。
+总储能已含振子可逆储能，耗散只含欧姆损耗与阻尼。单存电磁场不足以续算。
+需按极点时间尺度独立检验步长。上述测试含首步独立线性系统及无损储能对照。
