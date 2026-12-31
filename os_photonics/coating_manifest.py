@@ -320,12 +320,21 @@ def solve(*, verification=None, decision=None, **arguments):
 
 
 def supplement(saved, *, spectra=None, exposure_files=None, thickness=None, verification=None,
-               blend_references=None, reference_weights=None, condition_decision=False):
+               blend_references=None, reference_weights=None, condition_decision=False, unit_references=None):
     """Return a new study request. Never overwrite an acquisition or the old study."""
     request = deepcopy(saved["input"])
     if request.get("utility") != "coating_manifest":
         raise ValueError("expected a coating_manifest study")
     job = request["arguments"]
+    if unit_references is not None:
+        if ("unit_references" not in job.get("continuous", {}) or
+                not isinstance(unit_references, dict) or not unit_references):
+            raise ValueError("append unit references to an existing inverse calibration")
+        for name, refs in unit_references.items():
+            current = job["continuous"]["unit_references"].setdefault(name, {})
+            if not isinstance(refs, dict) or not refs or current.keys() & refs.keys():
+                raise ValueError("add new unit reference bands only")
+            current.update(refs)
     if reference_weights is not None:
         if (not blend_references or "unit_weights" not in job.get("continuous", {})
                 or "reference_weights" in job["continuous"]):

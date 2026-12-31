@@ -21,6 +21,10 @@ def _records():
             source="synthetic absorbing splitter", coating_id="FOLD", kind="BEAMSPLITTER",
             stack=dict(layers=[dict(n=[2,.02], thickness_nm=80)], substrate_n=1),
             wavelength_nm=[520,532,544], aoi_deg=[40,45,50], power_atol=.005)),
+        "rcwa": ("solve", "rcwa", dict(source="synthetic ternary cell", wavelength_nm=600,
+            period_nm=900, angle_deg=12, polarization="p", harmonics=[5, 9], tolerance=.003,
+            layers=[dict(thickness_nm=150, segments=[[150,1],[300,[1.4,.02]],[450,1.2]])],
+            samples=[dict(layer=0, local_nm=75)])),
         "coating_record": ("solve", "coating_batch", _coating_record()),
         "coating_lot": ("solve", "coating_lot", _coating_lot()),
         "coating_manifest": ("solve", "coating_lot", _coating_manifest()),
@@ -427,6 +431,7 @@ def guide(name=None):
     catalog["coating_manifest"]["requires_node"] = True
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
+    catalog["rcwa"]["requires_python_packages"] = ["numpy"]
     catalog["open_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_loop"]["requires_python_packages"] = ["numpy","scipy","os-physics"]

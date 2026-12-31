@@ -49,7 +49,49 @@ def _basis(count, width, scale, k, center, full):
     return [(a*(half*weights)) @ a.T for a in (even,odd)], derivative
 
 
-def _operator(side, scale, k, n, sector, loss, clad_loss):
+def _inside(layer, ix, iy):
+    nx,ny,_ = layer["shape"]
+    px,py = layer.get("padding",[0,0])
+    return (px <= ix < px+nx and py <= iy < py+ny and
+            ("core_mask" not in layer or layer["core_mask"][iy-py][ix-px]))
+
+
+def _profile(layer, scale, k, n, core, clad):
+    """Project epsilon and inverse epsilon separately onto the full transverse basis."""
+    side = layer["guide"]
+    nx,ny,_ = layer["shape"]
+    px,py = layer.get("padding",[0,0])
+    counts = nx+2*px, ny+2*py
+    pitch = [w/j for w,j in zip(side["core_nm"],(nx,ny))]
+    center = side.get("center_nm",[0,0])
+    angle = side.get("angle_rad",0)
+    c,s = math.cos(angle),math.sin(angle)
+    offsets = [[(i+.5-count/2)*d for i in range(count)] for d,count in zip(pitch,counts)]
+    if not angle:
+        axes = [[_basis(n,d,a,k,t+u,True)[0] for u in axis]
+                for d,a,t,axis in zip(pitch,scale,center,offsets)]
+    material = np.eye((2*n)**2,dtype=complex)*clad**2
+    inverse = np.eye((2*n)**2,dtype=complex)/clad**2
+    for iy,ry in enumerate(offsets[1]):
+        for ix,rx in enumerate(offsets[0]):
+            value = core if _inside(layer,ix,iy) else clad
+            if "column_index" in layer:
+                value = complex(*layer["column_index"][iy*counts[0]+ix])
+            if value == clad:
+                continue
+            if angle:
+                location = [center[0]+c*rx-s*ry,center[1]+s*rx+c*ry]
+                block = _rectangle(n,pitch,location,scale,angle)
+            else:
+                block = np.kron(axes[0][ix],axes[1][iy])
+            material += (value**2-clad**2)*block
+            inverse += (1/value**2-1/clad**2)*block
+    if not material.imag.any() and not inverse.imag.any():
+        return material.real,inverse.real
+    return material,inverse
+
+
+def _operator(side, scale, k, n, sector, loss, clad_loss, profile=None):
     if not isinstance(side, dict) or set(side) - {"center_nm","angle_rad","epsilon_lossless"} != {"core_nm","n_core","n_clad"}:
         raise ValueError("require core_nm, n_core and n_clad")
     a, c = side["n_core"], side["n_clad"]
@@ -99,8 +141,12 @@ def _operator(side, scale, k, n, sector, loss, clad_loss):
         c = complex(c,clad_loss)
     longitudinal = a**2 if tensor is None else tensor[2,2]+a**2-side["n_core"]**2
     K = np.eye(n*n)/c**2 + (1/longitudinal-1/c**2)*curl_core
+    if profile is not None:
+        material,K = _profile(profile,scale,k,n//2,a,c)
+        Q = np.kron(np.eye(2),material)-G.T @ G
+    else:
+        Q = np.eye(2*n*n)*c**2+(a*a-c*c)*core-G.T @ G
     P = np.eye(2*n*n)-D.T @ K @ D
-    Q = np.eye(2*n*n)*c**2+(a*a-c*c)*core-G.T @ G
     if tensor is not None:
         # u = (Ey, -Ex) for H=(Hx,Hy) up to a global sign.
         J = np.array([[0,1],[-1,0]])
@@ -111,7 +157,7 @@ def _operator(side, scale, k, n, sector, loss, clad_loss):
             Q = Q-np.kron(np.outer(v,v)/longitudinal,curl_core)
             coupling = 1j*np.kron(v[:,None],curl_core) @ D/longitudinal
             return _directional(P,Q,coupling,D,v)
-    if tensor is None and a == c and not clad_loss:
+    if profile is None and tensor is None and a == c and not clad_loss:
         # Homogeneous medium has repeated polarizations with a real symmetric product.
         values, h = np.linalg.eigh(c*c*np.eye(2*n*n)-D.T @ D-G.T @ G)
     else:
@@ -138,10 +184,10 @@ def _directional(P,Q,coupling,curl,v):
     return dict(plus=basis(forward,1),minus=basis(~forward,-1),v=v)
 
 
-def _admittance(side, scale, k, n, sector, length=None, loss=0, clad_loss=0):
+def _admittance(side, scale, k, n, sector, length=None, loss=0, clad_loss=0, profile=None):
     if length is None and "epsilon_lossless" in side:
         raise ValueError("tensor cores supported only inside finite sections")
-    operator = _operator(side, scale, k, n, sector, loss, clad_loss)
+    operator = _operator(side, scale, k, n, sector, loss, clad_loss, profile)
     if isinstance(operator,dict):
         def maps(modes):
             h,u,b,_ = modes
@@ -157,7 +203,7 @@ def _admittance(side, scale, k, n, sector, length=None, loss=0, clad_loss=0):
     b = np.sqrt(values.astype(complex))
     # Roundoff in a repeated forward eigenvalue can create a conjugate pair.
     near_real = (b.real > c) & (abs(b.imag) < 1e-12)
-    if not loss and not clad_loss:
+    if not np.iscomplexobj(Q):
         b[near_real] = b[near_real].real
     b[b.imag < 0] *= -1
     u = (P @ h)/b
@@ -223,7 +269,8 @@ def _cascade(modes, layers, scale, k, n, sector, incident):
             y,propagate,next_details = modes[1][0],eye,None
         else:
             y,propagate,next_details = _admittance(layer["guide"],scale,k,n,sector,layer["length_nm"],
-                                      layer.get("k_core",0),layer.get("k_clad",0))
+                                      layer.get("k_core",0),layer.get("k_clad",0),
+                                      layer if "core_mask" in layer or "column_index" in layer else None)
         yb,propagate_back = (next_details["reverse"] if isinstance(next_details,dict)
                              else (y,propagate))
         F = np.linalg.solve(zb+y,z+zb)
@@ -361,7 +408,7 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
     if layers is None:
         layers = []
-    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes"} != {"guide","length_nm"}
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index"} != {"guide","length_nm"}
             or type(t.get("k_core",0)) not in (int,float) or not 0 <= t.get("k_core",0) < math.inf
             or type(t.get("k_clad",0)) not in (int,float) or not 0 <= t.get("k_clad",0) < math.inf
             or not _positive(t["length_nm"]) for t in layers):
@@ -378,6 +425,23 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
                     or any(type(m) is not int or m < 1 for m in shape)
                     or type(layer.get("nodes",6)) is not int or not 1 <= layer.get("nodes",6) <= 64):
                 raise ValueError("positive integer shape=[nx,ny,nz] and 1..64 axial nodes")
+        if "core_mask" in layer or "column_index" in layer:
+            if "shape" not in layer or polarization!="both" or "epsilon_lossless" in layer["guide"]:
+                raise ValueError("sample isotropic profiles with shape and both sectors")
+            nx,ny,_ = layer["shape"]
+            px,py = layer.get("padding",[0,0])
+            if "core_mask" in layer:
+                mask = layer["core_mask"]
+                if (not isinstance(mask,list) or len(mask)!=ny or any(not isinstance(row,list)
+                        or len(row)!=nx or any(type(v) is not bool for v in row) for row in mask)
+                        or not any(map(any,mask))):
+                    raise ValueError("require ny by nx boolean core_mask with nonempty core")
+            if "column_index" in layer:
+                values = layer["column_index"]
+                if (not isinstance(values,list) or len(values)!=(nx+2*px)*(ny+2*py) or
+                        any(not isinstance(v,list) or len(v)!=2 or not _positive(v[0])
+                            or type(v[1]) not in (float,int) or not 0<=v[1]<math.inf for v in values)):
+                    raise ValueError("require passive column_index [n,k] per padded column")
     k = math.tau/wavelength_nm
     trials = [_junction((left,right),s,k,n,polarization,layers, _traces if n == terms and s is scale_nm else None) for s,n in
               ((scale_nm,terms-2),(scale_nm,terms),([1.25*x for x in scale_nm],terms))]

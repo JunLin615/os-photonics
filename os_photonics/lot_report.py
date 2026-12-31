@@ -23,20 +23,21 @@ def _operating(args, result):
             table = calibrate(options.pop("text").encode("utf-8"), **options)["response_table"]
             tables[shape, band] = table
 
+    fixed = "unit_weights" in args["continuous"]
     for endpoint, count in zip(("minimum_at", "maximum_at"), result["pass_count"]):
         point = info[endpoint]
         drift = Q(point["drift_A"])
         for unit in result["shapes"]["baseline"]["units"]:
             if "units" in info[endpoint]:
                 point = info[endpoint]["units"][unit["id"]]
-                required = sum(Q(v) > 0 for v in point["weights"].values())
+                required = sum(Q(v) > 0 for v in point["weights"].values()) if fixed else len(files)
             else:
                 required = len(files)
             z = {(r["shape"], r["instrument"], r["dark_A"], r["raw_sha256"], r["line"]):
                  Q(r["weighted_A_per_W"]) for r in point["weighted_rows"]}
             curves = {}
             for (shape, band), table in tables.items():
-                if "units" in info[endpoint] and not Q(point["weights"][shape]):
+                if fixed and not Q(point["weights"][shape]):
                     continue
                 spec = files[shape][band]
                 for r in table["rows"]:
