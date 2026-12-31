@@ -24,6 +24,66 @@ def _align(reference, current, groups):
     return transform, scores
 
 
+def _compatible(groups, signature):
+    return all(sum(w)==sum(v) and set(np.cumsum(w))<=set(np.cumsum(v))
+               for w,v in zip(groups,signature))
+
+
+def _cross_basis(a,b,sector):
+    """L2 overlap of transverse H functions with unequal counts and scales."""
+    from .hybrid_facet import _hermite
+
+    n,m = a["terms"],b["terms"]
+    # With x = u / sqrt((sa^-2+sb^-2)/2) the remaining polynomial
+    # degree is at most 2*(n+m)-2. Hermite quadrature integrates it.
+    u,w = np.polynomial.hermite.hermgauss(n+m)
+    axes = []
+    for sa,sb in zip(a["scale_nm"],b["scale_nm"]):
+        scale = math.sqrt(2/(sa**-2+sb**-2))
+        x = np.vstack(_hermite(n,u*(scale/sa)))
+        y = np.vstack(_hermite(m,u*(scale/sb)))
+        axes.append(((x*(w*np.exp(u*u))) @ y.T)*(scale/math.sqrt(sa*sb)))
+    if sector=="both":
+        return np.kron(np.eye(2),np.kron(*axes))
+    blocks = [np.kron(*(ax[:n,:m] for ax in axes)),np.kron(*(ax[n:,m:] for ax in axes))]
+    if sector=="Ex":
+        blocks.reverse()
+    zero = np.zeros_like(blocks[0])
+    return np.block([[blocks[0],zero],[zero,blocks[1]]])
+
+
+def _refinement(report, traces, groups, minimum):
+    fine = report["fine"]
+    out = {}
+    for name in ("base","wide"):
+        trial = report[name]
+        signature = [d["multiplicities"] for d in trial["diagnostics"]]
+        info = out[name] = dict(port_counts=list(map(sum,signature)))
+        if not _compatible(groups,signature):
+            info.update(status="incompatible_subspaces")
+            continue
+        cross = _cross_basis(fine,trial,report["polarization"])
+        rotation = np.eye(len(fine["ports"]))
+        scores = []
+        start = 0
+        for width in sum(groups,[]):
+            block = slice(start,start+width)
+            a,b = (np.column_stack(traces[key][block]) for key in ("fine",name))
+            qa,qb = (np.linalg.qr(x)[0] for x in (a,b))
+            scores.append(float(np.linalg.svd(qa.T @ cross @ qb,compute_uv=False)[-1]))
+            u,_,vt = np.linalg.svd(b.T @ cross.T @ a)
+            rotation[block,block] = u @ vt
+            start += width
+        info["min_cosines"] = scores
+        if min(scores)<minimum:
+            info.update(status="weak_overlap")
+            continue
+        delta = np.array(_rotate(trial["S"],rotation))-fine["S"]
+        info.update(status="matched",local_from_fine=rotation.tolist(),
+                    spectral_norm_S_change=float(np.linalg.norm(delta[:,:,0]+1j*delta[:,:,1],2)))
+    return out
+
+
 def _assign(reference,current,signature):
     """Assign reference labels to local eigenspaces, excluding within-block permutations."""
     from scipy.optimize import linear_sum_assignment
@@ -344,13 +404,13 @@ def register(*, report, reference, tolerance):
 
 
 def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None, project_waves=None,
-          exterior_planes_nm=None, exterior_leads=None, save_traces=False, windows=()):
+          exterior_planes_nm=None, exterior_leads=None, save_traces=False, windows=(), subspaces=None):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
     if (not isinstance(source, str) or not source.strip() or not _positive(reference_ohm)
             or not _positive(min_overlap) or min_overlap > 1 or not isinstance(parameters, dict)
-            or set(parameters) - {"left","right","scale_nm","terms","polarization","layers"}
+            or set(parameters) - {"radiation_load","left","right","scale_nm","terms","polarization","layers"}
             or not isinstance(frequencies_Hz, list) or not frequencies_Hz):
         raise ValueError("require source, facet parameters, frequencies, positive ohms and overlap in (0,1]")
     if type(save_traces) is not bool:
@@ -365,6 +425,12 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                 or set(project_waves)!={"left","right"} or not any(project_waves.values())
                 or any(not isinstance(rows,list) for rows in project_waves.values())):
             raise ValueError("supply left and right project_waves without retain or assignment_gap")
+    if subspaces is not None:
+        if (not isinstance(subspaces,list) or len(subspaces)!=2
+                or any(not isinstance(a,list) or any(type(v) is not int or v<1 for v in a)
+                       for a in subspaces)
+                or not any(subspaces) or any(v is not None for v in (assignment_gap,retain,project_waves))):
+            raise ValueError("supply only [left,right] lists of subspace dimensions")
     frequencies = sorted(map(_hz, frequencies_Hz), key=Fraction, reverse=True)
     waves = [float(299792458000000000/Fraction(f)) for f in frequencies]
     if len(set(waves)) != len(waves):
@@ -373,6 +439,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
     reference = None
     table = dict(source=source, model="hybrid_band", parameters=parameters, power_unit="W",
                  reference_ohm=str(Fraction(str(reference_ohm))))
+    if subspaces is not None:
+        table["subspaces"] = subspaces
     if save_traces:
         table["save_traces"] = True
     if exterior_planes_nm is not None:
@@ -383,6 +451,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             raise ValueError("supply exterior planes [left,right] in nm bracketing all finite sections")
         table["exterior_planes_nm"] = exterior_planes_nm
     facets = [0,sum(t["length_nm"] for t in parameters.get("layers",[]))]
+    if parameters.get("radiation_load") is not None and exterior_leads and "right" in exterior_leads:
+        raise ValueError("continuous right load replaces the exterior right lead")
     indices = {}
     if exterior_leads is not None:
         parameters,indices = _leads(parameters,exterior_planes_nm,exterior_leads)
@@ -434,7 +504,9 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             local = dict(local,layers=ordered)
         current = []
         try:
-            report = facet(**local, wavelength_nm=wave, _traces=current, windows=observations)
+            traces = {} if subspaces is not None else None
+            report = facet(**local, wavelength_nm=wave, _traces=current, windows=observations,
+                           _trial_traces=traces)
         except (ValueError, np.linalg.LinAlgError) as exc:
             if not str(exc).startswith("unresolved") and not isinstance(exc, np.linalg.LinAlgError):
                 raise
@@ -468,6 +540,15 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             row.update(facet_planes_nm=facets,native_lead_phase=list(map(_pair_complex,phase)))
             planes = exterior_planes_nm
         signature = [d["multiplicities"] for d in trial["diagnostics"]]
+        if subspaces is not None:
+            if not _compatible(subspaces,signature):
+                row.update(status="incompatible_subspaces")
+                continue
+            row["refinement"] = _refinement(report,traces,subspaces,min_overlap)
+            if any(info["status"]!="matched" for info in row["refinement"].values()):
+                row.update(status="unresolved_refinement")
+                continue
+            signature = subspaces
         if project_waves is not None:
             anchor = hz==frequencies[0]
             if anchor:
@@ -525,6 +606,13 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             continue
         else:
             rotation, scores = _align(reference, current, sum(groups, []))
+        if subspaces is not None:
+            indices_eff = np.array([port["n_eff"] for port in trial["ports"]])
+            row.update(native_ports=trial["ports"],
+                       n_eff_matrix=(rotation.T @ (indices_eff[:,None]*rotation)).tolist(),
+                       ports=[dict(side=side,subspace=j,component=i)
+                              for side,blocks in zip(("left","right"),subspaces)
+                              for j,width in enumerate(blocks) for i in range(width)])
         row["min_cosines"] = scores
         if np.iscomplexobj(rotation):
             row.update(local_from_reference=[list(map(_pair_complex,r)) for r in rotation],
