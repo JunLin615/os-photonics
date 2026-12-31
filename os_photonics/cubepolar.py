@@ -641,7 +641,8 @@ def _stack_far(layers, host, k, m, q, w, v, tm):
         field, current, attenuation = 1, admittance, 1
         for layer in order:
             n = layer["n"]/host
-            z = sqrt((n-q)*(n+q))
+            nz = layer.get("n_z",layer["n"])/host if tm else n
+            z = sqrt((nz-q)*(nz+q))*n/nz
             h = k*layer["thickness_nm"]
             f = n*n if tm else 1
             a = exp(1j*z*h-z.imag*h)
@@ -814,6 +815,7 @@ def _focus_line(case, w, objectives):
                 probes=diagnostics, local=_focus_sites(rows), flux=forms, holdout_error_W=errors,
                 interface_z_nm=rows[0]["interface_z_nm"], warnings=rows[0]["warnings"],
                 thermal_sites=rows[0].get("thermal_sites"),
+                **({"support_layers":rows[0]["support_layers"]} if "support_layers" in rows[0] else {}),
                 **({"near":[r["finite"]["near"] for r in rows]} if "near" in rows[0]["finite"] else {}),
                 radiation=_focus_moments(rows) if case.get("export_models") else None,
                 indices_at_wavelength=rows[0].get("indices_at_wavelength", {}))
@@ -996,7 +998,7 @@ def read_focus(packet, exposures):
 
 
 def return_focus(packet, exposures, optical, grid, temperature_K, source, reference_K, valid_K,
-                 slopes_per_K, rotate=False, displacement_m=None):
+                 slopes_per_K, rotate=False, displacement_m=None, support_response=None):
     """Map a prescribed bench temperature field back to occupied patch sites."""
     result = _map_focus(read_focus(packet,exposures)["device"],optical,grid,slopes_per_K,rotate)
     if result["status"]=="optical_unresolved" and "device" in result:
@@ -1016,7 +1018,45 @@ def return_focus(packet, exposures, optical, grid, temperature_K, source, refere
             sites.append(dict(ijk=ijk,delta_nm=delta))
         sampled["request"]["displacement_field"]=dict(source=source,sites=sites)
         sampled["displacement_m"]=displacement_m
+    if support_response is not None and sampled["status"]=="mapped":
+        _return_support(packet,sampled,support_response)
     return sampled
+
+
+def _return_support(packet,sampled,response,means=None):
+    """Thermal registration by supplied normalized cell weights for each plane layer."""
+    cold = packet["patch"]["support"].get("support_layers")
+    if not cold or len(cold)!=len(response):
+        raise ValueError("provide one support response per finite layer")
+    temperatures = sampled["temperature_K"]
+    field = sampled["temperature_field"]
+    low,high = field["valid_K"]
+    layers = []
+    for law in response:
+        weights = law["cells"]
+        if (not weights or any(type(i) is not int or not 0<=i<len(temperatures)
+                               or not isfinite(w) or w<=0 for i,w in weights)
+                or abs(fsum(w for _,w in weights)-1)>1e-12):
+            raise ValueError("provide [flat cell index, positive weight] pairs summing to one")
+        mean = fsum(temperatures[i]*w for i,w in weights)/fsum(w for _,w in weights)
+        if means is not None:
+            mean = means[len(layers)]
+        dt = mean-field["reference_K"]
+        if ("strain" in law)==("expansion_per_K" in law):
+            raise ValueError("provide [in-plane, axial] imposed strains or free expansion per K")
+        x,z = law["strain"] if "strain" in law else [law["expansion_per_K"]*dt]*2
+        dn,p11,p12 = law["dn_per_K"]*dt,law["p11"],law["p12"]
+        if not all(map(isfinite,[x,z,dn,p11,p12])):
+            raise ValueError("nonfinite support response")
+        layers.append(dict(temperature_K=mean,strain_xy=x,strain_z=z,dn=dn,p11=p11,p12=p12))
+    support = dict(source=field["source"],reference_K=field["reference_K"],valid_K=field["valid_K"],
+                   response=response,layers=layers)
+    sampled["support_field"] = support
+    if any(not low<=row["temperature_K"]<=high for row in layers):
+        sampled.pop("request")
+        sampled["status"] = "outside_domain"
+    else:
+        sampled["request"]["support_field"] = support
 
 
 def _map_focus(device,optical,grid,slopes_per_K,rotate):
@@ -1059,9 +1099,10 @@ def _sample_focus(packet,result,grid,temperature_K,source,reference_K,valid_K,sl
 
 
 def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K, slopes_per_K,
-                 max_steps, tolerance_K, power_tolerance_W, rotate=False, relaxation=1., *, thermal_solve=None):
+                 max_steps, tolerance_K, power_tolerance_W, rotate=False, relaxation=1., *, thermal_solve=None, support_response=None):
     """Iterate focused absorption and registered steady conduction from a cold packet."""
-    if ("temperature_field" in packet["patch"] or type(max_steps) is not int or max_steps<1
+    if ("temperature_field" in packet["patch"] or "support_field" in packet["patch"]
+            or type(max_steps) is not int or max_steps<1
             or not 0<tolerance_K<float("inf") or not 0<=power_tolerance_W<float("inf")
             or not 0<relaxation<=1):
         raise ValueError("provide cold model, positive step limit and temperature tolerance, "
@@ -1073,6 +1114,15 @@ def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K,
     history = []
     previous = {}
     wavelengths = [r["wavelength_nm"] for r in packet["rows"]]
+    spec = (dict(focus_lines=packet["focus_lines"]) if "focus_lines" in packet else
+            dict(wavelengths_nm=wavelengths))
+    if support_response is not None and any("strain" in law for law in support_response):
+        # Fixed strain acts even when the first thermal residual vanishes.
+        from math import prod
+        initial = dict(temperature_K=[reference_K]*prod(grid["shape"]),request=dict(packet["patch"]),
+                       temperature_field=dict(source=source,reference_K=reference_K,valid_K=valid_K))
+        _return_support(packet,initial,support_response)
+        packet = build(initial["request"],**spec)
     for step in range(max_steps):
         reading = read_focus(packet,exposures)
         mapped = _map_focus(reading["device"],optical,grid,slopes_per_K,rotate)
@@ -1093,8 +1143,15 @@ def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K,
             return dict(out,status="thermal_balance_unresolved")
         if returned["status"]!="mapped":
             return dict(out,status=returned["status"])
+        if support_response is not None:
+            _return_support(packet,returned,support_response)
+            out["support_field"] = returned["support_field"]
+            if returned["status"]!="mapped":
+                return dict(out,status=returned["status"])
         sites = returned["temperature_field"]["sites"]
         values = {tuple(s["ijk"]):s["temperature_K"] for s in sites}
+        for i,row in enumerate(returned.get("support_field",{}).get("layers",[])):
+            values[("support",i)] = row["temperature_K"]
         if not previous:
             previous = dict.fromkeys(values,reference_K)
         if previous.keys()!=values.keys():
@@ -1110,11 +1167,13 @@ def steady_focus(packet, exposures, optical, grid, source, reference_K, valid_K,
         updated = []
         for key,t in previous.items():
             previous[key] = t+relaxation*(values[key]-t)
-            updated.append(dict(ijk=list(key),temperature_K=previous[key]))
+            if key[0]!="support":
+                updated.append(dict(ijk=list(key),temperature_K=previous[key]))
         field = dict(returned["temperature_field"],sites=updated)
-        spec = (dict(focus_lines=packet["focus_lines"]) if "focus_lines" in packet else
-                dict(wavelengths_nm=wavelengths))
-        packet = build(dict(packet["patch"],temperature_field=field),**spec)
+        if support_response is not None:
+            means = [previous[("support",i)] for i in range(len(support_response))]
+            _return_support(packet,returned,support_response,means)
+        packet = build(dict(returned["request"],temperature_field=field),**spec)
 
 
 def check_focus(packet, exposures, holdout):

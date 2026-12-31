@@ -1008,3 +1008,31 @@ for separate Simpson integrations over both exterior hemispheres.
 探针不支持。每一角谱分量的相干多次反射参与偶极反馈、空场、远场和
 相干接收。入瞳侧折射率需高于上方背景且不低于任何一层，避免漏计
 受限导模。厚板需另查采样，未计吸收、粗糙和非相干返回。上列均为合成验证。
+
+### Plate response / 基底热形变和光弹回读
+
+For initially isotropic finite layers, pass one `support_response` entry
+per layer to cubepolar.return_focus or steady_focus. See
+`python -I tests/focus_support.py` for a synthetic return and a prescribed
+thermal solver. For example, `dict(cells=[[1,1]],dn_per_K=.001,
+strain=[0,.002],p11=.1,p12=.3)` takes the entire mean temperature
+from flat thermal cell 1. Supply positive [cell,weight] pairs summing to
+one under the same source and grid registration. Verify the footprint
+and depth averaging independently. The transparent plate contributes
+no heat. Include plate means in the unrelaxed convergence check.
+
+Supply imposed small strains [x,z] (x equal in-plane normals, z axial)
+or replace strain with expansion_per_K for free isotropic expansion.
+From the cold spectral index use B=1/(n+dn_per_K ΔT)², then inverse
+squared indices B+(p11+p12)x+p12 z transverse and B+p11 z+2 p12 x
+axial. Use fixed-strain thermal slopes to avoid double counting.
+Thickness scales by 1+z with the front fixed and the pupil following
+the rear. Read support_field and the solved line's support_layers.
+For fixed uniaxial layers specify n and numeric n_z directly instead.
+The TM normal wave number divided by k₀ is n√(1−NA²/n_z²).
+
+逐层给热网格扁平编号与归一权重，配准和均温假设由调用者提供。strain
+给定等双轴面内应变及轴向应变，也可用自由热膨胀系数。固定应变下的温变
+折射率与无量纲光弹系数分开，前面不动，入瞳跟随后表面。稳态残差含各层
+均温。无剪切、弯曲和约束求解。示例用合成温度回读，对照独立斜入射
+Berreman 求解器的两偏振复反射，包含全反射工况。
