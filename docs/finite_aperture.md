@@ -597,3 +597,30 @@ slopes or resolve shear. Calibrate independently for the instrument.
 噪声参数和吸热比例不变，未计斜率不确定度及剪切。需独立标定。上述
 合成算例预测 78.075 DN，留出 80 DN。tests/camera_drift.py 另以非均匀
 温度与照度核对 88 DN。
+
+## Last-hop self-shadow / 末程自遮挡
+
+Set shadow_clearance_m on camera_heat.return_surface or steady to enable
+geometric visibility. All supplied bench triangles after displacement
+are opaque on both sides. For each nonzero final emitter quadrature point
+and moved sensor center, skip the complex E and H contribution if their
+segment intersects the mesh outside the specified clearance at both ends.
+Choose clearance larger than projection and rounding errors but smaller
+than the nearest distinct surface gap. Omission leaves visibility disabled.
+Inspect each moved mode's visibility counts. Counts do not measure power.
+Cost scales with emitter samples times detector subcells times triangles.
+
+The cold reference and initial heat iterate remain unshadowed. Only the
+returned material_conversion and moved modes include shadows. Recheck
+quadrature and mesh alignment. This simple line-of-sight mask omits edge
+diffraction, coplanar grazing intersections, reflections and heating of
+the blockers. A negative signed flux remains excluded from heat.
+Use on separated surfaces where geometric screening is appropriate.
+
+显式给出端点避让距离才启用。位移后所有输入三角形视作双面不透明。
+末段逐个发射采样与材料子格中心做可见性判断，在叠加复场前去掉遮挡项。
+避让量要覆盖投影及舍入误差且小于相邻面间距。参考态与初始热源未计遮挡，
+回传模式及材料热源计入。忽略挡边衍射、共面掠射、反射和遮挡体发热。
+路径计数不等于功率比例。用 Physics 2ff79c8 运行 examples/camera_shadow.py，
+合成挡边移入后遮挡 16/32 条路径，接收从 311.063 降至 133.488 pW，
+与直接关掉对应光源逐子格相符。此小尺度算例只核对算法。
