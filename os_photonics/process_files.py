@@ -18,6 +18,68 @@ def peak_rss():
                 largest_child_peak_rss_bytes=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss*scale)
 
 
+def _tree_sample():
+    """Approximate one contemporaneous sum using Linux stat fields 4 and 24."""
+    import os
+    root = os.getpid()
+    children, rss = {}, {}
+    for name in os.listdir("/proc"):
+        if not name.isdecimal():
+            continue
+        try:
+            with open("/proc/"+name+"/stat","rb") as source:
+                fields = source.read().rsplit(b")",1)[1].split()
+            pid = int(name)
+            rss[pid] = int(fields[21])
+            children.setdefault(int(fields[1]),[]).append(pid)
+        except (OSError,IndexError,ValueError):
+            continue  # Exited or inaccessible during this scan.
+    if root not in rss:
+        raise OSError("cannot sample current process in /proc")
+    seen = set()
+    pending = [root]
+    while pending:
+        pid = pending.pop()
+        if pid not in seen:
+            seen.add(pid)
+            pending.extend(children.get(pid,[]))
+    return sum(rss[pid] for pid in seen)*os.sysconf("SC_PAGE_SIZE"),len(seen)
+
+
+def sample_tree(interval_ms):
+    """Start Linux RSS sampling. Call the returned function to stop and report."""
+    from threading import Event,Thread
+    if sys.platform!="linux":
+        raise OSError("tree sampling requires Linux procfs")
+    if type(interval_ms) is not int or not 1<=interval_ms<=60000:
+        raise ValueError("give an integer tree interval of 1..60000 ms")
+    stop = Event()
+    report = dict(interval_ms=interval_ms,samples=0,failed_scans=0)
+
+    def sample():
+        total,count = _tree_sample()
+        if total>report.get("sampled_peak_rss_bytes",-1):
+            report.update(sampled_peak_rss_bytes=total,processes_at_peak=count)
+        report["samples"] += 1
+
+    def run():
+        while not stop.wait(interval_ms/1000):
+            try:
+                sample()
+            except OSError:
+                report["failed_scans"] += 1
+
+    def finish():
+        stop.set()
+        thread.join()
+        return dict(report)
+
+    sample()
+    thread = Thread(target=run,daemon=True)
+    thread.start()
+    return finish
+
+
 def _prepare(name,descriptor,max_bytes,previous):
     data = _load(descriptor,max_bytes)
     if previous is None:
@@ -435,6 +497,7 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--peak-rss",action="store_true",
                         help="report process and child peak resident bytes to stderr on Linux/macOS")
+    parser.add_argument("--tree-rss-ms",type=int,help="also sample Linux tree RSS at this interval")
     commands = parser.add_subparsers(dest="command",required=True)
     run = commands.add_parser("write")
     run.add_argument("destination")
@@ -462,10 +525,13 @@ if __name__=="__main__":
     design.add_argument("filename")
     design.add_argument("name")
     args = parser.parse_args()
-    if args.peak_rss:
+    finish = None
+    if args.peak_rss or args.tree_rss_ms is not None:
         try:
             peak_rss()
-        except (OSError,ImportError) as exc:
+            if args.tree_rss_ms is not None:
+                finish = sample_tree(args.tree_rss_ms)
+        except (OSError,ImportError,ValueError) as exc:
             parser.error(str(exc))
     try:
         if args.command=="estimate":
@@ -487,5 +553,6 @@ if __name__=="__main__":
     except (OSError,KeyError,ValueError) as exc:
         parser.error(str(exc))
     finally:
-        if args.peak_rss:
-            print(json.dumps(peak_rss()),file=sys.stderr)
+        if args.peak_rss or finish:
+            extra = dict(tree=finish()) if finish else {}
+            print(json.dumps(dict(peak_rss(),**extra)),file=sys.stderr)

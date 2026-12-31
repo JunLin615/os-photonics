@@ -31,6 +31,8 @@ with TemporaryDirectory() as work:
     bad = folder/"bad.json"
     bad.write_text('{"raw_csv":{"text":{"csv_file":"../fit.csv"}}}')
     rss = ["--peak-rss"] if sys.platform in ("linux","darwin") else []
+    if sys.platform=="linux":
+        rss += ["--tree-rss-ms","5"]
     r = subprocess.run(cli+rss+["write",str(plan),"--study","bad",str(bad),"--study","device",str(job),
                             "--source","synthetic"],capture_output=True,text=True)
     print(r.stdout)
@@ -38,6 +40,8 @@ with TemporaryDirectory() as work:
     if rss:
         usage = json.loads(r.stderr.splitlines()[-1])
         print(usage)
+        if sys.platform=="linux":
+            assert usage["tree"]["samples"]>=1
         assert usage["self_peak_rss_bytes"]>0 and usage["largest_child_peak_rss_bytes"]>0
         pre = subprocess.run(cli+rss+["estimate",str(job)],capture_output=True,text=True,check=True)
         assert json.loads(pre.stdout)==process_files.estimate(job)
@@ -68,3 +72,22 @@ with TemporaryDirectory() as work:
         payload = subprocess.check_output(cli+["receiver",str(file),"device","fresh"])
         out = subprocess.check_output([sys.executable,"-IS",process_table.__file__],input=payload)
         assert json.loads(out)["acceptance"]==status
+
+if sys.platform=="linux":
+    # Keep a child and its child resident until the sample is taken.
+    code = """import sys,subprocess
+with subprocess.Popen([sys.executable,'-c','x=bytearray(16000000);print(1,flush=True);input()'],stdin=subprocess.PIPE) as p:
+    input()
+    p.communicate(b'1\\n')
+"""
+    with subprocess.Popen([sys.executable,"-c",code],stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
+        assert proc.stdout.readline()==b"1\n"
+        finish = process_files.sample_tree(5)
+        import time
+        time.sleep(.05)
+        report = finish()
+        print(report)
+        proc.communicate(b"1\n")
+        assert proc.returncode==0
+    assert report["samples"]>=2 and report["processes_at_peak"]>=3
+    assert report["sampled_peak_rss_bytes"]>16000000
