@@ -81,7 +81,7 @@ def gap(layer,scale,k,n,sector):
     orders = layer["continuous_orders"]
     d = k*layer["length_nm"]
     if (guide["n_core"]!=c or "epsilon_lossless" in guide
-            or set(layer)!={"guide","length_nm","continuous_orders"} or c*d>=math.pi
+            or set(layer)-{"shape"}!={"guide","length_nm","continuous_orders"} or c*d>=math.pi
             or not isinstance(orders,list) or len(orders)!=2
             or any(type(i) is not int or not 8<=i<=512 for i in orders) or orders[1]%2):
         raise ValueError("use a uniform lossless sub-half-wave spacer, radial and even angular orders 8..512")

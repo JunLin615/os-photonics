@@ -610,7 +610,7 @@ def heat(*, report, heat_fraction, **request):
             continue
         sample = samples[_frequency(line["frequency_Hz"])]
         a = _vector(line.get("native_incident",drive["incident"]),len(receiver["channels"]))
-        line["radiation_W"] = {k:_quadratic(sample["radiation"][k],a) for k in ("left","right")}
+        line["radiation_W"] = {k:_quadratic(sample["radiation"][k],a) for k in sample["radiation"]}
         losses = [_quadratic(m,a) for m in sample["absorption"]]
         line["absorbed_W"] = losses
         line["balance_W"] = (line["incident_power"]-fsum(line["outgoing_power"])

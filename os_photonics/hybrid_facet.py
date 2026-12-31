@@ -404,6 +404,20 @@ def _cascade(modes, layers, scale, k, n, sector, incident, lateral=None):
             # The real impedance is exclusively the outgoing grazing pole.
             jump = forward+reverse-(F @ forward+G @ incoming+incoming)
             lateral["gap"+str(j-1)] = jump.conj().T @ spacer[0].real @ jump
+            layer = layers[j-1]
+            if "shape" in layer:
+                # Thermal sampling footprint only. Radiation leaves laterally.
+                guide = layer["guide"]
+                angle = guide.get("angle_rad",0)
+                c,s = math.cos(angle),math.sin(angle)
+                x,y = guide.get("center_nm",[0,0])
+                w,h = guide["core_nm"]
+                zero = [list(map(_pair_complex,row)) for row in losses[j-1]]
+                count = math.prod(layer["shape"])
+                volumes[j-1] = dict(angle_rad=angle,shape=layer["shape"],
+                    origin_nm=[x-(w*c-h*s)/2,y-(w*s+h*c)/2,sum(t["length_nm"] for t in layers[:j-1])],
+                    spacing_nm=[v/m for v,m in zip([w,h,layer["length_nm"]],layer["shape"])],
+                    absorption=[zero]*count,outside=zero,regions=["core"]*count,k_clad=0)
         if index is None:
             break
         incoming = Tb @ reverse

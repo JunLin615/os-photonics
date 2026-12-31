@@ -410,9 +410,9 @@ def _update_index(layer,key,loss,law,weights,temperature_K,t):
     layer[loss] = layer.get(loss,0)+delta*law["dk_dK"]
 
 
-def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None, transverse=False, lead_materials=None, lead_transverse=False, finite_clad=None, lead_expansion_per_K=None):
+def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None, transverse=False, lead_materials=None, lead_transverse=False, finite_clad=None, lead_expansion_per_K=None, lead_mechanics=None):
     """Compute a fresh band from temperatures on the original geometry."""
-    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics,transverse,lead_materials,lead_transverse,finite_clad,lead_expansion_per_K)
+    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics,transverse,lead_materials,lead_transverse,finite_clad,lead_expansion_per_K,lead_mechanics)
 
 
 def _columns(layer,section,law,temperature_K,host=None):
@@ -436,7 +436,7 @@ def _columns(layer,section,law,temperature_K,host=None):
     return temperatures
 
 
-def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechanics=None,transverse=False,lead_materials=None, lead_transverse=False, finite_clad=None, lead_expansion_per_K=None):
+def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechanics=None,transverse=False,lead_materials=None, lead_transverse=False, finite_clad=None, lead_expansion_per_K=None, lead_mechanics=None):
     """Re-evaluate internal cores at volume-mean temperatures, optionally including leads."""
     from .hybrid_band import solve
     from copy import deepcopy
@@ -471,6 +471,15 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
         t = math.fsum(temperature_K[i]*w for i,w in section["core_weights"])
         means.append(t)
         law = dict(law)
+        if "continuous_orders" in layer:
+            if "clad" in law or mechanics is not None or law.get("dk_dK",0):
+                raise ValueError("a continuous gap requires a single transparent law and planar sections")
+            _update_index(layer,"n_core","k_core",law,section["core_weights"],temperature_K,t)
+            layer.pop("k_core",None)
+            layer["guide"]["n_clad"] = layer["guide"]["n_core"]
+            if transverse:
+                columns.append([t])
+            continue
         if transverse:
             columns.append(_columns(layer,section,law,temperature_K,finite))
         if "clad" in law:
@@ -513,7 +522,7 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
             (not lead_materials or params["polarization"]!="both")):
         raise ValueError("lead_transverse requires lead_materials and both sectors")
     if lead_materials is not None or "leads" in mapping:
-        leads = deepcopy(table.get("exterior_leads"))
+        leads = {key:deepcopy(v) for key,v in (table.get("exterior_leads") or {}).items()}
         if (not leads or not isinstance(lead_materials,dict) or set(leads)!=set(lead_materials)
                 or set(mapping.get("leads",{}))!=set(leads)
                 or mapping.get("reference_leads")!=current["tables"][0].get("exterior_leads")):
@@ -559,7 +568,12 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
             else:
                 planes[1] = hot_end+(planes[1]-cold_end)*(1+strain[2])
         request["exterior_planes_nm"] = planes
-    if mechanics is None:
+    if lead_mechanics is not None:
+        if any(x is not None for x in (mechanics,expansion_per_K,lead_expansion_per_K)) or not lead_K:
+            raise ValueError("use separate lead solids, fixed device geometry and thermally mapped leads")
+        from .hybrid_leads import constrained
+        outcome = constrained(request,cold,mapping["grid"],temperature_K,lead_mechanics)
+    elif mechanics is None:
         outcome = dict(report=solve(**request))
     else:
         from .hybrid_solid import thermal_return
@@ -875,7 +889,7 @@ def conductivities(mapping,profile,background,pairs,lead_pairs=None):
 def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_steps,
            expansion_per_K=None, follow_exit=False, mechanics=None, save_previous_grid=False, transverse=False,
            follow_solid_m=None, surface_patches=None, lead_materials=None, lead_transverse=False,
-           lead_expansion_per_K=None, finite_clad=None, section_k_W_mK=None, lead_k_W_mK=None, contact_patches=None, modal_return=None, **receiver):
+           lead_expansion_per_K=None, lead_mechanics=None, finite_clad=None, section_k_W_mK=None, lead_k_W_mK=None, contact_patches=None, modal_return=None, **receiver):
     """Fixed-point iteration on internal core means with a prescribed thermal grid."""
     from .open_facet import _positive
     if np is None:
@@ -924,10 +938,12 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
     reactions = any("reaction_triangles" in p for p in contact_patches or [])
     if reactions and mechanics is None:
         raise ValueError("reaction_triangles require mechanics")
+    if lead_mechanics is not None and modal_return is not None:
+        raise ValueError("moving port bases need separately registered external loads")
     report = cold
     history = []
     previous_grid = previous_columns = previous_lead_columns = None
-    check_grid = mechanics is not None or transverse or lead_transverse
+    check_grid = mechanics is not None or lead_mechanics is not None or transverse or lead_transverse
     def close(model, state):
         from .port_load import thermal as load_at
         if isinstance(modal_return, dict) and "knots" in modal_return:
@@ -989,7 +1005,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
                         layers=cold["tables"][0]["parameters"]["layers"],tolerance_m=mechanics["tolerance_m"])
             active = dict(mechanics,solid=applied.pop("solid"))
             mapping["thermal_mix"]["reactions"] = applied
-        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,active,transverse,lead_materials,lead_transverse,finite_clad,lead_expansion_per_K)
+        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,active,transverse,lead_materials,lead_transverse,finite_clad,lead_expansion_per_K,lead_mechanics)
         means = update["mean_K"]
         residual = max(abs(x-y) for x,y in zip(means,temperatures))
         if use_clad:

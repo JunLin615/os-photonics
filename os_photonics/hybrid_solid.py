@@ -244,7 +244,7 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
                     clip=clip, spin=spin, warp=warp, flat_faces=True)
 
 
-def _project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, flat_faces,
+def _project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, flat_faces, origin_m=0.,
              zero_shear_below=0., clip=False, spin=False, warp=False):
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -265,7 +265,7 @@ def _project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, fla
     delta = _array(solid.get("delta_K",[0]*n),(n,))
     records,fields = [],[]
     used = set()
-    z = prior = 0.
+    z,prior = origin_m,0.
     for layer,ids,law in zip(layers,groups,laws):
         law = dict(law)
         clad = law.pop("clad", None)
@@ -595,19 +595,17 @@ def fitted_return(*, band, solid, result, tolerance_m, laws=None):
     return report
 
 
-def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, relief_snap_nm=None, relief_sweep=False, fitted=False, **projection):
-    """Sample bench cell temperatures at reference or moved vertices and solve a linear solid."""
+def _thermal_solid(grid, temperature_K, solid, stress_free_K, sample_nodes_m, tol):
     from os_physics import solve as physics
     from itertools import product
     if (grid["frame"]!="bench" or "delta_K" in solid or not math.isfinite(stress_free_K)
-            or stress_free_K<=0 or set(projection)-{"groups","laws","tolerance_m","strain_kind","zero_shear_below","clip","spin","warp"}):
+            or stress_free_K<=0):
         raise ValueError("require bench grid, stress-free K and a solid without delta_K")
     shape = np.array(grid["shape"])
     values = _array(temperature_K,(math.prod(grid["shape"]),)).reshape(tuple(shape),order="F")
     pitch = np.asarray(grid["spacing_m"])
     nodes = solid["nodes_m"] if sample_nodes_m is None else sample_nodes_m
     xyz = _array(nodes,(len(solid["nodes_m"]),3))-grid["origin_m"]
-    tol = projection["tolerance_m"]
     if np.any(xyz < -tol) or np.any(xyz > pitch*shape+tol):
         raise ValueError("solid vertex outside thermal grid")
     fractional = np.clip(xyz/pitch-.5,0,shape-1)
@@ -619,6 +617,15 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_no
         nodal += np.prod(np.where(corner,part,1-part),axis=1)*values[tuple(ids.T)]
     body = dict(solid,delta_K=(nodal-stress_free_K).tolist())
     result = physics(body)
+    return body,result,nodal,nodes
+
+
+def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, relief_snap_nm=None, relief_sweep=False, fitted=False, **projection):
+    """Sample bench cell temperatures at reference or moved vertices and solve a linear solid."""
+    if set(projection)-{"groups","laws","tolerance_m","strain_kind","zero_shear_below","clip","spin","warp"}:
+        raise ValueError("unknown solid projection option")
+    tol = projection["tolerance_m"]
+    body,result,nodal,nodes = _thermal_solid(grid,temperature_K,solid,stress_free_K,sample_nodes_m,tol)
     if fitted:
         if (fitted is not True or relief_snap_nm is not None or relief_sweep
                 or set(projection)-{"tolerance_m","laws"}):
