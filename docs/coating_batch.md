@@ -158,8 +158,8 @@ as-built part without activating the calibration process filter.
 Set calibration.site_map to an object with source, material_ids in
 deposition order (front then rear) and points. Each point needs a
 unique id, x_mm and y_mm in one surface frame, and a delta_nm vector.
-Import points directly from import_batch's first scenario for a
-front-only map. Retain provenance. Delta is **added** after candidate
+Use os_photonics.deposition.site_map(batch) with the original import_batch
+result for one or both faces. Retain provenance. Delta is **added** after candidate
 drift. An imported part reproduces the original thicknesses only on
 the reference stack. Reusing offsets across products assumes a common
 additive map. The caller must justify that transfer and match layers.

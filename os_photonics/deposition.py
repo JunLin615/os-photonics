@@ -50,8 +50,14 @@ def import_batch(spec, constants_path, thickness_path):
         if w in samples:
             raise ValueError("repeated material wavelength")
         samples[w] = [w, n, k]
+    settings = spec["conditions"]
+    if "back_layers" in settings:
+        raise ValueError("declare rear deposition in back_layers beside layers, with matching CSV rows")
+    if "back_layers" in spec and "substrate_thickness_nm" not in settings:
+        raise ValueError("rear deposition requires a finite substrate")
     layers = []
-    for layer in spec["layers"]:
+    front = len(spec["layers"])
+    for layer in spec["layers"] + spec.get("back_layers", []):
         label = layer["material_id"]
         if label not in spectra or "n" in layer:
             raise ValueError("provide each index only through the material file")
@@ -76,15 +82,25 @@ def import_batch(spec, constants_path, thickness_path):
         site["delta_nm"][i] = d - _number(layers[i]["thickness_nm"])
     if any(None in site["delta_nm"] for site in sites.values()):
         raise ValueError("incomplete thickness map")
-    settings = spec["conditions"]
     reserved = {"task", "layers", "scenarios", "provenance"}
     if reserved.intersection(settings):
         raise ValueError("conflicting condition fields")
-    return dict(settings, task="tolerance", layers=layers,
+    return dict(settings, task="tolerance", layers=layers[:front],
+                **({"back_layers": layers[front:]} if "back_layers" in spec else {}),
                 scenarios=[dict(id=spec["batch"], points=list(sites.values()))],
                 provenance=dict(source=spec["source"], batch=spec["batch"], kind=spec["kind"],
                                 instrument=spec["instrument"], thickness_sha256=map_digest,
                                 constants_sha256=nk_digest))
+
+
+def site_map(batch):
+    """Register the offsets of an imported batch in coating_batch.calibration."""
+    scenario, = batch["scenarios"]
+    if set(scenario) != {"id", "points"} or scenario["id"] != batch["provenance"]["batch"]:
+        raise ValueError("use an unmodified deposition scenario")
+    layers = batch["layers"] + batch.get("back_layers", [])
+    return dict(source=batch["provenance"]["source"], provenance=batch["provenance"],
+                material_ids=[layer["material_id"] for layer in layers], points=scenario["points"])
 
 
 if __name__ == "__main__":

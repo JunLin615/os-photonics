@@ -54,6 +54,28 @@ The R≤0.1 threshold comes before the thickness cutoff and gives area
 fraction 2 asin(4/9)/π up to power tolerance. The example encloses these
 values in [0.19857,0.20145] and [0.28906,0.29688] respectively.
 
+### Two-sided coating files / 双面膜厚图
+
+For a finite plate put back_layers next to layers in the batch JSON.
+Use the same layer schema, with rear layers ordered from substrate to
+exit. Put substrate_thickness_nm and coherence in conditions. Move any
+old conditions.back_layers to the top level and supply the corresponding
+CSV rows. Number front layers then rear layers continuously from zero.
+Each site needs both faces in one registered surface frame. The substrate
+is excluded. Run `python -I tests/deposition_files.py` after installation.
+
+Use `from os_photonics.deposition import site_map` and set
+`receiver["calibration"]["site_map"] = site_map(batch)` to transfer
+the original offsets to [coating_batch](coating_batch.md). The
+coherent reflected_pupil adapter accepts semi-infinite substrates only.
+Earlier versions could discard finite plate settings there.
+
+有限板后膜 back_layers 与 layers 同级，按基板至出口排序，基板厚度和
+相干条件放入 conditions。旧 conditions.back_layers 请移至顶层并补齐
+CSV 实际厚度。层号从零起先前膜后后膜，不含基板，各点两面须已配准。
+可用 site_map(batch) 向接收机传递原始厚度偏移。reflected_pupil 仅支持
+半无限基底，旧版可能丢失有限板参数。
+
 ### Clipped Gaussian / 偏心与裁剪
 
 Continue the strip calculation with a separable Gaussian incident on the

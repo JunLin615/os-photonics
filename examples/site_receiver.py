@@ -4,21 +4,18 @@ from math import isclose
 from pathlib import Path
 
 from os_photonics import solve
-from os_photonics.deposition import import_batch
+from os_photonics.deposition import import_batch, site_map
 
 
 def request():
     root = Path(__file__).resolve().parent
     q = import_batch(json.loads((root / "batch.json").read_text()),
                      root / "constants.csv", root / "thickness.csv")
-    points = q["scenarios"][0]["points"]
-    site_map = dict(source="synthetic direct offsets", provenance=q["provenance"],
-                    material_ids=[x["material_id"] for x in q["layers"]], points=points)
     sample = dict(wavelength_nm=600, angle_deg=0, polarization="s")
     obs = dict(source="synthetic Airy", kind="synthetic", instrument="ideal",
                quantity="R", sigma=.01, samples=[dict(sample, weight=1)])
     calibration = dict(
-        site_map=site_map, delta_chi2=1,
+        site_map=site_map(q), delta_chi2=1,
         specimens=[dict(id="glass", source="witness", substrate_n=1.5,
                         layers=[dict(index=0, scale=1)]),
                    dict(id="spot", source="actual part", use_product=True, site="edge")],

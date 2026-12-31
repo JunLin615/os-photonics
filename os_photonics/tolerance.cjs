@@ -129,7 +129,12 @@ module.exports = function tolerance(input) {
     return result
   }
   const sensitivities = samples!==undefined?analytic():d.map((_,i) => sensitivity(d,i,step_nm,nominal,evaluate))
-  function offsets({relative=0,delta_nm=d.map(() => 0)}) {
+  function offsets(s) {
+    if (s.material_relative!==undefined) {
+      const {deposit}=require('./process_case.cjs')(layers,s)
+      return d.map((x,i)=>deposit(x,i)-x)
+    }
+    const {relative=0,delta_nm=d.map(() => 0)}=s
     check(Number.isFinite(relative) && Array.isArray(delta_nm) && delta_nm.length===d.length &&
       delta_nm.every(Number.isFinite), 'Expected finite relative and one delta_nm per layer')
     return d.map((x,i) => x*relative+delta_nm[i])
