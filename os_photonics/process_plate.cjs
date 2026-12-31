@@ -48,6 +48,9 @@ function ray(stack,row,span,errors){
        Number.isFinite(mu)&&mu>=0&&mu<=1&&!stack.critical_exit&&
        k0===0&&ks===0&&ke===0&&Math.abs(x)<Math.min(ns,ne)))
     throw new RangeError('Check plate thickness, attenuation, coherence and real propagating ports')
+  const shift=row.coherence_error
+  if(shift&&(mu-Math.abs(shift.delta)<0||mu+Math.abs(shift.delta)>1))
+    throw new RangeError('Coherence must remain in [0,1] over the entire error axis')
   const c=Math.sqrt(1-(x/ns)**2),exponent=-alpha*d*1e-9/c,P=Math.exp(exponent)
   const phase=mu===0?0:4*Math.PI*ns*c*d/w
   const round=scale([Math.cos(phase),Math.sin(phase),1e-13*(1+phase)],P)
@@ -88,9 +91,12 @@ function ray(stack,row,span,errors){
       const F=face(left),V=face(left.slice().reverse(),zero,reverse),B=face(right,zero,rear)
       // Average over Z with E[Z^j]=mu^|j|. The mean field sees
       // load mu*L. Fluctuations illuminate the front in reverse.
-      const L=times(B.r,round),g=times(V.r,L),D=norm(sub(one,scale(g,mu)))
-      const variance=mu===1?zero:ratio(real(1-mu*mu),times(sub(one,norm(g)),D))
-      const mean=face(left,scale(L,mu),front)
+      const [l,h]=shift?process[shift.coordinate]:[0,0]
+      const slope=shift?.delta??0
+      const coherence=[mu+slope*(l+h)/2,0,Math.abs(slope)*(h-l)/2]
+      const L=times(B.r,round),g=times(V.r,L),D=norm(sub(one,times(g,coherence)))
+      const variance=mu===1?zero:ratio(sub(one,norm(coherence)),times(sub(one,norm(g)),D))
+      const mean=face(left,times(L,coherence),front)
       const residual=times(F.T,times(norm(L),variance))
       const forward=times(F.T,plus(ratio(one,D),times(norm(g),variance)))
       const R=plus(norm(mean.r),times(V.T,residual))

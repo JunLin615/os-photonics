@@ -316,18 +316,35 @@ give [0,1]. The receiver independently propagates tangential fields back
 from unit exit E. Before input normalization, front fields are affine
 in the random round-trip phasor. Normalize before averaging flux.
 This assumes parallel faces with overlapping returns. It excludes lateral
-walkoff, varying spacer thickness, coherent superposition across rays and
-uncertain coherence. A thick absorbing coating can overflow the receiver.
+walkoff, varying spacer thickness and coherent superposition across rays. A thick absorbing coating can overflow the receiver.
 
 按入射方向先排正面再排背面，误差轴同序。膜厚共用比例与附加偏差不作用于
 固定基底。外介质与基底须透明可传播，基底另给每米光程路径上的功率衰减系数。
 相干参数可按光线覆盖。总 A 含 substrate_A，selected_A 的左闭右开层号跨越
 基底时仍只计膜层。双面 Taylor 入口采用复圆盘传播均值负载与反向照明方差，
 盒内相关性放宽，未决可退至 [0,1]。独立接收器从出口单位切向电场反推，
-先归一至单位入射再平均通量。限平行、回返重叠、固定基底厚度与已知相干参数，
+先归一至单位入射再平均通量。限平行、回返重叠、固定基底厚度，
 不含横向走离或光线之间的相干叠加。厚吸收膜的独立矩阵可能溢出。
 
 合成例按三种相干度与 backside 分层对照，并用独立 64 点相位积分核对无基底
 衰减的部分相干反透。补测后保留 130 → 36 盒，1 mW 背膜吸收外包络从
 150.582–237.478 收至 179.416–212.702 µW，独立样本范围 190.777–201.854 µW。
 留出冲突仍在，无实测验收。
+
+### Shared coherence error / 共用相干度误差
+
+For Taylor plates a sample may carry
+`coherence_error=dict(axis="contrast", delta=-.3)`. Declare contrast in
+error_axes. Add delta × z to the ray coherence (default from stack).
+The full interval must stay in [0,1]. Each sample can have a different
+signed slope. Reuse an axis across observations and system rays only
+with independent evidence of that link. This models one linear variation
+of the wrapped-Cauchy parameter. Each ray is still power weighted.
+Run `python -BI tests/process_coherence.py` for a synthetic transparent
+plate checked against the closed Airy intensity average.
+
+在双面 Taylor 器件的光线中用上述字段指定相干度的有符号偏差。名义值取该光线
+或膜系的 coherence，再加 delta × z，全域须在 [0,1]。仅在有依据时跨谱线、
+观测和整机光束共用同一轴。仅建模回返相干参数的线性变化，光线间仍加功率。
+合成透明板以独立 Airy 平均强度核对，补测使保留盒从 68 减至 8，1 mW 入射
+的透射外包络从 760.660–832.258 收至 793.439–801.971 µW。

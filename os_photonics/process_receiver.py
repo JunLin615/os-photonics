@@ -139,6 +139,10 @@ def _point(job, coords, roles):
             continue
         stack, layers = devices[row["device"]]
         def ray(r):
+            if "coherence_error" in r:
+                e = r["coherence_error"]
+                mu = r.get("coherence",stack.get("coherence"))
+                r = dict(r,coherence=mu+e["delta"]*factors[e["axis"]])
             if "substrate_thickness_nm" in stack or row["quantity"]=="selected_A":
                 return _plate(stack,layers,r,row.get("layer_span"))[row["quantity"]]
             rt = _powers(stack, layers, r, r["polarization"])
