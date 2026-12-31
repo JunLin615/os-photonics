@@ -173,6 +173,88 @@ def _compare(result, *, unit, spectrum, site=None, band=None):
     return dict(report, spectrum=table)
 
 
+def decide(*, saved, **settings):
+    """Conditional lot counts and follow-up probes without modifying acceptance."""
+    return _decision(_result(saved), **settings)
+
+
+def _decision(result, *, options, condition=False, max_states=10000):
+    """Distinguish whole-lot process cases with different threshold decisions."""
+    cases = result.get("materials")
+    if (not cases or type(condition) is not bool or type(max_states) is not int or max_states < 1
+            or not isinstance(options, list)):
+        raise ValueError("use material_tables, an option list and a positive state budget")
+    excluded = {}
+    if condition:
+        reports = result.get("verification")
+        if not reports:
+            raise ValueError("conditional decisions require independent verification")
+        seen = set(result["acquisitions"]["spectra"].values())
+        for case in cases.values():
+            base = case.get("shapes", {}).get("baseline", case)
+            for unit in base.get("nominal", base)["units"]:
+                seen.update(s["raw_sha256"] for s in unit.get("report", {}).get("sources", []))
+        for report in reports:
+            digest = report["spectrum"]["raw_sha256"]
+            if digest in seen:
+                raise ValueError("repeated spectrum cannot support a conditional decision")
+            seen.add(digest)
+        for row in joint_checks(reports):
+            for name in cases:
+                group = [m for m in row["models"] if m["material"] == name]
+                if group and all(m["agreement"] == "incompatible" for m in group):
+                    excluded.setdefault(name, []).append(row["unit"])
+
+    active = [k for k in cases if k not in excluded]
+    minimum = result["min_pass"]
+    low = min((cases[k]["pass_count"][0] for k in active), default=0)
+    high = max((cases[k]["pass_count"][1] for k in active), default=len(result["units"]))
+    status = ("inconsistent" if not active else "pass" if low >= minimum
+              else "fail" if high < minimum else "unresolved")
+    ambiguous = [k for k in active if cases[k]["status"] == "unresolved"]
+    pairs = [(a,b) for a,b in combinations(active, 2)
+             if cases[a]["status"] != cases[b]["status"]]
+    choices = []
+    for item in options:
+        if (not isinstance(item, dict) or set(item)-{"site"} != {"unit", "probe", "cost"}
+                or type(item["cost"]) is not int or item["cost"] <= 0):
+            raise ValueError("supply a unit, a probe and a positive integer cost")
+        report = _plan(result, item["unit"], [item["probe"]], item.get("site"), None)
+        probe = report["probes"][0]
+        groups = {k: [] for k in active}
+        for m, pred in zip(report["models"], probe["predictions"]):
+            if m["material"] in groups:
+                groups[m["material"]].append(pred.get("fraction"))
+        covered = []
+        for i, (a,b) in enumerate(pairs):
+            # Require the complete sets of bounded readings to be disjoint.
+            if (groups[a] and groups[b] and all(x is not None and y is not None
+                    and abs(x-y) > 2*item["probe"]["abs_error"] for x in groups[a] for y in groups[b])):
+                covered.append(i)
+        choices.append(dict(option=item, separates=covered, predictions=report))
+
+    summary = dict(conditioned=condition, status=status, pass_count=[low,high], min_pass=minimum,
+                   active=active, excluded_by_unit=excluded, unresolved_cases=ambiguous,
+                   pairs=[list(pair) for pair in pairs], options=choices)
+    # Keep only the cheapest plan reaching each distinct set of separated pairs.
+    best = {0: (0, ())}
+    for i, choice in enumerate(choices):
+        cover = sum(1 << j for j in choice["separates"])
+        for mask, (cost, selected) in list(best.items()):
+            union = mask | cover
+            candidate = (cost+choice["option"]["cost"], selected+(i,))
+            if union not in best or candidate < best[union]:
+                best[union] = candidate
+                if len(best) > max_states:
+                    return dict(summary, plan="over_budget", selected=None)
+    mask = min(best, key=lambda m: (-m.bit_count(), best[m]))
+    cost, selected = best[mask]
+    left = [i for i in range(len(pairs)) if not mask & (1 << i)]
+    plan = ("inconsistent" if not active else "decided" if status != "unresolved"
+            else "partial" if left or ambiguous else "separated")
+    return dict(summary, plan=plan, selected=list(selected), cost=cost, remaining_pairs=left)
+
+
 if __name__ == "__main__":
     args = json.load(sys.stdin)
-    print(json.dumps((compare if "spectrum" in args else plan)(**args), allow_nan=False))
+    print(json.dumps((decide if "options" in args else compare if "spectrum" in args else plan)(**args), allow_nan=False))
