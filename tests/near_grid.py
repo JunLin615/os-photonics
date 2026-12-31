@@ -118,3 +118,14 @@ for weight,row,point in zip(np.repeat(w,20),packet["samples"],points):
     power += weight*flux@((point-center)/radius)*np.pi/10*(radius*1e-9)**2
 print(power/packet["radiated_host_W"]-1)
 assert isclose(power,packet["radiated_host_W"],rel_tol=1e-10)
+
+# Nonuniform grating, two dipoles, propagating return quadrature.
+pupil = [dict(angle_deg=a,azimuth_deg=b,weight_sr=.0001) for a,b in product(*axes[1:])]
+def returned(beams):
+    return near.scatter(table,side="R",return_pupil=pupil,include_incident=True,
+                        **dict(cluster,cells=sites,beams=beams))
+lit,dark = returned([beam]),returned([beam,off])
+assert lit["status"]=="within_tolerance" and lit["return_work_W"]!=0
+assert dark["cell_absorbed_W"]==[0,0]
+assert abs(lit["balance_error_W"])<1e-30
+print(lit["cell_absorbed_W"],lit["return_work_W"])
