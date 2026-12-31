@@ -179,3 +179,37 @@ incoherently. A direction close to the acceptance rim needs a separate check.
 拒绝级次截止与基翻转。无留出格标未决，域外光线另计。合成示例留出矩阵差
 0.001734，谐波差 0.007500。两条新光线共 2 mW，接收插值 1.968601 mW，
 直接求解 1.968866 mW。仅作离散比较，不能据此保证带内误差或分层吸收。
+
+### Coherent finite receivers / 跨角相干像元
+
+Run `python -I tests/order_pixels.py` or
+`python -I -m os_photonics.order_pixels table.json < input.json`.
+Use order_pixels.read(table, **inputs) with the grid above, a single
+wavelength_nm and side R or T. Example input for a table at azimuth 31°
+
+~~~json
+{"side":"T","wavelength_nm":607,
+ "beams":[{"angle_deg":19.3,"azimuth_deg":31,"ps_sqrt_W_m2":[[600,0],[0,800]]}],
+ "pixels":[{"center_nm":[51,34,800],"size_nm":[500,435],"u":[1,0,0],"v":[0,1,0]}]}
+~~~
+
+Each beam carries complex p,s coefficients at the incident face center.
+The sum of squared magnitudes is the isolated beam's normal irradiance
+in W/m². Reconstruct outgoing plane waves relative to the chosen face
+center. Divide power amplitudes by √(n |direction_z|) for electric
+fields, use n times direction cross E for magnetic fields, in units
+where Re(E × H*) gives W/m². Integrate along u × v with orthonormal
+pixel axes and the entire rectangle in the output half-space. Sum
+every ordered pair with its center phase and two rectangular sinc
+factors. Cost is quadratic in outgoing wave count per window. The
+signed flux can be negative. Missing or unresolved beams suppress the
+entire estimate. Retain the grid, beam phases and pixel inputs together.
+Only propagating orders of an infinite periodic device are included.
+Use away from interfaces and edges. No incident return term or detector
+backaction is included.
+
+同频各角度锁相，按入射面中心给 p,s 复振幅，模平方和为单束法向辐照度。
+像元相对所选出射面中心定位，法向为 u 叉乘 v。逐对解析积分传播级干涉项。
+仅含向外传播级，近界面倏逝场、有限光栅边缘和探测器反作用需另算。
+缺束不报总值。合成 ±20° 两束例，独立项 240 nW，干涉项 −148.797 nW，
+净通量与解析条纹相符。另验整周期双侧读出与逐级功率之和。
