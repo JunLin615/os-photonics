@@ -11,7 +11,7 @@ const add = ([x,y],[u,v]) => [x+u,y+v]
 
 // Temperature and slopes refer to the original lattice, before rotation
 // into substrate coordinates. Always start from the cold dispersive index.
-function thermalSites(field,cells,owners,depth,background) {
+function thermalSites(field,cells,owners,depth,background,tables,wavelength_nm) {
   const {source,reference_K,valid_K,slopes_per_K,sites}=field
   check(typeof source==='string' && source.trim() && Array.isArray(valid_K) && valid_K.length===2 &&
     valid_K.every(positive) && Number.isFinite(reference_K) && valid_K[0]<=reference_K && reference_K<=valid_K[1] &&
@@ -31,17 +31,26 @@ function thermalSites(field,cells,owners,depth,background) {
     const [n,k]=Array.isArray(cell.n)?cell.n:[cell.n,0]
     const [dn,dk]=slopes_per_K[owners[i].layer]
     const dt=temperature_K-reference_K
-    const a=n+dn*dt,b=k+dk*dt
+    let a=n+dn*dt,b=k+dk*dt
+    const table=tables.get(cell.n)
+    let sample={}
+    if (table) {
+      check(table.spec.temperature_K===reference_K && dn===0 && dk===0,
+        'Temperature material needs the cold reference temperature and zero layer slopes')
+      const value=require('./thermalindex.cjs')(table.spec.thermal_index,wavelength_nm,temperature_K)
+      ;[a,b]=value.n
+      sample={material:table.name,thermal_sample:value.thermal_sample}
+    }
     check(positive(a) && Number.isFinite(b) && b>=0 && (a!==background || b!==0),
       'Check site registration and passive, occupied hot indices')
     cell.n=[a,b]
-    return {ijk:cell.ijk,temperature_K,n:cell.n}
+    return {ijk:cell.ijk,temperature_K,n:cell.n,...sample}
   })
 }
 
 module.exports = function patch({
   task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[], overrides=[],
-  background_n=1, temperature_field, angle_deg, azimuth_deg, jones,
+  background_n=1, temperature_field, thermal_tables=false, angle_deg, azimuth_deg, jones,
   irradiance_W_m2, harmonics=1, subdivision=1, nodes, polar_nodes, rtol, iterative, support,
   export_models=false, operation="compare", materials={}, receivers, ...unknown
 }) {
@@ -50,12 +59,17 @@ module.exports = function patch({
     'Provide a source and optional boolean export_models')
   check(materials && typeof materials==='object' && !Array.isArray(materials),
     'Expected a dictionary of named materials')
-  const evaluated=new Map()
+  check(typeof thermal_tables==='boolean' && (!thermal_tables || support?.glass_pupil),'Use thermal_tables only with a focused patch')
+  const evaluated=new Map(), tables=new Map()
   function resolve(value) {
     if (typeof value!=='string') return value
     check(value.trim() && Object.hasOwn(materials,value),'Unknown material: '+value)
     if (!evaluated.has(value)) evaluated.set(value,indexAt(materials[value],wavelength_nm))
-    return evaluated.get(value)
+    const n=evaluated.get(value)
+    // Named thermal materials retain their own evaluated pair objects even
+    // when their reference indices coincide at this wavelength.
+    if (thermal_tables && materials[value]?.model==='temperature') tables.set(n,{name:value,spec:materials[value]})
+    return n
   }
   const host=resolve(background_n)
   check(positive(host) || (Array.isArray(host) && host.length===2 && host[1]===0),
@@ -284,7 +298,7 @@ module.exports = function patch({
   const origin_nm=[(pitch_nm-nx*period_nm)/2,(pitch_nm-ny*period_y_nm)/2,pitch_nm/2]
   if (temperature_field!==undefined) {
     check(focused,'Temperature return requires focused finite operation')
-    result.thermal_sites=thermalSites(temperature_field,cells,owners,stack.length,background_n)
+    result.thermal_sites=thermalSites(temperature_field,cells,owners,stack.length,background_n,tables,wavelength_nm)
   }
   const lattice={wavelength_nm,background_n,pitch_nm,cells,origin_nm,direction,polarization}
   const finite=supported?

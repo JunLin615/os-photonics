@@ -26,3 +26,23 @@ assert return_focus(**dict(data,packet=hot))["request"]==returned["request"]
 assert return_focus(**dict(data,valid_K=[300,305]))["status"]=="outside_domain"
 cut = return_focus(**dict(data,grid=dict(grid,shape=[1,2,1]),temperature_K=[300,304]))
 assert cut["status"]=="incomplete" and "request" not in cut
+
+# Two distinct thermal dispersions coincide at the cold wavelength.
+def material(slope):
+    planes = [dict(temperature_K=t,material=dict(source="synthetic",samples=[
+        [500,1.368,.04+delta],[600,1.468,.04+delta]]))
+        for t,delta in [(300,0),(305,5*slope),(320,8*slope)]]
+    return dict(model="temperature",temperature_K=300,
+                thermal_index=dict(kind="synthetic",source="synthetic",planes=planes))
+
+table = dict(case,thermal_tables=True,indices=[["a","b"]],periods=[1,1],materials=dict(a=material(.002),b=material(.004)))
+initial = build(table,wavelengths_nm=[532])
+mapped = return_focus(**dict(data,packet=initial,slopes_per_K=[[0,0]]))
+updated = build(mapped["request"],wavelengths_nm=[532])
+a,b=updated["rows"][0]["thermal_sites"]
+assert a["material"]=="a" and b["material"]=="b"
+assert b["thermal_sample"]["bracket_K"]==[305,320]
+assert abs(b["thermal_sample"]["upper_weight"]-2/15)<1e-12
+reference=build(dict(table,indices=[[[1.4,.042],[1.4,.0616]]]),wavelengths_nm=[532])
+assert abs(loss(updated)-loss(reference))<1e-18
+print(loss(initial),loss(updated),loss(reference))
