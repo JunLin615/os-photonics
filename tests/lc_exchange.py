@@ -18,3 +18,12 @@ for update in [dict(pattern=[[1]]), dict(pattern=[[False, 7]]), dict(z_nm=-1),
     except ValueError:
         continue
     raise AssertionError(update)
+
+# Oblique records retain a non-bin-centred plane-wave carrier.
+from math import sqrt
+from os_photonics import solve
+tilted = dict(record,schema="os-photonics/lc-reflection/2",polar_deg=30,azimuth_deg=90)
+job = lc_exchange.outgoing(tilted,pattern=[[7]],incident_xy=[1,0],dx_nm=5000,dy_nm=6000)
+result = solve(job)["result"]
+assert abs(complex(*result["ez"][0][0])+1/sqrt(3))<1e-12
+assert abs(result["diagnostics"]["normalized_forward_flux"]-2/sqrt(3))<1e-12

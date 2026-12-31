@@ -83,3 +83,24 @@ not measure absorbed heat. No device measurements enter this example.
 可输入统一或逐像元复偏振矢量，按整数灰阶取矩阵，再以周期角谱传播。
 接收侧不需要 LC 库，可用 tests/lc_exchange.py 核对。上述合成例不计间隙、
 横向耦合和器件内部衍射，像素功率差不能直接当作热源。
+
+### Oblique LC patterns / 液晶斜入射图案
+
+Use native `lc.Incident(jones=(1,.5j),polar_deg=31,azimuth_deg=-17)`
+with method="berreman" in pattern_field. Pack its table as above.
+Normal records retain schema /1. Oblique records use /2 with polar_deg
+from the normal and azimuth_deg from +X toward +Y. Pass tangential
+Ex,Ey **without** the carrier phase to outgoing. Use this revision of
+[waves](waves.md) to propagate the periodic complex envelope at the
+saved angle. The specular reflection keeps the incident transverse
+direction (sin θ cos φ, sin θ sin φ). The example checks three native
+drive levels against the normalized full vector flux and the complex
+field after 50 µm. These are simulated plane-wave checks. A patterned
+device can generate unresolved orders or violate power closure in a
+local model. Vary sampling and inspect flux before using it.
+
+原生 Berreman 斜入射表另存 /2 格式，记录极角与从 +X 朝 +Y 的方位角。
+入射与镜面反射的横向方向余弦相同。传入去载波的切向电场，
+由当前版本 waves 按保存的载波方向传播包络。正入射 /1 格式兼容。
+例中逐灰阶核对完整矢量功率和 50 µm 传播相位，均为软件模拟。
+局部模型不计横向耦合，图案的未解析级次和功率闭合需另验。

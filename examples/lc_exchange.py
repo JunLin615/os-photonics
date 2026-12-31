@@ -37,3 +37,30 @@ except ValueError:
     pass
 else:
     raise AssertionError("missing drive level")
+
+# Outside normal incidence the LC native table stores tangential electric
+# amplitudes relative to the specular carrier. Retain that carrier exactly.
+inc = lc.Incident(jones=(1,.5j),polar_deg=31.,azimuth_deg=-17.)
+oblique = lc.pattern_field(cell,drive,pattern,inc,532.,method="berreman")
+saved = json.loads(json.dumps(lc_exchange.pack(oblique.table,source="synthetic oblique LC")))
+pitches = dict(dx_nm=5000.,dy_nm=6000.,z_nm=50000.)
+job = lc_exchange.outgoing(saved,pattern=pattern,incident_xy=inc.jones,**pitches)
+actual = np.stack([np.asarray(job[key]) @ [1.,1j] for key in ("ex","ey")],axis=-1)
+np.testing.assert_allclose(actual,-oblique.field,atol=1e-12,rtol=0)
+
+# Check one uniform pixel per level against native plane-wave flux, then
+# compare phase and the longitudinal field after 50 um of propagation.
+theta,phi = np.radians([inc.polar_deg,inc.azimuth_deg])
+uv = np.sin(theta)*np.array([np.cos(phi),np.sin(phi)])
+w = np.cos(theta)
+flux = w*(sum(abs(z)**2 for z in inc.jones)+abs(uv @ inc.jones/w)**2)
+for level,ratio,mat in zip(oblique.table.levels,oblique.table.power_ratio,oblique.table.jones):
+    job = lc_exchange.outgoing(saved,pattern=[[int(level)]],incident_xy=inc.jones,**pitches)
+    out = solve(dict(job,vector_flux=dict(field_unit_v_m=1)))["result"]
+    expected = -mat @ inc.jones
+    expected = np.append(expected,-uv @ expected/w)*np.exp(2j*np.pi*w*job["z_nm"]/532)
+    field = [complex(*out[key][0][0]) for key in ("ex","ey","ez")]
+    np.testing.assert_allclose(field,expected,atol=1e-12,rtol=0)
+    computed_ratio = out["diagnostics"]["normalized_forward_flux"]/flux
+    assert abs(computed_ratio-ratio)<1e-12
+    print(level,computed_ratio,ratio)

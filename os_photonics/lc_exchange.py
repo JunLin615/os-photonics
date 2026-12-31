@@ -32,14 +32,14 @@ def _pairs(a):
 
 
 def pack(table, *, source):
-    """Freeze a native LookupTable for a normal-incidence, absolute-phase reflection."""
+    """Freeze a native LookupTable for absolute-phase reflection at one angle."""
     import numpy as np
     from os_optics_lc import LookupTable
 
     if not isinstance(source, str) or not source.strip():
         raise ValueError("supply a source note")
-    if not isinstance(table, LookupTable) or table.incident.polar_deg != 0:
-        raise ValueError("need a native normal-incidence LookupTable")
+    if not isinstance(table, LookupTable):
+        raise ValueError("need a native LookupTable")
     sampling = dict(table.sampling)
     if (sampling["normalization"] != "ideal mirror (perfect conductor) at the reference plane = identity"
             or sampling["phase_convention"] != "exp(-i omega t); field multiplied by exp(+i phase)"):
@@ -50,6 +50,10 @@ def pack(table, *, source):
                   voltages_v=table.voltages_v.tolist(),
                   # A PEC at the face has tangential electric reflection -I.
                   reflection_xy=_pairs(-table.jones))
+    if table.incident.polar_deg:
+        record.update(schema="os-photonics/lc-reflection/2",
+                      polar_deg=table.incident.polar_deg,azimuth_deg=table.incident.azimuth_deg)
+
     def convert(value):
         if isinstance(value, (np.generic, np.ndarray)):
             return value.tolist()
@@ -62,7 +66,13 @@ def outgoing(record, *, pattern, incident_xy, dx_nm, dy_nm, z_nm=0):
     """Apply a saved local Jones array and make a waves request in the outward frame."""
     import numpy as np
 
-    if record.get("schema") != "os-photonics/lc-reflection/1":
+    extra = {}
+    if record.get("schema") == "os-photonics/lc-reflection/2":
+        theta,phi = np.radians([record["polar_deg"],record["azimuth_deg"]])
+        if not (0<theta<np.pi/2 and np.isfinite(phi)):
+            raise ValueError("expected oblique incidence from +Z")
+        extra["carrier_uv"] = [float(np.sin(theta)*v) for v in (np.cos(phi),np.sin(phi))]
+    elif record.get("schema") != "os-photonics/lc-reflection/1":
         raise ValueError("unknown LC reflection format")
     if any(type(level) is bool for level in np.asarray(pattern, dtype=object).flat):
         raise ValueError("boolean drive levels are unsupported")
@@ -89,4 +99,4 @@ def outgoing(record, *, pattern, incident_xy, dx_nm, dy_nm, z_nm=0):
     rows = order[np.searchsorted(levels[order], pattern)]
     reflected = np.einsum("...ij,...j->...i", (matrix[..., 0]+1j*matrix[..., 1])[rows], field)
     return dict(task="waves", n=n, wavelength_nm=wave, dx_nm=dx_nm, dy_nm=dy_nm, z_nm=z_nm,
-                ex=_pairs(reflected[..., 0]), ey=_pairs(reflected[..., 1]))
+                ex=_pairs(reflected[..., 0]), ey=_pairs(reflected[..., 1]), **extra)
