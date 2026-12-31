@@ -242,8 +242,8 @@ def return_band(**request):
     return report
 
 
-def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, **projection):
-    """Sample bench cell temperatures at reference vertices and solve a linear solid."""
+def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, **projection):
+    """Sample bench cell temperatures at reference or moved vertices and solve a linear solid."""
     from os_physics import solve as physics
     from itertools import product
     if (grid["frame"]!="bench" or "delta_K" in solid or not math.isfinite(stress_free_K)
@@ -252,7 +252,8 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, **project
     shape = np.array(grid["shape"])
     values = _array(temperature_K,(math.prod(grid["shape"]),)).reshape(tuple(shape),order="F")
     pitch = np.asarray(grid["spacing_m"])
-    xyz = np.asarray(solid["nodes_m"])-grid["origin_m"]
+    nodes = solid["nodes_m"] if sample_nodes_m is None else sample_nodes_m
+    xyz = _array(nodes,(len(solid["nodes_m"]),3))-grid["origin_m"]
     tol = projection["tolerance_m"]
     if np.any(xyz < -tol) or np.any(xyz > pitch*shape+tol):
         raise ValueError("solid vertex outside thermal grid")
@@ -266,7 +267,20 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, **project
     body = dict(solid,delta_K=(nodal-stress_free_K).tolist())
     result = physics(body)
     report = return_band(band=band,solid=body,result=result,**projection)
-    return dict(report=report,solid=body,mechanical=result,nodal_K=nodal.tolist())
+    return dict(report=report,solid=body,mechanical=result,nodal_K=nodal.tolist(),
+                **({"sample_nodes_m":nodes} if sample_nodes_m is not None else {}))
+
+
+def thermal_box(target, reference, moved):
+    """Move six box faces with extrema of a linear solid, preserving margins."""
+    x = _array(reference,(len(reference),3))
+    y = _array(moved,x.shape)
+    origin = np.asarray(target["origin_m"])+(y.min(axis=0)-x.min(axis=0))
+    spacing = np.asarray(target["spacing_m"])+(np.ptp(y,axis=0)-np.ptp(x,axis=0))/target["shape"]
+    if np.any(spacing<=0):
+        raise ValueError("collapsed thermal box")
+    return dict(target,origin_m=origin.tolist(),spacing_m=spacing.tolist())
+
 
 def slices(*, band, mechanics, counts, materials=None):
     """Resolve bending and twist along the bench axis by clipping the same solid anew."""

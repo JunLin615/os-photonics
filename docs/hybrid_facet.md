@@ -920,3 +920,33 @@ z 向有效。交给 Physics 前用 hybrid_heat.assemble 保守裁切。
 中面采样仍忽略段内连续弯曲及端面局部轴向起伏，未作实测验证。
 Midplane sampling neglects continuous intra-section bending and local
 axial end-face relief. All checks are synthetic.
+
+### Moving thermal box / 随动热边界
+
+In hybrid_loop settings or hybrid_heat.steady, supply follow_solid_m
+as a positive tolerance in metres with mechanics. The default remains
+a stationary thermal grid. Each of the six faces follows its solid node
+extremum, preserving the initial margin in metres. Cell counts and face
+conditions stay attached to grid indices. Each iteration assembles optical
+heat on the current box and samples temperatures at the current moved
+nodes. The linear solid always solves from the original reference.
+Convergence also requires the largest absolute node coordinate change
+(node_delta_m) within follow_solid_m, separately from tolerance_K on
+like-index temperatures. next_target is the proposed box for the returned
+optical state. mapping.grid is the box actually solved. Use save_previous_grid
+for the independent archive audit. follow_exit still controls the optical
+reference. This model fits rectangular hosts with moving baths. It cannot
+follow local thermal surface relief or a stationary laboratory heat sink.
+
+在 hybrid_loop 的 settings 或 hybrid_heat.steady 配合 mechanics 提供正的
+follow_solid_m（米），六面随各向固体节点极值移动，保留初始绝对余量。
+默认仍固定热网格。保持单元数，边界条件随网格索引，在当前网格重映射热源，
+用当前变形节点采温，线性固体每轮均从原始构形解算。除同索引温变
+tolerance_K 外，节点坐标最大分量变化 node_delta_m 也须达标。
+mapping.grid 为本轮实解，next_target 对应返回光学态。归档复核需
+save_previous_grid。光学参考仍由 follow_exit 控制。适于随动热浴矩形体，
+不含局部热面起伏，固定台架热沉请用默认模式。
+
+Run / 运行 `OPENBLAS_NUM_THREADS=1 python -I tests/guide_thermal_box.py`
+with Physics d63265d. The synthetic 500 nm guide grows to 500.103 nm.
+A tight fixed box reports incomplete / 合成波导伸长后紧贴的固定盒覆盖不足。

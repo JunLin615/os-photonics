@@ -50,6 +50,16 @@ def audit(run,settings):
         if delta!=last["grid_delta_K"]:
             raise ValueError("inconsistent thermal grid change")
         changes.append(delta)
+    if settings.get("follow_solid_m") is not None:
+        moved = state["mechanical"]["deformed_m"]
+        sampled = state["sample_nodes_m"]
+        if len(sampled)!=len(moved) or any(len(p)!=3 for p in sampled+moved):
+            raise ValueError("incomplete moving thermal samples")
+        distance = max(abs(a-b) for x,y in zip(moved,sampled) for a,b in zip(x,y))
+        if distance!=last["node_delta_m"] or not distance<=settings["follow_solid_m"]:
+            raise ValueError("moving thermal residual mismatch")
+        if any(grid[k]!=v for k,v in run["history"][-2]["next_target"].items()):
+            raise ValueError("inconsistent moving thermal layout")
     residual = max(changes)
     if residual!=last["residual_K"] or not residual<=settings["tolerance_K"]:
         raise ValueError("steady residual mismatch")
