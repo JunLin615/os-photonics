@@ -32,6 +32,8 @@ def _pair_array(values, shape):
 
 
 def _tables(materials, names):
+    import numpy as np
+    from . import tetra_wave
     if set(materials) != set(names):
         raise ValueError("supply exactly one material per used region")
     tables = {}
@@ -42,9 +44,14 @@ def _tables(materials, names):
         t, w = m["temperature_K"], m["wavelength_nm"]
         _axis(t)
         _axis(w)
-        eps = _pair_array(m["epsilon_r"], (len(t),len(w)))
-        if (eps[:,:,1] < 0).any():
-            raise ValueError("passive materials only")
+        if np.ndim(m["epsilon_r"]) == 5:
+            eps = _pair_array(m["epsilon_r"], (len(t),len(w),3,3))
+            # Check every knot, including those outside the current scan.
+            tetra_wave._material(eps.reshape(-1,3,3,2), len(t)*len(w))
+        else:
+            eps = _pair_array(m["epsilon_r"], (len(t),len(w)))
+            if (eps[:,:,1] < 0).any():
+                raise ValueError("passive materials only")
         tables[name] = t,w,eps
     return tables
 
@@ -74,13 +81,29 @@ def _lines(drives, names):
 def solve(*, mesh, materials, drives, optical, thermal, initial_K, tolerance_K,
           max_iterations, relaxation=1., background_W=None):
     """Return a consistent optical iterate, its thermal response and raw mismatch."""
-    import numpy as np
-    from . import tetra_mesh, tetra_heat, tetra_wave
+    from . import tetra_mesh, tetra_wave
+
+    def response(w, j, eps):
+        wave = tetra_wave.solve(mesh=mesh,wavelength_nm=w,epsilon_r=eps,
+                                current_A_m2=j.tolist(),boundaries=optical)
+        return dict(wavelength_nm=w,epsilon_r=eps,wave=wave)
+
+    def deposit(responses):
+        return [r["wave"]["absorbed_W"] for r in responses], {}
 
     mesh = tetra_mesh.validate(mesh)
+    return _iterate(mesh, materials, _lines(drives, mesh["regions"]), response, deposit,
+                    thermal, initial_K, tolerance_K, max_iterations, relaxation, background_W)
+
+
+def _iterate(mesh, materials, lines, response, deposit, thermal, initial_K, tolerance_K,
+             max_iterations, relaxation, background_W):
+    """Shared local thermo-optic iteration for fixed currents or incoming waves."""
+    import numpy as np
+    from . import tetra_heat
+
     names = mesh["regions"]
     tables = _tables(materials,names)
-    lines = _lines(drives,names)
     count = len(names)
     if (type(max_iterations) != int or max_iterations < 1 or not _positive(tolerance_K)
             or not _positive(relaxation) or relaxation > 1):
@@ -104,10 +127,10 @@ def solve(*, mesh, materials, drives, optical, thermal, initial_K, tolerance_K,
             for n, x in zip(names,temp):
                 axis, table = samples[w][n]
                 eps.append(sum(f*table[i] for i,f in _weights(axis,x)).tolist())
-            wave = tetra_wave.solve(mesh=mesh,wavelength_nm=w,epsilon_r=eps,
-                                    current_A_m2=j.tolist(),boundaries=optical)
-            heat += wave["absorbed_W"]
-            responses.append(dict(wavelength_nm=w,epsilon_r=eps,wave=wave))
+            responses.append(response(w, j, eps))
+        powers, details = deposit(responses)
+        for power in powers:
+            heat += power
         state = tetra_heat.solve(mesh=mesh,conductivity_W_mK=conductivity,
                                  absorbed_W=heat.tolist(),boundaries=thermal)
         delta = np.asarray(state["cell_K"])-temp
@@ -127,7 +150,7 @@ def solve(*, mesh, materials, drives, optical, thermal, initial_K, tolerance_K,
                 heat_W=heat.tolist(),history=history,
                 region_heat_W={n:math.fsum(q for region,q in zip(names,heat) if region==n)
                                for n in tables},
-                sources={n:m["source"] for n,m in materials.items()})
+                sources={n:m["source"] for n,m in materials.items()}, **details)
 
 
 def example():
