@@ -340,7 +340,7 @@ def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None):
         raise ValueError("supply plus and minus diode settings")
     outputs = []
     for sign,spec in zip((1,-1),arms):
-        if set(spec)-{"bandwidth_Hz","responsivity_A_W","initial_IQ_A","dark_A"}:
+        if set(spec)-{"bandwidth_Hz","responsivity_A_W","initial_IQ_A","dark_A","noise"}:
             raise ValueError("unknown diode setting")
         bandwidth = spec["bandwidth_Hz"]
         gain = spec["responsivity_A_W"]
@@ -351,12 +351,27 @@ def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None):
             raise ValueError("invalid bandwidth, responsivity, dark current or I/Q state")
         rows = [dict(start_s=g["start_s"],end_s=g["end_s"]) for g in gates]
         _response(pieces,rows,local,detuning_Hz,bandwidth,gain,sign*gain,initial,mixer,dark)
+        if "noise" in spec:
+            from .focus_noise import covariance
+            for row in rows:
+                row["noise"] = covariance(pieces,row,local,detuning_Hz,spec,sign,mixer,**spec["noise"])
         outputs.append(rows)
     for gate,plus,minus in zip(gates,*outputs):
         gate["arms"] = [plus,minus]
         for key in plus:
-            if key not in ("start_s","end_s"):
+            if key not in ("start_s","end_s","noise"):
                 gate[key] = [a-b for a,b in zip(plus[key],minus[key])]
+
+        if "noise" in plus or "noise" in minus:
+            if "noise" not in plus or "noise" not in minus:
+                raise ValueError("supply noise for both arms")
+            p,m = plus["noise"],minus["noise"]
+            if p["status"]==m["status"]=="computed":
+                total = [[sum(v) for v in zip(*rows)] for rows in
+                         zip(p["shot"],p["white"],m["shot"],m["white"])]
+                gate["noise"] = dict(status="computed",labels=p["labels"],covariance=total)
+            else:
+                gate["noise"] = dict(status="noise_unresolved")
 
 
 def _response(pieces,gates,local,detuning_Hz,bandwidth_Hz,common_gain,beat_gain,
