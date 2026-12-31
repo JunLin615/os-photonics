@@ -28,6 +28,46 @@ def _rotate(matrix, transform):
     return [list(map(_pair_complex, row)) for row in transform.T @ values @ transform]
 
 
+def _materials(parameters, waves):
+    """Resolve per-line material inputs using the installed film conventions."""
+    from . import session
+    from contextlib import nullcontext
+
+    guides = [parameters["left"],parameters["right"]]+[layer["guide"] for layer in parameters.get("layers",[])]
+    needed = any(isinstance(g[k],dict) for g in guides for k in ("n_core","n_clad"))
+    with (session() if needed else nullcontext()) as run:
+        for wave in waves:
+            if not needed:
+                yield parameters,[],None
+                continue
+            evidence = []
+            layers = [dict(layer,guide=dict(layer["guide"])) for layer in parameters.get("layers",[])]
+            local = dict(parameters,left=dict(guides[0]),right=dict(guides[1]),layers=layers)
+            issue = None
+            for i,g in enumerate([local["left"],local["right"]]+[layer["guide"] for layer in layers]):
+                for key,loss in (("n_core","k_core"),("n_clad","k_clad")):
+                    spec = g[key]
+                    if not isinstance(spec,dict):
+                        continue
+                    if i>=2 and loss in layers[i-2]:
+                        raise ValueError("material supplies extinction, omit separate "+loss)
+                    try:
+                        value = run(dict(task="materials",material=spec,wavelengths_nm=[wave]))["result"]["samples"][0]
+                    except ValueError as exc:
+                        issue = str(exc)
+                        break
+                    evidence.append(dict(guide_index=i,field=key,sample=value))
+                    g[key],k = value["index"]
+                    if i<2 and k:
+                        issue = "lossy exterior is unsupported"
+                        break
+                    if i>=2:
+                        layers[i-2][loss] = k
+                if issue:
+                    break
+            yield local,evidence,issue
+
+
 def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
@@ -45,12 +85,17 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50):
     reference = None
     table = dict(source=source, model="hybrid_band", parameters=parameters, power_unit="W",
                  reference_ohm=str(Fraction(str(reference_ohm))))
-    for hz, wave in zip(frequencies, waves):
+    for hz, wave, (local,evidence,issue) in zip(frequencies, waves, list(_materials(parameters,waves))):
         row = dict(frequency_Hz=hz, wavelength_nm=wave, S=None)
         samples.append(row)
+        if evidence:
+            row["materials"] = evidence
+        if issue:
+            row.update(status="unavailable_material",reason=issue)
+            continue
         current = []
         try:
-            report = facet(**parameters, wavelength_nm=wave, _traces=current)
+            report = facet(**local, wavelength_nm=wave, _traces=current)
         except (ValueError, np.linalg.LinAlgError) as exc:
             if not str(exc).startswith("unresolved") and not isinstance(exc, np.linalg.LinAlgError):
                 raise

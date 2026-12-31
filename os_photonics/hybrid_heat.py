@@ -290,6 +290,16 @@ def return_band(*, cold, mapping, temperature_K, materials):
             raise ValueError("assemble with keep_weights=True")
         t = math.fsum(temperature_K[i]*w for i,w in section["core_weights"])
         means.append(t)
+        core = layer["guide"]["n_core"]
+        if isinstance(core,dict):
+            if core.get("model")!="temperature" or law!={"reference_K":core["temperature_K"]}:
+                raise ValueError("thermal table requires its original reference_K only")
+            planes = core["thermal_index"]["planes"]
+            lo,hi = planes[0]["temperature_K"],planes[-1]["temperature_K"]
+            if any(not lo<=temperature_K[i]<=hi for i,_ in section["core_weights"]):
+                raise ValueError("temperature outside material domain")
+            layer["guide"] = dict(layer["guide"],n_core=dict(core,temperature_K=t))
+            continue
         if (not isinstance(law,dict) or set(law)!={"reference_K","valid_K","dn_dK","dk_dK"}
                 or not isinstance(law["valid_K"],list) or len(law["valid_K"])!=2
                 or any(type(v) not in (int,float) or not math.isfinite(v)
