@@ -1,8 +1,8 @@
 """Continuous batch and receiver ranges for gated hot films."""
 import argparse
-from itertools import product
+from itertools import combinations, permutations, product
 import json
-from math import prod
+from math import factorial, prod
 import sys
 
 import numpy as np
@@ -78,6 +78,14 @@ def _gate(result, model, row):
             rays = [dict(wavelength_nm=f["wavelength_nm"], angle_deg=f["angle_deg"],
                          sp_sqrt_W=f["outgoing"][port:port+2])
                     for p in footprint for f in step["patches"][p]["fields"]]
+        if "reference" in row:
+            reference = row["reference"]
+            w, a, z = film_instrument._ray(reference)
+            if (len(rays) != 1 or w != rays[0]["wavelength_nm"] or a != rays[0]["angle_deg"]
+                    or not reference["plane"].strip() or not reference["source"].strip()):
+                raise ValueError("need one matched coherent mode, plane and reference source")
+            field = film_instrument._ray(rays[0])[2]+z
+            rays = [dict(rays[0], sp_sqrt_W=[[v.real, v.imag] for v in field])]
         readout = film_instrument.read(model, rays)
         if readout["status"] != "covered":
             raise ValueError("receiver outside domain")
@@ -85,35 +93,91 @@ def _gate(result, model, row):
     return float(charge/(stop-start))
 
 
-def _table(lot, rows, models, exposures):
-    knots = film_instrument._array(lot["knots"], (len(lot["knots"]),))
-    if (len(knots) < 2 or not np.all(np.diff(knots) > 0)
-            or knots[0] != -1 or knots[-1] != 1):
-        raise ValueError("use increasing process knots spanning [-1,1]")
-    if any(term[0] not in ("bath_shift_K", "process") for term in lot["axis"]):
+def _grid(name, lot):
+    if "axes" in lot:
+        shifts = lot["axes"]
+        if (not shifts or "axis" in lot or shifts.keys() != lot["knots"].keys()
+                or any(not k.strip() for k in shifts)):
+            raise ValueError("supply named axes with matching knots")
+        labels = [["lot", name, k] for k in shifts]
+        points = [lot["knots"][k] for k in shifts]
+    else:
+        shifts = {"axis": lot["axis"]}
+        labels, points = [["lot", name]], [lot["knots"]]
+    if any(term[0] not in ("bath_shift_K", "process")
+           for terms in shifts.values() for term in terms):
         raise ValueError("only process and bath vary by batch")
+    for knots in points:
+        values = film_instrument._array(knots, (len(knots),))
+        if (len(values) < 2 or not np.all(np.diff(values) > 0)
+                or values[0] != -1 or values[-1] != 1):
+            raise ValueError("use increasing process knots spanning [-1,1]")
+    return dict(shifts=shifts, labels=labels, points=points,
+                count=factorial(len(points))*prod(len(k)-1 for k in points))
+
+
+def _mesh(grid):
+    """Freudenthal simplices: walk from the low to the high corner in each order."""
+    points = grid["points"]
+    nodes = list(product(*points))
+    indices = {x: i for i, x in enumerate(nodes)}
+    simplices = []
+    for box in product(*(range(len(k)-1) for k in points)):
+        for order in permutations(range(len(points))):
+            x = [k[i] for k, i in zip(points, box)]
+            path = [indices[tuple(x)]]
+            for j in order:
+                x[j] = points[j][box[j]+1]
+                path.append(indices[tuple(x)])
+            simplices.append(dict(vertices=path, order=order))
+    grid.update(nodes=nodes, simplices=simplices)
+
+
+def _table(lot, grid, rows, models, exposures):
     samples = {r["id"]: [] for r in rows}
     residuals = {}
-    for x in sorted([*knots, *((knots[1:]+knots[:-1])/2)]):
-        scenario = film_array._affine(lot["center"], {"axis": lot["axis"]}, [x])
+    nodes = np.asarray(grid["nodes"])
+    vertices = [s["vertices"] for s in grid["simplices"]]
+    for x in np.vstack([nodes, nodes[vertices].mean(axis=1)]):
+        scenario = film_array._affine(lot["center"], grid["shifts"], x)
         cache = {}
         for row in rows:
             e = row["exposure"]
             if e not in cache:
-                cache[e] = _trajectory(exposures[e],scenario)
+                cache[e] = _trajectory(exposures[e], scenario)
                 if "linked" in cache[e]:
-                    residuals.setdefault(e,[]).append(max(h["residual"] for h in cache[e]["history"]))
+                    residuals.setdefault(e, []).append(max(h["residual"] for h in cache[e]["history"]))
             samples[row["id"]].append(_gate(cache[e], models[row["receiver"]], row))
     tables = {}
     for row in rows:
         values = np.array(samples[row["id"]])
-        endpoints = values[::2]
-        mismatch = values[1::2]-(endpoints[1:]+endpoints[:-1])/2
+        endpoints = values[:len(nodes)]
+        mismatch = values[len(nodes):]-endpoints[vertices].mean(axis=1)
         tables[row["id"]] = dict(current_A=endpoints.tolist(), midpoint_delta_A=mismatch.tolist(),
                                  within_allowance=bool(np.all(abs(mismatch) <= row["error_A"])))
         if row["exposure"] in residuals:
             tables[row["id"]]["max_feedback_residual_sqrt_W"] = max(residuals[row["exposure"]])
     return tables
+
+
+def _interpolate(grid, i, forms, one, constraints, rows, tables, currents):
+    simplex = grid["simplices"][i]
+    path = simplex["vertices"]
+    low, high = (grid["nodes"][j] for j in (path[0], path[-1]))
+    previous = one
+    for row in rows:
+        key = row["id"]
+        currents[key] = tables[key]["current_A"][path[0]]*one
+    for j, a, b in zip(simplex["order"], path, path[1:]):
+        x = forms[tuple(grid["labels"][j])]
+        u = (x-low[j]*one)/(high[j]-low[j])
+        constraints.append(u-previous)
+        previous = u
+        for row in rows:
+            key = row["id"]
+            samples = tables[key]["current_A"]
+            currents[key] += (samples[b]-samples[a])*u
+    constraints.append(-previous)
 
 
 def _optimize(constraints, numerator, denominator):
@@ -137,33 +201,96 @@ def _optimize(constraints, numerator, denominator):
     return extrema
 
 
-def solve(*, models, lots, meters, exposures, records, max_cells):
+def _trials(hypotheses, probes, forms, one):
+    if not probes:
+        return {}
+    if len(hypotheses) < 2:
+        raise ValueError("compare at least two hypotheses")
+    trials = {}
+    for name, spec in hypotheses.items():
+        if not name.strip() or not 0 < spec["weight"] < np.inf or not spec["bounds"]:
+            raise ValueError("give each hypothesis bounds and a positive finite weight")
+        constraints = []
+        for label, pair in spec["bounds"]:
+            a, b = _interval(pair)
+            x = forms[tuple(label)]
+            constraints.extend([a*one-x, x-b*one])
+        trials[name] = dict(weight=spec["weight"], constraints=constraints,
+                            ranges={p["id"]: [] for p in probes})
+    return trials
+
+
+def _rank(trials, probes, tables, records):
+    """Expected disjoint raw supports for two different weighted hypotheses."""
+    active = [k for k, t in trials.items() if t["ranges"][probes[0]["id"]]]
+    pairs = list(combinations(active, 2))
+    weights = [trials[a]["weight"]*trials[b]["weight"] for a, b in pairs]
+    total = sum(weights)
+    if pairs and (not 0 < total < np.inf or min(weights) <= 0):
+        raise ValueError("rescale hypothesis weights")
+    training_ok = all(tables[r["id"]]["within_allowance"] for r in records if r["split"] == "hot")
+    scores = []
+    for p in probes:
+        key = p["id"]
+        supports = {k: trials[k]["ranges"][key] for k in active}
+        separated = []
+        for i, (a, b) in enumerate(pairs):
+            if all(x > v or y < u for x, y in supports[a] for u, v in supports[b]):
+                separated.append(i)
+        valid = training_ok and tables[key]["within_allowance"] and bool(pairs)
+        scores.append(dict(id=key, by_hypothesis_A=supports,
+                           separated=[list(pairs[i]) for i in separated],
+                           score=sum(weights[i] for i in separated)/total if valid else None))
+    eligible = [s for s in scores if s["score"] is not None and s["score"] > 0]
+    best = max((s["score"] for s in eligible), default=None)
+    return dict(infeasible=[k for k in trials if k not in active], scores=scores,
+                recommended=[s["id"] for s in eligible if s["score"] == best])
+
+
+def solve(*, models, lots, meters, exposures, records, max_cells, hypotheses=None):
     """Joint standards and witnesses, followed by frozen blind and system bands."""
     if (not lots or not meters or models.keys() != meters.keys()
             or type(max_cells) is not int or max_cells < 1):
         raise ValueError("need batches, matching receivers and a positive cell budget")
-    size = prod(len(spec["knots"])-1 for spec in lots.values())
+    grids = {name: _grid(name, lot) for name, lot in lots.items()}
+    size = prod(g["count"] for g in grids.values())
     if size > max_cells:
         raise ValueError("joint process grid exceeds max_cells")
     used = {obs["id"].strip() for model in models.values() for obs in model["observations"]}
+    acquisitions = {obs.get("acquisition", obs["id"]).strip()
+                    for model in models.values() for obs in model["observations"]}
+    probes = [r for r in records if r["split"] == "probe"]
+    if bool(probes) != bool(hypotheses):
+        raise ValueError("supply both probes and weighted hypotheses")
     roles = {}
     groups = {k: [] for k in lots}
     for row in records:
         name, split = row["id"], row["split"]
         if (not name.strip() or name != name.strip() or name in used
-                or split not in ("standard", "hot", "blind", "system")
+                or split not in ("standard", "hot", "blind", "system", "probe")
                 or not row["source"].strip() or row["kind"] not in ("synthetic", "measured", "target")
-                or (split == "system") != (row["kind"] == "target")
+                or (split in ("system", "probe")) != (row["kind"] == "target")
                 or not 0 <= row["error_A"] < np.inf):
             raise ValueError("check record identity, role, provenance and error budget")
         used.add(name)
-        _interval(row["interval_A"])
+        if split not in ("system", "probe"):
+            acquisition = row.get("acquisition", name)
+            if (not acquisition.strip() or acquisition.strip() in acquisitions
+                    or (row["kind"] == "measured" and
+                        ("acquisition" not in row or not row.get("permission", "").strip()))):
+                raise ValueError("use distinct acquisitions and document measurement permissions")
+            acquisitions.add(acquisition.strip())
+        if split == "probe":
+            if "interval_A" in row or not 0 <= row["half_width_A"] < np.inf:
+                raise ValueError("use proposed raw half width without observed values")
+        else:
+            _interval(row["interval_A"])
         if split == "standard":
-            if not np.isfinite(row["reference_A"]):
+            if "reference" in row or not np.isfinite(row["reference_A"]):
                 raise ValueError("need a reference current")
         else:
             groups[row["lot"]].append(row)
-            if split != "system" and roles.setdefault(row["exposure"], split) != split:
+            if split in ("hot", "blind") and roles.setdefault(row["exposure"], split) != split:
                 raise ValueError("separate hot and blind exposure keys")
     if (not all(groups.values()) or not any(r["split"] == "hot" for r in records)
             or not any(r["split"] == "system" for r in records)):
@@ -171,8 +298,8 @@ def solve(*, models, lots, meters, exposures, records, max_cells):
 
     # Each receiver has independent affine drift, specified at its clock endpoints.
     # All forms start with a constant coefficient, then one normalized variable per axis.
-    labels = [["lot", k] for k in lots]
-    bounds = [[-1., 1.] for k in lots]
+    labels = [label for grid in grids.values() for label in grid["labels"]]
+    bounds = [[-1., 1.] for _ in labels]
     for name, meter in meters.items():
         start, end = _interval(meter["clock_s"])
         if start == end:
@@ -200,24 +327,20 @@ def solve(*, models, lots, meters, exposures, records, max_cells):
                               for k in ("inverse_gain", "offset_A")]
     tables = {}
     for name, lot in lots.items():
-        tables.update(_table(lot, groups[name], models, exposures))
+        _mesh(grids[name])
+        tables.update(_table(lot, grids[name], groups[name], models, exposures))
 
+    trials = _trials(hypotheses, probes, forms, one)
     cells = []
     parameters = []
     predictions = {r["id"]: [] for r in records if r["split"] in ("blind", "system")}
-    for indices in product(*(range(len(s["knots"])-1) for s in lots.values())):
+    for indices in product(*(range(g["count"]) for g in grids.values())):
         constraints = [sign*axis-one for axis in axes for sign in (-1, 1)]
         currents = {}
-        for (lot, spec), i in zip(lots.items(), indices):
-            x = forms["lot", lot]
-            left, right = spec["knots"][i:i+2]
-            constraints.extend([left*one-x, x-right*one])
-            for row in groups[lot]:
-                key = row["id"]
-                a, b = tables[key]["current_A"][i:i+2]
-                currents[key] = a*one+(b-a)*(x-left*one)/(right-left)
+        for (name, grid), i in zip(grids.items(), indices):
+            _interpolate(grid, i, forms, one, constraints, groups[name], tables, currents)
         for row in records:
-            if row["split"] in ("blind", "system"):
+            if row["split"] in ("blind", "system", "probe"):
                 continue
             key = row["id"]
             current = row["reference_A"]*one if row["split"] == "standard" else currents[key]
@@ -227,6 +350,16 @@ def solve(*, models, lots, meters, exposures, records, max_cells):
             constraints.extend([lo*g+offset-current-pad, current-pad-hi*g-offset])
         if _optimize(constraints, one, one) is None:
             continue
+        for trial in trials.values():
+            region = constraints + trial["constraints"]
+            if _optimize(region, one, one) is not None:
+                for row in probes:
+                    key = row["id"]
+                    g, offset = drifts[key]
+                    pad = row["error_A"]*one+row["half_width_A"]*g
+                    signal = currents[key]-offset
+                    trial["ranges"][key].append([_optimize(region, signal-pad, g)[0],
+                                                 _optimize(region, signal+pad, g)[1]])
         parameters.append([_optimize(constraints, f, one) for f in forms.values()])
         cells.append(dict(segments=dict(zip(lots, indices)), inequalities=np.array(constraints).tolist()))
         for row in records:
@@ -241,6 +374,11 @@ def solve(*, models, lots, meters, exposures, records, max_cells):
     report = dict(labels=labels, prior=bounds, cells=cells, attempted_cells=size, tables=tables,
                   midpoint_failures=[k for k, v in tables.items() if not v["within_allowance"]],
                   records=records, receiver_sources={k: m["source"] for k, m in models.items()})
+    report["meshes"] = {name: dict(labels=g["labels"], nodes=[list(x) for x in g["nodes"]],
+                                   simplices=[s["vertices"] for s in g["simplices"]])
+                        for name, g in grids.items()}
+    if probes:
+        report["followup"] = _rank(trials, probes, tables, records)
     if not cells:
         return dict(report, status="empty_surrogate")
     def hull(ranges):
@@ -298,6 +436,29 @@ def example():
     return dict(models=models, meters=meters, lots=lots, exposures=exposures, records=records, max_cells=4)
 
 
+def axes_example():
+    """Joint thickness/index alternatives observed by coherent reference steps."""
+    job = example()
+    lot = job["lots"]["A"]
+    lot["center"]["process"]["batch"]["delta_n"] = 0.
+    lot["axes"] = dict(thickness=lot.pop("axis"), index=[["process", "batch", "delta_n", .02]])
+    lot["knots"] = dict(thickness=[-1., -.5, 0., .5, 1.], index=[-1., 0., 1.])
+    job["max_cells"] = 32
+    job["hypotheses"] = {name: dict(weight=weight, bounds=[[["lot", "A", "index"], bounds]])
+                         for name, weight, bounds in (("low", 1, [-1., -.8]),
+                                                     ("center", 2, [-.1, .1]),
+                                                     ("high", 3, [.8, 1.]))}
+    for name, z in (("direct", [0., 0.]), ("real", [.02, 0.]), ("imag", [0., .02])):
+        job["records"].append(dict(id=name, split="probe", lot="A", receiver="T", clock_s=85.,
+                                   exposure="coupon", gate_s=[0., 6e-6], footprint=["left"],
+                                   kind="target", source="synthetic phase steps", error_A=2e-6,
+                                   half_width_A=1e-6,
+                                   reference=dict(plane="rear", source="synthetic reference",
+                                                  wavelength_nm=600, angle_deg=0,
+                                                  sp_sqrt_W=[z, [0., 0.]])))
+    return job
+
+
 def bench_example():
     """Both lots share a two-patch return path and a free detector-mode pair."""
     from . import space_feedback
@@ -316,6 +477,9 @@ def bench_example():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--example", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--example", action="store_true")
+    group.add_argument("--axes", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(example() if args.example else solve(**json.load(sys.stdin)), allow_nan=False))
+    result = axes_example() if args.axes else example() if args.example else solve(**json.load(sys.stdin))
+    print(json.dumps(result, allow_nan=False))

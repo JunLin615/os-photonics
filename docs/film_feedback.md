@@ -393,3 +393,109 @@ scattering matrix. The native directional and lens checks are separate.
 电荷范围约为 12.94–13.61 和 13.17–13.84 pC。见 tests/workflow_bench.py。
 结果依赖分段插值和给定误差，残差不代表功率误差界。按给定分光矩阵联算，
 原生方向与透镜联调另见 tests/space_directional.py。均为合成数据。
+
+### Multi-axis inference and observation design / 多轴反演与补测
+
+~~~sh
+python -BI -m os_photonics.film_lots --axes | python -BI -m os_photonics.film_lots
+~~~
+
+Pass film_lots.axes_example() to film_lots.solve. A lot may replace axis
+and its vector of knots by axes (named lists of affine shifts) and knots
+(one increasing vector per name). Each grid box in d dimensions splits into
+d! simplices. For each ordering walk from the lower to the upper vertex,
+incrementing one axis at a time. On the simplex where the corresponding
+normalized box coordinates obey 1 ≥ u₁ ≥ … ≥ u_d ≥ 0, add each successive
+vertex current difference times its u to the starting current. All records
+of this lot share the simplex. max_cells counts products across lots before
+standard and witness filtering. Runtime also grows with exposure count,
+thermal steps, hypotheses and candidate probes.
+
+meshes gives axis labels, knot nodes and ordered simplex vertex indices.
+Tables index current_A by node and midpoint_delta_A by simplex (a fresh
+barycenter solve minus vertex average). cells[].segments indexes the
+simplices from zero. The one-axis representation remains available. Axis
+order can change the triangulation. Retest interpolation and time steps.
+The synthetic example leaves a full normalized index interval in A despite
+tighter thickness. Reducing thickness knots to just −1,0,1 violates the
+same 1 and 2 µA allowances for Ahot and imag respectively.
+
+可将各批单轴换成同名多轴仿射变动表与节点表。网格盒按局部归一坐标降序
+分为 d! 个单纯形，沿低角到高角每次递增一轴，以相邻节点电流差乘该坐标
+累加。每批共享单纯形，跨批积在裁剪前计入 max_cells。meshes 按轴记录
+节点和单纯形顶点，segments 从零编号。midpoint_delta_A 改用每个单纯形
+重心独立热解与顶点平均之差。合成案例中批 A 折射率仍全域可行。厚度仅给
+−1,0,1 三点时热见证与虚部参考超原额度，保留为失败测试。
+
+A nonstandard row may add a reference with wavelength_nm, angle_deg,
+sp_sqrt_W (two real/imaginary pairs), source and plane. Register a
+single phase-locked mode on the selected outgoing plane, same s,p
+axes, propagation direction and exp(−iωt) convention. Match the wavelength
+and angle exactly. The caller supplies the field after any coupler and
+path losses, constant throughout the gate. The model adds fields before
+each quadratic receiver read. No return to the film and no inferred
+phase from power. Independent calibration of the reference, leakage,
+drift and mode alignment require external evidence.
+
+非标准行可加同一接收面、同向同基、同谱角锁相参考，实虚对单位 √W，
+采用 exp(−iωt)，须注明参考面和来源。仅限一个模式，给定合束损耗后的场，
+门内恒定，逐步先叠场再测流，不回送至膜。独立标定、漏光、漂移和配准误差
+另核，功率本身不提供相位。
+
+Define hypotheses before viewing blind records. Each entry has a
+positive weight and bounds as pairs of report labels and physical
+intervals. Each probe is a proposed target observation without interval_A,
+with a raw half_width_A and the usual corrected error_A. Intersect each
+hypothesis with each retained training cell and project onto raw current,
+including both errors. Score the fraction of distinct feasible hypothesis
+pairs with disjoint unions of predicted readings, weighting each pair by
+the product of supplied weights. This is the expected separation indicator
+for independent draws conditioned on distinct feasible labels. It does
+not estimate posterior odds, detection probabilities or cost. Compare
+all ties with positive best score. Fewer than two feasible hypotheses,
+a failed hot barycenter or a failed probe check prevents scoring the
+affected comparisons. Blind and system rows do not enter this selection.
+Inspect the complete report separately. Never reuse a blind outcome to
+design training or to assign weights. See tests/film_axes.py.
+
+盲测前给定假设范围与权重，按各假设与训练域的交集投影候选原始读数，
+加入校正端误差与原始半宽。对独立抽到不同可行假设的条件下，两预测并集
+不相交的指示量求期望，成对权重为乘积。列出并列且正分的首选。可行假设
+不足两个、训练重心失败或候选重心失败时相应评分为空。权重不从盲测获得，
+不代表实际概率或成本。其余盲测及整机判据另查。
+
+### Current log / 电流原始数据
+
+Use film_readings.ingest(plan, csv_text, source=..., permission=...,
+kind=...) or run the standard-library CLI with a UTF-8 CSV and JSON
+containing plan, source, permission and kind on stdin.
+
+~~~sh
+python -BI -m os_photonics.film_readings readings.csv < plan.json
+~~~
+
+Required columns (synthetic row shown)
+
+~~~csv
+id,acquisition,receiver,clock_s,current_A,half_width_A
+Ahot,run-01,T,25,0.00241199054,0.000001
+~~~
+
+Plan lists unfilled standard, hot or blind records with receiver and
+all setup fields including corrected error_A. The file supplies the
+acquisition clock and raw symmetric interval. Append system and probe
+records separately. Preserve original bytes locally. Open Python text
+with newline="" for a matching digest. Each result retains source,
+permission, kind (synthetic or measured), SHA-256 of UTF-8 text, end line
+and acquisition ID. Document usage rights even for restricted local
+measurements. The importer neither verifies permission nor authorizes
+redistribution. Never upload private data. Use globally distinct
+acquisition IDs across files and instrument observations. Aliases
+cannot be detected. File values cannot override roles. No new measured
+evidence is included. See tests/film_readings.py.
+
+按计划预填标准、训练、盲测的仪器与工况，含校正端 error_A，CSV 提供
+唯一采集编号、采集秒数、原始安培值与半宽。整机及候选另加。保留原文，
+读取时保留换行符。注明来源、使用许可和合成或实测性质。校验摘要与编号
+不能证明授权或识别同次采集的别名。跨文件、仪器与留出记录须独立编号。
+受限资料只在本地使用。本次无新增实测。
