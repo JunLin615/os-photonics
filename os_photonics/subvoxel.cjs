@@ -63,20 +63,23 @@ function angular(t) {
 // H=k(z_i+z_j), r=k|rho_i-rho_j|. Returned units k³.
 function green(m,H,r,N,stack) {
   let L=zero(),T=zero(),Z=zero(),C=zero();
-  if(m===1) return [L,T,Z,C];
+  if(m===1&&!stack) return [L,T,Z,C];
   const U=Math.sqrt((m-1)*(m+1));
   const tail={end:Math.acosh(1+40/(U*H)),panels:N*(2+Math.ceil(r/H))};
-  contour(m,N,(w,v,q,W,kind,rs,rp)=>{
-    if(stack) ({rs,rp}=stack.at(w,v,q));
+  function visit(w,v,q,W,kind,rs,rp,mode) {
+    if(stack) ({rs,rp}=stack.at(w,v,q,mode));
     const [a,b,c]=angular(q*r);
     const f=kind==="ordinary"?scale(mul([0,1],phase(w[0]*H)),W):
-      [W*Math.exp(-w[1]*H),0];
+      scale(Array.isArray(W)?W:[W,0],Math.exp(-w[1]*H));
     const s=mul(f,rs),p=mul(f,rp),pw=mul(p,w),p2=mul(pw,w);
     L=add(L,sub(scale(s,a-b),scale(p2,b)));
     T=add(T,sub(scale(s,b),scale(p2,a-b)));
     Z=add(Z,scale(p,a*q*q));
     C=sub(C,mul(pw,[0,q*c]));
-  },tail);
+  }
+  contour(m,N,visit,tail);
+  if(stack?.modes) require("./focus_slab.cjs").tail(stack,integrate,tail.panels,H,
+    (u,W,mode)=>visit([0,u],[0,u],Math.hypot(1,u),W,"tail",null,null,mode));
   return [L,T,Z,C];
 }
 
@@ -254,7 +257,12 @@ function aliasBudget(moments,k,M) {
         (1+Math.sqrt(abs2(rp)))**2*(abs2(w)+q*q));
     } else bounds.supercritical_nm2+=lower;
   }
-  return {accumulate,bounds};
+  function guided({u,q,residue,polarization}) {
+    const amplitude=weights.reduce((s,[p,z])=>s+p*Math.exp(-z*u),0);
+    bounds.guided_nm2=(bounds.guided_nm2??0)+4*pi*pi*k**4*residue*amplitude**2*
+      (polarization==="TM"?u*u+q*q:1)*angularError(k*q*diameter,2,M,2*pi);
+  }
+  return {accumulate,bounds,guided};
 }
 
 function radiate(spectrum,k,m,N,M,budget,stack) {
@@ -275,6 +283,22 @@ function radiate(spectrum,k,m,N,M,budget,stack) {
       } else supercritical_nm2+=lower;
     }
   });
+  if(stack?.modes) {
+    let guided_nm2=0;
+    for(const mode of stack.modes) {
+      budget.guided(mode);
+      const {u,q,residue,polarization}=mode;
+      let sum=0;
+      for(const [a,b] of angles) {
+        const {S,P}=spectrum([0,u],q,a,b,false);
+        sum+=abs2(polarization==="TM"?P:S);
+      }
+      mode.area_nm2=4*pi*pi*k**4*residue*sum/M;
+      guided_nm2+=mode.area_nm2;
+    }
+    return {upper_nm2,ordinary_nm2,supercritical_nm2,guided_nm2,
+      scattering_nm2:upper_nm2+ordinary_nm2+supercritical_nm2+guided_nm2};
+  }
   return {upper_nm2,ordinary_nm2,supercritical_nm2,
     scattering_nm2:upper_nm2+ordinary_nm2+supercritical_nm2};
 }
@@ -306,12 +330,12 @@ function glassProbe(point,moments,pupil,k,m,N) {
     const radial=add(scale(p[0],A),scale(p[1],B)),tangent=sub(scale(p[1],A),scale(p[0],B));
     function evaluate(n) {
       const fields={ordinary:array(3,zero),supercritical:array(3,zero),evanescent:array(3,zero)};
-      function visit(w,v,q,W,kind,rs,rp) {
+      function visit(w,v,q,W,kind,rs,rp,mode) {
         const row=fields[kind==="tail"?"evanescent":kind];
         const [a,b,c]=angular(q*r);
-        const f=scale(phase(w[0]*H+v[0]*D+(kind==="ordinary"?pi/2:0)),
-          W*k**3*Math.exp(-w[1]*H-v[1]*D));
-        const stack=pupil.stack?.at(w,v,q);
+        const f=mul(phase(w[0]*H+v[0]*D+(kind==="ordinary"?pi/2:0)),
+          scale(Array.isArray(W)?W:[W,0],k**3*Math.exp(-w[1]*H-v[1]*D)));
+        const stack=pupil.stack?.at(w,v,q,mode);
         const local=offset<0?stack.inside(-point[2],false):null;
         const s=mul(f,local?local.s:stack?stack.ds:add([1,0],rs));
         const t=local?mul(f,local.normal):stack?scale(mul(f,stack.dp),1/m):scale(mul(f,add([1,0],rp)),1/(m*m));
@@ -328,7 +352,9 @@ function glassProbe(point,moments,pupil,k,m,N) {
       contour(m,n,visit,U?{end:Math.acosh(1+40/(U*H)),panels}:null);
       // With equal indices the two branch points coalesce. Continue
       // from w=0 to i infinity using u=sinh(t), w=v=i u.
-      if(!U) integrate(Math.asinh(40/(H+D)),panels,(t,W)=>{
+      if(pupil.stack?.modes) require("./focus_slab.cjs").tail(pupil.stack,integrate,panels,H+D,
+        (u,W,mode)=>visit([0,u],[0,u],Math.hypot(1,u),W,"tail",null,null,mode));
+      else if(!U) integrate(Math.asinh(40/(H+D)),panels,(t,W)=>{
         const w=[0,Math.sinh(t)],q=Math.cosh(t);
         visit(w,w,q,W*q,"tail",zero(),zero());
       });
@@ -498,7 +524,7 @@ function solve(input,cache) {
   const {absorption_nm2,moments}=result;
   const spectrum=angularSpectrum(moments,k);
   const budget=aliasBudget(moments,k,2*M),old=aliasBudget(moments,k,M);
-  const fine=radiate(spectrum,k,m,2*N,2*M,budget,stack),coarse=radiate(spectrum,k,m,N,M,old,stack);
+  const coarse=radiate(spectrum,k,m,N,M,old,stack),fine=radiate(spectrum,k,m,2*N,2*M,budget,stack);
   const azimuth_error_nm2=budget.bounds;
   azimuth_error_nm2.scattering_nm2=Object.values(azimuth_error_nm2).reduce((s,x)=>s+x,0);
   if(!Number.isFinite(azimuth_error_nm2.scattering_nm2)) throw Error('nonfinite azimuth estimate');
@@ -524,6 +550,8 @@ function solve(input,cache) {
   const beam=focus?.flux(spectrum,sites[0],fine,absorption_nm2,work_nm2);
   if(beam) {
     const scale=input.glass_pupil.power_W;
+    if(stack?.modes) beam.modes=stack.modes.map(mode=>({...mode,
+      power_W:mode.area_nm2*scale*(k/(2*pi))**2}));
     const error=Math.max(beam.radial_change_W,beam.azimuth_change_W,
       -beam.reflected_W,-beam.transmitted_W,Math.abs(beam.empty_balance_W),
       Math.abs(beam.balance_error_W),Math.abs(beam.interference_error_W));

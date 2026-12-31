@@ -800,7 +800,8 @@ def _focus_line(case, w, objectives):
                                 flux={k:v for k,v in beam.items() if k != "receivers"}))
     if any(r["status"] != "computed" for r in rows):
         return dict(status="unresolved", probes=diagnostics)
-    forms = {key:_matrix(r["finite"]["beam"][key] for r in rows[:4]) for key in _FLUX}
+    keys = (*_FLUX, "guided_W") if "guided_W" in rows[0]["finite"]["beam"] else _FLUX
+    forms = {key:_matrix(r["finite"]["beam"][key] for r in rows[:4]) for key in keys}
     errors = {key:_power(H,*_probes()[-1])-rows[-1]["finite"]["beam"][key] for key,H in forms.items()}
     channels = []
     for i,objective in enumerate(objectives):
@@ -941,6 +942,8 @@ def _focus_sum(samples, channel=None):
                   missing_input_W=fsum(p for p,(_,r) in zip(powers,rows) if r["status"]!="computed"))
     if ok:
         totals = {k:fsum(w*r[k] for w,r in ok) for k in keys}
+        if channel is None and any("guided_W" in r for _,r in ok):
+            totals["guided_W"] = fsum(w*r.get("guided_W",0) for w,r in ok)
         if "frames" in ok[0][1]:
             totals["frames"] = [dict(phase_rad=f["phase_rad"], **{
                 k:fsum(w*r["frames"][i][k] for w,r in ok) for k in ("plus_W","minus_W","balanced_W")})
@@ -980,7 +983,8 @@ def read_focus(packet, exposures):
             scale = incident/power
             if w not in packet["valid_wavelengths_nm"] or len(row["channels"])!=len(packet["objectives"]):
                 raise ValueError("inconsistent focused domain")
-            sample.update({k:scale*fsum(p*_power(row["flux"][k],x,y) for p,x,y in states) for k in _FLUX})
+            keys = (*_FLUX, "guided_W") if "guided_W" in row["flux"] else _FLUX
+            sample.update({k:scale*fsum(p*_power(row["flux"][k],x,y) for p,x,y in states) for k in keys})
             ledger = row["ledger"]
             sample["ledger"] = _sum_ledger([(p*scale,_power(ledger["work_W"],x,y),_power(ledger["scattering_W"],x,y),
                                              [_power(H,x,y) for H in ledger["layer_W"]]) for p,x,y in states])
