@@ -10,7 +10,7 @@ from . import space_network as net
 from .space_dynamic import _gates, _power
 from .space_guide import _complex, _pairs, _real
 from .space_paths import C
-from .space_transit import _rigid_pose, _signature
+from .space_transit import _rigid_pose, _signature, _Unresolved
 from scipy.spatial.transform import Rotation
 
 
@@ -68,7 +68,7 @@ def _receive(carrier, source, active):
 
 
 def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
-          stop_at=None, resume=None):
+          stop_at=None, resume=None, swept=False):
     """Place native projects at frame starts. Zero field before time zero."""
     if type(max_products) is not int or max_products < 1 or not carriers:
         raise ValueError("need carriers and positive max_products")
@@ -91,7 +91,7 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
         raise ValueError("invalid stop_at")
     if resume is not None or last < len(frames):
         signature = _signature(dict(carriers=carriers, frames=frames, zones=zones, links=links,
-                                    motion_mm_K=motion_mm_K, version=1))
+                                    motion_mm_K=motion_mm_K, version=2 if swept else 1))
     if resume is not None:
         state = deepcopy(resume)
         digest = state.pop("digest")
@@ -142,8 +142,16 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
         loops, sources, paths = [], [], []
         for spec, drive in zip(carriers, frame["source"]):
             moved, poses = _place(spec, offsets, rotations, pivots)
+            audit = []
+            compiler = None
+            if swept:
+                from .space_sweep import _channel
+                from functools import partial
+                compiler = partial(_channel, start=time, audit=audit)
             try:
-                c = net._Carrier(moved, len(zones), max_products-products)
+                c = net._Carrier(moved, len(zones), max_products-products, compiler)
+            except _Unresolved as err:
+                return report(err.args[0], carrier=len(loops), path=len(audit), **err.args[1])
             except net._SetupLimit as limit:
                 return report("unresolved_budget", products_lower_bound=products+limit.args[0])
             products += c.setup
@@ -152,6 +160,8 @@ def solve(*, carriers, frames, zones, links, windows, max_products, motion_mm_K,
             paths.append([dict(position_mm=pose, branches=branches,
                                delays_s=[d for d, _, _, _ in line])
                           for pose, branches, (_, _, line, _) in zip(poses, c.branches, c.paths)])
+            for item, trace in zip(paths[-1], audit):
+                item["sweep"] = trace
         if len({c.wave for c in loops}) != len(loops):
             raise ValueError("need distinct carriers")
         geometry.append(dict(start_s=time, held_K=held, paths=paths))

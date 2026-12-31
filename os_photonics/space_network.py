@@ -117,7 +117,7 @@ class _SetupLimit(Exception):
 
 
 class _Carrier:
-    def __init__(self, spec, count, remaining):
+    def __init__(self, spec, count, remaining, compiler=None):
         self.sources, self.read, self.dump = (spec[k] for k in ("sources", "read", "dump"))
         self.m = len(self.read)
         self.wave = float(_real(spec["wavelength_nm"], ()))
@@ -139,8 +139,13 @@ class _Carrier:
             if len(ch["launch"]) != n or len(ch["collect"]) != m:
                 raise ValueError("path port count")
             routing = _pairs(np.vstack([np.zeros((n, m)), np.eye(m)]))
-            c, = space_comb.bench(channels=[dict(**ch, wavelength_nm=self.wave,
-                                                 routing=routing)])["comb"]
+            if compiler is None:
+                c, = space_comb.bench(channels=[dict(**ch, wavelength_nm=self.wave,
+                                                     routing=routing)])["comb"]
+            else:
+                if path.get("filters") is not None:
+                    raise ValueError("swept paths require direct launch")
+                c = compiler(**ch, wavelength_nm=self.wave, routing=routing)
             self.branches.append(c.get("branches", ch.get("branches")))
             fir = path.get("filters")
             self.setup += len(c["taps"])*(1 if fir is None else len(fir))

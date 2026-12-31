@@ -61,7 +61,7 @@ class _Unresolved(Exception):
     pass
 
 
-def _hit(motion, k, start, t0, point, velocity, center, normal):
+def _hit(motion, k, start, t0, point, velocity, center, normal, departing=False):
     """Bracket a unique zero of signed distance. Refuse possible hidden crossings."""
     end = motion.times[k+1]
     pose, v, omega = motion.segment(k)
@@ -86,6 +86,8 @@ def _hit(motion, k, start, t0, point, velocity, center, normal):
     margin = abs(slope)-variation
     if margin <= 64*np.finfo(float).eps*(np.linalg.norm(velocity)+np.linalg.norm(v)+radius*spin):
         raise _Unresolved("unresolved_crossing", dict(frame=k, slope_margin_mm_s=margin))
+    if departing:  # Monotone on this interval, starting at the previous hit.
+        return None
     a, b = gap(0.), gap(1.)
     if a == 0:
         if start == t0:
