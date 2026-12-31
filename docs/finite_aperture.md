@@ -191,3 +191,43 @@ factor（默认 2）。先保持格内场不变，加密该面出射积分。再
 积分节点重新细分网格，更新各细格中心的入射场，保持原光阑尺寸并继承
 父格透射系数。合成例中两次末面探测功率变化分别为 −1.136e−22 W 和
 +1.475e−21 W。差值不是误差界。曲线边缘、初始照明和探测器须另行加密。
+
+## Multicolor tilted camera / 多色倾斜相机
+
+```python
+from os_photonics.aperture_camera import solve
+from os_photonics.utilities import guide
+case = guide("aperture_camera")["example"]
+report = solve(**case)
+print(report["signed_active_W"], report["equivalent_pixel_W"])
+print(report["comparison"]["frames"])
+```
+
+Each mutually incoherent mode has an id and an aperture_path request
+under path. Supply peak V/m scales and any wavelength-specific masks.
+The final frame, detector center, pitch, active area and shape must agree.
+Only final detector watts are summed, with no normalization. For comparison
+to [pixelcal](pixelcal.md) readings, supply calibration and observations in
+local detector coordinates, plus instrument-specific relative_DN_per_W
+for each additional vacuum wavelength (reference gain 1). Use the same
+exposure, angular and polarization response assumptions for each mode.
+No interpolation or response uncertainty model is applied. Keep the
+study input for raw readings and calibration maps.
+
+The synthetic 500 and 600 nm example sums to 6.1404 pW. Half relative
+gain at 600 nm gives 5.1273 pW equivalent at 500 nm and 74.091 DN versus
+80 DN held out. Missing spectral response or negative net pixel watts
+from a mode with nonzero response leaves the affected comparison null.
+Status covers the optical prediction only. Review frame flags for
+saturation, missing measurements and calibration failures. Requires Node.
+
+每个非相干模式给出 id 及 path 下的 aperture_path 请求，填写峰值 V/m 标度
+及对应波长的透射图。末面坐标系、探测器中心、节距、有效尺寸和形状必须
+一致。仅叠加末面像元瓦数，不归一。用局部探测坐标输入 pixelcal 标定和
+观测，另给同台仪器非参考波长的相对响应（参考值为 1）。假设统一的曝光、
+角度和偏振响应条件，不插值，未传播响应曲线误差。请保留含原始数据的输入。
+
+合成双色总计 6.1404 pW，600 nm 相对增益为一半，折算到 500 nm 为
+5.1273 pW，预测 74.091 DN，留出读数 80 DN。缺响应或有响应的模式出现
+像元负通量时，受影响的预测保留空值。顶层状态仅反映光学预测覆盖，
+还应逐帧检查饱和、缺测和标定失败。需要 Node。
