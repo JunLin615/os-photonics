@@ -721,3 +721,30 @@ relative_cross_bound 乘双向功率之和界定略去的交叉功率。超限�
 
 Run / 运行 `python -BI tests/port_flux.py` for independent pointwise flux
 and an incompatible impedance / 独立逐点功率对照与波阻抗不相容的合成例。
+
+### Transport nonorthogonal field bases / 非正交端口场配准与跨频跟踪
+
+Use port_metric.track or python -BI -m os_photonics.port_metric --track
+with the from_fields request. Add uv_m, one distinct local [u,v] point
+per area on every face. Keep coordinates, weights, local axes, channel
+sets per face and reference planes fixed. Point and face order may vary.
+Give positive impedance_ohm to scale H alongside E, min_overlap in (0,1]
+and nonnegative max_relative_error.
+
+Increasing frequency starts in the first Cholesky power basis. On each
+face separately for each direction the weighted E,H columns in power
+coordinates are aligned to their previously transported counterparts by
+the closest unitary in Frobenius norm. Inspect relative fit error against
+the previous norm and the minimum principal cosine between subspaces.
+A failed step withholds S and breaks the following chain. Start a new
+series to set a fresh anchor. For solved rows use port_metric.apply in
+original native coordinates or port_receiver.solve in tracked coordinates.
+This choice of gauge can mix modes and accumulate drift. It supplies no
+independent absolute phase reference, modal identity or group delay.
+
+每面按 uv_m 坐标配对，不插值。局部轴、面积和参考面须一致，磁场按
+impedance_ohm 缩放。以最低频功率坐标为起点，逐频分面、分方向拟合
+酉矩阵，同时检查最小主角余弦和相对残差。失配停止，不跨断点。
+安装后运行 python -BI tests/port_transport.py，合成三频更换非正交基、
+相位和点序，核对 S 与原生出射系数。正交偏振替换中断，错位拒绝。
+跟踪可能混模和累积漂移，不能代替独立相位标定。

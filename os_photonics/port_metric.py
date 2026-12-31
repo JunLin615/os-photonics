@@ -145,6 +145,83 @@ def from_fields(*, samples, cross_tolerance, **request):
     return dict(report, cross_tolerance=cross_tolerance)
 
 
+def track(*, samples, impedance_ohm, max_relative_error, min_overlap, **request):
+    """Register samples on common face grids and transport power bases in frequency order."""
+    if np is None:
+        return dict(status="missing_dependency", package="numpy")
+    if (not _number(impedance_ohm) or impedance_ohm<=0 or not _number(max_relative_error)
+            or max_relative_error<0 or not _number(min_overlap) or not 0<min_overlap<=1):
+        raise ValueError("give a positive E/H scale, residual limit and minimum overlap in (0,1]")
+    report = from_fields(samples=samples,**request)
+    report["samples"].sort(key=lambda r:_frequency(r["frequency_Hz"]))
+    n = len(report["channels"])
+    common = ["tracked:"+c for c in request["channels"]]
+    report.update(channels=common,impedance_ohm=impedance_ohm,min_overlap=min_overlap,
+                  max_relative_error=max_relative_error,solved=0)
+    grids = None
+    previous = {}
+    stopped = False
+    for row in report["samples"]:
+        registered = {}
+        for face in row["faces"]:
+            ids = [request["channels"].index(c) for c in face["channels"]]
+            points = face["uv_m"]
+            if (len(points)!=len(face["area_m2"]) or any(len(p)!=2 or not all(map(_number,p)) for p in points)
+                    or len(set(map(tuple,points)))!=len(points)):
+                raise ValueError("give distinct local u,v coordinates in metres per face point")
+            order = sorted(range(len(points)),key=lambda i:tuple(points[i]))
+            key = tuple(sorted(ids))
+            registered[key] = (face,ids,order,[(tuple(points[i]),face["area_m2"][i]) for i in order])
+        grid = {key:data[-1] for key,data in registered.items()}
+        if grids is not None and grid!=grids:
+            raise ValueError("match face channel sets, coordinates and areas at every frequency")
+        grids = grid
+        row["channels"] = common
+        if row["status"]!="solved":
+            stopped = True
+            continue
+        if stopped:
+            row.update(status="tracking_gap",S=None)
+            continue
+        maps = {}
+        row["registration"] = []
+        for direction in ("incident","outgoing"):
+            factor = _matrix(row[direction+"_to_power"],n)
+            rotation = np.eye(n,dtype=complex)
+            for key,(face,ids,order,_) in registered.items():
+                idx = np.ix_(key,key)
+                raw = np.asarray(face[direction])[:,order]
+                fields = (raw[...,0]+1j*raw[...,1])*[1,1,impedance_ohm,impedance_ohm]
+                fields *= np.sqrt(np.array(face["area_m2"])[order])[None,:,None]
+                native = fields[np.argsort(ids)].reshape(len(key),-1).T
+                power = np.linalg.solve(factor[idx].T,native.T).T
+                reference = previous.get((direction,key))
+                if reference is not None:
+                    # Closest unitary on this face only. Principal cosines
+                    # separately test loss of subspace at a frequency step.
+                    left,_,right = np.linalg.svd(power.conj().T@reference)
+                    rotation[idx] = left@right
+                    qa,qb = np.linalg.qr(power)[0],np.linalg.qr(reference)[0]
+                    overlap = float(np.linalg.svd(qa.conj().T@qb,compute_uv=False)[-1])
+                    error = float(np.linalg.norm(power@rotation[idx]-reference)/np.linalg.norm(reference))
+                    row["registration"].append(dict(direction=direction,channels=[common[i] for i in key],
+                                                     minimum_cosine=overlap,relative_error=error))
+                    if overlap<min_overlap or error>max_relative_error:
+                        stopped = True
+                previous[direction,key] = power@rotation[idx]
+            maps[direction] = rotation
+            row[direction+"_to_power"] = _pairs(rotation.conj().T@factor)
+            row[direction+"_rotation"] = _pairs(rotation)
+        if stopped:
+            row.update(status="tracking_mismatch",S=None)
+        else:
+            row["S"] = _pairs(maps["outgoing"].conj().T@_matrix(row["S"],n)@maps["incident"])
+            report["solved"] += 1
+    count = report["solved"]
+    report["status"] = "solved" if count==len(samples) else "partial" if count else "unresolved"
+    return report
+
+
 def apply(*, report, lines):
     """Drive exact sampled frequencies in native coefficients, retaining interference."""
     from .port_receiver import solve as receive
@@ -171,6 +248,9 @@ def apply(*, report, lines):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fields", action="store_true", help="integrate sampled face fields")
-    handler = from_fields if parser.parse_args().fields else solve
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--track", action="store_true", help="transport power coordinates across frequencies")
+    mode.add_argument("--fields", action="store_true", help="integrate sampled face fields")
+    args = parser.parse_args()
+    handler = track if args.track else from_fields if args.fields else solve
     print(json.dumps(handler(**json.load(sys.stdin)), allow_nan=False))
