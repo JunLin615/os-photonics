@@ -72,12 +72,26 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
 
   // The observation split alone determines membership. System requirements
   // and validation limits are evaluated only after the retained set is fixed.
-  const fitted = calibrate({...calibration, candidates:candidates.map(c => c.stack)});
+  const individual=candidates.some(c=>c.site_map!==undefined);
+  if (individual) check(calibration.site_map===undefined && candidates.every(c=>c.site_map),
+    "provide either one shared map or a map for each candidate");
+  const registered=candidates.map(c=>require('./coating_sites.cjs')(c.stack,
+    individual ? c.site_map : calibration.site_map));
+  if (individual) {
+    const points=candidates[0].site_map.points;
+    const frame=new Map(points.map(p=>[p.id,p]));
+    for (const {site_map} of candidates) {
+      check(site_map.points.length===frame.size && site_map.points.every(p=>
+        frame.get(p.id)?.x_mm===p.x_mm && frame.get(p.id).y_mm===p.y_mm),
+        "candidate site ids and surface coordinates must agree");
+    }
+  }
+  const fitted = calibrate({...calibration, candidates:candidates.map(c => c.stack)},registered);
   const scores = new Map(fitted.scores.map(score => [score.index,score]));
   const products = fitted.retained.map(index => {
     const {id,stack} = candidates[index];
     const score = scores.get(index);
-    const sites=require('./coating_sites.cjs')(stack,calibration.site_map);
+    const sites=registered[index];
     const limits = bands.map(b => evaluate(sites,b));
     const failed = limits.filter(b => b.status === "fail").map(b => b.id);
     const unknown = limits.filter(b => b.status === "unresolved").map(b => b.id);

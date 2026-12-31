@@ -33,7 +33,7 @@ def prepare(files):
     return rows, sources
 
 
-def run(*, design, receiver, files):
+def run(*, design, receiver, files, site_maps=None):
     """Export compatible trials and evaluate the unchanged products across all bands."""
     if design.get("task") not in ("design", "refine"):
         raise ValueError("expected design or refine")
@@ -42,6 +42,12 @@ def run(*, design, receiver, files):
             "candidates" in receiver or "observations" in calibration or
             not calibration.get("specimens")):
         raise ValueError("supply receiver with specimen mappings, omit candidates and observations")
+    if site_maps is not None:
+        ids = ({c["id"] for c in design["candidates"]} if design["task"] == "design"
+               else {"selected"})
+        if (not isinstance(site_maps, dict) or set(site_maps) != ids or "site_map" in calibration
+                or not all(isinstance(m, dict) for m in site_maps.values())):
+            raise ValueError("supply one map per original design id, without a shared map")
     rows, sources = prepare(files)
     with session() as solve:
         planned = solve(dict(design, export_cases=True))
@@ -49,6 +55,8 @@ def run(*, design, receiver, files):
         if not lots:
             return dict(status="no_products", sources=sources, design=planned,
                         observations=rows, batch=None, checks=[])
+        if site_maps is not None:
+            lots = [dict(lot, site_map=site_maps[lot["design_id"]]) for lot in lots]
         batch = solve(dict(receiver, task="coating_batch", candidates=lots,
                            calibration=dict(calibration, observations=rows)))
     checks = []

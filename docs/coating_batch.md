@@ -209,3 +209,43 @@ set of conditions. No continuous or measured guarantee follows.
 均过 700 nm 边缘留出。1 W 中 75% 照在边缘，600 nm 反射满足 32%，
 500 nm 透射仅 0.62551–0.63563 W，均未达额外 0.64 W 要求。每个保留
 工况都用单膜 Airy 公式及多次往返功率级数独立对照。无实测或连续保证。
+
+### Alternative deposition histories / 不同沉积记录
+
+Run `python -I examples/lot_library.py` with the installed package. In
+this synthetic example, one unknown part could have index 2 and
+150 nm at the center (A), or 1.5 and 200 nm (B). Each center is
+half-wave at 600 nm. The edge thicknesses are 75 and 200 nm
+respectively. Both fit the center reflection. Only A agrees with
+the held edge reflection of 36%. With half a watt on each site,
+A returns 0.18 W and B essentially zero. Both predictions remain
+in the report.
+
+For separate [imported records](deposition.md) in a Python list
+`batches`, use these fields with the preceding file workflow.
+
+```python
+from os_photonics.deposition import design_candidate, site_map
+design["candidates"] = [design_candidate(b) for b in batches]
+maps = {b["provenance"]["batch"]: site_map(b) for b in batches}
+report = run(design=design, receiver=receiver, files=files, site_maps=maps)
+```
+
+Give every record a unique batch name. Supply one map per design id
+(for refine use selected). A map applies to all exported trials of that
+design. In direct coating_batch calls put site_map on each candidate.
+Omit calibration.site_map. The sites must have identical ids and mm
+coordinates across maps. Supply a common registered frame and the same
+illumination. Use the comparison only for alternatives explaining the
+same observations. Run separately for distinct measured parts.
+These discrete alternatives do not span continuous material uncertainty.
+
+合成例 A、B 在 600 nm 的中心光学厚度都为半波，中心拟合无法区分。
+边缘实际膜厚分别为 75 和 200 nm，只有 A 通过反射 36% 的独立留出。
+两点各照 0.5 W，反射 0.18 W 和近零。两预测均保留。
+
+用不同批号读入各自的材料常数与厚度图，site_maps 按设计编号指定，每个
+设计的工况共用本设计偏差图。直接调用 coating_batch 时在每个候选设置
+site_map，勿再给共用图。测点编号及毫米坐标必须相同，须自行配准。只在
+同一待测件的备选解释间共用观测，不同实测件应分开运行。离散候选不能
+代表连续材料误差范围。
