@@ -10,7 +10,7 @@ EPS = 1/(MU*C*C)
 
 
 def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None,
-          absorber=None):
+          absorber=None, wavelengths_nm=None, nodes=24):
     """Integrate edge E and face H with prescribed half-step free currents."""
     try:
         import numpy as np
@@ -240,6 +240,12 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
         e,h = [[crop(a) for a in field] for field in (e,h)]
     if save_fields:
         result.update(E_V_m=[x.tolist() for x in e],H_A_m=[x.tolist() for x in h])
+    if wavelengths_nm is not None:
+        if not pad:
+            raise ValueError("infinite lattice comparison requires an open boundary")
+        from .yee_spectrum import compare
+        model = dict(pitch_nm=pitch_nm, steps=steps, cells=cells, probes=probes, drives=drives)
+        result["spectrum"] = list(compare(model,result,wavelengths_nm,nodes))
     json.dumps(result,allow_nan=False)
     return result
 
