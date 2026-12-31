@@ -3,7 +3,7 @@ from itertools import combinations
 from .hybrid_facet import np
 
 
-def intersect(local, motion, spans, axes):
+def intersect(local, motion, spans, axes, *, mean_motion=False):
     """Return volume, face areas and displacement integrals for a convex intersection."""
     from scipy.spatial import ConvexHull
     # Clip in [-1/2,1/2]^3. Each vertex has at least three active planes.
@@ -26,6 +26,14 @@ def intersect(local, motion, spans, axes):
     areas = np.zeros((3,2))
     offsets = np.zeros_like(areas)
     displacement = np.column_stack((vertices,np.ones(len(vertices)))) @ affine @ motion @ axes
+    if mean_motion:
+        # Partition into pyramids about a common interior point. For linear
+        # displacement, each pyramid's mean is its four-vertex average.
+        anchor = vertices.mean(axis=0)
+        triangles = hull.simplices
+        weights = abs(np.linalg.det(vertices[triangles]-anchor))
+        averages = (displacement[triangles].sum(axis=1)+displacement.mean(axis=0))/4
+        return hull.volume*spans.prod(),np.average(averages,axis=0,weights=weights)
     for triangle in hull.simplices:
         corners = vertices[triangle]
         hits = np.argwhere(np.all(abs(corners[:,:,None]-np.array([-.5,.5]))<1e-12,axis=0))

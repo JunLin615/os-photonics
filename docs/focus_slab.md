@@ -87,3 +87,21 @@ Both ordinary and axial indices must exceed the ambient index.
 保存偶极矩后可离线读指定方位的分模功率。各区间独立，从 +x'
 向 +y' 递增，角度为度。按无限远角谱积分，未计端面与接收器
 损失。请加密 panels 并检查逐模功率变化绝对值之和。
+
+## Bench deformation / 台架位移
+
+`focus_solid.project` clips linear OS Physics tetrahedra against each
+reference optical cube and integrates the nodal displacement interpolant.
+Pass origin_m for array_patch (not the pupil), axes_bench in x,y,z row
+order, and tolerance_m to compare the supplied deformed nodes with the
+reference nodes plus displacement. The host tetrahedra must be nonoverlapping
+and cover every occupied cube. For a packet with common occupied sites,
+`focus_solid.return_focus` repeats the solve at the shifted centers.
+A saved solid and result suffice, with NumPy and SciPy. Run
+`python -B -I examples/focus_solid.py` with OS Physics installed for
+a synthetic heated plate and independent affine displacement check.
+
+在台架米制坐标中对光学立方体与一阶四面体求交，按体积平均位移。
+宿主网格不得重叠，所有频率须共用占用格点。位移作用于偶极中心，
+材料、体元尺寸和热网格保持参考态，不含应变光学。位移后体元不可
+交叠。有限板的 surface 仍为参考几何，实际偏移见 solid_projection。
