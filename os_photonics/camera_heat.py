@@ -177,3 +177,44 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
                   material_conversion=convert(moved, **conversion))
     json.dumps(result,allow_nan=False)
     return result
+
+
+def steady(case, *, conversion, assembly, max_iterations, tolerance_W):
+    """Iterate reference-footprint watts through static Physics assembly and sensor motion."""
+    from os_physics import solve as physics
+    from .aperture_camera import solve
+
+    required = {"structure","triangles","observe","reference_K","conductivity_W_mK",
+                "fixed_K","tolerance_m"}
+    if (set(assembly) != required or type(max_iterations) is not int or max_iterations <= 0
+            or not _number(tolerance_W) or tolerance_W < 0 or conversion.get("subpixels") is not True):
+        raise ValueError("expected static assembly, saved subpixels, iterations and heat tolerance")
+    reference = convert(solve(**case), **conversion)
+    history = []
+    result = dict(status="unresolved", history=history, tolerance_W=tolerance_W,
+                  reference=reference)
+    load = reference["heat"]
+    if load is None:
+        return dict(result, reason="incomplete_reference")
+    structure = assembly["structure"]
+    for _ in range(max_iterations):
+        state = physics(dict(kind="assembly", absorption=load, **assembly))
+        optical = return_surface(case, conversion=conversion, nodes_m=structure["nodes_m"],
+                                 triangles=assembly["triangles"], mesh_frame=structure["frame"],
+                                 displacement_m=state["structure"]["displacement_m"],
+                                 source="static assembly displacement",
+                                 tolerance_m=assembly["tolerance_m"])
+        result.update(input_heat=load, equilibrium=state, optical=optical)
+        if optical["status"] != "propagated":
+            return dict(result, reason=optical["reason"])
+        updated = optical["material_conversion"]["heat"]
+        if updated is None:
+            return dict(result, reason="incomplete_return")
+        residual = fsum(abs(a-b) for a,b in zip(updated["power_W"],load["power_W"]))
+        history.append(dict(input_W=load["total_W"], returned_W=updated["total_W"],
+                            residual_W=residual, balance_W=state["balance_W"],
+                            peak_K=max(state["temperature_K"])))
+        if residual <= tolerance_W:
+            return dict(result, status="converged")
+        load = updated
+    return dict(result, reason="iteration_limit")

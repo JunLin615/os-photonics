@@ -552,3 +552,22 @@ shadowing or angle-dependent coating response is inferred.
 通量。转热后按原材料坐标交给参考网格。仅用于无折叠遮挡的单一面，
 检查网格与积分加密；不更新灰度或角度响应。示例局部 u 方向均匀拉伸
 20% 后为 7.38839 pW，与直接放大探测器对照。
+
+## Sensor equilibrium / 探测面热弹性回传
+
+Run `python -I examples/sensor_equilibrium.py` with Physics 2ff79c8.
+camera_heat.steady applies subpixel footprints directly to a static
+assembly on the original geometry. The back face of this synthetic
+200 by 200 by 100 nm body stays fixed at 300 K. Return each displacement
+relative to the initial face. Reevaluate the same illumination on the
+moved surface. Keep absorptance, thermalization and upstream optics
+fixed. Stop on the sum of absolute footprint changes in W. Check input_heat,
+equilibrium and optical separately. A converged iteration does not
+establish stability, uniqueness or spatial accuracy. Inspect sink power
+and balance independently. Invalid assembly inputs or missed load
+projections can raise a Physics error.
+
+合成倾斜薄片的背面恒温固定，前面各亚像元在参考网格加载，
+每步回读相对初始位置的位移并重算入射通量。材料与上游光路固定。
+三步最高温约 303.33923 K，子格热功率变化绝对值之和约
+6.1e−18 W。独立核对散热与覆盖。未证明稳定性、唯一性或离散精度。
