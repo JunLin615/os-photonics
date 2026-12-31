@@ -4,7 +4,27 @@ from math import pi
 from .focus_loss import _channel, _epsilon
 
 
-def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch, edges):
+def _terms(np,pupil,a,b):
+    modes = []
+    if "modes" in pupil:
+        for term in pupil["modes"]:
+            order = term.get("order",0)
+            exponent = term.get("exponent",0)
+            x,y,z = term.get("offset_nm",[0,0,0])
+            re,im = term["amplitude"]
+            ax,ay = (complex(*z) for z in term["jones"]) if "jones" in term else (a,b)
+            if (set(term)-{"order","exponent","offset_nm","amplitude","jones"}
+                    or not abs(abs(ax)**2+abs(ay)**2-1)<1e-10
+                    or not isinstance(order,int) or not np.isfinite([x,y,z,re,im,exponent]).all()
+                    or exponent<0):
+                raise ValueError("supply finite pupil terms with integer order and nonnegative exponent")
+            modes.append((order,exponent,x,y,z,complex(re,im),ax,ay))
+        if not modes:
+            raise ValueError("supply nonempty modes")
+    return modes
+
+
+def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch, edges, receivers):
     if cells is None and pitch is None:
         cells,pitch = [],1
     elif not cells or not pitch or not 0 < pitch < float("inf"):
@@ -37,26 +57,26 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
     inner,na = pupil.get("inner_na",0),pupil["na"]
     x0,y0 = pupil.get("origin_xy_nm",[0,0])
     omega = 2*pi*(np.sqrt(1-(inner/rear)**2)-np.sqrt(1-(na/rear)**2))
-    modes = []
-    if "modes" in pupil:
-        for term in pupil["modes"]:
-            order = term.get("order",0)
-            exponent = term.get("exponent",0)
-            x,y,z = term.get("offset_nm",[0,0,0])
-            re,im = term["amplitude"]
-            ax,ay = (complex(*z) for z in term["jones"]) if "jones" in term else (a,b)
-            if (set(term)-{"order","exponent","offset_nm","amplitude","jones"}
-                    or not abs(abs(ax)**2+abs(ay)**2-1)<1e-10
-                    or not isinstance(order,int) or not np.isfinite([x,y,z,re,im,exponent]).all()
-                    or exponent<0):
-                raise ValueError("supply finite pupil terms with integer order and nonnegative exponent")
-            modes.append((order,exponent,x,y,z,complex(re,im),ax,ay))
-        if not modes:
-            raise ValueError("supply nonempty modes")
+    modes = _terms(np,pupil,a,b)
+    detectors = []
+    if receivers is not None:
+        if not receivers:
+            raise ValueError("supply nonempty receivers")
+        for r in receivers:
+            side = r["side"]
+            low,high = r.get("inner_na",0),r["na"]
+            index = rear if side=="rear" else host
+            jx,jy = (complex(*z) for z in r["jones"])
+            if (set(r)-{"side","na","inner_na","jones","modes"}
+                    or side not in ("rear","front") or not 0<=low<high<=index
+                    or not abs(abs(jx)**2+abs(jy)**2-1)<1e-10):
+                raise ValueError("expected receiver side, accessible NA and unit Jones pair")
+            terms = _terms(np,r,jx,jy) or [(0,0,0,0,0,1,jx,jy)]
+            detectors.append((side,low,high,terms))
     if edges is not None and (len(edges)<2 or edges[0]!=0 or edges[-1]!=max(host,rear)
                               or not all(x<y for x,y in zip(edges,edges[1:]))):
         raise ValueError("na_edges must increase from zero to the larger exterior index")
-    cuts = sorted({0,inner,na,host,rear,*(edges if edges is not None else [])})
+    cuts = sorted({0,inner,na,host,rear,*(x for _,l,h,_ in detectors for x in (l,h)),*(edges if edges is not None else [])})
     # Align forward and reverse samples including both exterior faces.
     samples = [[0,*xs,d] for xs,(_,_,d) in zip(depths,layers)]
     reverse = [[d-x for x in xs] for xs,(_,_,d) in zip(samples,layers)][::-1]
@@ -76,29 +96,46 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
         phi = 2*pi*(np.arange(count)+shift)/count
         C,S = np.cos(phi),np.sin(phi)
         X,Y = q[:,None]*C,q[:,None]*S
-        illum = np.where((q>inner)&(q<na),2*pi/(v*np.sqrt(rear*omega)),0)
-        amp = illum[:,None]*np.exp(-1j*k*(X*x0+Y*y0))
-        norm = 1.
-        if modes:
-            seen = (q>inner)&(q<na)
-            ax,ay = np.zeros_like(amp),np.zeros_like(amp)
-            for m,e,x,y,z,c,jx,jy in modes:
-                phase = m*phi-k*(X[seen]*x+Y[seen]*y+v[seen,None].real*z)
-                wave = amp[seen]*c*(q[seen,None]/na)**e*np.exp(1j*phase)
+        def pupil_field(low,high,longitudinal,direction,terms):
+            seen = (q>low)&(q<high)
+            ax,ay = np.zeros_like(X,complex),np.zeros_like(X,complex)
+            for m,e,x,y,z,c,jx,jy in terms:
+                phase = m*phi-k*(X[seen]*x+Y[seen]*y+direction*longitudinal[seen,None].real*z)
+                wave = c*(q[seen,None]/high)**e*np.exp(1j*phase)/longitudinal[seen,None]
                 ax[seen] += jx*wave
                 ay[seen] += jy*wave
-            norm = float((weight*v.real)@np.sum(abs(ax)**2+abs(ay)**2,axis=1))
+            norm = float((weight*longitudinal.real)@np.sum(abs(ax)**2+abs(ay)**2,axis=1))
             if not 0 < norm < float("inf"):
                 raise ValueError("vanishing or unresolved coherent pupil")
-            ax /= np.sqrt(norm)
-            ay /= np.sqrt(norm)
+            return ax/np.sqrt(norm),ay/np.sqrt(norm),norm
+
+        if modes:
+            ax,ay,norm = pupil_field(inner,na,v,1,modes)
+            norm *= (2*pi)**2/(rear*omega)
+            phase = np.exp(-1j*k*(X*x0+Y*y0))
+            ax *= phase
+            ay *= phase
         else:
-            ax,ay = amp*a,amp*b
+            illum = np.where((q>inner)&(q<na),2*pi/(v*np.sqrt(rear*omega)),0)
+            amp = illum[:,None]*np.exp(-1j*k*(X*x0+Y*y0))
+            ax,ay,norm = amp*a,amp*b,1.
+        overlaps = np.zeros((len(detectors),2),complex)
+        filters = []
+        for side,low,high,terms in detectors:
+            rearward = side=="rear"
+            longitudinal,sign = (v,-1) if rearward else (w,1)
+            dx,dy,_ = pupil_field(low,high,longitudinal,sign,terms)
+            measure = (weight*longitudinal.real)[:,None]
+            filters.append((side, (measure*(dy*C-dx*S).conj(),sign*measure*(dx*C+dy*S).conj())))
         rhs = np.zeros(len(bare),complex)
         matrix = bare.copy()
         traces = []
         channels = []
-        def collect(background,radiated,z):
+        def collect(background,radiated,z,side):
+            for i,(face,kernel) in enumerate(filters):
+                if face==side:
+                    overlaps[i,0] += np.sum(kernel[tm]*background)
+                    overlaps[i,1] += np.sum(kernel[tm]*radiated)
             factor = weight*z.real
             total = factor*np.sum(abs(background+radiated)**2,axis=1)
             if edges is not None:
@@ -144,8 +181,8 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
                 p = moment[3*i:3*i+3]
                 proj = (w.real[:,None]*(C*p[0]+S*p[1])-q[:,None]*p[2])/host if tm else S*(-p[0])+C*p[1]
                 direct += .5j*proj/w[:,None]*np.exp(-1j*k*(X*x+Y*y+w.real[:,None]*z))
-            R += collect(rs[:,None]*inc,tf[:,None]*scattered,v)
-            T += collect(ts[:,None]*inc,rf[:,None]*scattered+direct,w)
+            R += collect(rs[:,None]*inc,tf[:,None]*scattered,v,"rear")
+            T += collect(ts[:,None]*inc,rf[:,None]*scattered+direct,w,"front")
             start,end = 0,len(down)
             for j,points in enumerate(probes):
                 size = len(points)+2
@@ -166,6 +203,6 @@ def coupled(np, layers, depths, probes, k, rear, host, pupil, a, b, cells, pitch
                         row = np.array([np.sum(ph*r) for r in f])*2*pi/rear
                         fields[idx] = (j,row+fields[idx][1] if tm else row)
                 start += size+1
-        return np.array([R,T,*layers_A,*heat]),fields,norm,np.array(channels)
+        return np.array([R,T,*layers_A,*heat]),fields,norm,np.array(channels),overlaps
 
     return integrate
