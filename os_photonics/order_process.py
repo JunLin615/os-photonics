@@ -319,7 +319,8 @@ def _window(readout, key, interval):
         return "fail"
     if readout["status"]!="within_tolerance":
         return "unresolved"
-    endpoints = [x for r in [readout,*readout.get("probes",{}).values()]
+    levels = [readout]+([readout["original"]] if "original" in readout else [])
+    endpoints = [x for mesh in levels for r in [mesh,*mesh.get("probes",{}).values()]
                  for level in ("readings","coarse") for x in _range(r,level,key)]
     if low<=min(endpoints) and max(endpoints)<=high:
         return "pass"
@@ -403,7 +404,46 @@ def _compare(full,probes,tolerance_A):
     return dict(full,status=status,full_status=full["status"],probes=probes,shifts_A=shifts)
 
 
-def estimate(report,*,quadrature,detector):
+def _halved(table,*,front,rear,**settings):
+    """Split every cube into octants and sum watts before applying parent calibration."""
+    from itertools import product
+    from . import order_near
+    def split(face):
+        d = face["pitch_nm"]/2
+        cells = [dict(c,center_nm=[x+s*d/2 for x,s in zip(c["center_nm"],sign)])
+                 for c in face["cells"] for sign in product((-1,1),repeat=3)]
+        return dict(face,cells=cells,pitch_nm=d)
+    result = order_near.bilateral(table,front=split(front),rear=split(rear),**settings)
+    for face in result.get("faces",{}).values():
+        for key in ("cell_absorbed_W","coarse_cell_absorbed_W"):
+            values = face["octant_"+key] = face[key]
+            face[key] = [math.fsum(values[i:i+8]) for i in range(0,len(values),8)]
+    return result
+
+
+def _mesh_compare(full,original,mesh):
+    status = full["status"] if full["status"]==original["status"] else "unresolved"
+    probes = {}
+    for name,refined in {"full":full,**full.get("probes",{})}.items():
+        parent = original if name=="full" else original["probes"][name]
+        if parent["readings"] is None or refined["readings"] is None:
+            status = "unresolved"
+            continue
+        comparison = _compare(refined,{"original":parent},mesh["tolerance_A"])
+        if comparison["status"]!=status:
+            status = "unresolved"
+        delta = {}
+        for key in ("cell_absorbed_W","coarse_cell_absorbed_W"):
+            delta[key] = math.fsum(abs(a-b) for x,y in zip(refined["lines"],parent["lines"])
+                                   for side in "RT" for a,b in zip(x["optical"]["faces"][side][key],
+                                                                   y["optical"]["faces"][side][key]))
+        if max(delta.values())>mesh["tolerance_W"]:
+            status = "unresolved"
+        probes[name] = dict(change_W=delta,shifts_A=comparison["shifts_A"]["original"])
+    return dict(full,status=status,refined_status=full["status"],original=original,mesh_change=probes)
+
+
+def estimate(report,*,quadrature,detector,mesh=None):
     """Upper counts for the shortlist, before allocating disk nodes or starting workers."""
     cases = len(report["shortlist"])*len(report["scenarios"])*len(detector["lines"])
     if "disk" in quadrature:
@@ -414,13 +454,18 @@ def estimate(report,*,quadrature,detector):
     else:
         points = sum(len(quadrature[k]) for k in "RT")
         probes = 1
-    return dict(weyl_solves=2*cases*points,linear_solves=2*cases*probes,
+    if mesh is not None:
+        if (set(mesh)!={"tolerance_W","tolerance_A","max_unknowns"}
+                or type(mesh["max_unknowns"])!=int or mesh["max_unknowns"]<1
+                or min(_real(mesh[k],False) for k in ("tolerance_W","tolerance_A"))<0):
+            raise ValueError("require positive mesh dimension cap and nonnegative watt and ampere tolerances")
+    return dict(weyl_solves=2*cases*points,linear_solves=2*cases*probes*(2 if mesh else 1),
                 worker_sessions=2*cases,
-                unknowns=max(3*sum(len(line[f]["cells"]) for f in ("front","rear"))
+                unknowns=(8 if mesh else 1)*max(3*sum(len(line[f]["cells"]) for f in ("front","rear"))
                              for line in detector["lines"]))
 
 
-def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=None,max_weyl_solves=None):
+def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=None,max_weyl_solves=None,mesh=None):
     """Rebuild the bilateral instrument for each frozen, fabricated crossed grating."""
     from . import order_near
     from .rcwa import np
@@ -437,7 +482,9 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=Non
     if any("return_bank" in line[face] for line in detector["lines"] for face in ("front","rear")):
         raise ValueError("return banks must be computed per manufactured geometry")
 
-    budget = estimate(report,quadrature=quadrature,detector=detector)
+    budget = estimate(report,quadrature=quadrature,detector=detector,mesh=mesh)
+    if mesh and budget["unknowns"]>mesh["max_unknowns"]:
+        return dict(status="unresolved",estimate=budget,mesh=mesh,accepted=[])
     if max_weyl_solves is not None:
         if type(max_weyl_solves)!=int or max_weyl_solves<0:
             raise ValueError("require nonnegative integer solve cap")
@@ -454,8 +501,9 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=Non
         if missing:
             return dict(status="unresolved",missing_knots_nm=missing)
 
-        def measure():
-            result = order_near.band(table,**dict(detector,lines=lines))
+        def measure(refined):
+            solver = _halved if refined else order_near.bilateral
+            result = order_near._band(solver,table,**dict(detector,lines=lines))
             result = result if errors is None else order_near.calibrate(result,**errors)
             result["coverage"] = [{face:_coverage(line[face]["return_bank"]) for face in ("front","rear")}
                                   for line in lines]
@@ -474,15 +522,19 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=Non
                 line[face]["return_bank"] = bank
                 if disks:
                     records.append((bank,{tuple(n["K"]):n for n in bank["nodes"]}))
-        if not disks:
-            return measure()
-        outputs = {}
-        for name,nodes in disks.items():
-            for bank,lookup in records:
-                bank["nodes"] = [dict(lookup[tuple(n["K"])],weight_K2=n["weight_K2"]) for n in nodes]
-            outputs[name] = measure()
-        full = outputs.pop("full")
-        return _compare(full,outputs,quadrature["disk"]["tolerance_A"])
+        def level(refined):
+            if not disks:
+                return measure(refined)
+            outputs = {}
+            for name,nodes in disks.items():
+                for bank,lookup in records:
+                    bank["nodes"] = [dict(lookup[tuple(n["K"])],weight_K2=n["weight_K2"]) for n in nodes]
+                outputs[name] = measure(refined)
+            full = outputs.pop("full")
+            return _compare(full,outputs,quadrature["disk"]["tolerance_A"])
+
+        original = level(False)
+        return _mesh_compare(level(True),original,mesh) if mesh else original
 
     designs = {}
     for name in report["shortlist"]:
@@ -510,7 +562,7 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=Non
         designs[name] = dict(optical=optical,current=validation,system=system,
                              scenarios=scenarios,comparisons=evidence,
                              status=_decision([optical,validation,system]))
-    return dict(status="computed",estimate=budget,designs=designs,grid=grid,quadrature=quadrature,detector=detector,
+    return dict(status="computed",estimate=budget,mesh=mesh,designs=designs,grid=grid,quadrature=quadrature,detector=detector,
                 required=required,holdouts=holdouts,errors=errors,accepted=[k for k,v in designs.items() if v["status"]=="pass"])
 
 
@@ -802,12 +854,17 @@ def replay(report,*,batches,holdouts_csv,required):
             scenarios = {}
             for key,record in design["scenarios"].items():
                 raw = record["readout"]
-                result = _recompute(raw,report["detector"],**cal)
-                if "disk" in report["quadrature"] and "missing_knots_nm" not in raw:
-                    if set(raw["probes"])!={"cutoff","radial","azimuth"}:
-                        raise ValueError("incomplete disk probes")
-                    probes = {k:_recompute(v,report["detector"],**cal) for k,v in raw["probes"].items()}
-                    result = _compare(result,probes,report["quadrature"]["disk"]["tolerance_A"])
+                def level(saved):
+                    result = _recompute(saved,report["detector"],**cal)
+                    if "disk" in report["quadrature"] and "missing_knots_nm" not in saved:
+                        if set(saved["probes"])!={"cutoff","radial","azimuth"}:
+                            raise ValueError("incomplete disk probes")
+                        probes = {k:_recompute(v,report["detector"],**cal) for k,v in saved["probes"].items()}
+                        return _compare(result,probes,report["quadrature"]["disk"]["tolerance_A"])
+                    return result
+                result = level(raw)
+                if report.get("mesh") and "missing_knots_nm" not in raw:
+                    result = _mesh_compare(result,level(raw["original"]),report["mesh"])
                 windows = {k:_window(result,k,v) for k,v in required.items()}
                 evidence = []
                 for row in rows:
@@ -818,7 +875,7 @@ def replay(report,*,batches,holdouts_csv,required):
                 current = _decision([e["status"] for e in evidence])
                 system = _decision(list(windows.values()))
                 # Keep repeated electronic results compact. Original optical records stay in report.
-                keep = ("status","readings","coarse","bounds","offsets_A","shifts_A","missing_knots_nm","vertex_readings")
+                keep = ("status","readings","coarse","bounds","offsets_A","shifts_A","missing_knots_nm","vertex_readings","mesh_change")
                 scenarios[key] = dict(windows=windows,current=current,system=system,comparisons=evidence,
                                       readout={k:result[k] for k in keep if k in result},
                                       status=_decision([system,current]))
