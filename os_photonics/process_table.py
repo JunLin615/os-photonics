@@ -416,7 +416,7 @@ def _paths(row,domain,ports,converters,partners,calibrations,transmission):
     if set(row)-{"id","paths","time_s"}-fields or not row["paths"]:
         raise ValueError("supply named paths and matching receiver limits")
     def compile_path(path):
-        return _coherent(path,row,domain,ports,converters,partners,calibrations)
+        return _coherent(path,row,domain,ports,converters,partners,calibrations,transmission)
     for path in row["paths"]:
         modes = []
         for probability,launch in _modes(path):
@@ -426,6 +426,8 @@ def _paths(row,domain,ports,converters,partners,calibrations,transmission):
                 raise ValueError("use a boolean absorb")
             route,weight = compile_path(request)
             if absorb:
+                if "cavity" in request:
+                    raise ValueError("use cavity trace for layer loads")
                 prefix,last = request["steps"][:-1],request["steps"][-1]
                 if last["channel"] not in transmission:
                     raise ValueError("terminate absorption at a paired R channel")
@@ -440,10 +442,97 @@ def _paths(row,domain,ports,converters,partners,calibrations,transmission):
                modes[0][1] if len(modes)==1 else dict(modes=modes)),weight
 
 
-def _coherent(path,row,domain,ports,converters,partners,calibrations,visits=None):
+class _UnresolvedReturn(ArithmeticError):
+    """A feedback inverse could be singular in this process cell."""
+
+
+def _product(a,b):
+    x,r = a
+    y,s = b
+    return _compose(x,y),sqrt(_singular(x)[1])*s+r*(sqrt(_singular(y)[1])+s)
+
+
+def _add(a,b):
+    x,r = a
+    y,s = b
+    return tuple(tuple(c+d for c,d in zip(u,v)) for u,v in zip(x,y)),r+s
+
+
+def _feedback(loop):
+    ((a,b),(c,d)),r = loop
+    gap = ((1-a,-b),(-c,1-d))
+    lower = sqrt(_singular(gap)[0])
+    if not lower>r:
+        raise _UnresolvedReturn("return inverse not enclosed")
+    det = (1-a)*(1-d)-b*c
+    return (((1-d)/det,b/det),(c/det,(1-a)/det)),r/lower/(lower-r)
+
+
+def _cavity(path,row,converters,partners,calibrations,transmission,matrix,visits):
+    """Eliminate all coherent returns from the last device to the first."""
+    config = path["cavity"]
+    steps = path["steps"]
+    if (set(config)!={"output","links"} or config["output"] not in ("R","T")
+            or not config["links"] or len(config["links"])+1!=len(steps)
+            or "counter_jones" in path or "jones" not in path):
+        raise ValueError("give one Jones input, R or T output and one link per gap")
+    links = []
+    for link in config["links"]:
+        if set(link)!={"amplitude","forward_deg","reverse_deg"}:
+            raise ValueError("give one-way complex amplitude and two basis rotations")
+        z = _scalar(link["amplitude"])
+        angles = (link["forward_deg"],link["reverse_deg"])
+        if abs(z)>1 or any(type(v) not in (float,int) or not isfinite(v) for v in angles):
+            raise ValueError("use passive links and finite basis angles")
+        links.append([(_compose(((z,0),(0,z)),_turn(v)),0) for v in angles])
+    elements = []
+    wave = steps[0]["ray"]["wavelength_nm"]
+    for step in steps:
+        name,ray = step["channel"],step["ray"]
+        if (set(step)!={"channel","ray"} or name not in partners or name not in transmission
+                or set(ray)!={"wavelength_nm","angle_deg","polarization"}
+                or ray["polarization"]!="jones" or _power(ray["wavelength_nm"])!=wave or not wave):
+            raise ValueError("give paired reflection channels at one wavelength")
+        _check_time(calibrations[name],row)
+        key = wave,_power(ray["angle_deg"])
+        t = transmission[name]
+        if key not in converters[name]:
+            return None
+        elements.append((name,key,converters[name][key],converters[t][key],
+                         partners[name][key],partners[t][key]))
+    zero = (((0,0),(0,0)),0)
+    downstream = zero
+    factors = []
+    for i in reversed(range(len(elements))):
+        name,key,r,t,back_t,back_r = elements[i]
+        load = zero
+        if i<len(links):
+            forward,reverse = links[i]
+            load = _product(reverse,_product(downstream,forward))
+        through = _product(_feedback(_product(back_r,load)),t)
+        counter = _product(load,through)
+        downstream = _add(r,_product(back_t,counter))
+        factors.append((through,counter))
+    field = matrix,0
+    reflected = _product(downstream,field)
+    for i,((name,key,*_),(through,counter)) in enumerate(zip(elements,reversed(factors))):
+        if visits is not None:
+            reverse,error = _product(counter,field)
+            visits.append((name,key,tuple(a for a,_ in field[0]),tuple(a for a,_ in reverse),
+                           sqrt(field[1]**2+error**2)))
+        field = _product(through,field)
+        if i<len(links):
+            field = _product(links[i][0],field)
+    output,radius = reflected if config["output"]=="R" else field
+    return [(output,None,radius)]
+
+
+def _coherent(path,row,domain,ports,converters,partners,calibrations,transmission,visits=None):
     """Compile one coherent path, retaining missing branches."""
     current = "limits_A" in row
     fields = {"power_W","steps"}
+    if "cavity" in path:
+        fields.add("cavity")
     if current:
         fields.add("port")
         if not ports:
@@ -473,7 +562,15 @@ def _coherent(path,row,domain,ports,converters,partners,calibrations,visits=None
             raise ValueError("launch Jones vector must have unit norm")
         labels = ("jones",)
         matrix = ((x,0),(y,0))
-    for j,step in enumerate(path["steps"]):
+    if "cavity" in path:
+        wave = path["steps"][0]["ray"]["wavelength_nm"]
+        try:
+            route = _cavity(path,row,converters,partners,calibrations,transmission,matrix,visits)
+        except _UnresolvedReturn:
+            if visits is not None:
+                raise
+            route = None
+    for j,step in enumerate(() if "cavity" in path else path["steps"]):
         if (set(step)-{"channel","ray","turn_deg"} or step["channel"] not in domain and step["channel"] not in converters):
             raise ValueError("use a known channel and a ray without power")
         ray = step["ray"]
@@ -534,7 +631,7 @@ def _coherent(path,row,domain,ports,converters,partners,calibrations,visits=None
             route.append((matrix,indices,error))
             error = 0
             matrix = _turn(0)
-    if route is not None and (not route or error or matrix!=_turn(0)):
+    if "cavity" not in path and route is not None and (not route or error or matrix!=_turn(0)):
         route.append((matrix,None,error))
     if ports:
         samples = ports[path["port"]]["samples"]
@@ -944,7 +1041,7 @@ def _launches(paths,transmission):
             continue
         launch = dict(source)
         branches = launch.pop("branches")
-        if "steps" in launch or not isinstance(branches,list) or not branches:
+        if "steps" in launch or "cavity" in launch or not isinstance(branches,list) or not branches:
             raise ValueError("supply a nonempty list of branch step lists instead of steps")
         root = {}
         for steps in branches:
@@ -1002,7 +1099,7 @@ def _trace_state(cell,paths):
         center,lo,hi = 0,0,0
         for probability,mode in _modes(path):
             visits = []
-            route,watts = _coherent(mode,{},{},{},*optical[:3],visits=visits)
+            route,watts = _coherent(mode,{},{},{},*optical,visits=visits)
             if route is None:
                 raise ValueError("missing sampled ray in heating path")
             power = watts*probability
@@ -1012,8 +1109,12 @@ def _trace_state(cell,paths):
                     raise ValueError("enable heat_basis for each visited device")
                 if c["side"]=="rear":
                     x,y = y,x
-                incident = min(1,(sqrt(fsum(abs(z)**2 for z in x+y))+error)**2)
-                _add_load(groups,c["device"],film,i,power,_probe_weights(x,y,1),error,incident)
+                bound = sqrt(fsum(abs(z)**2 for z in x+y))+error
+                # The two incident fields in a cavity can exceed the launch.
+                scale = max(1,bound) if "cavity" in mode else 1
+                weights = [w/scale**2 for w in _probe_weights(x,y,1)]
+                _add_load(groups,c["device"],film,i,power*scale**2,weights,error/scale,
+                          min(1,(bound/scale)**2))
             matrix,_,_ = route[0]
             center += power*fsum(abs(a)**2 for a,_ in matrix)
             a,b = _bounds(route,[])
