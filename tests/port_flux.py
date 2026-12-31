@@ -58,3 +58,22 @@ with np.testing.assert_raises(ValueError):
 # The third mode has intensity weights 1 and 3/4, with the first
 # outgoing H tripled. C times the common scale is (3-1)/2.
 np.testing.assert_allclose(loss["relative_cross_bound"],1/np.sqrt(1.75*3.75))
+
+# The full signed basis retains cross flux even for the rejected sample.
+del request["cross_tolerance"]
+signed = port_metric.signed(**dict(request,samples=[bad]))
+line = dict(frequency_Hz="194e12",incident=pairs(a))
+result = port_metric.apply(report=signed,lines=[line])
+net = 0.
+for f,indices in zip(bad["faces"],[[1,0],[2]]):
+    for j,area in enumerate(f["area_m2"]):
+        ex,ey,hx,hy = sum(amps[k]*np.array([complex(*z) for z in v[j]])
+            for name,amps in (("incident",a),("outgoing",s@a))
+            for k,v in zip(indices,f[name]))
+        net += area*(ex*hy.conjugate()-ey*hx.conjugate()).real/2
+print(net,result["incident_power"],result["output_power"])
+np.testing.assert_allclose(sum(result["output_power"])-result["incident_power"],net,rtol=1e-12)
+np.testing.assert_allclose(result["lines"][0]["native_outgoing"],pairs(s@a))
+null = deepcopy(bad)
+null["faces"][1]["outgoing"] = np.zeros((1,2,4,2)).tolist()
+assert port_metric.signed(**dict(request,samples=[null]))["status"]=="unresolved"

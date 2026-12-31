@@ -35,11 +35,7 @@ def _factor(rows, planes):
     return r, float(np.linalg.cond(r))
 
 
-def solve(*, source, channels, reference_planes_nm, phase, power_unit, samples,
-          max_condition, gain_tolerance):
-    """Import coefficient scattering matrices with independent input/output Grams."""
-    if np is None:
-        return dict(status="missing_dependency", package="numpy")
+def _validate(source,channels,reference_planes_nm,phase,power_unit,samples,max_condition,gain_tolerance):
     if (not isinstance(source, str) or not source.strip() or not isinstance(channels, list)
             or not channels or not all(isinstance(c, str) and c.strip() for c in channels)
             or len(set(channels)) != len(channels) or not isinstance(reference_planes_nm, list)
@@ -49,6 +45,108 @@ def solve(*, source, channels, reference_planes_nm, phase, power_unit, samples,
             or not _number(max_condition) or max_condition < 1
             or not _number(gain_tolerance) or gain_tolerance < 0):
         raise ValueError("require sourced channels, planes, phase, units, samples and limits")
+
+
+def _flux(sample,channels,planes):
+    n = len(channels)
+    if set(sample) != {"frequency_Hz", "S", "faces"} or not sample["faces"]:
+        raise ValueError("supply frequency_Hz, coefficient S and sampled faces")
+    flux = np.zeros((2*n, 2*n), complex)
+    seen = set()
+    for face in sample["faces"]:
+        labels = face["channels"]
+        areas = face["area_m2"]
+        if (not isinstance(labels, list) or not labels or len(set(labels)) != len(labels)
+                or seen.intersection(labels) or not isinstance(areas, list) or not areas
+                or any(not _number(v) or v <= 0 for v in areas)):
+            raise ValueError("supply distinct face channels and positive areas")
+        seen.update(labels)
+        ids = [channels.index(k) for k in labels]
+        if len({planes[i] for i in ids}) != 1:
+            raise ValueError("one reference plane per face")
+        ids += [i+n for i in ids]
+        traces = []
+        for name in ("incident", "outgoing"):
+            v = np.asarray(face[name])
+            if (v.shape != (len(labels), len(areas), 4, 2) or v.dtype.kind not in "iuf"
+                    or not np.isfinite(v).all()):
+                raise ValueError("supply finite [Ex,Ey,Hx,Hy] pairs per channel and point")
+            traces.append(v[..., 0] + 1j*v[..., 1])
+        ex, ey, hx, hy = np.concatenate(traces).transpose(2, 0, 1)
+        power = ((hy.conj()*areas) @ ex.T - (hx.conj()*areas) @ ey.T)/2
+        flux[np.ix_(ids,ids)] = (power + power.conj().T)/2
+    if seen != set(channels):
+        raise ValueError("cover each channel once")
+    return flux
+
+
+def signed(*, samples, source, channels, reference_planes_nm, phase, power_unit,
+           max_condition, gain_tolerance):
+    """Factor full outward flux by face, including incident/outgoing interference."""
+    if np is None:
+        return dict(status="missing_dependency", package="numpy")
+    request = dict(source=source,channels=channels,reference_planes_nm=reference_planes_nm,
+                   phase=phase,power_unit=power_unit,max_condition=max_condition,
+                   gain_tolerance=gain_tolerance)
+    _validate(samples=samples,**request)
+    if power_unit!="W":
+        raise ValueError("sampled face fields require watts")
+    n = len(channels)
+    labels = ["signed:"+c for c in channels]
+    rows = []
+    solved = 0
+    seen = set()
+    for sample in samples:
+        f = _frequency(sample["frequency_Hz"])
+        if f in seen:
+            raise ValueError("duplicate frequency")
+        seen.add(f)
+        s = _matrix(sample["S"],n)
+        flux = _flux(sample,channels,reference_planes_nm)
+        transform = np.zeros_like(flux)
+        row = dict(frequency_Hz=str(f),native=sample,channels=labels,
+                   reference_planes_nm=reference_planes_nm,power_unit="W",S=None,
+                   flux_gram=_pairs(flux),spectra=[])
+        rows.append(row)
+        for face in sample["faces"]:
+            ids = [channels.index(c) for c in face["channels"]]
+            m = len(ids)
+            idx = np.ix_(ids+[i+n for i in ids],ids+[i+n for i in ids])
+            values,vectors = np.linalg.eigh(flux[idx])
+            row["spectra"].append(dict(channels=face["channels"],values=values.tolist()))
+            if not values[m-1]<0<values[m]:
+                row.update(status="unbalanced_signature")
+                break
+            transform[idx] = np.sqrt(abs(values))[:,None]*vectors.conj().T
+        if "status" in row:
+            continue
+        # Project the native scattering graph [I; S] into both signed subspaces.
+        incident,outgoing = np.split(transform[:,:n]+transform[:,n:]@s,2)
+        scale = np.linalg.norm(transform,2)
+        weakest = np.linalg.svd(incident,compute_uv=False)[-1]
+        if (np.linalg.cond(transform)>max_condition or weakest<scale/max_condition
+                or np.linalg.cond(incident)>max_condition):
+            row.update(status="ill_conditioned")
+            continue
+        normalized = np.linalg.solve(incident.T,outgoing.T).T
+        gain = float(np.linalg.norm(normalized,2))**2
+        row.update(status="solved",S=_pairs(normalized),max_power_gain=gain,
+                   passive=gain<=1+gain_tolerance,joint_to_power=_pairs(transform),
+                   incident_to_power=_pairs(incident))
+        solved += 1
+    return dict(status="solved" if solved==len(rows) else "partial" if solved else "unresolved",
+                samples=rows,solved=solved,native_channels=channels,channels=labels,source=source,
+                reference_planes_nm=reference_planes_nm,power_unit=power_unit,phase=phase,
+                basis="orthogonal_power_waves",uncovered=[],max_condition=max_condition,
+                gain_tolerance=gain_tolerance)
+
+
+def solve(*, source, channels, reference_planes_nm, phase, power_unit, samples,
+          max_condition, gain_tolerance):
+    """Import coefficient scattering matrices with independent input/output Grams."""
+    if np is None:
+        return dict(status="missing_dependency", package="numpy")
+    _validate(source,channels,reference_planes_nm,phase,power_unit,samples,max_condition,gain_tolerance)
     names = ["power:" + c for c in channels]
     result = []
     seen = set()
@@ -95,34 +193,7 @@ def from_fields(*, samples, cross_tolerance, **request):
     n = len(channels)
     tables, checks = [], []
     for sample in samples:
-        if set(sample) != {"frequency_Hz", "S", "faces"} or not sample["faces"]:
-            raise ValueError("supply frequency_Hz, coefficient S and sampled faces")
-        flux = np.zeros((2*n, 2*n), complex)
-        seen = set()
-        for face in sample["faces"]:
-            labels = face["channels"]
-            areas = face["area_m2"]
-            if (not isinstance(labels, list) or not labels or len(set(labels)) != len(labels)
-                    or seen.intersection(labels) or not isinstance(areas, list) or not areas
-                    or any(not _number(v) or v <= 0 for v in areas)):
-                raise ValueError("supply distinct face channels and positive areas")
-            seen.update(labels)
-            ids = [channels.index(k) for k in labels]
-            if len({request["reference_planes_nm"][i] for i in ids}) != 1:
-                raise ValueError("one reference plane per face")
-            ids += [i+n for i in ids]
-            traces = []
-            for name in ("incident", "outgoing"):
-                v = np.asarray(face[name])
-                if (v.shape != (len(labels), len(areas), 4, 2) or v.dtype.kind not in "iuf"
-                        or not np.isfinite(v).all()):
-                    raise ValueError("supply finite [Ex,Ey,Hx,Hy] pairs per channel and point")
-                traces.append(v[..., 0] + 1j*v[..., 1])
-            ex, ey, hx, hy = np.concatenate(traces).transpose(2, 0, 1)
-            power = ((hy.conj()*areas) @ ex.T - (hx.conj()*areas) @ ey.T)/2
-            flux[np.ix_(ids,ids)] = (power + power.conj().T)/2
-        if seen != set(channels):
-            raise ValueError("cover each channel once")
+        flux = _flux(sample,channels,request["reference_planes_nm"])
         tables.append(dict(frequency_Hz=sample["frequency_Hz"], S=sample["S"],
                            incident_gram=_pairs(-flux[:n,:n]), outgoing_gram=_pairs(flux[n:,n:])))
         checks.append(flux[:n,n:])
@@ -360,7 +431,10 @@ def apply(*, report, lines):
                      ("source", "channels", "reference_planes_nm", "phase", "power_unit")})
     for line, native in zip(output["lines"], lines):
         row = rows[_frequency(line["frequency_Hz"])]
-        b = np.linalg.solve(_matrix(row["outgoing_to_power"], n), _vector(line["outgoing"], n))
+        if "joint_to_power" in row:
+            b = _matrix(row["native"]["S"],n)@_vector(native["incident"],n)
+        else:
+            b = np.linalg.solve(_matrix(row["outgoing_to_power"], n), _vector(line["outgoing"], n))
         line.update(native_outgoing=_pairs(b), native_incident=native["incident"])
     return dict(output, native_channels=report["native_channels"])
 
@@ -369,9 +443,10 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--signed", action="store_true")
     mode.add_argument("--ensemble", action="store_true")
     mode.add_argument("--track", action="store_true", help="transport power coordinates across frequencies")
     mode.add_argument("--fields", action="store_true", help="integrate sampled face fields")
     args = parser.parse_args()
-    handler = ensemble if args.ensemble else track if args.track else from_fields if args.fields else solve
+    handler = signed if args.signed else ensemble if args.ensemble else track if args.track else from_fields if args.fields else solve
     print(json.dumps(handler(**json.load(sys.stdin)), allow_nan=False))
