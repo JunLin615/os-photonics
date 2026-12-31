@@ -9,14 +9,15 @@ from .rcwa import _index, _pairs, _real, np
 from .rcwa_patch_stack import _split
 
 
-def _mesh(boxes, h):
+def _mesh(boxes, h, *, finite_body=False):
     cells, parts = {}, []
     bounds = []
     for i, box in enumerate(boxes):
         a,b = (np.array([_real(x, False) for x in box[k]]) for k in ("low_nm", "high_nm"))
-        if (a.shape != (3,) or b.shape != (3,) or np.any(b<=a) or b[2]>0
+        if (a.shape != (3,) or b.shape != (3,) or np.any(b<=a) or (not finite_body and b[2]>0)
                 or min(a)<-12*h or max(b)>12*h):
-            raise ValueError("place positive stripe boxes above z=0 within ±12 pitches")
+            raise ValueError("place positive boxes within ±12 pitches" if finite_body else
+                             "place positive stripe boxes above z=0 within ±12 pitches")
         if any(np.all((b>lo)&(a<hi)) for lo,hi in bounds):
             raise ValueError("overlapping stripe boxes")
         bounds.append((a,b))
@@ -34,10 +35,11 @@ def _mesh(boxes, h):
     return list(cells),parts,list(keys),edges[[p["cell"] for p in parts]]
 
 
-def _line(line, h, cells, parts, keys, edges, count, first, shape, depth, nodes, rtol):
-    support = line["support"]
+def _line(line, h, cells, parts, keys, edges, count, first, shape, depth, nodes, rtol,
+          *, finite_body=False):
+    support = [dict(epsilon_r=1)] if finite_body else line["support"]
     t = 2*math.pi*h/_real(line["wavelength_nm"])
-    if not .15<=t<=1 or t*math.sqrt(yee_layers.check(support,absorbing=True))>=1.9:
+    if not .15<=t<=1 or t*math.sqrt(yee_layers.check(support,absorbing=not finite_body))>=1.9:
         raise ValueError("outside lattice band")
     counts = [s["cells"] for s in support[:-1]]+[depth]
     if sum(counts)>24:
@@ -67,29 +69,41 @@ def _line(line, h, cells, parts, keys, edges, count, first, shape, depth, nodes,
     factor = dx**2*t/(2*yee_stack.MU*yee_stack.C)
 
     def run(n):
-        link = yee_stack._background(t,n,support,-.5)
-        incident = link(sources,keys,direct[:,None])[:,0]
-        kernel = link(keys,keys,np.diag(chi))
+        if finite_body:
+            xyz,axis = map(np.array,zip(*all_keys))
+            green = open3d._dyadic(t,xyz,axis,n)
+            incident = green[:len(keys),len(keys):]@direct
+            kernel = green[:len(keys),:len(keys)]*chi
+        else:
+            link = yee_stack._background(t,n,support,-.5)
+            incident = link(sources,keys,direct[:,None])[:,0]
+            kernel = link(keys,keys,np.diag(chi))
         field = np.linalg.solve(np.eye(len(keys))-kernel,incident)
         heat = factor*contrasts.imag*np.sum(abs(field[edges])**2,axis=1)/4
         joint = np.zeros((len(all_keys),3),complex)
         joint[len(keys):,0] = direct
         joint[:len(keys),1] = field*chi
         joint[:,2] = joint[:,0]+joint[:,1]
-        back = link(all_keys,sources,joint)
+        back = green[len(keys):]@joint if finite_body else link(all_keys,sources,joint)
         work = factor*(direct.conj()@back).imag
-        up,down,high,layer,_,_,flux = yee_stack._radiation(
-            t,dx,center,n,support,-.5,all_keys,joint,True,[depth])
-        # Finite support volume, x fastest. Integrate edge work on exactly
-        # the same mixed drives as the independent whole-plane flux solve.
-        summary = dict(nodes=n,layers=support,interface=0)
-        state = dict(t=t,keys=all_keys,joint=_pairs(joint))
-        local = np.array([factor*np.array(list(yee_volume._intensity(
-            state,summary,w,first,shape,counts))) for w in np.eye(3)])
-        full = layer.sum(axis=0)+down+high
-        data = dict(vacuum_W=up, layer_W=layer.T, halfspace_W=down+high,
-                    support_W=full, tail_W=flux[0], window_W=local,
-                    outside_xy_W=full-flux[0]-local.sum(axis=(1,2,3)))
+        if finite_body:
+            up,down,*_ = yee_stack._radiation(
+                t,dx,center,n,support,-.5,all_keys,joint,False,[])
+            data = dict(negative_z_W=up,positive_z_W=down)
+            full = down
+        else:
+            up,down,high,layer,_,_,flux = yee_stack._radiation(
+                t,dx,center,n,support,-.5,all_keys,joint,True,[depth])
+            # Finite support volume, x fastest. Integrate edge work on exactly
+            # the same mixed drives as the independent whole-plane flux solve.
+            summary = dict(nodes=n,layers=support,interface=0)
+            state = dict(t=t,keys=all_keys,joint=_pairs(joint))
+            local = np.array([factor*np.array(list(yee_volume._intensity(
+                state,summary,w,first,shape,counts))) for w in np.eye(3)])
+            full = layer.sum(axis=0)+down+high
+            data = dict(vacuum_W=up, layer_W=layer.T, halfspace_W=down+high,
+                        support_W=full, tail_W=flux[0], window_W=local,
+                        outside_xy_W=full-flux[0]-local.sum(axis=(1,2,3)))
         states = {}
         for i,key in enumerate(("background","induced","total","interference")):
             states[key] = {k:(v[i] if i<3 else v[2]-v[0]-v[1]).tolist() for k,v in data.items()}
