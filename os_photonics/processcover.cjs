@@ -75,12 +75,15 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     })
     let errors
     if(index_errors!==undefined){
-      check(method==='reflection'&&Array.isArray(index_errors)&&index_errors.length===axes.length,
-        'Map each transparent layer to an index error or null')
+      check(Array.isArray(index_errors)&&index_errors.length===axes.length,
+        'Map each layer to an index error or null')
       errors=index_errors.map(e=>{
         if(e===null)return null
-        check(Number.isFinite(e.delta_n),'Supply a signed index shift')
-        return {coordinate:coordinate(e.axis),delta_n:e.delta_n}
+        const {delta_n=0,delta_k=0}=e
+        check((e.delta_n!==undefined||e.delta_k!==undefined)&&Number.isFinite(delta_n)&&
+          Number.isFinite(delta_k)&&(method==='taylor'||delta_k===0),
+          'Supply signed index shifts, with Taylor for extinction')
+        return {coordinate:coordinate(e.axis),delta_n,delta_k}
       })
     }
     devices.set(id,{stack,axes,unit,method,errors})
@@ -122,8 +125,9 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     check(Number.isFinite(total)&&total>0,'Check weight sum')
     const response=rows[index].response_axis
     const channel=response===undefined?null:coordinate(response)
-    check(channel===null||(!loss&&['fit','verify','holdout','probe'].includes(role)),
-      'Response error requires a transparent measurement row')
+    const mode=rows[index].response_mode??'normalized',absolute=mode==='absolute'
+    check((absolute||mode==='normalized')&&(role!=='target'||(!absolute&&channel===null)),
+      'Response requires a measurement row and normalized or absolute mode')
     const terms=samples.map(r=>{
       check(Number.isFinite(r.weight)&&r.weight>0&&['s','p'].includes(r.polarization)&&
         Number.isFinite(r.wavelength_nm)&&r.wavelength_nm>0&&Number.isFinite(r.angle_deg)&&
@@ -132,51 +136,51 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
       const slope=r.relative_response
       check(channel===null?slope===undefined:Number.isFinite(slope)&&Math.abs(slope)<1,
         'Provide relative_response in (-1,1) with response_axis only')
-      return {weight:r.weight/total,slope,range:loss?null:errors?
-        require('./process_index.cjs')(stack,r,errors,axes):compile(stack,r)}
+      const efficiency=r.efficiency
+      check(absolute?Number.isFinite(efficiency)&&efficiency>=0&&efficiency*(1+Math.abs(slope??0))<=1:
+        efficiency===undefined,'Supply passive efficiency for absolute response only')
+      const range=loss?(absolute||channel!==null?
+        require('./batchloss.cjs')(stack,[r],r.weight,span,errors):null):errors?
+        require('./process_index.cjs')(stack,r,errors,axes):compile(stack,r)
+      return {weight:r.weight/total,slope:slope??0,efficiency:efficiency??1,range}
     })
-    if(loss){
-      const power=require('./batchloss.cjs')(stack,samples,total,span)
-      return box=>{
-        // A thickness hull forgets shared coordinates inside one box.
-        // The same process box is still required across every observation.
-        const thickness=stack.layers.map(({thickness_nm:d},i)=>box[0].map((f,j)=>
-          d*f+(axes[i]===null?0:box[axes[i]+1][j])))
-        const range=power(thickness)[quantity]
+    const joint=loss&&!absolute&&channel===null?
+      require('./batchloss.cjs')(stack,samples,total,span,errors):null
+    return box=>{
+      const thickness=loss?stack.layers.map(({thickness_nm:d},i)=>box[0].map((f,j)=>
+        d*f+(axes[i]===null?0:box[axes[i]+1][j]))):null
+      if(joint){
+        const range=joint(thickness,box)[quantity]
         check(pair(range),'Unresolved Taylor range')
         return range
       }
-    }
-    return box=>{
-      const local=[box[0],...axes.map(k=>k===null?[0,0]:box[k+1])]
-      let lo=0,hi=0
-      if(channel===null){
-        for(const {range,weight} of terms){
-          const [a,b]=range(errors?box:local)
-          lo+=weight*a
-          hi+=weight*b
+      const local=errors?box:[box[0],...axes.map(k=>k===null?[0,0]:box[k+1])]
+      const values=terms.map(t=>{
+        if(loss){
+          const range=t.range(thickness,box)[quantity]
+          check(pair(range),'Unresolved Taylor range')
+          return range
         }
-      }else{
-        // For fixed optical bounds both weighted ratios are linear
-        // fractional in the shared response coordinate, hence monotone.
-        const values=terms.map(t=>t.range(errors?box:local))
-        lo=1
-        for(const z of box[channel]){
-          let a=0,b=0,sum=0
-          terms.forEach(({weight,slope},i)=>{
-            const u=weight*(1+z*slope)
-            a+=u*values[i][0]
-            b+=u*values[i][1]
-            sum+=u
-          })
-          lo=Math.min(lo,a/sum)
-          hi=Math.max(hi,b/sum)
-        }
+        const [l,h]=t.range(local)
+        return quantity==='R'?[l,h]:[1-h,1-l]
+      })
+      // With fixed optical bounds the normalized endpoints are linear
+      // fractional. Absolute detected fractions are affine instead.
+      let lo=1,hi=0
+      for(const z of channel===null?[0]:box[channel]){
+        let a=0,b=0,sum=0
+        terms.forEach(({weight,slope,efficiency},i)=>{
+          const u=weight*efficiency*(1+z*slope)
+          a+=u*values[i][0]
+          b+=u*values[i][1]
+          sum+=u
+        })
+        const norm=absolute||channel===null?1:sum
+        lo=Math.min(lo,a/norm)
+        hi=Math.max(hi,b/norm)
       }
       check(Number.isFinite(lo+hi)&&lo<=hi,'Invalid optical range')
-      lo=Math.max(0,lo-1e-12)
-      hi=Math.min(1,hi+1e-12)
-      return quantity==='R'?[lo,hi]:[1-hi,1-lo]
+      return [Math.max(0,lo-1e-12),Math.min(1,hi+1e-12)]
     }
   })
   check([...units.values()].every(v=>v.length)&&probes.length<=12,'Need targets per unit and at most 12 probes')
