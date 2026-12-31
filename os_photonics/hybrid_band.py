@@ -264,8 +264,87 @@ def _leads(parameters,planes,leads):
     return dict(parameters,layers=layers),indices
 
 
+def register(*, report, reference, tolerance):
+    """Fit per-end complex unitary maps from two exported hybrid H bases."""
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    if type(tolerance) not in (float,int) or not 0<=tolerance<1:
+        raise ValueError("supply a relative trace tolerance in [0,1)")
+
+    def metadata(item):
+        table = item["tables"][0]
+        if (table["model"]!="hybrid_band" or item["power_unit"]!="W"
+                or item["phase"]!="exp(-iwt)" or item["basis"]!="orthogonal_power_waves"):
+            raise ValueError("require hybrid_band power waves")
+        p = table["parameters"]
+        return {k:p[k] for k in ("scale_nm","terms","polarization","left","right")}
+
+    if metadata(report)!=metadata(reference):
+        raise ValueError("require the same exterior guides and Hermite basis")
+
+    def rows(item):
+        result = {}
+        for row in item["samples"]:
+            f = Fraction(_hz(row["frequency_Hz"]))
+            if f in result:
+                raise ValueError("duplicate sample frequency")
+            result[f] = row
+        return result
+
+    def coefficients(row):
+        values = np.asarray(row.get("aligned_H"))
+        if (values.ndim!=3 or values.shape[0]!=len(row["channels"]) or values.shape[2]!=2
+                or values.dtype.kind not in "fiu" or not np.isfinite(values).all()):
+            raise ValueError("supply aligned_H from save_traces=True")
+        return (values[:,:,0]+1j*values[:,:,1]).T
+
+    common = rows(reference)
+    source = "hybrid_band.register: "+report["tables"][0]["source"]+" to "+reference["tables"][0]["source"]
+    checks,maps = [],[]
+    for f,row in rows(report).items():
+        if row["status"]!="solved":
+            continue
+        target = common.get(f)
+        check = dict(frequency_Hz=str(f),status="missing_reference")
+        checks.append(check)
+        if target is None or target["status"]!="solved":
+            continue
+        sides = [p["side"] for p in row["ports"]]
+        if (sides!=[p["side"] for p in target["ports"]]
+                or row["reference_planes_nm"]!=target["reference_planes_nm"]):
+            check.update(status="incompatible_ports")
+            continue
+        basis,goal = coefficients(row),coefficients(target)
+        transform = np.zeros((len(sides),len(sides)),complex)
+        check.update(status="matched",relative_residual={})
+        for side in ("left","right"):
+            ids = [i for i,s in enumerate(sides) if s==side]
+            if not ids:
+                continue
+            a,b = basis[:,ids],goal[:,ids]
+            overlap = a.conj().T @ b
+            if np.linalg.matrix_rank(overlap)<len(ids):
+                check.update(status="unresolved_rank")
+                break
+            u,_,vh = np.linalg.svd(overlap)
+            block = u @ vh
+            residual = float(np.linalg.norm(a@block-b)/np.linalg.norm(b))
+            check["relative_residual"][side] = residual
+            if residual>tolerance:
+                check.update(status="trace_mismatch")
+                break
+            transform[np.ix_(ids,ids)] = block
+        if check["status"]=="matched":
+            matrix = [list(map(_pair_complex,r)) for r in transform]
+            maps.append(dict(source=source,frequency_Hz=str(f),native_channels=row["channels"],
+                             common_channels=target["channels"],incident=matrix,outgoing=matrix))
+    complete = bool(checks) and len(maps)==len(checks)
+    return dict(status="matched" if complete else "unresolved",checks=checks,tolerance=tolerance,
+                gauges=maps if complete else None)
+
+
 def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None, project_waves=None,
-          exterior_planes_nm=None, exterior_leads=None):
+          exterior_planes_nm=None, exterior_leads=None, save_traces=False):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -274,6 +353,8 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             or set(parameters) - {"left","right","scale_nm","terms","polarization","layers"}
             or not isinstance(frequencies_Hz, list) or not frequencies_Hz):
         raise ValueError("require source, facet parameters, frequencies, positive ohms and overlap in (0,1]")
+    if type(save_traces) is not bool:
+        raise ValueError("save_traces must be boolean")
     if assignment_gap is not None and not _positive(assignment_gap):
         raise ValueError("positive assignment_gap required")
     if retain is not None and (assignment_gap is not None or not isinstance(retain,list)
@@ -432,6 +513,9 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
         if min(scores) < min_overlap:
             row.update(status="weak_overlap")
             continue
+        if save_traces:
+            aligned = np.column_stack(current) @ rotation
+            row["aligned_H"] = [list(map(_pair_complex,v)) for v in aligned.T]
         # Radiation and Joule forms live at the facets and depend only on
         # the launch path. S already includes both paths at this point.
         launch = rotation if exterior_planes_nm is None else phase[:,None]*rotation
