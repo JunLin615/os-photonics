@@ -57,7 +57,7 @@ def _point(job, coords, roles):
                   for axis, layer in zip(device["axes"],stack["layers"])]
         for i, error in enumerate(device.get("index_errors", [])):
             if error is not None:
-                shift = factors[error["axis"]]*error["delta_n"]
+                shift = factors[error["axis"]]*complex(error.get("delta_n",0),error.get("delta_k",0))
                 d, table = layers[i]
                 layers[i] = d, [(w,n+shift) for w,n in table]
         devices[device["id"]] = stack, layers
@@ -75,8 +75,10 @@ def _point(job, coords, roles):
             return rt[row["quantity"]]
         samples = row["samples"]
         z = factors.get(row.get("response_axis"),0)
-        weights = [r["weight"]*(1+z*r.get("relative_response",0)) for r in samples]
-        value = math.fsum(ray(r)*a for r,a in zip(samples,weights))/math.fsum(weights)
+        weights = [r["weight"]*r.get("efficiency",1)*(1+z*r.get("relative_response",0)) for r in samples]
+        norm = (math.fsum(r["weight"] for r in samples) if row.get("response_mode")=="absolute"
+                else math.fsum(weights))
+        value = math.fsum(ray(r)*a for r,a in zip(samples,weights))/norm
         if not math.isfinite(value):
             raise ValueError("nonfinite characteristic matrix result")
         powers[row["id"]] = value

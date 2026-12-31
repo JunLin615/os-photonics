@@ -242,3 +242,45 @@ extrema. A separately measured calibration is still needed for real use.
 177 → 100 盒，1 mW 入射的 800 nm 透射外包络从 627.273–667.094 µW
 收至 627.273–652.797 µW。独立 Airy 和特征矩阵检查，留出冲突仍在。
 实际应用需另有标定和膜料误差依据。
+
+## Extinction drift and absolute throughput / 消光偏差和绝对响应
+
+```python
+device.update(method="taylor",
+              index_errors=[dict(axis="film",delta_n=.005,delta_k=.025)])
+row.update(response_mode="absolute",response_axis="tilt")
+for ray,eta,slope in zip(row["samples"],[.5,.8],[.2,-.1]):
+    ray.update(efficiency=eta,relative_response=slope)
+```
+
+Use the named axes above. In Taylor front films a single coordinate
+per layer adds z × (delta_n + i delta_k) to the nominal index at every
+sampled wavelength. Specify either or both shifts. Require n > 0 and
+k ≥ 0 over the entire axis at each ray. Enclose each box segment by
+a complex disk centered at its midpoint with radius equal to the
+half-length. Taylor remainder bounds relax correlations among layers.
+The independent receiver evaluates the actual shared shifts.
+
+Both methods support absolute response for fit, verify, holdout or
+probe rows. Use incident power weights w. Supply nominal efficiency η
+per ray, optionally multiplied by 1 + z × relative_response as above.
+The efficiency must stay in [0,1]. For optical fractions f, predict
+Σ w η(z) f / Σ w. Thus even a single ray retains the calibration effect.
+Apply shared dark and gain to this detected fraction. Reference powers
+must already be on that same calibrated scale. For fixed optical
+intervals the weighted bounds are affine in z, so their extrema occur
+at endpoints. For default normalized response omit efficiency. System
+target rows retain physical incident weights and no response factors.
+
+在正面 Taylor 模型中每层用同一变量联动 n 和 k，给出至少一项偏差。
+各谱线在全域要求 n 为正、k 非负。将每盒复折射率线段包入以中点为心、
+半长为半径的圆盘。层间相关在盒内放宽，独立接收器按实际共用变量重算。
+两种方法的观测或探针均可用绝对响应，逐光线给出效率，可另给相对斜率。
+按原入射功率和作分母，保留探测损失。暗场与增益作用于探测比例，参考
+功率也须在同一尺度上。整机目标仍按实际入射权重，不能套用仪器效率。
+
+Run `python -I tests/process_extinction.py` for synthetic oblique s/p
+Airy comparisons at corners and midpoints and an independent matrix
+receiver. 补测保留盒数 192 → 99，532 nm、1 mW 膜层吸收外包络由
+55.962–121.148 收至 88.006–114.175 µW，留出冲突仍在。限各层一个
+联动方向，未给出真实标定、实测验证或独立多维色散误差模型。
