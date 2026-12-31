@@ -12,6 +12,31 @@ EPS = 1/(MU*C*C)
 def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False, vacuum_padding=None,
           absorber=None, wavelengths_nm=None, nodes=24, heat=None):
     """Integrate edge E and face H with prescribed half-step free currents."""
+    return _solve(source=source, shape=shape, pitch_nm=pitch_nm, courant=courant, steps=steps,
+                  cells=cells, drives=drives, probes=probes, save_fields=save_fields,
+                  vacuum_padding=vacuum_padding, absorber=absorber, wavelengths_nm=wavelengths_nm,
+                  nodes=nodes, heat=heat)
+
+
+def advance(request, *, resume=None, stop_step=None, output=None):
+    """Run a prefix to a caller-owned binary stream, or finish a saved solve."""
+    import hashlib
+    if stop_step is not None:
+        if type(stop_step)!=int or not 0<stop_step<request["steps"] or output is None:
+            raise ValueError("an intermediate step requires a binary output stream")
+    elif output is not None:
+        raise ValueError("omit output to finish a solve")
+    if any(stream is not None and not hasattr(stream,method)
+           for stream,method in [(resume,"read"),(output,"write")]):
+        raise ValueError("supply binary file objects")
+    payload = json.dumps(request,sort_keys=True,allow_nan=False,separators=(",",":"))
+    digest = hashlib.sha256(payload.encode()).hexdigest()
+    return _solve(**request, checkpoint=(digest,resume,stop_step,output))
+
+
+def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False,
+           vacuum_padding=None, absorber=None, wavelengths_nm=None, nodes=24, heat=None,
+           checkpoint=None):
     try:
         import numpy as np
     except ModuleNotFoundError as exc:
@@ -180,7 +205,40 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
     work = 0.
     loss = np.zeros(shape)
     history = [[] for _ in probes]
-    for step in range(steps):
+    first,stop = 0,steps
+    if checkpoint:
+        digest,resume,stop_step,output = checkpoint
+        stop = stop_step or steps
+        arrays = {"loss":loss,"damping":damping}
+        for i in axes:
+            arrays[f"e{i}"],arrays[f"h{i}"] = e[i],h[i]
+            if i in oscillators:
+                arrays[f"p{i}"],arrays[f"v{i}"] = oscillators[i][-2:]
+        if heat is not None:
+            arrays["previous"] = previous
+        if resume is not None:
+            with np.load(resume,allow_pickle=False) as archive:
+                if archive["schema"].item()!="yee3d-1" or archive["digest"].item()!=digest:
+                    raise ValueError("checkpoint version or request mismatch")
+                first = archive["step"].item()
+                if type(first)!=int or not 0<first<stop:
+                    raise ValueError("advance beyond the checkpoint step")
+
+                def read(name,dims):
+                    a = archive[name]
+                    if a.shape!=dims or a.dtype!=np.float64 or not np.isfinite(a).all():
+                        raise ValueError("invalid checkpoint array "+name)
+                    return a
+
+                for name,target in arrays.items():
+                    target[:] = read(name,target.shape)
+                work,sponge = read("budget",(2,))
+                history = read("history",(len(probes),first)).tolist()
+                if heat is not None:
+                    count = sum(k<=first for k in ends)
+                    generation = read("generation",(count,int(extent.prod()))).tolist()
+
+    for step in range(first,stop):
         for i in axes:
             if absorber:
                 rate = rates_h[i]
@@ -219,10 +277,20 @@ def solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sav
             density = np.zeros(int(extent.prod()))
             density[ids_heat] = (cumulative-previous)*heat["fractions"]/(duration*dx**3)
             generation.append(density.tolist())
-            previous = cumulative
+            previous[:] = cumulative
         work -= sum(row["J_A_m2"][step]*mid[i][key] for (i,key),row in zip(active,drives))*dt*dx**3
         for trace,(i,key) in zip(history,monitors):
             trace.append(float(e[i][key]))
+
+    if stop<steps:
+        arrays.update(budget=np.array([work,sponge]),history=np.asarray(history).reshape(len(probes),stop))
+        if heat is not None:
+            arrays["generation"] = np.asarray(generation).reshape(len(generation),int(extent.prod()))
+        if not all(np.isfinite(a).all() for a in arrays.values()):
+            raise ValueError("nonfinite checkpoint")
+        np.savez(output,schema="yee3d-1",digest=digest,step=stop,**arrays)
+        return dict(status="paused",source=source,completed_steps=stop,time_s=stop*dt,
+                    request_sha256=digest)
 
     loss *= sigma*dt*dx**3
     # Discrete magnetic square minus the leapfrog cross term. The
