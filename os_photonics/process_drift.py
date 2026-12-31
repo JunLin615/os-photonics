@@ -83,7 +83,31 @@ def count_queries(queries,windows,lots,rows,meters,mixture):
                 mixture.at(_number(q["time_s"]))
 
 
+def round_budget(ledger):
+    budget = ledger["budget"]
+    if type(budget) is not int or budget<0 or not isinstance(ledger["rounds"],list) or not ledger["rounds"]:
+        raise ValueError("provide a nonnegative integer budget and acquired rounds")
+    names = set()
+    remaining = budget
+    for item in ledger["rounds"]:
+        if (not isinstance(item,dict) or set(item)!={"id","cost","queries","windows","source","kind"}
+                or not isinstance(item["id"],str) or not item["id"].strip() or item["id"] in names
+                or type(item["cost"]) is not int or item["cost"]<=0):
+            raise ValueError("give each round a distinct id and a positive integer cost")
+        names.add(item["id"])
+        remaining -= item["cost"]
+    if remaining<0:
+        raise ValueError("rounds exceed the repeat budget")
+    return remaining
+
+
 def add_recheck(request,lots,repeats,rows,meters,mixture):
+    if isinstance(request,dict) and set(request)=={"budget","rounds"}:
+        round_budget(request)
+        for item in request["rounds"]:
+            add_recheck({k:v for k,v in item.items() if k not in ("id","cost")},
+                        lots,repeats,rows,meters,mixture)
+        return
     if (not isinstance(request,dict) or set(request)!={"source","kind","queries","windows"}
             or request["kind"] not in ("synthetic","measured")
             or not isinstance(request["source"],str) or not request["source"].strip()

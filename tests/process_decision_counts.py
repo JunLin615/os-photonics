@@ -82,3 +82,40 @@ with TemporaryDirectory() as work:
         assert "max_pairs" in str(exc)
     else:
         raise AssertionError("missing pair budget check")
+
+    # Re-open from immutable archives, re-bind and select using the balance.
+    def append(previous,label,cost,window,**fields):
+        acquired = dict(id=label,cost=cost,kind="synthetic",source="synthetic",
+                        queries=[dict(lot="C",row="witness",instrument="M",time_s=5)],windows=[window])
+        jobfile.write_text(json.dumps(dict(fields,round=acquired)))
+        dest = folder/(label+".zip")
+        process_files.write(dest,[("test",jobfile)],source="synthetic",previous=previous)
+        return dest
+
+    one = append(done,"survey",1,[0,500],budget=2)
+    second = archive.read(one,"test")["input"]["arguments"]
+    updated = process_film.bind(study=second,system_id="part",conditioning="recheck",enclose=True,
+                                films=[dict(device="coating",samples=[sample])])
+    hot = process_feedback.solve(bundle=updated,paths=[path],rows=[row],source="synthetic",steps=3,
+        layers=[dict(device="coating",layer=0,max_rise_K=10,dn_K_inv=.001)],response_K_W=[[30000]])
+    request = dict(bundle=hot["bundle"],rows=[row])
+    def select(opts):
+        return process_files.plan_counts(one,"test",[request],opts,3,stage="recheck")["plan"]
+    plan = select(options)
+    print(plan["account"],plan["remaining"])
+    assert plan["account"]==dict(total=2,spent=1,remaining=1) and not plan["selected"] and plan["remaining"]
+    assert select([dict(q,cost=1)])["selected"]==["precise"]
+    two = append(one,"precise",1,[166,168])
+    after = archive.read(two,"test")
+    assert len(after["result"]["recheck"]["rounds"])==2 and len(second["recheck"]["rounds"])==1
+    assert after["result"]["protocol_sha256"]==inputs["protocol_sha256"]
+    query = second["recheck"]["rounds"][0]["queries"]
+    answer = process_files.remeasure(two,"test",query,stage="recheck")
+    assert list(answer["conditioning"]["retained"])==["1.6"]
+    invalid = append(two,"extra",1,[0,500])
+    try:
+        archive.read(invalid,"test")
+    except ValueError as exc:
+        assert "exceed the repeat budget" in str(exc)
+    else:
+        raise AssertionError("repeat budget was reset")
