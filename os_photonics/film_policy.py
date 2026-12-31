@@ -88,7 +88,8 @@ def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit,schedule=Non
                 # Union their error intervals before conditioning the gain.
                 edges = [a]+[a+(b-a)*j/partitions for j in range(1,partitions)]+[b]
                 children = []
-                rest = tuple(x for x in keys if x!=k)
+                rest = tuple(x for x in keys if x!=k and
+                    ("booking" not in q or quotes[x][1].get("booking")!=q["booking"]))
                 for l,h in zip(edges,edges[1:]):
                     row = dict(q,limits=[l-d,h+d])
                     gains = {i:fit(state[i],p,row) for i,p in predictions.items()}
@@ -99,7 +100,7 @@ def calibrated(conflicts,boxes,quotes,budget,horizon,partitions,fit,schedule=Non
                     def diagnostic(g):
                         if q["channel"] in ("R","T"):
                             return project(g,q)
-                        if isinstance(g,dict) and "surface" in g:
+                        if isinstance(g,dict) and ("surface" in g or "meters" in g):
                             return [1,1]
                         return project(g,dict(time_s=q.get("time_s",0)))
                     projected = [diagnostic(g) for g in gains.values()]

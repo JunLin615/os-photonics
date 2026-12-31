@@ -48,6 +48,10 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can two spectrometers share a wafer campaign? / 多仪器时谱标定与冻结补采 | [workflow.example instrument_wafer](docs/film_frozen.md) | tests/film_frozen.py, examples/read_wafer.py |
+| Does distributed heating change a loaded detector? / 外网热回馈与有限负载 | [workflow.example heated_circuit](docs/patch_feedback.md) | tests/patch_feedback.py |
+| How does a flowing guide store returning light? / 变质量导波延时与调制 | [workflow.example flowing_guide](docs/hybrid_flow.md) | tests/hybrid_flow.py |
+| What do offset pixels see through a coated window? / 倾斜镀膜窗与偏心像元 | [workflow.example coated_camera](docs/space_coated.md) | tests/space_coated.py |
 | Which spectral slots fit the budget? / 多轴工艺与时谱联合补采 | [workflow.example scheduled_wafer](docs/film_schedule.md) | tests/film_schedule.py |
 | How much charge follows a lossy modal return? / 无源混模沿程热与接收电荷 | [workflow.example modal_circuit](docs/patch_circuit.md) | tests/patch_circuit.py |
 | Which camera ghosts return to a vibrating plate? / 上游相干鬼像与振动板 | [workflow.example camera_ghosts](docs/space_cavity.md) | tests/space_cavity.py |

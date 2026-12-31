@@ -28,6 +28,9 @@ def controls(fields, interval):
 def project(state,row):
     if not isinstance(state,dict):
         return state
+    if "meters" in state:
+        from .film_surface import project as evaluate
+        return evaluate(state,row)
     from .film_tensor_map import blend
     t = blend(state,row)
     values = [(1-t)*x+t*y for x,y in state["vertices"]]
@@ -36,6 +39,9 @@ def project(state,row):
 
 def constrain(state,row,limits):
     """Clip the joint endpoint polygon by both sides of the observation strip."""
+    if "meters" in state:
+        from .film_surface import constrain as clip
+        return clip(state,row,limits)
     from .film_tensor_map import blend
     t = blend(state,row)
     points = state["vertices"]
