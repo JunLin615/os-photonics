@@ -56,7 +56,7 @@ Choose polarization="both" for a full parity expansion (4–7 terms per
 parity and axis). Supply center_nm=[x,y] independently on left and right,
 relative to a common fixed Hermite origin. All four parity combinations
 are retained per component. Dense dimension is 8 terms². A shifted
-core requires this option. Exact guided degeneracies are unsupported.
+core requires this option. Inspect multiplicities for repeated indices.
 Port order follows decreasing effective index on each side, without
 assuming two modes or fixed polarization labels.
 
@@ -70,3 +70,26 @@ unstable_port_count and do not cascade these matrices as fixed channels.
 组合，每种每轴 4 至 7 项。非零错位不可用单扇区，精确简并暂不支持。
 两侧分别按有效折射率降序，不假设固定极化或通道数。合成错位案例改变
 原受对称性禁止的耦合，加阶后导模数仍有变化，不可直接按序号跨频级联。
+
+## Coherent drives / 双向相干入射
+
+Use hybrid_facet.drive(report["fine"], [[1,0],[0,1]]) on the saved
+two-port example. Supply a complex amplitude for every guided port.
+The Hermitian radiation matrix for each side is the outgoing flux
+form minus the sum of guided power forms. Its quadratic form retains
+interference for simultaneous incident waves. In tests/hybrid_drive.py,
+changing relative phase by π changes left radiation from 0.05611 to
+0.04132 W. A phase average recovers the incoherent sum.
+
+Group positive real guided indices within 1e−10 of the group leader
+in this projection. Repeated roots use a real spanning set, flux
+orthonormalization and successive strongest coordinate projections
+(first in near ties, Hx before Hy, then x and y indices with even
+before odd in full parity). Inspect multiplicities. This defines a
+local gauge only. No frequency tracking across a split is implied.
+The square-core identity checks an entire two-dimensional subspace.
+
+将保存的单次投影传给 drive，每个端口给一个复振幅。按两侧辐射厄米矩阵
+求二次型，保留入射相位交叉项。简并根在实子空间内按通量正交化，再按
+强分量依次定基，重数见 multiplicities。仅限该次投影的局部约定，跨频
+分裂后仍需子空间追踪。正方形芯恒等端面同时核对两个简并通道。
