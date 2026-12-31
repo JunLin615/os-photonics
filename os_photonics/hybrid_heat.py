@@ -91,3 +91,41 @@ def grid(trial, incident_sqrt_W, *, index, heat_fraction):
     return dict(status="computed",outside_W=outside,regions=regions,region_W=by_region,
                 finite_cladding_loss=bool(data.get("k_clad",0)),absorbed_W=loss,heat_W=heat,flux_loss_W=reference,
                 quadrature_delta_W=sum(loss)+outside-reference,grid=grid)
+
+
+def band(*, report, index, heat_fraction, **receiver):
+    """Return one sampled layer's heat from a saved hybrid_band report."""
+    from .port_receiver import solve
+    from .hybrid_facet import drive
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    if report["tables"][0].get("model") != "hybrid_band" or report["power_unit"] != "W":
+        raise ValueError("require hybrid_band output with volume matrices")
+    result = solve(report=report, **receiver)
+    samples = {sample["frequency_Hz"]:sample for sample in report["samples"]}
+    pieces = []
+    for line,request in zip(result["lines"],receiver["lines"]):
+        if line["status"] != "computed":
+            continue
+        trial = dict(samples[line["frequency_Hz"]],status="computed")
+        waves = request["incident"]
+        line["power"] = drive(trial,waves)
+        piece = grid(trial,waves,index=index,heat_fraction=heat_fraction)
+        line["deposition"] = piece
+        pieces.append(piece)
+    total = None
+    if pieces:
+        layout = pieces[0]["grid"].copy()
+        layout.pop("generation_W_m3")
+        if any(any(g["grid"][k] != v for k,v in layout.items()) or g["regions"] != pieces[0]["regions"]
+               for g in pieces):
+            raise ValueError("cannot add mismatched thermal grids")
+        heat = [math.fsum(values) for values in zip(*(g["heat_W"] for g in pieces))]
+        volume = math.prod(layout["spacing_m"])
+        total = dict(regions=pieces[0]["regions"],heat_W=heat,
+                     grid=dict(layout,generation_W_m3=[x/volume for x in heat]),
+                     outside_W=math.fsum(p["outside_W"] for p in pieces),
+                     flux_loss_W=math.fsum(p["flux_loss_W"] for p in pieces),
+                     quadrature_delta_W=math.fsum(p["quadrature_delta_W"] for p in pieces))
+    return dict(receiver=result,status=result["status"],covered=total,
+                grid=total["grid"] if result["status"]=="computed" else None)

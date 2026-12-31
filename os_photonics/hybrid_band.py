@@ -81,6 +81,10 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50):
                    reference_planes_nm=table["reference_planes_nm"], S=_rotate(trial["S"], rotation),
                    radiation={k:_rotate(g,rotation) for k,g in trial["radiation"].items()},
                    absorption=[_rotate(g,rotation) for g in trial["absorption"]])
+        if "volumes" in trial:
+            row["volumes"] = [None if volume is None else dict(volume,
+                absorption=[_rotate(g,rotation) for g in volume["absorption"]],
+                outside=_rotate(volume["outside"],rotation)) for volume in trial["volumes"]]
         matrix = np.array(trial["S"])
         row["passive"] = bool(np.linalg.norm(matrix[:,:,0]+1j*matrix[:,:,1], 2) <= 1+1e-7)
     count = sum(r["status"] == "solved" for r in samples)
