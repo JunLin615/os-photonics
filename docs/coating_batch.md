@@ -36,7 +36,7 @@ a passing value. These illustrative thresholds have no hardware significance.
 - Name the data and illumination in `source`. Use named `candidates` with unique
   `id` and product `stack` as in design. Put [calibrate](calibrate.md) fields
   except candidates in `calibration`. Its process filter and fit Δχ² alone
-  control membership. A fully rejected process set is an input error.
+  control membership. A fully rejected process set returns process_rejected.
   Specimen mappings affect observations only. Use independent holdout data.
 - Give each band a distinct `id`, `quantity` R or T and inclusive fraction
   `min`, `max` or both. Each mutually incoherent ray specifies incident
@@ -56,7 +56,7 @@ a passing value. These illustrative thresholds have no hardware significance.
 
 用 `source` 记录来源。每个候选提供唯一编号与成品膜系，`calibration` 沿用
 [校准输入](calibrate.md)（候选除外）。仅按工艺约束及拟合 Δχ² 保留，
-全部工艺不符时报错。见证片映射只用于观测，留出数据应独立。
+全部工艺不符时返回 process_rejected。见证片映射只用于观测，留出数据应独立。
 各波段按编号给 R 或 T 比例闭区间，可单侧。每条互不相干的光线给入射瓦数、
 真空波长（nm）、相对前表面法线角（度）与局部 s、p 或等权未偏振。
 半无限基底计算进入基底的功率，有限厚度计算背面出射功率，后者须在膜系或光线
@@ -81,6 +81,19 @@ products and cannot be combined into a fictitious stack.
 其余未决。总结果只描述保留集的预测性能，有未决候选即未决。
 选用模型前另查拟合及留出等级。各波段端点可能来自不同膜系，不能拼接。
 有限候选不代表置信区间或出厂认证。
+
+Check exclusions in input order for product ids removed by process
+or fit. If all fail the process filter, coating_batch and coating_files
+now return process_rejected (previously an error). Products and ranges
+are empty. No fit, holdout, receiver or probe score was computed. This
+differs from none_pass where simulated bands fail on retained models,
+and from no_products where design exported no trials. Direct calibrate
+continues to reject an empty feasible set.
+
+按输入顺序在 exclusions 查工艺与拟合淘汰的编号及原因。全部工艺淘汰时
+coating_batch 和 coating_files 返回 process_rejected（原为报错），没有
+拟合、留出、接收或探针预测。none_pass 表示保留模型接收均不达标，
+no_products 表示设计阶段未导出。直接 calibrate 仍拒绝空可行集。
 
 ## Local CSV workflow / 本地光谱文件到联合判定
 
