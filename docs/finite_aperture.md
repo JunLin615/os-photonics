@@ -531,3 +531,24 @@ affects all dependent tiles. The default remains archive/1.
 启用 share_paths 时相同路径只存一次，适用于重复的大场边界。新格式需用支持
 archive/2 的读取器。逐块校验路径与记录后还原原输入。共享边界损坏时所有
 引用块均不可用，独立上游仍可复算。默认格式和旧档读取不变。
+
+## Deformed sensor / 变形探测面
+
+Use camera_heat.return_surface with the reference case, conversion
+(subpixels=True), displacement mesh and tolerance as in camera_pose.py.
+For each active subcell Physics returns the moved center followed by
+corners in local order (--,+-,++,-+). Use a single initially coincident
+surface without folds or occlusion. Evaluate incident E and H at the
+moved center and integrate half the real E cross conjugate H against
+half the cross product of the moved diagonals. Inspect area_vectors_m2
+in bench coordinates and signed_W by mode. material_conversion keeps
+integrated heat on **reference** material footprints for the solid,
+including original areas. Do not treat them as current spatial density.
+Check mesh and quadrature independently. A crease inside a subcell,
+a missed hole or rapid field variation may be unresolved. No updated DN,
+shadowing or angle-dependent coating response is inferred.
+
+按亚像元中心与四角回读位移，使用变形后中心的电磁场和有向面积矢量计算
+通量。转热后按原材料坐标交给参考网格。仅用于无折叠遮挡的单一面，
+检查网格与积分加密；不更新灰度或角度响应。示例局部 u 方向均匀拉伸
+20% 后为 7.38839 pW，与直接放大探测器对照。

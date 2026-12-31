@@ -109,3 +109,71 @@ def return_pose(case, *, conversion, nodes_m, triangles, displacement_m, mesh_fr
     camera = solve(**request)
     return dict(result, status="propagated", moved_case=request, camera=camera,
                 converted=convert(camera, **conversion))
+
+
+def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh_frame,
+                   source, tolerance_m):
+    """Sample the vector field at moved cell centers with oriented area from four corners."""
+    from copy import deepcopy
+    from os_physics import solve as physics
+    from .aperture_path import _basis, _dot, _path
+    from .aperture_camera import solve
+
+    if conversion.get("subpixels") is not True:
+        raise ValueError("save and use subpixels for displaced quadrature")
+    cold = solve(**case)
+    load = convert(cold, **conversion)
+    heat = load["covered_heat"]
+    u,v = heat["cell_edges_m"]
+    queries = []
+    for point in heat["points_m"]:
+        queries.append(point)
+        for a,b in ((-1,-1),(1,-1),(1,1),(-1,1)):
+            queries.append([x+(a*y+b*z)/2 for x,y,z in zip(point,u,v)])
+    surface = physics(dict(kind="transfer", operation="surface", mesh_frame=mesh_frame,
+                           nodes_m=nodes_m, triangles=triangles, displacement_m=displacement_m,
+                           frame="bench", source=source, points_m=queries, tolerance_m=tolerance_m))
+    result = dict(status="unresolved", surface=surface, reference=cold, reference_heat=load)
+    if surface["uncovered_indices"]:
+        return dict(result, reason="missing_displacement")
+    frame = cold["geometry"]["frame"]
+    basis = _basis(frame)
+
+    def cross(x,y):
+        return [x[i-2]*y[i-1]-x[i-1]*y[i-2] for i in range(3)]
+
+    def diff(a,b):
+        return [x-y for x,y in zip(a,b)]
+
+    areas, locations = [], []
+    for k in range(0,len(queries),5):
+        center,a,b,c,d = surface["deformed_m"][k:k+5]
+        area = [s/2 for s in cross(diff(c,a),diff(d,b))]
+        if _dot(area,area) == 0:
+            return dict(result, reason="collapsed_cell")
+        areas.append(area)
+        locations.append([_dot(diff([x*1e9 for x in center],frame["origin_nm"]),axis)
+                          for axis in basis])
+
+    # Keep the thermal footprint in the initial material coordinates.
+    moved = deepcopy(cold)
+    modes = []
+    for drive,record in zip(case["modes"],moved["modes"]):
+        capture = []
+        _path(**drive["path"],capture=capture.append)
+        contributions = []
+        for point,area in zip(locations,areas):
+            values = capture[0](*point)
+            flux = cross(values[:3],[h.conjugate() for h in values[3:]])
+            contributions.append(_dot([z.real/2 for z in flux],[_dot(area,axis) for axis in basis]))
+        data = iter(contributions)
+        detector = record["path"]["steps"][-1]["detector"]
+        for row in detector["subpixel_W"]:
+            for grid in row:
+                for line in grid:
+                    line[:] = [next(data) for _ in line]
+        modes.append(dict(id=record["id"],signed_W=contributions,total_W=fsum(contributions)))
+    result.update(status="propagated", area_vectors_m2=areas, modes=modes,
+                  material_conversion=convert(moved, **conversion))
+    json.dumps(result,allow_nan=False)
+    return result
