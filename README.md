@@ -42,6 +42,12 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Does the etched design pass held readings and receiver limits? / 刻蚀后整机复核 | [order_meter.instrument](docs/order_bank.md) | tests/order_instrument.py |
+| How does each detector contact collect current? / 双侧光栅电流 | [order_near.detect](docs/order_bank.md) | tests/order_bilateral.py |
+| Can equal heat give different peaks? / 等热量峰温 | [yee3d.train](docs/yee3d.md) | tests/yee_sources.py and tests/yee_poles.py |
+| Where do coupled sheets dissipate power? / 多膜互返 | [sheet_heat.stack](docs/finite_aperture.md) | tests/sheet_stack.py |
+| How do measured bases affect modal phase? / 端口逐频换基 | [port_receiver.interpolate](docs/touchstone.md) | tests/port_gauges.py (synthetic) |
+| How do two receiver bandwidths affect noise? / 分端带宽与噪声 | [focus_volume.detect](docs/focus_loss.md) | tests/focus_noise.py |
 | Can training predict held meter counts? / 留出批次盲算计数 | [process_lots.solve](docs/processcover.md) | `python -I tests/process_forecast.py` compares two instruments at three times. |
 | How do strained sections share a moving joint? / 多段横移与光弹 | [hybrid_loop.solve](docs/hybrid_facet.md) | `python -I tests/guide_joint_strain.py` with Physics checks material-specific tensors. |
 | Can another program use an unrecorded frequency? / 离线端口补频 | [port_receiver.interpolate](docs/touchstone.md) | `python -I tests/port_interpolation.py` tests held matrices before computing conditional ranges. |
