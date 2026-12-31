@@ -73,3 +73,28 @@ edges and for small gaps. See tests/vector_aperture.py for disk checks.
 后求积。输出面切向电场采用单位标度，另给纵向电场、三分量磁场和有符号
 正向局部时间平均能流密度。点值不代表积分功率，给定边界不自洽求解真实
 光阑的感应场。小间距及边缘应细分网格。圆孔核对见上述测试。
+
+## Integrated detector watts / 像元积分功率
+
+```python
+# With the vector input above / 沿用上面的矢量输入
+sensor = dict(shape=[1,2], center_nm=[0,0], pitch_nm=[400,400],
+              active_nm=[360,380], samples_per_axis=2)
+d = solve(**case, detector=sensor)["detector"]
+print(d["pixel_W"], d["active_W"], d["active_change_W"])
+```
+
+The optional detector evaluates the vector integral directly at new
+quadrature points on the observation plane, even outside the saved grid.
+Use world [x,y] for the array center and [rows,columns] for shape.
+Active rectangles default to pitch. Report signed net watts per pixel and
+over all active areas, using 2m midpoint samples per axis for m supplied.
+Changes are fine minus coarse (m) with source subcells fixed. These
+differences do not bound errors. Vary source and sensor sampling separately.
+No detector backaction, quantum efficiency or clipping of negative flux.
+
+可选探测器在观察面独立布点重新计算矢量积分，可超出保存的取样网格。
+阵列中心采用世界坐标 [x,y]，形状按行列，有效矩形默认全填充。报告逐像元
+和全部有效面积上的有符号净瓦数。输入每轴 m 点，返回每轴 2m 点的中点积分
+及其与 m 点结果的差。差值不代表误差界，源面与探测面应分别加密。未考虑
+探测器反作用、量子效率或负通量截断。

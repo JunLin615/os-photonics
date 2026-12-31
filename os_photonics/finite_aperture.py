@@ -1,6 +1,6 @@
 """Scalar and vector half-space diffraction between finite registered planes."""
 from cmath import exp
-from math import hypot, isfinite, tau
+from math import fsum, hypot, isfinite, tau
 import json
 import sys
 
@@ -33,12 +33,48 @@ def _vector(emitters, x, y, z, k, n):
     return ex, ey, ez, hx*scale, hy*scale, hz*scale
 
 
+def _flux(ex, ey, ez, hx, hy, hz):
+    return .5*(ex*hy.conjugate()-ey*hx.conjugate()).real
+
+
+def _detector(spec, sample):
+    required = {"shape", "center_nm", "pitch_nm", "samples_per_axis"}
+    if not isinstance(spec, dict) or not required <= set(spec) <= required | {"active_nm"}:
+        raise ValueError("expected detector shape, center, pitch, samples and optional active area")
+    shape, center, pitch = spec["shape"], spec["center_nm"], spec["pitch_nm"]
+    active, count = spec.get("active_nm", pitch), spec["samples_per_axis"]
+    if (not _pair(shape) or any(type(v) is not int or v < 1 for v in [*shape, count])
+            or not all(map(_pair, (center, pitch, active)))
+            or any(not 0 < a <= p for a, p in zip(active, pitch))):
+        raise ValueError("invalid detector grid, active rectangle or quadrature count")
+    rows, cols = shape
+
+    def integrate(i, j, m):
+        x = center[0]+(i-(cols-1)/2)*pitch[0]
+        y = center[1]+(j-(rows-1)/2)*pitch[1]
+        flux = fsum(_flux(*sample(x+((a+.5)/m-.5)*active[0], y+((b+.5)/m-.5)*active[1]))
+                    for a in range(m) for b in range(m))
+        return flux*active[0]*active[1]*1e-18/m**2
+
+    def pixels(m):
+        return [[integrate(i, j, m) for i in range(cols)] for j in range(rows)]
+
+    coarse = pixels(count)
+    fine = pixels(2*count)
+    delta = [[f-c for f, c in zip(fr, cr)] for fr, cr in zip(fine, coarse)]
+    return dict(shape=shape, center_nm=center, pitch_nm=pitch, active_nm=active,
+                fine_samples_per_axis=2*count, pixel_W=fine, pixel_change_W=delta,
+                active_W=fsum(map(fsum, fine)), active_change_W=fsum(map(fsum, delta)))
+
+
 def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
-          subcells=1, input_z_nm=0):
+          subcells=1, input_z_nm=0, detector=None):
     """Integrate constant source pixels into point samples in the forward half space."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the aperture and illumination")
     vector = isinstance(plane, dict) and "ex" in plane
+    if detector is not None and not vector:
+        raise ValueError("detector needs calibrated vector fields")
     required = {"dx_nm", "dy_nm", "wavelength_nm"}
     required.update(("ex", "ey", "field_unit_v_m") if vector else ("field",))
     if not isinstance(plane, dict) or not required <= set(plane) <= required | {"n"}:
@@ -102,8 +138,9 @@ def solve(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, ga
         result["plane"].update(ex=component(0), ey=component(1), field_unit_v_m=1)
         result.update(method="vector_half_space", ez_V_m=component(2),
                       H_A_m={axis: component(i+3) for i, axis in enumerate("xyz")},
-                      flux_z_W_m2=[[.5*(ex*hy.conjugate()-ey*hx.conjugate()).real
-                                    for ex, ey, _, hx, hy, _ in row] for row in grid])
+                      flux_z_W_m2=[[_flux(*s) for s in row] for row in grid])
+        if detector is not None:
+            result["detector"] = _detector(detector, sample)
     json.dumps(result, allow_nan=False)
     return result
 
