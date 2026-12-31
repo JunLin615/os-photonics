@@ -102,15 +102,17 @@ def solve(*, t, rho, layers, **network):
                 heat_residual_J_Hz=float(result["device_deficit_J_Hz"]-heat.sum()))
 
 
-def loaded(*,case,windows,**network):
+def terminate(*,bank,**network):
     """Use the current patterns as power-conjugate terminals on the open lattice."""
     import numpy as np
     from . import yee_stack
     from .yee3d import MU,C
-    bank = yee_stack.freeze(**case)
     if bank["status"]!="computed":
         return bank
-    state = bank["payload"]["state"]
+    data = bank["payload"]
+    if data["format"]!="yee-stack/1" or bank["sha256"]!=yee_stack._digest(data):
+        raise ValueError("wrong or damaged stack bank")
+    state,case = data["state"],data["case"]
     names = state["names"]
     d,e = (_complex(state[k]) for k in ("direct","total"))
     norm = np.linalg.norm(d,axis=0)
@@ -134,7 +136,18 @@ def loaded(*,case,windows,**network):
             a = _complex(network[key] if label=="matched" else feedback[key])
             coeff = (current@a)/(norm*scale)
             basis[label] = dict(zip(names,_pairs(coeff)))
-        fields = yee_stack.illuminate(bank=bank,mixtures=basis,windows=windows)
+        result["mixtures"] = basis
+    return result
+
+
+def loaded(*,case,windows,**network):
+    """Solve, terminate and read matched and loaded fields in one step."""
+    from . import yee_stack
+    bank = yee_stack.freeze(**case)
+    result = terminate(bank=bank,**network)
+    if result["status"]=="computed":
+        feedback = result["feedback"]
+        fields = yee_stack.illuminate(bank=bank,mixtures=result["mixtures"],windows=windows)
         result.update(fields=fields,terminal_residual_J_Hz=(
             feedback["device_deficit_J_Hz"]-fields["energy"]["loaded"]["source_J_Hz"]))
     return result
@@ -150,6 +163,6 @@ def example():
 
 
 if __name__=="__main__":
-    action = {"--connect":connect,"--loaded":loaded}.get(sys.argv[1] if len(sys.argv)>1 else "",solve)
+    action = {"--connect":connect,"--loaded":loaded,"--terminate":terminate}.get(sys.argv[1] if len(sys.argv)>1 else "",solve)
     json.dump(example() if sys.argv[1:]==["--example"] else action(**json.load(sys.stdin)),
               sys.stdout,allow_nan=False)

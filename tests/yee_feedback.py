@@ -111,3 +111,17 @@ np.testing.assert_allclose(sum(f["source_work_J_Hz"]),
     sum(f["transmitted_J_Hz"]+f["forward_loss_J_Hz"]+f["reverse_loss_J_Hz"])+
     e["vacuum_J_Hz"]+e["voxel_heat_J_Hz"]+sum(e["layer_heat_J_Hz"]+e["depth_heat_J_Hz"])+
     e["tail_heat_J_Hz"],rtol=2e-8)
+
+# A stored bank is sufficient. Use its frozen column order, even if
+# serialization sorted the keys of the original excitation mapping.
+network = {k:v for k,v in job.items() if k not in ("case","windows")}
+bank = stack.freeze(**case)
+raw = cli(dict(bank=bank,**network),"--terminate")
+assert raw["mixtures"]==result["fields"]["mixtures"]==result["mixtures"]
+assert raw["feedback"]==result["feedback"]
+assert "fields" not in raw
+replay = stack.illuminate(bank=bank,mixtures=raw["mixtures"],windows=windows)
+assert replay==result["fields"]
+bank["payload"]["state"]["names"].reverse()
+with np.testing.assert_raises(ValueError):
+    feedback.terminate(bank=bank,**network)
