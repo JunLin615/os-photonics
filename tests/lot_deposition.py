@@ -29,3 +29,23 @@ model = unit["report"]["batch"]["result"]["products"][0]["site_models"][0]["mode
 assert model["layers"][0]["thickness_nm"] == 200
 assert unit["report"]["checks"][0]["grades"]["holdout"] == "pass"
 assert updated["result"]["pass_count"] == [1,2]
+
+# Vary the short-wave index while retaining the witness at 600 nm.
+from copy import deepcopy
+request = deepcopy(request)
+job = request["arguments"]
+protocol = job["protocol"]
+job["deposition"]["constants"] = "material_id,wavelength_nm,n,k\nH,400,2,0\nH,600,2,0\nH,1200,2,0\n"
+job["material_tables"] = {"low":dict(source="synthetic alternative",
+    constants=job["deposition"]["constants"].replace("400,2,", "400,1.5,"))}
+meter = protocol["detector_files"]["pump"]
+job["response_shapes"] = {"other":dict(pump=dict(meter, source="synthetic alternative",
+    text=meter["text"].replace(".001,.001", ".001,.00101")))}
+study = record(request, source="synthetic")
+assert replay(study, atol=0, rtol=0)["matches"]
+result = study["result"]
+assert [r["pass_count"] for r in result["materials"].values()] == [[1,3],[0,2]]
+assert result["pass_count"] == [0,3]
+table = list(rows(study))
+assert len(table) == 12 and len({row["constants_sha256"] for row in table}) == 2
+assert all(row["overall_status"] == "unresolved" for row in table)
