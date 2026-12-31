@@ -876,3 +876,35 @@ pixel_delays 只作主光线对照。限远离截止的窄带包络，冻结末�
 界面响应。检查延迟项数与无源判据。安装后运行
 `python -BI tests/space_curve.py`，合成球冠、抛物面、双方向门积分和
 倾斜面相位差分对照使用 OS Optics 2a8831081b4629a4695d88df8b34fef1d9f00e09。
+
+#### Direction changes between legs / 段间方向转换
+
+Add `max_delay_fields=64` to options above for every propagation leg.
+It requires vector and angular_delays. In space_comb.bench put all three
+keys on each channel. The discovery pass there finds routes before
+delay expansion. Each prescribed or discovered route is replayed from
+launch. At every intermediate plane, split the propagated field by
+transverse spatial frequency magnitude, increment each history time by
+the axial group delay divided by that order's direction cosine and add
+complex fields for identical times. Apply the aperture, polarization,
+remapping and phase operations to each field before its next transform.
+Each angular.histories entry replaces prior_s and amplitude_sqrt_W
+in the last-leg formula. Sum the delayed contributions coherently.
+The original unsplit field and power ledger are carrier diagnostics.
+
+The budget caps distinct intermediate times per leg per path, including
+zero fields. Overflow raises an error. It does not cap final taps, bytes,
+pending routes or FFTs. Time and memory can grow exponentially. The model
+keeps carrier geometry, remapping, sag phase and interface coefficients
+fixed. It resolves propagation group delays, excluding their higher
+dispersion and any interface phase slope. The passive norm check still
+applies. See tests/space_train.py for an analytic central mask and
+a dispersive parallel plate.
+
+在上述 options 加 max_delay_fields=64 可将逐方向时延扩至全部传播段，
+编译时放在每个 channel 上。各中间面按横频半径拆分，累加该段轴向群时延
+除以方向余弦，等时复场相加。逐项裁切、变换并传播至下段，允许方向混合。
+按 angular.histories 中各自的 prior_s 和 amplitude_sqrt_W 代入末段公式
+再相干求和。原复场和功率账仍按载频计算。上限只约束每路每段不同中间时刻数，
+包含零场，超限报错。末段延迟项和分支另计，开销可指数增长。几何、重映射、
+面形相位和界面系数按载频固定，未计界面相位斜率与高阶色散。

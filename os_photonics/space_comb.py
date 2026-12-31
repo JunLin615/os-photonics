@@ -13,46 +13,49 @@ from .space_guide import _complex, _pairs, _real
 def _angular_taps(paths, output, splitter, index):
     """Sum equal-delay order/pixel terms before applying the norm bound."""
     a = paths[0]["angular"]
-    slopes = np.asarray(a["inverse_cosine"])
-    if not len(slopes):
-        yield dict(matrix=_pairs(np.zeros((len(splitter), len(paths)), complex)),
-                   delay_s=paths[0]["delay_s"], path_index=index)
-        return
-    rays = np.asarray(a["directions"])
-    coefficients = np.stack([_complex(p["angular"]["amplitude_sqrt_W"], (len(slopes), 2))
-                             for p in paths], axis=2)
-    points = np.asarray(a["offset_mm"]).reshape(-1, 3)
-    active = np.asarray(a["active"]).ravel()
-    axial = np.asarray(a["axial_s"]).ravel()
-    basis = output.reshape(len(points), 2, -1)
-    order = np.argsort(slopes)
     taps = {}
-    for group in np.split(order, np.flatnonzero(np.diff(slopes[order]))+1):
-        field = np.zeros((len(points), 2*len(paths)), complex)
-        tile = max(1, 262144//len(group))
-        v = coefficients[group].reshape(len(group), -1)
-        for i in range(0, len(points), tile):
-            argument = points[i:i+tile]@rays[group].T
-            field[i:i+tile] = np.exp(2j*np.pi*a["cycles_per_mm"]*argument)@v
-        field = field.reshape(len(points), 2, -1)
-        delay = a["prior_s"]+axial*slopes[group[0]]
-        pixels = np.flatnonzero(active)
-        if not len(pixels):
-            continue
-        pixels = pixels[np.argsort(delay[pixels])]
-        for rows in np.split(pixels, np.flatnonzero(np.diff(delay[pixels]))+1):
-            t = delay[rows[0]]
-            block = basis[rows].reshape(-1, output.shape[1]).conj().T@field[rows].reshape(-1, len(paths))
-            taps[t] = taps.get(t, 0.)+block
+    if a["inverse_cosine"]:
+        histories = [p["angular"].get("histories", [p["angular"]]) for p in paths]
+        for packet in zip(*histories):
+            _angular_blocks(a, packet, output, taps)
     if not taps:
         taps[paths[0]["delay_s"]] = np.zeros((output.shape[1], len(paths)), complex)
     for delay in sorted(taps):
         yield dict(matrix=_pairs(splitter@taps[delay]), delay_s=delay, path_index=index)
 
 
+def _angular_blocks(a, packet, output, taps):
+    slopes = np.asarray(a["inverse_cosine"])
+    rays = np.asarray(a["directions"])
+    coefficients = np.stack([_complex(p["amplitude_sqrt_W"], (len(slopes), 2))
+                             for p in packet], axis=2)
+    points = np.asarray(a["offset_mm"]).reshape(-1, 3)
+    active = np.asarray(a["active"]).ravel()
+    axial = np.asarray(a["axial_s"]).ravel()
+    basis = output.reshape(len(points), 2, -1)
+    order = np.argsort(slopes)
+    for group in np.split(order, np.flatnonzero(np.diff(slopes[order]))+1):
+        field = np.zeros((len(points), 2*len(packet)), complex)
+        tile = max(1, 262144//len(group))
+        v = coefficients[group].reshape(len(group), -1)
+        for i in range(0, len(points), tile):
+            argument = points[i:i+tile]@rays[group].T
+            field[i:i+tile] = np.exp(2j*np.pi*a["cycles_per_mm"]*argument)@v
+        field = field.reshape(len(points), 2, -1)
+        delay = packet[0]["prior_s"]+axial*slopes[group[0]]
+        pixels = np.flatnonzero(active)
+        if not len(pixels):
+            continue
+        pixels = pixels[np.argsort(delay[pixels])]
+        for rows in np.split(pixels, np.flatnonzero(np.diff(delay[pixels]))+1):
+            t = delay[rows[0]]
+            block = basis[rows].reshape(-1, output.shape[1]).conj().T@field[rows].reshape(-1, len(packet))
+            taps[t] = taps.get(t, 0.)+block
+
+
 def _channel(*, project, source, observation, wavelength_nm, pitch_nm, launch, collect,
              routing, branches=None, discovery=None, vector=False, pixel_delays=False,
-             angular_delays=False):
+             angular_delays=False, max_delay_fields=None):
     def basis(modes):
         return _window([0, 0, 0], np.eye(3), pitch_nm, modes)["basis"]
 
@@ -71,6 +74,8 @@ def _channel(*, project, source, observation, wavelength_nm, pitch_nm, launch, c
         raise ValueError("choose explicit branches or native discovery")
     result = dict(wavelength_nm=wavelength_nm, taps=[], pitch_nm=pitch_nm)
     if discovery is not None:
+        if "max_delay_fields" in discovery:
+            raise ValueError("set max_delay_fields on channel")
         audit = []
         for mode in launch:
             found = space_paths.discover(**base, field_sqrt_W=mode, **discovery)
@@ -84,7 +89,8 @@ def _channel(*, project, source, observation, wavelength_nm, pitch_nm, launch, c
     for branch in branches:
         columns, paths = [], []
         for mode in launch:
-            row = space_paths.solve(**base, branch=branch, field_sqrt_W=mode)
+            row = space_paths.solve(**base, branch=branch, field_sqrt_W=mode,
+                                    max_delay_fields=max_delay_fields)
             field = _complex(row.pop("field_sqrt_W"), np.shape(mode)[:-1]).ravel()
             overlap = output.conj().T@field
             columns.append(field if pixel_delays else overlap)

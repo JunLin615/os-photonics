@@ -130,7 +130,7 @@ def _sample(field, xy, pitch):
                      for v in field.transpose(2, 0, 1)], axis=-1)
 
 
-def _tilt(field, offset, d, frame, axes, pitch, k):
+def _tilt(field, offset, d, frame, axes, pitch, k, *, orders_only=False):
     """Synthesize propagating Fourier orders at actual tilted pixel positions."""
     ny, nx = field.shape[:2]
     freq = np.stack(np.meshgrid(np.fft.fftfreq(nx, pitch),
@@ -151,6 +151,8 @@ def _tilt(field, offset, d, frame, axes, pitch, k):
     # Remove FFT's first-pixel reference before synthesizing about the hit.
     origin = pitch*np.array([nx-1, ny-1])/2
     v *= (np.sqrt(co/ci/(nx*ny))*np.exp(2j*np.pi*(f[keep]@origin)))[:, None]
+    if orders_only:
+        return v
     flat = np.empty((ny*nx, 2), complex)
     points = offset.reshape(-1, 3)
     tile = max(1, 262144//max(len(v), 1))
@@ -161,12 +163,13 @@ def _tilt(field, offset, d, frame, axes, pitch, k):
 
 
 def solve(*, project, source, observation, branch, wavelength_nm, pitch_nm, field_sqrt_W,
-          vector=False, pixel_delays=False, angular_delays=False):
+          vector=False, pixel_delays=False, angular_delays=False, max_delay_fields=None):
     if observation is None:
         raise ValueError("need observation")
     return _trace(project=project, source=source, observation=observation, branch=branch,
                   wavelength_nm=wavelength_nm, pitch_nm=pitch_nm, field_sqrt_W=field_sqrt_W,
-                  vector=vector, pixel_delays=pixel_delays, angular_delays=angular_delays)
+                  vector=vector, pixel_delays=pixel_delays, angular_delays=angular_delays,
+                  max_delay_fields=max_delay_fields)
 
 
 def _grid(ny, nx, pitch):
@@ -214,7 +217,7 @@ def _mask(face, point, d, frame, xy, cfg):
 
 
 def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, field_sqrt_W,
-           vector=False, pixel_delays=False, angular_delays=False, previous=None):
+           vector=False, pixel_delays=False, angular_delays=False, max_delay_fields=None, previous=None):
     """Transport one paraxial envelope, with carrier referred to detector origin."""
     from os_optics.contracts import ProjectSnapshot
     from os_optics.config import NumericalConfig
@@ -223,6 +226,9 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
     from os_optics.optics.materials.group import group_dispersion
     from os_optics.contracts.materials import GRADIENT_MEDIA, UniaxialMaterial
 
+    if max_delay_fields is not None and (
+            not angular_delays or type(max_delay_fields) is not int or max_delay_fields < 1):
+        raise ValueError("max_delay_fields requires angular_delays and a positive integer")
     if angular_delays and not vector:
         raise ValueError("angular delays require vector synthesis")
     scene = ProjectSnapshot.model_validate(project)
@@ -244,8 +250,9 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
     freq2 = sum(q**2 for q in np.meshgrid(*[np.fft.fftfreq(k, pitch) for k in (nx, ny)]))
     path = []
     cfg = NumericalConfig()
+    packets = {0.: field} if max_delay_fields else {}
     if previous is not None:
-        point, d, medium, field, frame, prior = previous
+        point, d, medium, field, frame, packets, prior = previous
         path = prior.copy()
 
     def dispersion(name):
@@ -259,8 +266,8 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
             raise ValueError("need transparent material with group dispersion")
         return g
 
-    def march(hit, name):
-        nonlocal field, point
+    def march(hit, name, *, last=False):
+        nonlocal field, point, packets
         length = (hit-point)@d
         if length <= 0:
             raise ValueError("path is not forward along current chief")
@@ -270,12 +277,29 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
         spectrum = np.fft.fft2(field, axes=(0, 1), norm="ortho")
         rejected = _power(spectrum[freq2 >= k*k])
         phase = 2j*np.pi*length*np.sqrt(np.maximum(k*k-freq2, 0.))
-        spectrum *= np.where(freq2 < k*k, np.exp(phase), 0.)[..., None]
+        transfer = np.where(freq2 < k*k, np.exp(phase), 0.)[..., None]
+        spectrum *= transfer
         field = np.fft.ifft2(spectrum, axes=(0, 1), norm="ortho")
         row = dict(name=name, hit_mm=hit.tolist(), direction=d.tolist(), frame=frame.tolist(),
                    medium=medium, length_mm=length, optical_length_mm=length*g.n,
                    delay_s=length*g.n_group/C, material_gdd_s2=length*g.k2/C**2,
                    rejected_W=rejected)
+        if packets:
+            # Resolve each propagation separately. A mask, remap or lens
+            # can mix angular orders, so keep all intermediate delays.
+            advanced = {}
+            shells = np.unique(freq2[freq2 < k*k]) if not last else [None]
+            for time, u in packets.items():
+                freq = np.fft.fft2(u, axes=(0, 1), norm="ortho")*transfer
+                for square in shells:
+                    t = time if last else time+row["delay_s"]*k/np.sqrt(k*k-square)
+                    if t not in advanced and len(advanced) >= max_delay_fields:
+                        raise ValueError("max_delay_fields exceeded")
+                    selected = freq if last else np.where((freq2 == square)[..., None], freq, 0.)
+                    v = np.fft.ifft2(selected, axes=(0, 1), norm="ortho")
+                    advanced[t] = advanced.get(t, 0.)+v
+            packets = advanced
+            row["delay_fields"] = len(packets)
         path.append(row)
         return row
 
@@ -294,6 +318,8 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
             row = march(center, [key, face, choice])
             clipped = _power(field[dark])
             field[dark] = 0
+            for u in packets.values():
+                u[dark] = 0
             row.update(clipped_W=clipped, output_W=_power(field),
                        mask_depth_mm=[near, length], masked_pixels=int(dark.sum()), remap_deficit_W=0., diverted_W=0.)
             continue
@@ -318,14 +344,18 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
         sag = -.5*curvature*(tangent*tangent).sum(axis=-1)
         change = (dispersion(medium).n*d-dispersion(after).n*out)@normal
         scale = np.sqrt(abs((d@normal)/(out@normal)))
-        field = _sample(field, tangent@frame, pitch)
-        field *= (scale*np.exp(2j*np.pi*1e6*change*sag/wave))[..., None]
+        sample_xy = tangent@frame
+        factor = (scale*np.exp(2j*np.pi*1e6*change*sag/wave))[..., None]
+        field = _sample(field, sample_xy, pitch)*factor
+        for time, u in packets.items():
+            clipped = np.where(np.asarray(clear)[..., None], u, 0.)
+            packets[time] = _sample(clipped@jones.T, sample_xy, pitch)*factor
         row.update(remap_deficit_W=before-_power(field), output_W=_power(field),
                    jones=_pairs(jones))
         d, frame, medium = out, dest, after
 
     if observation is None:
-        return point, d, medium, field, frame, path
+        return point, d, medium, field, frame, packets, path
     obs = {o.observation_id: o for o in scene.observations}[observation]
     pose = obs.pose.to_pose()
     center, axes = pose.translation, pose.rotation
@@ -338,7 +368,7 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
             or obs.acceptance_half_angle_deg is not None):
         raise ValueError("need forward matched observation without response")
     hit = point+d*((center-point)@axes[:, 2]/cosine)
-    row = march(hit, observation)
+    row = march(hit, observation, last=True)
     offset = xy@axes[:, :2].T+(center-hit)
     before = _power(field)
     g = dispersion(medium)
@@ -374,6 +404,11 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
             axial_s=(axial*g.n_group/C).tolist(), inverse_cosine=(1/ci).tolist(),
             directions=rays.tolist(), cycles_per_mm=g.n*1e6/wave,
             offset_mm=offset.tolist(), active=active.tolist(), amplitude_sqrt_W=_pairs(v))
+        if packets:
+            result["angular"]["histories"] = [
+                dict(prior_s=time, amplitude_sqrt_W=_pairs(
+                    _tilt(u, offset, d, frame, axes, pitch, g.n*1e6/wave, orders_only=True)))
+                for time, u in sorted(packets.items())]
     if pixel_delays:
         result["pixel_delay_s"] = (result["delay_s"]+(xy@axes[:, :2].T@d)*g.n_group/C).tolist()
     return result
@@ -381,7 +416,7 @@ def _trace(*, project, source, observation, branch, wavelength_nm, pitch_nm, fie
 
 def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqrt_W,
              max_hits, max_reflections, vector=False, pixel_delays=False, pixel_masks=False,
-             angular_delays=False):
+             angular_delays=False, max_delay_fields=None):
     """Find specular routes to one terminal plane by nearest native chief hit."""
     from os_optics.contracts import ProjectSnapshot
     from os_optics.config import NumericalConfig
@@ -397,7 +432,8 @@ def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqr
     cfg = NumericalConfig()
     scene, _ = lower_scene(model, cfg, MaterialLibrary(model.materials, cfg))
     job = dict(project=model, source=source, wavelength_nm=wavelength_nm, pitch_nm=pitch_nm,
-               field_sqrt_W=field_sqrt_W, vector=vector, pixel_delays=pixel_delays, angular_delays=angular_delays)
+               field_sqrt_W=field_sqrt_W, vector=vector, pixel_delays=pixel_delays,
+               angular_delays=angular_delays, max_delay_fields=max_delay_fields)
     initial = _trace(**job, observation=None, branch=[])
     incident = _power(initial[3])
     if pixel_masks:
@@ -421,7 +457,7 @@ def discover(*, project, source, observation, wavelength_nm, pitch_nm, field_sqr
     pending = [([], 0, initial)]
     while pending:
         branch, reflections, current = pending.pop()
-        point, d, medium, field, frame, path = current
+        point, d, medium, field, frame, _, path = current
         prefix = dict(branch=branch, prefix_W=_power(field), medium=medium,
                       point_mm=point.tolist(), direction=d.tolist())
         if pixel_masks:
