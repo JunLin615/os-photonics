@@ -90,3 +90,24 @@ assert reader(table=joint,rows=[row,monitor,dict(route,limits_W=[a,b/2])])["acce
 assert reader(table=joint,rows=[row,dict(monitor,limits_W=[0,.0007]),route])["acceptance"]=="fail"
 partial = reader(table=base,converters=converters,observations=[dict(vendor,samples=vendor["samples"][1:])])
 assert reader(table=partial,rows=[route])["channels"][0]["uncovered_W"]==.001
+
+# Two circular states with equal s,p powers route into opposite ports.
+B = np.array([[.5,-.5j],[.5,-.5j]])
+C = B.conjugate()
+def pair(r,t):
+    return [dict(device(q,M),device="splitter",quantity=q[0]) for q,M in zip(("RR","TT"),(r,t))]
+split = reader(table=base,converters=pair(B,C))
+for sign in (-1,1):
+    launch = [[2**-.5,0],[0,sign*2**-.5]]
+    arms = [dict(jones=launch,power_W=.001,port=port,responsivity_A_W=.5,
+                 steps=[dict(channel=q,ray=dict(ray,polarization="jones"),turn_deg=23)])
+            for port,q in zip("+-",("RR","TT"))]
+    difference = dict(id="split",limits_A=[-.001,.001],paths=arms)
+    prediction = reader(table=split,rows=[difference])["channels"][0]["predicted_A"]
+    np.testing.assert_allclose(prediction,sign*.0005,atol=1e-18,rtol=0)
+for bad in [pair(B,B),pair(B,C)[:1]]:
+    try:
+        process_table.attach(table=base,converters=bad)
+    except ValueError:
+        continue
+    raise AssertionError("invalid joint ports")
