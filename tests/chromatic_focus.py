@@ -24,3 +24,25 @@ frame = direct["finite"]["beam"]["receive"]["frames"][1]
 assert abs(frame["balanced_W"]-r["rows"][1]["channels"][0]["frames"][1]["balanced_W"])<1e-16
 missing = read_focus(packet,[dict(exposures[0],wavelength_nm=561,weight=1,power_W=.003)])
 assert missing["flux"]["missing_input_W"]==.003
+
+# Distinct schedules preserve repeated phases and never mix by ordinal alone.
+from os_photonics.cubepolar import check_focus
+changed=dict(moved,receive=dict(moved["receive"],phase_rad=[0,.5,.5]))
+varied=build(case,focus_lines=[lines[0],dict(lines[1],objectives=[changed,None])])
+new=read_focus(varied,exposures)
+groups=new["channels"][0]["covered_contribution"]["frame_groups"]
+assert [g["weight"] for g in groups]==[.5,.5]
+assert [[f["phase_rad"] for f in g["frames"]] for g in groups]==[[0,1],[0,.5,.5]]
+program=dict(source="synthetic",steps_rad=[[0,1],None])
+shots=[exposures[0],dict(exposures[1],phase_program=program)]
+rephased=read_focus(varied,shots)
+assert rephased["channels"]==r["channels"]
+assert rephased["flux"]==r["flux"]
+# Check both ports against a direct, separately driven synthetic exposure.
+direct_frames=direct["finite"]["beam"]["receive"]["frames"]
+holdout=dict(source="direct",kind="synthetic",rows=[
+    dict(exposure="line",wavelength_nm=550,channel=0,step=i,phase_rad=f["phase_rad"],
+         **{k:[f[k]-1e-16,f[k]+1e-16] for k in ("plus_W","minus_W")})
+    for i,f in enumerate(direct_frames)])
+report=check_focus(varied,dict(line={k:v for k,v in shots[1].items() if k!="weight"}),holdout)
+assert [c["status"] for c in report["checks"]]==["consistent","consistent","unavailable"]

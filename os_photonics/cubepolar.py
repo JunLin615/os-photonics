@@ -1010,7 +1010,7 @@ def _chromatic_table(case, lines):
         raise ValueError("move the glass pupil and objectives into focus_lines")
     wavelengths = [line["wavelength_nm"] for line in lines]
     _validate_wavelengths(wavelengths)
-    phases = None
+    slots = None
     rows = []
     for line in lines:
         if set(line)!={"wavelength_nm","glass_pupil","objectives"}:
@@ -1018,17 +1018,10 @@ def _chromatic_table(case, lines):
         pupil,objectives = line["glass_pupil"],line["objectives"]
         if not _wavelength(pupil["power_W"]) or not isinstance(objectives,list) or len(objectives)>16:
             raise ValueError("require positive power and up to sixteen objective slots")
-        if phases is None:
-            phases = [None]*len(objectives)
-        if len(phases)!=len(objectives):
+        if slots is None:
+            slots = len(objectives)
+        if slots!=len(objectives):
             raise ValueError("preserve objective order and use null for missing receivers")
-        for i,c in enumerate(objectives):
-            if c is None:
-                continue
-            steps = c["receive"]["phase_rad"]
-            if phases[i] is not None and phases[i]!=steps:
-                raise ValueError("phase steps for each receiver must agree across wavelengths")
-            phases[i] = steps
         present = [c for c in objectives if c is not None]
         support = dict(case["support"],glass_pupil=pupil,collections=present)
         row = _focus_table(dict(case,support=support),[line["wavelength_nm"]])["rows"][0]
@@ -1037,7 +1030,7 @@ def _chromatic_table(case, lines):
             row["channels"] = [next(ports) if c is not None else dict(status="missing_receiver")
                                for c in objectives]
         rows.append(dict(row,objectives=objectives,power_W=pupil["power_W"]))
-    table = _focus_summary(case,rows,[None]*len(phases))
+    table = _focus_summary(case,rows,[None]*slots)
     return dict(table,focus_lines=lines)
 
 
@@ -1122,9 +1115,20 @@ def _focus_sum(samples, channel=None):
         if channel is None and any("guided_W" in r for _,r in ok):
             totals["guided_W"] = fsum(w*r.get("guided_W",0) for w,r in ok)
         if "frames" in ok[0][1]:
-            totals["frames"] = [dict(phase_rad=f["phase_rad"], **{
-                k:fsum(w*r["frames"][i][k] for w,r in ok) for k in ("plus_W","minus_W","balanced_W")})
-                for i,f in enumerate(ok[0][1]["frames"])]
+            groups = {}
+            for w,r in ok:
+                steps = tuple(f["phase_rad"] for f in r["frames"])
+                groups.setdefault(steps,[]).append((w,r))
+            schedules = []
+            for steps,group in groups.items():
+                frames = [dict(phase_rad=t, **{
+                    k:fsum(w*r["frames"][i][k] for w,r in group)
+                    for k in ("plus_W","minus_W","balanced_W")}) for i,t in enumerate(steps)]
+                schedules.append(dict(weight=fsum(w for w,_ in group),frames=frames))
+            if len(schedules)==1:
+                totals["frames"] = schedules[0]["frames"]
+            else:
+                totals["frame_groups"] = schedules
         else:
             totals["ledger"] = _sum_ledger([(w,r["ledger"]["work_W"],r["ledger"]["scattering_W"],
                                              r["ledger"]["layer_W"]) for w,r in ok])
@@ -1149,11 +1153,24 @@ def read_focus(packet, exposures):
         if type(incident) not in (float,int) or not isfinite(incident) or incident<0:
             raise ValueError("provide nonnegative pupil power, including for unlisted chromatic lines")
         if (not _wavelength(w) or type(weight) not in (float,int) or not isfinite(weight)
-                or weight<0 or set(exposure)-{"power_W"}!={"wavelength_nm","weight","ensemble"}):
+                or weight<0 or set(exposure)-{"power_W","phase_program"}!={"wavelength_nm","weight","ensemble"}):
             raise ValueError("expected wavelength, nonnegative dwell fraction and ensemble")
         states = [(p,complex(*x),complex(*y)) for p,x,y in exposure["ensemble"]]
         _check_states(states)
         sample = dict(wavelength_nm=w,weight=weight,power_W=incident,status=row["status"])
+        steps = [None]*len(packet["objectives"])
+        if "phase_program" in exposure:
+            program = exposure["phase_program"]
+            if (not isinstance(program,dict) or set(program)!={"source","steps_rad"}
+                    or not isinstance(program["source"],str) or not program["source"].strip()
+                    or not isinstance(program["steps_rad"],list) or len(program["steps_rad"])!=len(steps)):
+                raise ValueError("provide sourced phase programs per channel")
+            steps = program["steps_rad"]
+            for seq in steps:
+                if seq is not None and (not isinstance(seq,list) or not 1<=len(seq)<=48
+                                        or any(type(t) not in (float,int) or not isfinite(t) for t in seq)):
+                    raise ValueError("use null or 1..48 finite reference phases per channel")
+            sample["phase_program"] = program
         if row["status"]=="computed":
             if not _wavelength(power) or not isfinite(incident/power):
                 raise ValueError("invalid pupil power scale")
@@ -1171,8 +1188,12 @@ def read_focus(packet, exposures):
                     dict({k:v for k,v in site.items() if k!="holdout_error_W"},
                          absorption_W=scale*fsum(p*_power(site["absorption_W"],x,y) for p,x,y in states))
                     for site in local["sites"]])
-            sample["channels"] = [_focus_receive(port,c["receive"] if c else None,states,scale)
-                                  for port,c in zip(row["channels"],row.get("objectives",packet["objectives"]))]
+            sample["channels"] = []
+            for port,c,seq in zip(row["channels"],row.get("objectives",packet["objectives"]),steps):
+                receiver = c["receive"] if c else None
+                if receiver and seq is not None:
+                    receiver = dict(receiver,phase_rad=seq)
+                sample["channels"].append(_focus_receive(port,receiver,states,scale))
         samples.append(sample)
     if abs(fsum(s["weight"] for s in samples)-1)>1e-12:
         raise ValueError("dwell fractions must sum to one")
