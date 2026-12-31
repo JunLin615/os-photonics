@@ -24,13 +24,18 @@ def _convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
     """Map line absorption to local steady heat for one series-biased detector."""
     import numpy as np
 
+    split = isinstance(resistance_ohm,dict)
+    if split and (transport_step is None or not resistance_ohm or not isinstance(load_cell,dict)):
+        raise ValueError("branch loads require transient transport and per-contact load cells")
+    loads = list(resistance_ohm.values()) if split else [resistance_ohm]
     lifetimes = (collection_s, recombination_s) if transport_step is None else ()
     if (not lines or not all(map(tetra_device._positive,
-                                  [*lifetimes, carrier_J_C, resistance_ohm]))
+                                  [*lifetimes, carrier_J_C, *loads]))
             or type(bias_V) not in (float, int) or not math.isfinite(bias_V) or bias_V < 0):
         raise ValueError("require lines, positive carrier and circuit data, nonnegative bias")
     n = len(lines[0]["absorbed_W"])
-    _cell(load_cell, n)
+    for cell in (load_cell.values() if split else [load_cell]):
+        _cell(cell,n)
     prompt = np.zeros(n)
     generated = np.zeros(n)
     absorbed = 0.
@@ -67,19 +72,46 @@ def _convert(*, lines, collection_s, recombination_s, carrier_J_C, bias_V,
         collected = charge / collection_s
         recombination = carrier_J_C * (charge / recombination_s)
     current = math.fsum(collected)
-    voltage = resistance_ohm * current
     extra = {}
+    if split:
+        names = ledger["contacts_A"].keys()
+        if any(not isinstance(x,dict) or x.keys()!=names for x in
+               (old_V,capacitance,resistance_ohm,load_cell)):
+            raise ValueError("R, C and load cells must match the contact names")
+        voltage = {}
+        conversion = np.zeros(n)
+        branches = {}
+        for name,amps in ledger["contacts_A"].items():
+            r,c,v0 = resistance_ohm[name],capacitance[name],old_V[name]
+            v = (c*v0+dt*amps)/(c+dt/r)
+            if v>carrier_J_C+bias_V:
+                raise ValueError("branch voltage exceeds available energy per charge")
+            voltage[name] = v
+            conversion += (carrier_J_C+bias_V-v)*np.asarray(ledger["contact_cells_A"][name])
+            branches[name] = dict(current_A=amps,voltage_V=v,load_W=v*v/r,
+                                  capacitor_change_J=.5*c*(v-v0)*(v+v0),
+                                  implicit_loss_J=.5*c*(v-v0)**2)
+        ledger["branches"] = branches
+        load = math.fsum(b["load_W"] for b in branches.values())
+        extra = {k:math.fsum(b[k] for b in branches.values()) for k in
+                 ("capacitor_change_J","implicit_loss_J")}
+        heat = prompt+recombination+conversion
+        for name,b in branches.items():
+            heat[load_cell[name]] += b["load_W"]
+    else:
+        voltage = resistance_ohm * current
+        if memory is not None:
+            voltage = (capacitance*old_V + dt*current)/(capacitance + dt/resistance_ohm)
+            extra = dict(capacitor_change_J=.5*capacitance*(voltage-old_V)*(voltage+old_V),
+                         implicit_loss_J=.5*capacitance*(voltage-old_V)**2)
+        if voltage > carrier_J_C + bias_V:
+            raise ValueError("load voltage exceeds available carrier plus bias energy per charge")
+        conversion = (carrier_J_C + bias_V - voltage) * collected
+        heat = prompt + recombination + conversion
+        load = current * voltage if memory is None else voltage**2/resistance_ohm
+        heat[load_cell] += load
     if memory is not None:
-        voltage = (capacitance*old_V + dt*current)/(capacitance + dt/resistance_ohm)
-        extra = dict(carrier_change_J=carrier_J_C*math.fsum(charge-previous),
-                     capacitor_change_J=.5*capacitance*(voltage-old_V)*(voltage+old_V),
-                     implicit_loss_J=.5*capacitance*(voltage-old_V)**2)
-    if voltage > carrier_J_C + bias_V:
-        raise ValueError("load voltage exceeds available carrier plus bias energy per charge")
-    conversion = (carrier_J_C + bias_V - voltage) * collected
-    heat = prompt + recombination + conversion
-    load = current * voltage if memory is None else voltage**2/resistance_ohm
-    heat[load_cell] += load
+        extra["carrier_change_J"] = carrier_J_C*math.fsum(charge-previous)
     bias = current * bias_V
     if not np.isfinite(heat).all() or not np.isfinite(charge).all():
         raise ArithmeticError("nonfinite detector state")
