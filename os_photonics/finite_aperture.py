@@ -37,7 +37,7 @@ def _flux(ex, ey, ez, hx, hy, hz):
     return .5*(ex*hy.conjugate()-ey*hx.conjugate()).real
 
 
-def _detector(spec, sample, check=None, flux_density=_flux):
+def _detector_grid(spec):
     required = {"shape", "center_nm", "pitch_nm", "samples_per_axis"}
     if not isinstance(spec, dict) or not required <= set(spec) <= required | {"active_nm", "save_subpixels"}:
         raise ValueError("expected detector shape, center, pitch, samples and optional active area")
@@ -47,6 +47,13 @@ def _detector(spec, sample, check=None, flux_density=_flux):
             or not all(map(_pair, (center, pitch, active)))
             or any(not 0 < a <= p for a, p in zip(active, pitch))):
         raise ValueError("invalid detector grid, active rectangle or quadrature count")
+    if type(spec.get("save_subpixels",False)) is not bool:
+        raise ValueError("save_subpixels must be boolean")
+    return shape,center,pitch,active,count
+
+
+def _detector(spec, sample, check=None, flux_density=_flux):
+    shape,center,pitch,active,count = _detector_grid(spec)
     rows, cols = shape
     if check is not None:
         for sign in (-1, 1):
@@ -55,8 +62,6 @@ def _detector(spec, sample, check=None, flux_density=_flux):
                       center[1]+other*((rows-1)*pitch[1]+active[1])/2)
 
     save = spec.get("save_subpixels", False)
-    if type(save) is not bool:
-        raise ValueError("save_subpixels must be boolean")
     extra = {}
     if save:
         extra["subpixel_W"] = [[None]*cols for _ in range(rows)]

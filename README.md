@@ -1203,3 +1203,21 @@ continue to scan their manifests.
 
 小窗可用 --seek，按可信清单页计数和已校验任务的块行列定位。跳过的页
 不校验，默认仍检查全部页摘要。完整原文与逐块复算另用 field_archive.replay。
+
+### Resolve detector subpixels / 流式子像元探测
+
+    job = aperture_tiles.detector_grid(path, pixels=[[0,0],[1,2]], A_W=.52)
+    aperture_tiles.write("fine.zip", path=job["path"], tile_shape=[32,32])
+
+Start with a calibrated vector path and a final detector. Save
+job["channels"] as JSON for read_tiles.py --detect with first 0 0 and
+job["shape"]. This recomputes the field on the detector lattice,
+including inactive gaps. Only requested zero-based row,column pairs
+contribute. Keep the original specification and use a separate archive
+with fine=False to compare samples_per_axis against twice that count.
+Each repeated pitch must span an integer number of active subcells.
+Use modest contact lists as each tile scans all requested contacts.
+
+末面探测器按有效区中点重算复场，保留倾斜坐标和死区，指定像元按行列从零编号。
+细网格每轴加倍，另存 fine=False 作对照。重复节距须与子格整比。保留原始
+探测器说明和触点列表。见 tests/field_pixels.py。
