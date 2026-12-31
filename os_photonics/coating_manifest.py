@@ -8,6 +8,7 @@ import sys
 from copy import deepcopy
 
 from .lot_gain import assess
+from .detector_csv import transfer_gain
 from .coating_lot import _count, solve as screen
 
 
@@ -91,7 +92,7 @@ def prepare(*, source, kind, manifest, spectra, protocol, min_pass,
     return lot, raw
 
 
-def solve(*, shared_gain=None, **arguments):
+def solve(*, shared_gain=None, references=None, **arguments):
     lot, raw = prepare(**arguments)
     units = screen(**lot)["units"]
     by_id = {u["id"]: u for u in units}
@@ -102,7 +103,24 @@ def solve(*, shared_gain=None, **arguments):
         if digest:
             sources.setdefault(digest, []).append(by_id[row["unit"]])
     nominal = _count(lot["source"], lot["kind"], lot["min_pass"], units, sources)
+    transfer = None
+    if references is not None:
+        if shared_gain is not None:
+            raise ValueError("choose shared_gain or independent references")
+        protocol = lot["protocol"]
+        files = protocol.get("detector_files", {})
+        if any("detector" in b and b["id"] not in files for b in protocol["receiver"]["bands"]):
+            raise ValueError("reference transfer requires detector_files for every detector")
+        transfer = transfer_gain(files, references)
+        shared_gain = transfer["shared_gain"]
+        if shared_gain is None:
+            return dict(source=lot["source"], kind=lot["kind"], status="unresolved",
+                        min_pass=lot["min_pass"], pass_count=[0, len(units)],
+                        units=[dict(id=u["id"], status="unresolved") for u in units],
+                        nominal=nominal, transfer=transfer, acquisitions=raw)
     result = nominal if shared_gain is None else assess(nominal, lot["protocol"], shared_gain)
+    if transfer is not None:
+        result["transfer"] = transfer
     return dict(result, acquisitions=raw)
 
 
@@ -118,7 +136,7 @@ def supplement(saved, *, spectra=None, exposure_files=None):
         job["spectra"].update(spectra)
     if exposure_files is not None:
         job["exposure_files"] = (job.get("exposure_files") or []) + exposure_files
-    prepare(**{k: v for k, v in job.items() if k != "shared_gain"})
+    prepare(**{k: v for k, v in job.items() if k not in ("shared_gain", "references")})
     return request
 
 

@@ -16,11 +16,12 @@ def rows(saved, *, view="units"):
     nominal = result.get("nominal", result)
     raw = result["acquisitions"]
     observed = {(item["unit"], item["band"]) for item in raw["exposures"]}
-    gain = result.get("shared_gain", {}).get("interval", [1, 1])
+    transfer = result.get("transfer", {}).get("status")
+    gain = result.get("shared_gain", {}).get("interval", [1, 1] if not transfer else [None, None])
     base = dict(source=result["source"], kind=result["kind"], manifest_sha256=raw["manifest_sha256"],
                 lot_status=result["status"], min_pass=result["min_pass"],
                 pass_low=result["pass_count"][0], pass_high=result["pass_count"][1],
-                gain_low=gain[0], gain_high=gain[1])
+                transfer=transfer, gain_low=gain[0], gain_high=gain[1])
     for unit, ref in zip(result["units"], nominal["units"]):
         name = unit["id"]
         entry = dict(base, unit=name, status=unit["status"], nominal_status=ref["status"],
@@ -44,8 +45,8 @@ def rows(saved, *, view="units"):
                 held = meter.get("holdout", {})
                 yield dict(entry, product=product["id"], band=band["id"],
                            calibration=meter["source"], missing_W=meter["missing_W"],
-                           predicted_low_A=dark+lo*gain[0],
-                           predicted_high_A=None if hi is None else dark+hi*gain[1],
+                           predicted_low_A=None if gain[0] is None else dark+lo*gain[0],
+                           predicted_high_A=None if hi is None or gain[1] is None else dark+hi*gain[1],
                            dark_A=dark, saturation_A=meter.get("saturation_A"),
                            observation=held.get("source"), observed_A=held.get("raw_A"),
                            saturated=held.get("saturated", False) if held else None,

@@ -179,3 +179,44 @@ and disable spreadsheet formula interpretation.
 空白表示无界，观测空白需查饱和标志。nominal 列限倍率 1，实际看 status
 和 lot_status。清单摘要只标识名单，原始依据请保留档案。按文本读取标识符，
 禁用表格公式解释。见 tests/lot_report.py。
+
+## Estimate the common gain / 独立标定共同倍率
+
+```python
+from os_photonics.coating_manifest import solve
+from os_photonics.detector_csv import transfer_gain
+from os_photonics.utilities import guide
+
+job = guide("coating_manifest")["example"]
+files = job["protocol"]["detector_files"]
+text = ("wavelength_nm,angle_deg,polarization,reference_W,raw_A,abs_error_A,abs_error_W\n"
+        "400,0,s,.002,.002,.00001,0\n")
+references = dict(pump=dict(files["pump"], text=text, source="synthetic second exposure"))
+print(transfer_gain(files, references)["shared_gain"])
+print(solve(**job, references=references)["transfer"])
+```
+
+Use references instead of shared_gain to retain the original independent
+reference CSVs in the study. The declared detector_files must refer to one
+instrument. Supply fixed nominal responses at the reference points.
+Choose the reference bands before screening products. Each reference
+uses detector_files syntax with its own dark and saturation settings.
+Byte-identical reuse of a nominal file is rejected. Different bytes do
+not establish independence. Verify a common linear scale drift applies
+to all detector bands, including untested ones.
+
+Match wavelength, signed angle and polarization exactly. Divide each
+independently calibrated response interval by the nominal response.
+Intersect across conditions. Empty or nonpositive support is inconsistent.
+Rejected or unmatched reference rows, a zero nominal or a nonpositive
+lower bound prevent use. The lot remains unresolved, the nominal report
+stays available and exported predictions are blank when transfer fails.
+No part holdout enters calibration. See tests/lot_reference.py for a
+synthetic two-condition gain of 0.995 to 1.005 and conflicting readings.
+
+用 references 代替 shared_gain 将独立标定原文一并归档。同一台仪器预先指定
+参考波段，在波长、带符号角和偏振完全相同处，用独立标定响应区间除以固定
+标称值，再对全部条件取交集。不得复用标称文件。须自行核实独立采集及共同
+线性漂移假设对所有波段适用。参考点缺失、饱和、标称零值、无正下界或交集
+矛盾时整批未决，保留标称结果，导出预测留空。成品留出不参与标定。双条件
+合成例倍率为 0.995 到 1.005。
