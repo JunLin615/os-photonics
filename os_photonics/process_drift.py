@@ -178,3 +178,72 @@ def assess(meters, records, limit, repeats=None):
         for half in (groups[k][mid:], groups[k][:mid]):
             pending.append(groups[:k]+[half]+groups[k+1:])
     return report("possible" if pending or possible else "excluded", budget=bool(pending))
+
+
+def forecast(meters, training, repeats, held, queries, steps):
+    """Outer count ranges under training constraints, independent of held observations."""
+    from math import inf, nextafter
+    if not queries or type(steps)!=int or steps<1:
+        raise ValueError("supply count queries and a positive bisection count")
+    instruments = {m["id"]:m for m in meters}
+    spans = {h["id"]:h["blind_fractions"] for h in held}
+    groups = {key:{} for key in instruments}
+    for lot,result in training:
+        if lot["role"]!="fit":
+            raise ValueError("only training lots may constrain a forecast")
+        for name,reading in lot["readings"].items():
+            if "time_s" not in reading:
+                continue
+            i = result["row_ids"].index(name)
+            ranges = [box["ranges"][i] for box in result["boxes"]]
+            span = min(a for a,b in ranges),max(b for a,b in ranges)
+            key = lot["id"],name
+            for item in [reading]+repeats.get(key,[]):
+                groups[item["instrument"]].setdefault(key,[]).append(_strip(item,span))
+
+    def outward(x,direction):
+        y = float(x)
+        return nextafter(y,direction) if (y<x if direction>0 else y>x) else y
+
+    predictions = []
+    for query in queries:
+        if (set(query)!={"instrument","lot","row","time_s"} or query["instrument"] not in instruments
+                or query["row"] not in spans.get(query["lot"],{})):
+            raise ValueError("specify a shared meter, holdout lot, row and time_s")
+        meter = instruments[query["instrument"]]
+        t = _number(query["time_s"])
+        span = spans[query["lot"]][query["row"]]
+        if span is None:
+            predictions.append(dict(query,counts=None))
+            continue
+        x = _pair(span)
+        low,high = _pair(meter["dark_counts"])
+        for coefficient,bounds in [(t,meter["drift_counts_s"]),(t*t,meter.get("quadratic_counts_s2",[0,0]))]:
+            shifts = [coefficient*v for v in _pair(bounds)]
+            low += min(shifts)
+            high += max(shifts)
+        products = [g*f for g in _pair(meter["gain_counts"]) for f in x]
+        low += min(products)
+        high += max(products)
+        rows = groups[meter["id"]].values()
+        strips = [v for group in rows for v in group]
+        repeated = [group for group in rows if len(group)>1]
+
+        def possible(a,b):
+            return _project(meter,strips+[(a,b,t,x)],False,repeated) is not None
+
+        lo,left,right,hi = low,high,low,high
+        for _ in range(steps):
+            mid = (lo+left)/2
+            if possible(low,mid):
+                left = mid
+            else:
+                lo = mid
+            mid = (right+hi)/2
+            if possible(mid,high):
+                right = mid
+            else:
+                hi = mid
+        predictions.append(dict(query,counts=[outward(lo,-inf),outward(hi,inf)],
+                                bracket_width_counts=outward(max(left-lo,hi-right),inf)))
+    return predictions
