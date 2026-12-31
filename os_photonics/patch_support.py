@@ -108,6 +108,12 @@ def _integrate(optical, level, matrices, roi, cuts):
 def solve(*,case,grid,origin_m,laws,support_laws,mount,max_steps,tolerance_K,
           relaxation=1.,max_omitted_W=None):
     """Iterate stripe and support mean temperatures on a fixed finite network."""
+    return _iterate(case,grid,origin_m,laws,support_laws,mount,max_steps,tolerance_K,
+                    relaxation,max_omitted_W)
+
+
+def _iterate(case,grid,origin_m,laws,support_laws,mount,max_steps,tolerance_K,
+             relaxation,max_omitted_W,geometry=None):
     from os_physics import solve as thermal
     _real(tolerance_K)
     if max_omitted_W is not None and _real(max_omitted_W,False)<0:
@@ -127,7 +133,7 @@ def solve(*,case,grid,origin_m,laws,support_laws,mount,max_steps,tolerance_K,
             raise ValueError("invalid temperature limits")
         for name in ("dn_per_K","dk_per_K"):
             _real(law[name],False)
-        if i<len(laws):
+        if i<len(laws) and geometry is None:
             for name in ("alpha_per_K","anchor_nm"):
                 if len(law[name])!=3 or not all(map(math.isfinite,law[name])):
                     raise ValueError("expected three finite components")
@@ -145,13 +151,22 @@ def solve(*,case,grid,origin_m,laws,support_laws,mount,max_steps,tolerance_K,
                   tolerance_K=tolerance_K,relaxation=relaxation,max_omitted_W=max_omitted_W,
                   thermal_domain="finite_grid",grid_refinement_verified=False)
     for _ in range(max_steps):
-        mechanics = _mechanics(support_laws,used[len(laws):],thickness,mount)
-        optical = patch_beam.solve(**_hot(expanded,laws,support_laws,mount,used,mechanics))
+        if geometry is None:
+            mechanics = _mechanics(support_laws,used[len(laws):],thickness,mount)
+            hot = _hot(expanded,laws,support_laws,mount,used,mechanics)
+            owners = list(range(len(laws)))
+            boundaries = cuts
+        else:
+            hot,mechanics,owners,boundaries = geometry(
+                expanded,laws,support_laws,mount,used,thickness,grid,origin_m)
+        optical = patch_beam.solve(**hot)
         report = dict(common,optical=optical,mechanics=mechanics,used_K=used.tolist())
+        if geometry is not None:
+            report.update(box_owner=owners,optical_domain="infinite_planar_stack_plus_finite_relief")
         if optical["status"]!="within_tolerance":
             return dict(report,status="unresolved_optical")
-        coarse,previous = _integrate(optical,"coarse",matrices,roi,cuts)
-        watts,ledger = _integrate(optical,"fine",matrices,roi,cuts)
+        coarse,previous = _integrate(optical,"coarse",matrices,roi,boundaries)
+        watts,ledger = _integrate(optical,"fine",matrices,roi,boundaries)
         ledger.update(mapped_change_W=float(abs(watts-coarse).sum()),
                       coarse_absolute_unassigned_W=previous["absolute_unassigned_W"])
         report.update(ledger=ledger)
@@ -175,13 +190,20 @@ def solve(*,case,grid,origin_m,laws,support_laws,mount,max_steps,tolerance_K,
         ledger.update(mapped_W=float(power.sum()),boundary_input_W=generation-float(power.sum()),
                       removed_W=removed,thermal_balance_W=generation-removed)
         field = np.array(result["temperature_K"])
-        totals,volumes = np.zeros((2,len(laws)))
+        totals,volumes = np.zeros((2,len(laws)+1))
         for p,(ids,w) in zip(parts,overlaps):
-            i = p["box"]
+            i = owners[p["box"]]
             volumes[i] += p["volume_nm3"]
             totals[i] += p["volume_nm3"]*(field[ids]@w)
         means = weights@field.reshape(watts.shape).mean(axis=(1,2))
-        proposal = np.r_[totals/volumes,means]
+        if geometry is not None:
+            # Surface relief belongs to the first support medium.
+            base = thickness[0]*math.prod(grid["spacing_m"][:2])*math.prod(grid["shape"][:2])*1e27
+            means[0] = (means[0]*base+totals[-1])/(base+volumes[-1])
+            ledger["relief_W"] = math.fsum(v for p,v in zip(parts,optical["part_W"])
+                                            if owners[p["box"]]==len(laws))
+            ledger["stripe_W"] = math.fsum(optical["part_W"])-ledger["relief_W"]
+        proposal = np.r_[totals[:-1]/volumes[:-1],means]
         residual = float(abs(proposal-used).max())
         report.update(grid=heated,thermal=result)
         history.append(dict(used_K=used.tolist(),proposal_K=proposal.tolist(),residual_K=residual,

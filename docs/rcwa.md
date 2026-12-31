@@ -575,3 +575,62 @@ voxel intersections, face fluxes, optical work, plate equilibrium and
 feedback. 两步例原窗约 0.348 nW，新增横向 1.198 nW、深层 1.388 nW，
 连同条带共散热 2.969 nW，仍有约 13.473 nW 未接入。1 nW 限额停算。
 前述 12→24 求积失败和 20 nm 格距差仍保留。
+
+### Bonded stripes and thermal curvature / 贴合条带与热弯曲
+
+```python
+from os_photonics import patch_bend
+job = patch_bend.example()
+result = patch_bend.solve(**job)  # NumPy and OS Physics
+print(result["status"], result["mechanics"]["curvature_per_m"])
+```
+
+Use the support_grid inputs above with bonded boxes ending at z=0.
+Give each stripe the same scalar law fields as a support layer, including
+E_Pa, nu, scalar alpha_per_K and dn_per_Pa. Arrays in mechanics list stripes
+first, then support layers. The independent laminate() routine uses cold
+thicknesses, center depths and footprint fractions. Its equibiaxial strain
+is e + k z, z positive into the stack. Force per width and moment per width
+vanish after integrating plane stress over each component, including the
+restraint at z=0 and each stripe weighted by projected area fraction.
+Through-thickness strain is alpha ΔT − 2 nu × mean stress / E.
+
+The optical solve uses each hot stripe thickness and its mid-depth in-plane
+stretch about center_nm. Finite support layers are resampled by overlap on
+the original Yee pitch, using scalar volume-averaged complex permittivity.
+outer_layer_W follows these planes and the remaining sampled half-space.
+The last medium still extends infinitely in depth and all planar layers
+extend infinitely sideways. Only the finite bench volume sets the mechanical
+thicknesses and reference temperature averaging regions.
+
+mount.tiles gives two counts (1–16) across the thermal footprint. Sample
+−k r²/2 at tile centers relative to the deepest sample, fixed at z=0.
+Represent this relief with boxes of the upper support material and cut
+the stripes to sit on them. box_owner identifies each stripe from zero,
+with the next integer reserved for relief. ledger.relief_W and stripe_W
+together give the finite boxes' work. Heat from relief is included once
+in mapped_W and its volume contributes to the first layer mean. Check
+max_slope, tile and pitch refinement and the omission budget separately.
+This small-strain, small-slope reduction neglects local edge stresses,
+buried-interface bending, absolute piston, and changes of conductive geometry.
+A single tile suppresses relief. Dense patch limits still apply.
+
+条带底面贴 z=0，与支撑采用相同字段的标量材料律。力学数组先列条带，
+再列支撑。取向下为正，等双轴应变 e + k z，按条带投影面积占比积分
+平面应力，连同表面弹性约束令合力与力矩为零。厚向应变包含泊松项。
+条带按中面应变和热厚度变形，有限支撑层按热态界面在原格距重采样，
+交界格用复介电常数体积平均。outer_layer_W 按重采样面及末层采样段列出。
+平层面内无限，末层光学上向下无限，力学厚度和参考均温只取有限热域。
+
+mount.tiles 在热网足迹两轴各分 1–16 片，中心采样 −k r²/2，最深处固定
+在零面，用首层材料填出有限台阶，分割条带随面移动。box_owner 从零
+编号，条带后的编号代表台阶。台阶热 relief_W 只计一次，和条带热
+stripe_W 分列，台阶体积参与首层均温。限小应变小斜率，未算局部边缘
+应力、埋层随弯、整体轴移和热网变形。单片不产生台阶。应另查
+max_slope、分片与格距收敛、漏热限额和稠密求解规模。
+
+Synthetic / 合成 `python -BI tests/patch_bend.py` checks a free bilayer,
+stress quadrature, optical geometry and bath flux. 5 × 4 × 9 格例中曲率
+约 −0.1104 m⁻¹，首层厚度 40.000013 nm，有限散热约 0.979 nW，未接入
+15.463 nW。No whole-support thermal balance or sub-grid accuracy is implied.
+不代表全片热平衡或亚格精度。保留原 1 nW 限额停算、求积和格距失败。
