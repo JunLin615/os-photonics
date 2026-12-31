@@ -80,6 +80,21 @@ def _flux(sample,channels,planes):
     return flux
 
 
+def _signature(sample,channels,flux,row):
+    n = len(channels)
+    transform = np.zeros_like(flux)
+    for face in sample["faces"]:
+        ids = [channels.index(c) for c in face["channels"]]
+        m = len(ids)
+        idx = np.ix_(ids+[i+n for i in ids],ids+[i+n for i in ids])
+        values,vectors = np.linalg.eigh(flux[idx])
+        row["spectra"].append(dict(channels=face["channels"],values=values.tolist()))
+        if not values[m-1]<0<values[m]:
+            return None
+        transform[idx] = np.sqrt(abs(values))[:,None]*vectors.conj().T
+    return transform
+
+
 def signed(*, samples, source, channels, reference_planes_nm, phase, power_unit,
            max_condition, gain_tolerance):
     """Factor full outward flux by face, including incident/outgoing interference."""
@@ -103,21 +118,13 @@ def signed(*, samples, source, channels, reference_planes_nm, phase, power_unit,
         seen.add(f)
         s = _matrix(sample["S"],n)
         flux = _flux(sample,channels,reference_planes_nm)
-        transform = np.zeros_like(flux)
         row = dict(frequency_Hz=str(f),native=sample,channels=labels,
                    reference_planes_nm=reference_planes_nm,power_unit="W",S=None,
                    flux_gram=_pairs(flux),spectra=[])
         rows.append(row)
-        for face in sample["faces"]:
-            ids = [channels.index(c) for c in face["channels"]]
-            m = len(ids)
-            idx = np.ix_(ids+[i+n for i in ids],ids+[i+n for i in ids])
-            values,vectors = np.linalg.eigh(flux[idx])
-            row["spectra"].append(dict(channels=face["channels"],values=values.tolist()))
-            if not values[m-1]<0<values[m]:
-                row.update(status="unbalanced_signature")
-                break
-            transform[idx] = np.sqrt(abs(values))[:,None]*vectors.conj().T
+        transform = _signature(sample,channels,flux,row)
+        if transform is None:
+            row.update(status="unbalanced_signature")
         if "status" in row:
             continue
         # Project the native scattering graph [I; S] into both signed subspaces.
@@ -253,7 +260,7 @@ def _intersection(a,b):
     return embed, (len(axes[0])-1)*(len(axes[1])-1)
 
 
-def _reference(anchor,request,cell_grids):
+def _reference(anchor,request,cell_grids,signed_flux):
     if (set(anchor)!={"source","faces","frequency_Hz"} or
             not isinstance(anchor["source"],str) or not anchor["source"].strip()):
         raise ValueError("supply independent anchor source, frequency_Hz and faces")
@@ -262,7 +269,17 @@ def _reference(anchor,request,cell_grids):
     n = len(request["channels"])
     sample = dict(frequency_Hz=anchor["frequency_Hz"],faces=anchor["faces"],
                   S=_pairs(np.zeros((n,n),complex)))
-    report = from_fields(samples=[_cell_sample(sample) if cell_grids else sample],**request)
+    if cell_grids:
+        sample = _cell_sample(sample)
+    if signed_flux:
+        flux = _flux(sample,request["channels"],request["reference_planes_nm"])
+        row = dict(frequency_Hz=sample["frequency_Hz"],faces=sample["faces"],spectra=[])
+        joint = _signature(sample,request["channels"],flux,row)
+        if joint is None or np.linalg.cond(joint)>request["max_condition"]:
+            raise ValueError("unresolved signed anchor flux")
+        row["joint_to_power"] = _pairs(joint)
+        return row
+    report = from_fields(samples=[sample],**request)
     if report["status"]!="solved":
         raise ValueError("unresolved anchor flux")
     return report["samples"][0]
@@ -296,8 +313,8 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids
     if type(signed_flux) is not bool:
         raise ValueError("signed_flux must be boolean")
     if signed_flux:
-        if anchor is not None or "cross_tolerance" in request:
-            raise ValueError("signed tracking uses the first signed basis or its checkpoint")
+        if "cross_tolerance" in request:
+            raise ValueError("omit cross_tolerance for joint signed tracking")
         report = signed(samples=samples,**request)
         report.update(cross_tolerance=None,signed_flux=True)
         for row in report["samples"]:
@@ -318,7 +335,7 @@ def track(*, samples, impedance_ohm, max_relative_error, min_overlap, cell_grids
     if anchor is not None:
         if resume is not None or _frequency(anchor["frequency_Hz"])!=_frequency(first):
             raise ValueError("anchor only at first frequency of a fresh segment")
-        start = _reference(anchor,request,cell_grids)
+        start = _reference(anchor,request,cell_grids,signed_flux)
         report["anchor_source"] = anchor["source"]
         report["anchor"] = anchor
     if resume is not None:

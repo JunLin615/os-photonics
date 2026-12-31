@@ -863,12 +863,14 @@ The lowest frequency establishes the signed eigenbasis. On each face
 the inverse joint transform synthesizes E and H from **both** native
 directions for each signed unit wave. The two signs then transport
 separately. Rotations update the joint transform, projected drive and S.
-Use checkpoint to continue. Independent anchors are unavailable in this
-mode. A change of native coordinates that changes the sign subspaces
+Use checkpoint to continue. An optional anchor at the first frequency supplies sourced
+faces without S. Factor their joint flux directly. Reject an unbalanced
+or ill-conditioned transform. The external signed eigenvectors define
+the reference, including the eigensolver convention within degeneracies. A change of native coordinates that changes the sign subspaces
 can cause a tracking mismatch even for an unchanged device.
 
 联合变换逆矩阵合成两向原始场，按正负通量分别配准，保留交叉项。
-首频固定参考，可断点续算，不接外部锚。原始坐标非酉变化可能改变
+首频可给外部 anchor 的双向场，直接分解联合通量，拒绝符号失衡或病态锚。简并仍受特征基选择影响，可断点续算。原始坐标非酉变化可能改变
 正负子空间。错配后禁止跨缺口续接。tests/port_signed_track.py 对照
 酉混模、复相位、异序采样与独立总场净通量。
 
@@ -890,8 +892,12 @@ Group equal Fourier slopes before enclosing the cosine terms per box.
 mix_bounds_W spans all boxes and scenarios for each exposure. Mean
 and covariance remain nominal. Cost grows with the product of parts
 and quadratically in the expanded line terms. Floating arithmetic,
-real rotations only. See tests/port_mix.py.
+with optional complex mixing. Set phase_rad on each rotation and
+optionally add the angle indexed by phase_axis to that fixed offset.
+For the resulting φ multiply the upper off-diagonal by exp(iφ) and
+the lower by exp(−iφ). Reuse an axis to correlate phase with rotation.
+See tests/port_mix.py.
 
 同一轴在所有频点、旋转与曝光间共用。按顺序旋转入射与检偏向量，
 仅用于同面可混合模式。合并相同斜率后逐盒包络，输出每窗功率范围，
-均值协方差仍按标称。分段数乘积决定盒数，限实旋转，不与相位选项合用。
+均值协方差仍按标称。分段数乘积决定盒数，每次旋转的 phase_rad 可再加 phase_axis 指定的连续变量，右上和左下分别乘正负相位因子。可与转角共用轴，不与 anchor_phase 合用。
