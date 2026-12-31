@@ -747,3 +747,22 @@ currents, even outside the range. No clipped output is simulated.
 可能为零时不签发通过。python -BI tests/process_detectors.py 合成 101 个
 厚度各核查 16 个标定角点，差分 8.71–23.99 µA，对比度 0.0445–0.1362。
 正端线性上限从 200 降至 50 µA 后即使差值合格也判失败。未模拟饱和波形。
+
+### Predict held counts / 留出计数预报
+
+Pass forecast_counts to process_lots.solve as a list of shared instrument,
+holdout lot, row and time_s records (keys instrument, lot, row, time_s).
+For each retained alternative inspect blind_counts. These are predicted
+noiseless counts. Compare observation error intervals separately. The
+forecast uses only reference and training counts plus the unconditioned
+optical ranges. It relaxes correlations by taking hulls across training
+boxes and across held optical fractions. Distinct extrema need not share
+a feasible calibration. Joint qualification still uses shared_joint.
+An empty optical range returns null. forecast_steps defaults to 32
+rational bisections per endpoint. bracket_width_counts measures only
+the last numerical bracket, excluding process and relaxation uncertainty.
+
+运行 `python -BI tests/process_forecast.py`。两台合成仪器在留出批次上，
+用训练批的重复采集约束二次漂移，±20 秒预测约 536–544、416–424 计数，
+另一台 −15 秒约 730。改变留出计数只改变联合验收。上述区间是逐项
+无噪声外包，不能拼成可行标定。查询时刻须自行确认漂移模型适用。

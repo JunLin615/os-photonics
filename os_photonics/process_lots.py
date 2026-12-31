@@ -73,13 +73,16 @@ def _acquire(raw, lots, meters):
 
 
 
-def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None):
+def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None,
+          forecast_counts=None, forecast_steps=32):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
     repeats = {}
     if raw_csv is not None:
         lots, shared_instruments, evidence, repeats = _acquire(raw_csv,lots,shared_instruments)
+    if forecast_counts is not None and (not shared_instruments or not forecast_counts):
+        raise ValueError("count forecasts require shared instruments and nonempty queries")
     readings = set()
     for row in job["rows"]:
         if row["role"]=="target":
@@ -159,6 +162,11 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             status = fit["status"]
             extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if status=="excluded" else
                          assess(shared_instruments, records, max_groups, repeats))
+            if forecast_counts is not None and status!="excluded":
+                from .process_drift import forecast
+                extra["blind_counts"] = forecast(shared_instruments,
+                    [(lot,r) for lot,r in records if lot["role"]=="fit"], repeats,
+                    held,forecast_counts,forecast_steps)
         reports.append(dict(id=model["id"],source=model["source"],training=training,status=status,**extra,
                             holdouts=held if status!="excluded" else []))
     retained = [m for m in reports if m["status"]!="excluded"]
