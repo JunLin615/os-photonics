@@ -48,7 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
-| How does a loaded detector cool after switch-off? / 非等步长载流子、热容与断点 | [workflow.example tetra_clock](docs/tetra_clock.md) | tests/tetra_clock.py |
+| How does a loaded detector cool after switch-off? / 非等步长载流子、热容与断点 | [workflow.example tetra_clock](docs/tetra_clock.md) | tests/tetra_clock.py, tests/tetra_transport.py |
 | Which vector modes return? / 贴体端面双向投影 | [workflow.example tetra_vector](docs/tetra_vector.md) | tests/tetra_vector.py |
 | What reaches a polarized pixel through several films? / 偏心多面逐谱逐层热与偏振成像 | [workflow.example spectral_camera](docs/space_coated.md) | tests/space_spectrum.py |
 | Can I read local fields without the solver? / 四面体按频、按块及坐标独立读场 | [tetra_store and tetra_reader](docs/tetra_store.md) | tests/tetra_store.py |

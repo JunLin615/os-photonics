@@ -8,6 +8,7 @@ from contextlib import nullcontext
 
 _OPERATIONS = {
     "tetra_clock": ("simulate",),
+    "tetra_transport": ("step",),
     "tetra_vector": ("modes", "synthesize", "project"),
     "space_spectrum": ("solve", "response"),
     "tetra_mesh": ("load", "box", "validate", "refine"),

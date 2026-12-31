@@ -24,11 +24,11 @@ The returns are solved again on every thermal iterate. Optical fields are
 quasistatic peak exp(−iωt), per line, with no inter-line beats. Give positive
 capacity_J_K as total heat capacity per tetrahedron, distributed equally to
 its vertices, and positive capacitance_F across the shared load resistor.
-Start with zero excess carrier charge and voltage. No diffusion or saturation.
+Start with zero excess carrier charge and voltage. Local collection by default. No saturation.
 
 沿用端口热网的网格、材料、光学与热边界。初温均匀，初始过剩电荷和电压为零。
 任意递增秒轴，每段给一个非负场幅倍率，所有谱线共用，功率按平方变化。每轮保持
-该段外加复源不变，重算回返。逐线准静态峰值场，不含拍频、扩散和饱和。
+该段外加复源不变，重算回返。逐线准静态峰值场，不含拍频和饱和，默认局部抽取。
 每体总热容 J/K 四节点均分，负载并联电容 F。单独调用 tetra_heat.solve 时
 同时给 previous_K 节点温度、capacity_J_K 和 dt_s 即为隐式单步，支持全绝热。
 
@@ -64,4 +64,54 @@ accidental damage, not malicious edits. One complete step must fit in memory.
 单写者，每个收敛步独立提交，续算需相同安装与相同输入含键序，不自动核对软件。
 步号从一开始，体和节点从零开始，include_job 可取原网格。体重心电磁场为实验室
 xyz 实虚对，求场温度与最终体温可相差迭代容差。只核所读行的本地校验值，
-需可信文件和完整单步内存。未保存全边自由度，不可据此还原体内任意点。
+需可信文件和完整单步内存。默认未保存全边自由度，不可据此还原体内任意点。
+
+## Contact transport and hot fields / 接触抽取与热态复场
+
+Run in a fresh directory. Use a scalar per interval or one amplitude per
+network line in input order. The source phase within each line stays fixed.
+每段可给共用场幅或按 lines 顺序逐线给定。沿用原复相位，功率按幅值平方变化。
+
+```python
+from os_photonics import tetra_clock as clock, tetra_clock_reader as reader
+job = clock.example()
+job["network"]["detector"]["collection_s"] = None
+job.update(amplitude_scale=[[1,0],[0,.7],0,0],
+           transport=dict(diffusivity_m2_s=[2e-6]*48, contacts_m_s=dict(zmax=40,zmin=5)))
+print(clock.solve(**job, filename="contacts.db", edge_block=11)["summary"])
+print(reader.read("contacts.db", step=2, cells=[5], edge_blocks=[[1,0]]))
+```
+
+With transport enabled replace bulk collection by labelled surface sinks.
+Use null collection_s and positive recombination_s or null for no recombination.
+Unlisted boundaries have zero flux. For cell density ρ = Q/V, the implicit
+outward current to a neighbour is A(ρᵢ−ρⱼ)/(dᵢ/Dᵢ+dⱼ/Dⱼ). A is face area,
+d is normal centroid distance, D the cell diffusivity. Either D zero blocks
+that link. Contact current is A v ρ at the adjacent cell density, including
+when D is zero. Contacts share the load. Energy per charge is uniform.
+No field drift, junction potential or correction for skew meshes. This
+two-point model conserves charge but can be inaccurate on general tetrahedra.
+Use tetra_transport.step with mesh, dt_s, previous_C, generated_A,
+recombination_s and both transport keys for a standalone update. prepare
+takes the same inputs except previous_C and generated_A, returning a callable
+that accepts those two keywords for repeated solves.
+
+启用后使用逐体扩散系数 m²/s 和外表面组的抽取速率 m/s，取消体抽取寿命，
+复合寿命留空表示不复合。共享面按两侧法向距离与扩散系数串联计算，任一侧为零
+即阻断。未列边界无流，接触按邻体密度直接抽取，共用负载，单位电荷储能一致。
+两点近似在斜网格上有误差，未含电场漂移及结势。可单独按步给旧电荷 C 和
+产生率 A，查逐体净扩散流出、复合、抽取及全局电荷差。
+
+Optional edge_block sets the maximum number of edges per archive row.
+Select zero-based [line, block] pairs. edge_V stores complex E integrals
+in V along increasing vertex IDs at optical_K. For each cell, edge_ids
+follow pairs of sorted vertices in lexicographic order. Divide each ID
+by edge_block for the block and remainder. The summary gives edge_count.
+New options use tetra-clock-2. Legacy files remain readable. See
+tests/tetra_transport.py for analytic exchange, storage, restart and
+Whitney field reconstruction. Results use synthetic parameters.
+
+可选 edge_block 指定每行最大边数。按从零开始的谱线号和块号点选。
+edge_V 是沿小编号到大编号顶点的电场复线积分 V。体内六条边按升序顶点对
+字典序排列，edge_ids 除块长的商和余数给出块号与块内位置。新选项用第二版
+档案，旧档仍可读。合成验证含绝热无流、断点续算与重心复场独立重建。

@@ -18,7 +18,7 @@ def _row(db, step, kind, index):
     return json.loads(result[0])
 
 
-def read(filename, *, step, cells=(), nodes=(), include_job=False):
+def read(filename, *, step, cells=(), nodes=(), edge_blocks=(), include_job=False):
     """One-based interval end, zero-based cell and node IDs, in requested order."""
     if type(step) is not int or step < 1:
         raise ValueError("positive step required")
@@ -31,6 +31,12 @@ def read(filename, *, step, cells=(), nodes=(), include_job=False):
                 if type(i) is not int or i < 0:
                     raise ValueError("invalid index")
                 out[kind].append(_row(db, step, kind, i))
+        if edge_blocks:
+            out["edge_blocks"] = []
+            for line,block in edge_blocks:
+                if any(type(i) is not int or i<0 for i in (line,block)):
+                    raise ValueError("invalid line or block index")
+                out["edge_blocks"].append(_row(db, step, f"edges/{line}", block))
         if include_job:
             out["job"] = _row(db, 0, "job", 0)
         return out
