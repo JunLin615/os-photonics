@@ -35,6 +35,7 @@ def read(path, name, step=None, mode=None):
     elif request.get("utility") == "screen_power":
         if mode is None or step is None:
             raise ValueError("screen_power requires --mode and --step")
+        x0, y0 = plane.get("target", {}).get("origin_nm", [0, 0])
         plane = next((m for m in plane["modes"] if m["id"] == mode), None)
         if plane is None:
             raise ValueError("unknown mode")
