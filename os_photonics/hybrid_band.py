@@ -88,6 +88,11 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50):
     for hz, wave, (local,evidence,issue) in zip(frequencies, waves, list(_materials(parameters,waves))):
         row = dict(frequency_Hz=hz, wavelength_nm=wave, S=None)
         samples.append(row)
+        if not issue and any("photoelastic" in layer for layer in local.get("layers",[])):
+            from .hybrid_mechanics import resolve
+            local = resolve(local,wave,evidence)
+            if local is None:
+                issue = "outside photoelastic spectrum"
         if evidence:
             row["materials"] = evidence
         if issue:

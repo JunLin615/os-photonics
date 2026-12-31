@@ -16,6 +16,9 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
     origin[1] -= py*pitch[1]
     clad = complex(guide["n_clad"],layer.get("k_clad",0))**2
     core = complex(guide["n_core"],layer.get("k_core",0))**2
+    if "epsilon_lossless" in guide:
+        # The real transverse perturbation leaves Im(epsilon) isotropic.
+        core += guide["epsilon_lossless"][2][2]-guide["n_core"]**2
     full = sector == "both"
     h,u,b,curl = modes
     a = np.linalg.solve(h,start)

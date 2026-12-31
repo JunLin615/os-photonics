@@ -76,6 +76,7 @@ def _records():
             source="synthetic circular guide", channels=["TE01-in", "TE01-out"],
             frequencies_Hz=["135e12", "193e12"], reference_ohm=50, model="fiber",
             parameters=dict(radius_nm=500, n_core=1.8, n_clad=1, branch="TE01", length_nm=10000))),
+        "hybrid_mechanics": ("solve", "hybrid_facet", _mechanics()),
         "hybrid_bend": ("solve", "hybrid_facet", dict(
             wavelength_nm=1550,offset_nm=[80,0],length_nm=900,slices=2,scale_nm=[160,160],terms=5,
             guide=dict(core_nm=[250,250],n_core=3.48,n_clad=1.44))),
@@ -422,6 +423,7 @@ def guide(name=None):
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["open_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_facet"]["requires_python_packages"] = ["numpy"]
+    catalog["hybrid_mechanics"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_band"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_bend"]["requires_python_packages"] = ["numpy"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
@@ -779,3 +781,14 @@ def _coating_manifest():
                 required_holdouts=["pump"], exposure_files=[
                     "unit,band,source,kind,saturated,raw_A,tolerance_A\n"
                     "A,pump,meter A,synthetic,false,.00064,.00001\n"])
+
+def _mechanics():
+    core = dict(core_nm=[250,250],n_core=3.48,n_clad=1.44)
+    band = dict(source="synthetic clamped guide",frequencies_Hz=["194e12","193e12"],min_overlap=.95,
+                parameters=dict(left=core.copy(),right=core.copy(),terms=5,scale_nm=[160,160],
+                    polarization="both",layers=[dict(guide=core,length_nm=500,k_core=.01,shape=[2,1,2])]))
+    samples = [[w,[[v if i==j else 0 for j in range(6)] for i in range(6)]]
+               for w,v in [(1540,.1),(1560,.2)]]
+    law = dict(source="synthetic bench tensor",samples=samples,
+               strain=[[0,.001,0],[.001,0,0],[0,0,.002]])
+    return dict(band=band,sections=[dict(face_m=[[0,0],[0,0],[0,1e-9]],photoelastic=law)])
