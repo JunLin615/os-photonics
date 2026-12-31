@@ -98,6 +98,7 @@ _OPERATIONS = {
     "film_instrument": ("propagate", "read", "calibrate", "compare"),
     "film_screen": ("records", "screen"),
     "supplier_band": ("solve",),
+    "supplier_area": ("solve",),
     "supplier_phase": ("records", "register", "receive", "joint"),
     "patch_table": ("reduce", "read", "receive", "expose"),
     "space_guide": ("frames", "heat", "solve"),
@@ -552,6 +553,7 @@ def example(operation):
         return tetra_device.example()
     physical = {"tetra_bias":("tetra_bias","tetra_bias.expose"),
                 "supplier_band":("supplier_band","supplier_band.solve"),
+                "supplier_area":("supplier_area","supplier_area.solve"),
                 "tetra_clock":("tetra_clock","tetra_clock.simulate"),
                 "tetra_vector":("tetra_vector","tetra_vector.modes"),
                 "spectral_camera":("space_inputs","space_spectrum.solve"),
