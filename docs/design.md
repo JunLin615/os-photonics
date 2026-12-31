@@ -210,10 +210,10 @@ is assumed. See python -BI tests/film_layers.py for synthetic corner checks.
 
 ### Finite plates / 有限基板连续验收
 
-Use a backside stack with explicit coherence 0 or 1 in film_accept.check.
+Use a backside stack with fixed coherence from 0 to 1 in film_accept.check.
 Supply a transparent substrate_n and positive substrate_thickness_nm.
 The substrate stays fixed. Scale and errors cover layers then back_layers
-in +z order. exit_n defaults to air. Omit alpha_power_m_inv. The coherent
+in +z order. exit_n defaults to air. Optional alpha_power_m_inv models matched path attenuation. The coherent
 case includes the full substrate phase. Thick plates can exhaust the box
 budget. For uniform phase use front T, R and reverse reflectance U and
 rear V (reflection), W (transmission) at the same transverse wave number.
@@ -221,7 +221,19 @@ Reciprocity gives the same front T in reverse. Bound T W/(1−U V) and
 R + T² V/(1−U V) by monotonicity, allowing the full upper limit for a
 singular upper denominator. Total A follows by conservation.
 
-按 backside 的层序指定透明有限基板和相干度 0 或 1，省略路径衰减参数。
+For partial coherence or path loss, enclose the flux reflection and
+transmission amplitudes on each face by complex disks. The one-way power
+P uses the refracted path length. Form the round-trip gain g including P
+and the substrate phase. Bound the coherent mean using 1/(1−μg) and the
+fluctuation variance (1−μ²)/[(1−|g|²)|1−μg|²] for μ below one. Use the
+same phase moments as backside. A possible pole leaves full power ranges.
+The numerical guards are estimates, without directed rounding.
+
+按 backside 的层序指定透明有限基板、0 到 1 的固定相干度和可选
+alpha_power_m_inv。路径功率按折射后距离衰减，不改变界面导纳。反射和
+透射复振幅分别用圆盘包络，按随机往返相位的均值和方差合成。
+合成裸玻璃相干度 0.47、厚度 937 nm、衰减系数 320000 m⁻¹ 时，
+600 nm 法向入射独立 512 相位积分得到 R=0.070898、T=0.675708。
 厚度倍率和独立误差按前膜再背膜排列，基板厚度固定。相干时包含整段相位，
 均匀随机相位时按同一横波数计算前膜正反向与背膜响应，利用互易性和单调性
 包住多次返回的总功率。预算不足保留未决。运行 python -BI tests/film_plate.py
