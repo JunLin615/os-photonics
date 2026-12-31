@@ -265,3 +265,33 @@ patterns, with no lateral scattering, coupling or return between steps.
 补透明宿主，逐层吸收含补层。功率列分别针对纯 x 与 y 入射，相干输入
 使用完整琼斯矩阵。空区得到 −x，半波片得到 +y。两点仅核对代数，
 实际需近轴缓变，不含横向散射、耦合或步间回光。
+
+## Calibrated frames / 相机标定和留出
+
+Use `os_photonics.screen_power.compare(result, step=i, calibration=cal,
+observations=frames, response=curve)` on a saved screen_power result.
+Alternatively pass cameras as a list of these keyword dictionaries
+(excluding result) to screen_power.solve. Use [pixelcal](pixelcal.md)
+for registered calibration and observation maps in metres. The origin
+is the first optical sample. Step indices start at zero.
+
+The calibration wavelength has unit relative DN/W. For other lines
+provide an independent curve such as
+`dict(instrument="cam", source="synthetic", kind="synthetic", relative_DN_per_W=[[600,.5]])`.
+Each pair is vacuum wavelength in nm and a nonnegative ratio to the flat
+response per watt. Assume common ratios across pixels and polarizations.
+Missing exact lines invalidate the frame prediction. Negative flux cannot
+be converted into detected light. The method assumes a linear absorbing
+camera in a forward field with negligible backaction. It does not propagate
+curve uncertainty. Inspect per-frame flags, saturation and usable counts.
+
+Run `python -I tests/screen_camera.py`. The two-line example delivers 1.5 mW
+optically. A 500 nm calibration and half sensitivity at 600 nm give 1.25 mW
+equivalent input, matching the synthetic 72.5 DN holdout. Stored optical
+watts remain unchanged.
+
+利用已保存的 screen_power 结果和 pixelcal 的逐像元标定数据，可按步号
+比较独立观测。标定波长的每瓦响应比为一，其他谱线需给出同一相机的
+独立相对响应，假定各像元和偏振共用。缺线时保留空预测，负通量不可直接
+当探测功率。示例实际光功率为 1.5 mW，按 500 nm 参考折算为 1.25 mW，
+符合 72.5 DN 的合成留出。未传播响应比误差，需检查饱和、覆盖和有效数。
