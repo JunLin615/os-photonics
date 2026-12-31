@@ -27,20 +27,50 @@ def solve(*, path, first, shape):
     return result
 
 
-def write(filename, *, path, tile_shape, project=None):
-    """Use one archive case per window. A failed tile does not suppress later tiles."""
+def _windows(path, tile_shape):
     full = path["steps"][-1]["shape"]
     if not _pair(tile_shape,1) or not _pair(full,1):
         raise ValueError("require positive [rows,columns] sizes")
+    ny,nx = tile_shape
+    for j in range(0,full[0],ny):
+        for i in range(0,full[1],nx):
+            yield dict(path=path,first=[j,i],shape=[min(ny,full[0]-j),min(nx,full[1]-i)])
+
+
+def boundary(path):
+    """Prepare the last unscreened input plane with the original finite-stop checks."""
+    if set(path) != {"source","plane","frame","steps"}:
+        raise ValueError("expected a path with source, plane, frame and steps")
+    prefix = _path(**path,stop_before_last=True)["steps"]
+    if not prefix:
+        return path
+    return dict(source=path["source"],frame=prefix[-1]["frame"],plane=prefix[-1]["plane"],
+                steps=path["steps"][-1:])
+
+
+def stream(*, path, tile_shape):
+    """Compute intermediate stops once and yield final tiles in row-major order."""
+    for args in _windows(boundary(path),tile_shape):
+        yield solve(**args)
+
+
+def write(filename, *, path, tile_shape, project=None, reuse=False):
+    """Use one archive case per window. A failed tile does not suppress later tiles."""
+    if type(reuse) is not bool:
+        raise ValueError("reuse must be boolean")
+    prepared = boundary(path) if reuse else path
+    windows = _windows(prepared,tile_shape)
+    first = next(windows)
 
     def rows():
-        ny,nx = tile_shape
-        for j in range(0,full[0],ny):
-            for i in range(0,full[1],nx):
-                size = [min(ny,full[0]-j),min(nx,full[1]-i)]
-                args = dict(path=path,first=[j,i],shape=size)
-                yield dict(id=f"{j},{i}",request=dict(utility="aperture_tiles",arguments=args),
-                           paths=[["first"],["shape"],["full_shape"],["status"]])
+        from itertools import chain
+        if reuse and len(path["steps"]) > 1:
+            yield dict(id="upstream",request=dict(utility="aperture_path",
+                       arguments=dict(path,steps=path["steps"][:-1])),paths=[["status"]])
+        for args in chain([first],windows):
+            j,i = args["first"]
+            yield dict(id=f"{j},{i}",request=dict(utility="aperture_tiles",arguments=args),
+                       paths=[["first"],["shape"],["full_shape"],["status"]])
     return archive.write(filename,rows(),source=path["source"],project=project)
 
 

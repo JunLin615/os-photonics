@@ -32,3 +32,21 @@ with TemporaryDirectory() as folder:
     assert count == 20 and all(row["ok"] for row in archive.replay(name,atol=0,rtol=0))
     assert json.loads(subprocess.check_output([sys.executable,"-I","-m","os_photonics.aperture_tiles"],
            input=json.dumps(record["input"]["arguments"]),text=True)) == r
+
+# A final mask belongs to the last gap, not the cached boundary.
+path["steps"][-1]["mask"] = [[[.5,0]]*3 for _ in range(3)]
+with TemporaryDirectory() as folder:
+    name = Path(folder)/"cached.zip"
+    original = aperture_path.solve(**path)["steps"][-1]
+    tiles = list(aperture_tiles.stream(path=path,tile_shape=[3,2]))
+    m = aperture_tiles.write(name,path=path,tile_shape=[3,2],reuse=True)
+    assert len(tiles) == 6 and len(m["entries"]) == 7
+    assert archive.read(name,"upstream")["input"]["arguments"]["steps"] == path["steps"][:-1]
+    for e,tile in zip(m["entries"][1:],tiles):
+        r = archive.read(name,e["id"])
+        assert r["result"] == tile
+        assert len(r["input"]["arguments"]["path"]["steps"]) == 1
+        j,i = tile["first"]
+        ny,nx = tile["shape"]
+        assert tile["plane"]["ex"] == [row[i:i+nx] for row in original["plane"]["ex"][j:j+ny]]
+    assert all(row["ok"] for row in archive.replay(name,atol=0,rtol=0))
