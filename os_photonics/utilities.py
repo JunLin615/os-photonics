@@ -39,6 +39,7 @@ def _records():
             source="synthetic square aperture", origin_nm=[0,0], target_origin_nm=[-400,0],
             plane=dict(field=[[[1,0]]], dx_nm=500, dy_nm=500, wavelength_nm=500),
             shape=[1,3], dx_nm=400, dy_nm=400, gap_nm=1500, subcells=16)),
+        "aperture_patches": ("solve", "aperture_return", _patches()),
         "aperture_return": ("solve", "aperture_return", _aperture_return()),
         "aperture_fringe": ("solve", "finite_aperture", _aperture_fringe()),
         "camera_readout": ("solve", "camera_readout", _camera_readout()),
@@ -704,6 +705,16 @@ def _color_example():
                 colors=colors, risk=.01, power_W=.001, reference_scale=[.995, 1.005],
                 independent=True, stationary=True, linear_poisson=True, unsaturated=True,
                 shared_ratio=True, matched_samples=True, shared_gain=True, panels=32)
+
+
+def _patches():
+    case = _aperture_return()
+    def grid(z):
+        return dict(frame=dict(case["frame"],origin_nm=[0,0,z]),shape=[1,1],dx_nm=200,dy_nm=200)
+    case["screens"] = [dict(grid(z),r=[0,.2],t=[.8,0]) for z in (1000,2000,3000)]
+    case["probes"] = [dict(grid(1500),gap=1,detector=dict(
+        shape=[1,1],pitch_nm=[40,40],center_nm=[0,0],samples_per_axis=2))]
+    return case
 
 
 def _aperture_return():

@@ -158,3 +158,30 @@ reciprocity or certify passivity. Run `python -I tests/nonlocal_sheet.py`.
 每块中同一地址对只可出现一次，缺项为零。先相干求和再转换反向坐标。
 离散系数已含所需面积权重，改变采样须重新提供。不能由功率推断相位，
 互易性及无源性需另验。
+
+### Open patches and two-sided sampling / 开放有限屏与双向探测
+
+    python -I -m os_photonics --python-example aperture_patches | python -I -m os_photonics.aperture_patches
+
+Use aperture_patches.solve for a transparent background outside finite
+screens. Supply the same ordered sheets and optional phase-locked rear
+drive with plane and frame facing the entrance. Set probes to step grids
+with gap equal to the number of sheets before the probe. Include detector
+for signed normal flux integrated over active pixels. Every tick of the
+simultaneous iteration propagates forward contrast (t_front−I) F + r_back B
+to every later sheet, and backward contrast r_front F + (t_back−I) B
+to every earlier sheet, plus the original drives. A black patch subtracts
+the incident field over its own footprint. A transparent patch adds zero.
+This thin-mask diffraction approximation omits edge currents. Check the
+change of both incident directions, grid sensitivity and order of surfaces.
+All targets must fit in their respective radiating half spaces.
+
+Probe E and H in local u,v,normal axes are summed before evaluating flux.
+A zero net flux may coexist with a strong standing field. Model a reflecting
+sensor as another sheet. The probe alone introduces no absorption or return.
+
+有限屏以外为空背景。各屏只辐射相对无屏的差场，向两侧所有可达平面
+传播。黑屏减去自身范围内入射场，透明屏不截断。可在后侧给相锁反向源。
+探测面 gap 为前方已有屏数，先相加两个方向的复电磁场，再积分有符号
+通量。驻波净通量可为零。探测本身无反作用，反射传感面需另建一屏。
+同时迭代两向入射，超限保持未决。薄屏近似不解析边缘电流。

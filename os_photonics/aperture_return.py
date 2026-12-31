@@ -69,13 +69,7 @@ def _coating(spec, plane, shape):
                         to_midplane=[factor.real,factor.imag])
 
 
-def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers=None,
-          radiation=None):
-    """Drive the front side only. All sheet coefficients use the original chart."""
-    if ("ex" not in plane or type(max_sweeps) is not int or max_sweeps < 1 or
-            not _number(tolerance_V_m) or tolerance_V_m < 0 or
-            not isinstance(screens,list) or not screens):
-        raise ValueError("supply a vector drive, screens, positive sweeps and absolute field tolerance")
+def _sheets(plane, screens):
     geometries, coeff = [], []
     films = []
     for index,screen in enumerate(screens):
@@ -113,20 +107,33 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers
             raise ValueError("expected complex r,t, coating, angular_coating, coupling or four Jones grids")
         geometries.append({k:v for k,v in screen.items() if k not in optional})
 
+    return geometries, coeff, films
+
+
+def _check_gap(start,target):
+    normal = _basis(start)[2]
+    shift = [x-y for x,y in zip(target["frame"]["origin_nm"],start["origin_nm"])]
+    rows,cols = target["shape"]
+    gap = _dot(normal,shift)
+    for axis,n in (("u",cols),("v",rows)):
+        pitch = target["dx_nm" if axis == "u" else "dy_nm"]
+        gap += min(a*pitch*_dot(normal,target["frame"][axis]) for a in (-.5,n-.5))
+    if gap <= 0:
+        raise ValueError("screen crosses emitting plane")
+
+
+def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers=None,
+          radiation=None):
+    """Drive the front side only. All sheet coefficients use the original chart."""
+    if ("ex" not in plane or type(max_sweeps) is not int or max_sweeps < 1 or
+            not _number(tolerance_V_m) or tolerance_V_m < 0 or
+            not isinstance(screens,list) or not screens):
+        raise ValueError("supply a vector drive, screens, positive sweeps and absolute field tolerance")
+    geometries, coeff, films = _sheets(plane, screens)
+
     def hop(emitter, target):
-        result = propagate(source=source, **emitter, steps=[target])["steps"][0]
-        # Require the entire target footprint to be on the radiating side.
-        start = emitter["frame"]
-        normal = _basis(start)[2]
-        shift = [x-y for x,y in zip(target["frame"]["origin_nm"],start["origin_nm"])]
-        rows,cols = target["shape"]
-        gap = _dot(normal,shift)
-        for axis,n in (("u",cols),("v",rows)):
-            pitch = target["dx_nm" if axis == "u" else "dy_nm"]
-            gap += min(a*pitch*_dot(normal,target["frame"][axis]) for a in (-.5,n-.5))
-        if gap <= 0:
-            raise ValueError("screen crosses emitting plane")
-        return result["plane"]
+        _check_gap(emitter["frame"],target)
+        return propagate(source=source, **emitter, steps=[target])["steps"][0]["plane"]
 
     first = hop(dict(plane=plane,frame=frame), geometries[0])
     back = [None]*len(screens)
