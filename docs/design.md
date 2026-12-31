@@ -75,3 +75,26 @@ refine 含 exchange 也支持正的材料比例因子。
 在仓库运行上述脚本，16 层合成膜九种制造情形经见证片校准保留三种，
 只有标称通过留出，只有低折射率层偏薄 1% 通过接收指标，无一同时通过。
 接收端 45° 离散功率要求与设计初筛分别计算。
+
+### Optical phase recipes / 光学厚度生成
+
+Run `python -I -m os_photonics --python-example film_seed | python -I -m os_photonics.film_seed`.
+Use film_seed.solve with a stack without front layers, a materials dictionary
+(n and bounds_nm per label) and one or more recipes. Each quarters entry
+is a label and a positive number of quarter waves in front incidence order.
+At recipe wavelength and angle set d = q λ / (4 n cos θ_layer) by Snell's law.
+Use transparent propagating layers at this wavelength. Full material models
+remain in the stack. Optional tick_nm rounds to nearest, ties to even.
+Read details for ideal thickness, design for manufactured scenarios including
+rejects and batch for optional coating_batch receiver results. The receiver
+provides all fields except task and candidates. Inspect fit, holdout and
+system status separately. The design comparison covers supplied candidates only.
+
+Run `python -I tests/film_seed.py` for synthetic AR, HR, 50/50 splitter
+and narrowband cavity workflows. The latter uses reversed mirrors around
+a half-wave spacer. Its two stop samples do not certify the full band.
+
+给定不含前膜的基底、材料表及按入射顺序的材料与四分之一波倍数，按折射角
+生成厚度。设计波长处要求透明传播，可按工艺步距就近取整，正中取偶。
+保留材料色散，分别查看理想厚度、工艺筛选、拟合、独立留出和整机判据。
+上述四类合成案例使用独立导纳递推生成参考谱。窄带腔只核两侧离散阻带点。
