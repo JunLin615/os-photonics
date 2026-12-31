@@ -888,6 +888,9 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         raise ValueError("lead conductivity and contact patches require section_k_W_mK")
     if contact_patches is not None and "contacts" in thermal:
         raise ValueError("choose contact_patches or explicit grid contacts")
+    reactions = any("reaction_triangles" in p for p in contact_patches or [])
+    if reactions and mechanics is None:
+        raise ValueError("reaction_triangles require mechanics")
     report = cold
     history = []
     previous_grid = previous_columns = previous_lead_columns = None
@@ -922,7 +925,14 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             problem["convection"] = baths["convection"]
         result = solve(problem)
         # Update the sampling weights with the geometry but always start from cold dimensions.
-        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,mechanics,transverse,lead_materials,lead_transverse,finite_clad)
+        active = mechanics
+        if reactions:
+            from .hybrid_solid import contact_loads
+            applied = contact_loads(solid=mechanics["solid"],contacts=registered,
+                        layers=cold["tables"][0]["parameters"]["layers"],tolerance_m=mechanics["tolerance_m"])
+            active = dict(mechanics,solid=applied.pop("solid"))
+            mapping["thermal_mix"]["reactions"] = applied
+        update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,active,transverse,lead_materials,lead_transverse,finite_clad)
         means = update["mean_K"]
         residual = max(abs(x-y) for x,y in zip(means,temperatures))
         if use_clad:

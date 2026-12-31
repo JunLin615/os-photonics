@@ -672,3 +672,46 @@ def surface_baths(*, target, solid, moved, patches):
         links.extend([i,h*a,t] for i,a in areas.items())
         records.append(dict(area_m2=math.fsum(areas.values()),cells_m2=[[i,a] for i,a in areas.items()]))
     return dict(convection=links,patches=records)
+
+
+def contact_loads(*, solid, contacts, layers, tolerance_m):
+    """Apply axial fixture reactions to cold P1 faces without accumulating iterations."""
+    from collections import Counter
+    from .patch_loads import patch_loads
+    from .triangle_pupil import _faces
+    nodes = solid["nodes_m"]
+    if solid["frame"]!="bench" or solid.get("order",1)!=1 or not 0<=tolerance_m<math.inf:
+        raise ValueError("require linear bench solid and a finite registration tolerance")
+    boundary = Counter(face for tet in solid["tetrahedra"] for face in combinations(sorted(tet),3))
+    loads = np.zeros((len(nodes),3))
+    records = []
+    for index,patch in enumerate(contacts):
+        if "reaction_triangles" not in patch:
+            continue
+        if "reaction_z_N" not in patch or "column_ji" in patch or "boundary" not in patch:
+            raise ValueError("reaction triangles require unilateral fixed-footprint contacts")
+        z = 1e-9*math.fsum(layer["length_nm"] for layer in layers[:patch["boundary"]])
+        triangles = []
+        for ids,xyz,edges in _faces(nodes,patch["reaction_triangles"]):
+            if boundary[tuple(sorted(ids))]!=1 or any(abs(p[2]-z)>tolerance_m for p in xyz):
+                raise ValueError("require exterior triangles at the cold junction")
+            triangles.append(ids if edges[-1]>0 else ids[::-1])
+        height = nodes[triangles[0][0]][2]
+        if "polygon_m" in patch:
+            polygon = patch["polygon_m"]
+        else:
+            a,b,c,d = patch["xy_m"]
+            polygon = [(a,b),(c,b),(c,d),(a,d)]
+        pressure = patch["reaction_z_N"]/patch["projected_area_m2"]
+        data = patch_loads(source=patch["pressure_law"]["source"],normal_z=1,origin_m=[0,0,0],
+            footprint=dict(frame="bench",nodes_m=[[x,y,height] for x,y in polygon],
+                           triangles=[[0,1,2],[0,2,3]]),
+            receiver=dict(frame="bench",nodes_m=nodes,triangles=triangles),
+            traction_Pa=[[0,0,pressure]]*4,flux_W_m2=[0]*4)
+        if data["status"]!="full":
+            raise ValueError("reaction triangles must cover the full footprint")
+        loads += data["nodal_reference"]["loads_N"]
+        records.append(dict(index=index,force_N=data["mapped"]["force_N"],moment_Nm=data["mapped"]["moment_Nm"]))
+    initial = solid.get("loads_N")
+    total = loads if initial is None else loads+_array(initial,loads.shape)
+    return dict(solid=dict(solid,loads_N=total.tolist()),reaction_loads_N=loads.tolist(),patches=records)

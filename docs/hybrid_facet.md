@@ -1541,13 +1541,13 @@ Negative blocked pressure opens a gap equal to its magnitude divided
 by |slope|, with zero reaction. Add gap_m / gap_k_W_mK to the zero-load
 resistance. Require unchanged separation state and settled gap in
 addition to pressure. This is an effective gap law. Specify calibrated
-coefficients for the scale studied. One support per patch. No reaction
+coefficients for the scale studied. One support per patch. By default no reaction
 fed back to solid nodes or change to optical geometry from contact force.
 
 给定独立支座刚度、有效间隙热导率与间隙收敛容差。预压按支座锁死时
 定义，接触刚度为投影面积乘压力斜率绝对值，与支座串联，反力沿台架轴
 阻碍压缩。拉开后反力为零，零压面热阻另串联间隙热阻。须同时检查
-开闭状态与间隙收敛。未将反力回施固体节点。实际间隙系数需要标定。
+开闭状态与间隙收敛。默认不将反力回施固体节点。实际间隙系数需要标定。
 See tests/guide_release.py for a synthetic thermal release with OS Physics.
 
 ### Open receiver windows / 开放端面有限接收
@@ -1632,3 +1632,22 @@ Neither window adds a receiving load.
 运行 tests/guide_angles.py（另需 SciPy）核对解析高斯谱及象限。
 合成全半球连续积分 0.876647 W，投影为 0.860954 W，差异未决，
 不得把连续重建当作自洽边界或收敛证据。
+
+### Nodal reactions / 节点反力
+
+Add reaction_triangles=[[4,5,7],[4,6,7]] to a unilateral contact
+in hybrid_loop settings.contact_patches with mechanics. Select indices
+from the linear bench solid at the cold section boundary. Either winding
+is accepted. The union of planar exterior triangles must cover the
+fixed xy_m or polygon_m footprint. No column_ji. The registered pressure
+uses the current optical section height. Each iteration integrates the
+signed axial traction against the reference face shape functions, adds
+the result to original loads_N and solves again. Inspect
+mapping.thermal_mix.reactions and returned.solid.loads_N. The fixture
+is external. No tangential stress, local bending-dependent pressure,
+large motion or internal action-reaction pair is modeled.
+
+在单边支座接触中指定冷态端面外三角形，节点从零编号。固定台架投影、
+均布轴压、线性小位移，反力每步叠加在原始载荷上。仅外支座，不代表
+内部两件接触。用 OS Physics 4acfff9 和 tests/guide_reactions.py 复算
+串联柔度及偏心半面力矩。合成端面 −4.167 nN，位移约 −0.476 pm。
