@@ -131,3 +131,30 @@ and a lossless synthetic pair.
 间隙按接收屏编号。反射与透射分别覆盖整个外侧半球。留意迭代状态、
 角度积分、空间采样、裁窗和模式删减。差值保留符号，不能直接作热源。
 总账残差仅核对算术。仍限邻面传递，未计绕过中间面的光及边缘散射。
+
+## Spatial coupling / 跨位置相干反射
+
+Use a screen coupling object instead of local coefficients for a
+prescribed finite nonlocal surface. Declare source, kind (synthetic,
+computed, fitted or measured), exact wavelength_nm and surrounding n.
+Supply blocks with all four Jones names above, each a list of links.
+For example the following r_front link reflects u at row 0 column 0
+into v at row 1 column 2 with a quarter-cycle phase advance.
+
+```json
+{"input":[0,0],"output":[1,2],"matrix":[[[0,0],[0,0]],[[0,0.5],[0,0]]]}
+```
+
+Address pairs must be unique within each block. Indices start at zero.
+Unlisted links are zero. Sum complex contributions before reverse chart
+conversion. These discrete V/m ratios include any cell integration and
+use the declared screen pitch, basis and phase plane. Recompute the map
+if sampling changes. The solver does not infer phase from power, enforce
+reciprocity or certify passivity. Run `python -I tests/nonlocal_sheet.py`.
+
+以 coupling 指定有限面的离散复响应。声明来源、类型、准确波长和环境
+折射率。blocks 含双向反透四个列表，逐项给零起算的输入及输出行列与
+复矩阵。上例把左上角 u 分量乘 0.5i 反射到第二行第三列 v 分量。
+每块中同一地址对只可出现一次，缺项为零。先相干求和再转换反向坐标。
+离散系数已含所需面积权重，改变采样须重新提供。不能由功率推断相位，
+互易性及无源性需另验。

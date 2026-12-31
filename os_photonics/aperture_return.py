@@ -86,6 +86,10 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers
         if optional == {"r","t"} and all(_pair(screen[k]) for k in optional):
             r,t = complex(*screen["r"]),complex(*screen["t"])
             coeff.append((t,r,r,t))
+        elif optional == {"coupling"}:
+            from ._nonlocal_sheet import prepare
+            coeff.append(prepare(screen,plane))
+            films.append(dict(index=index,coupling=screen["coupling"]))
         elif optional == {"angular_coating"}:
             from ._angular_sheet import prepare
             blocks, record = prepare(screen,plane)
@@ -106,7 +110,7 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers
                 raise ValueError("supply t_front, r_back, r_front, t_back Jones grids")
             coeff.append(tuple(blocks[k] for k in names))
         else:
-            raise ValueError("expected complex r,t, coating, angular_coating or four Jones grids")
+            raise ValueError("expected complex r,t, coating, angular_coating, coupling or four Jones grids")
         geometries.append({k:v for k,v in screen.items() if k not in optional})
 
     def hop(emitter, target):
