@@ -416,6 +416,76 @@ def patch(report,*,periods,pixel_nm,lines,tolerance_W,missing=None,iterative=Non
     return dict(status="computed",job=job,solves=solves,designs=designs,process=process)
 
 
+def rings(report,*,periods,lines,rims,change_W,layout=None,missing=None,max_solves=100,**job):
+    """Grow centered guard rings and compare the original device at fixed drive."""
+    if (not rims or len(periods)!=2 or any(type(n)!=int or n<1 for n in periods)
+            or type(max_solves)!=int or max_solves<1 or _real(change_W,False)<0):
+        raise ValueError("require positive periods, rim list, solve cap and nonnegative change tolerance")
+    solves = 2*(len(rims)+1)*len(lines)*len(report["shortlist"])*len(report["scenarios"])
+    if solves>max_solves:
+        return dict(status="unresolved",reason="solve_budget",solves=solves)
+    nx,ny = periods
+    sizes = [(nx,ny)]
+    for rim in rims:
+        dx,dy = rim["width"]
+        if (set(rim)!={"width","tile"} or any(type(z)!=int or z<0 for z in (dx,dy))
+                or not dx+dy or rim["tile"] is not None and rim["tile"] not in report["shortlist"]):
+            raise ValueError("use a shortlisted tile or null and nonnegative x,y widths per rim")
+        x,y = sizes[-1]
+        sizes.append((x+2*dx,y+2*dy))
+    if math.prod(sizes[-1])>8192:
+        return dict(status="unresolved",reason="tile_budget",sizes=sizes)
+    archives = []
+    for index,(x,y) in enumerate(sizes):
+        if index:
+            rim = rims[index-1]
+            dx,dy = rim["width"]
+            layout = [[rim["tile"]]*x for _ in range(dy)]+[
+                [rim["tile"]]*dx+row+[rim["tile"]]*dx for row in layout]+[
+                [rim["tile"]]*x for _ in range(dy)]
+            missing = [[u+dx,v+dy,*layer] for u,v,*layer in missing or []]
+        elif layout is None:
+            layout = [[None]*nx for _ in range(ny)]
+        # Keep irradiance fixed for plane waves. A focused beam keeps
+        # its own total power, phase center and waist across all sizes.
+        drive = [line if "glass_pupil" in line else dict(line,power_W=line["power_W"]*(x*y)/(nx*ny))
+                 for line in lines]
+        archives.append(patch(report,periods=[x,y],lines=drive,layout=layout,
+                              missing=missing,max_solves=max_solves,**job))
+
+    def sample(row,x,y):
+        if row["status"]!="within_tolerance":
+            return None
+        first = ((y-ny)//2)*x+(x-nx)//2
+        return [[w for j in range(ny) for i in range(nx)
+                 for w in level["finite"]["tiles"][first+j*x+i]["layer_W"]]
+                for level in row["levels"]]
+
+    def compare(rows):
+        core = [sample(row,*size) for row,size in zip(rows,sizes)]
+        changes = []
+        for i,(a,b) in enumerate(zip(core,core[1:])):
+            if a is None or b is None:
+                changes.append(dict(status="unresolved",reason="patch"))
+                continue
+            delta = [math.fsum(abs(u-v) for u,v in zip(left,right)) for left,right in zip(a,b)]
+            selected = {k:[abs(u-v) for u,v in zip(rows[i]["selected_W"][k],rows[i+1]["selected_W"][k])]
+                        for k in rows[i].get("selected_W",{})}
+            worst = max(delta+[v for pair in selected.values() for v in pair])
+            changes.append(dict(core_layer_change_W=delta,objective_change_W=selected,
+                                status="within_tolerance" if worst<=change_W else "unresolved"))
+        return dict(core_layer_W=core,changes=changes)
+
+    designs = {}
+    for name in report["shortlist"]:
+        groups = designs[name] = {}
+        for label in report["scenarios"]:
+            columns = zip(*(archive["designs"][name][label]["lines"] for archive in archives))
+            groups[label] = [compare(rows) for rows in columns]
+    return dict(status="computed",archives=archives,designs=designs,solves=solves,
+                sizes=sizes,rims=rims,change_W=change_W)
+
+
 def _dark_fit(waves,*,standards_csv,limit_A,window_A,tolerance_A):
     """Eliminate independent monochromatic powers and project onto common dark."""
     from fractions import Fraction as F
@@ -2006,10 +2076,10 @@ if __name__=="__main__":
     else:
         import argparse
         parser = argparse.ArgumentParser()
-        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks","patch","octants","currents","photocurrent"])
+        parser.add_argument("operation",choices=["estimate","arrays","replay","reference","masks","patch","rings","octants","currents","photocurrent"])
         parser.add_argument("report")
         args = parser.parse_args()
-        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks,"patch":patch,"octants":octants,"currents":currents,"photocurrent":photocurrent}[args.operation]
+        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference,"masks":masks,"patch":patch,"rings":rings,"octants":octants,"currents":currents,"photocurrent":photocurrent}[args.operation]
         with open(args.report,encoding="utf8") as f:
             result = run(json.load(f),**json.load(sys.stdin))
     json.dump(result,sys.stdout,allow_nan=False)

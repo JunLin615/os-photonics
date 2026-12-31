@@ -824,6 +824,33 @@ tests/order_growth.py 合成 3×3 异质阵列，与玻璃间有 30 nm 空气层
 两档上方收集 1.26108、1.23152 aW，细格吸收 10.0765 aW，复算光电流。
 压缩张量占 378432 字节，未测总峰值。高度及横向跨度限制不变。
 
+### Growing a finite patch / 逐圈扩阵列
+
+Use order_process.rings(report, **job) or the rings CLI operation
+with a patch job for the central device plus, for example,
+
+~~~python
+rims = [dict(tile="rim", width=[1,0]), dict(tile=None, width=[1,0])]
+change_W = 1e-19
+~~~
+
+Each step adds the indicated widths on both sides along x and y.
+Keep the original layout, missing sites and coordinates in the core.
+Plane wave watts grow with projected area at fixed irradiance.
+Focused beams keep their total power and origin. max_solves covers
+all sizes. Send any member of archives directly to photocurrent.
+Under designs, select candidate, scenario and line. core_layer_W
+lists the original core powers by size, pitch, then flattened tile
+(x fastest) and layer (innermost). Compare adjacent sizes on both
+pitches using the sum of absolute core changes and each whole-patch
+objective change. Inspect each changes status separately. Passing
+one increment gives no bound on larger arrays.
+
+tests/order_rings.py 合成弱吸收核心含一处缺片，沿 x 从 2 格增至 4 和 6 格。
+平面波投影功率 10、20、30 pW，中心位置与辐照度保持不变。首圈每片
+吸收约为核心两倍，细格核心逐次变化 3.2114、1.0698 × 10⁻²³ W。
+任一尺寸光学未决则相邻变化也未决。仅比较有限阵列，不外推无限极限。
+
 ### Focused total-field ports / 聚焦总场端口
 
 To include the specular background self-consistently in patch, switch
