@@ -738,3 +738,38 @@ checked. An exposure discrepancy may be a verified failure of the device.
 为保持原阈值判定，用存档光线功率判读电流，沿用设计、见证、留出、测点
 与光学波段各项等级复核合格数。未证明极值或独立参考与分组误差的联合
 可行性。无 operating 行表示未校验此类参数点。复核相符可包含不合格件。
+
+### Infer each part's meter curve / 逐件反演接收谱形
+
+```python
+job["continuous"] = dict(source="synthetic", shared_rows=True,
+                         drift_A=[0,1e-5], unit_references={})
+# Record the manifest before and after new known-power exposures.
+request = supplement(saved, unit_references={"A":{"pump":ref_a},"B":{"pump":ref_b}})
+```
+
+With fixed endpoint curves (baseline and response_shapes), each unit gets
+an independent simplex of nonnegative shape weights summing to one across
+all bands. A single additive drift in A affects all references and product
+readings. Each ref uses detector_files format with optional absolute
+current and power errors. Supply each independent file once. Units without
+references keep their entire simplex. Use this mode without unit_weights,
+global references or endpoint_groups. Uncertain endpoints would make a
+shared error times unknown weight nonlinear and are rejected. All shapes
+must cover a ray to use it, even at a zero fitted weight.
+
+Read continuous.weight_ranges and drift_range_A as closed marginal
+projections of the calibration constraints alone, in rational strings
+for the parsed binary inputs. Do not combine component extrema as a
+single point. Product exposures remain holdouts. The operating view uses
+jointly attainable points for the lot count bounds. Elimination and grade
+partitioning can grow exponentially. Use small lots. Check independence
+separately, as duplicate detection only compares bytes.
+
+在 shared_rows 下给 unit_references 字典，按件、按波段追加独立已知功率曝光，
+格式同仪器表，可给电流与功率绝对误差。各件分别反演所有波段共用的非负归一
+权重，整批共用暗电流漂移。仅支持固定端点曲线，要求各曲线均覆盖所用光线。
+无参考的件保留完整单纯形。边际范围为解析后浮点输入的有理数投影，不能任意
+拼接。成品留出不拟合。独立性须另核，重复文件仅按字节排查。适合小批次。
+安装后运行 `python -I tests/lot_inverse.py`，合成两件合格数从 [0,2] 收紧到
+[2,2]，替代曲线权重分别为 [0,1/256]、[127/256,1/2]，另核缺测及矛盾。

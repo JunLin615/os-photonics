@@ -13,7 +13,7 @@ def _sum(*terms):
     return {name: x for name, x in out.items() if x}
 
 
-def _point(edges):
+def _point(edges, project=None):
     """Fourier-Motzkin feasibility with open faces and rational back substitution."""
     active = {}
     for terms, limit, strict in edges:
@@ -33,7 +33,7 @@ def _point(edges):
     for row in active:
         for k, v in row:
             counts.setdefault(k, [0, 0])[v > 0] += 1
-    k = min(counts, key=lambda n: (counts[n][0]*counts[n][1], n))
+    k = min(counts, key=lambda n: (n == project, counts[n][0]*counts[n][1], n))
     lower, upper, rest = [], [], []
     for row, (limit, closed) in active.items():
         a = dict(row)
@@ -42,9 +42,13 @@ def _point(edges):
             (lower if v < 0 else upper).append((_sum((1/abs(v), a)), limit/abs(v), not closed))
         else:
             rest.append((a, limit, not closed))
+    if project == k:  # Only used on feasible closed calibration domains.
+        return [str(-min(x for _, x, _ in lower)), str(min(x for _, x, _ in upper))]
     rest.extend((_sum((1, a), (1, b)), x+y, s or t)
                 for a, x, s in lower for b, y, t in upper)
-    p = _point(rest)
+    p = _point(rest, project)
+    if project is not None:
+        return p
     if p is None:
         return None
 
@@ -159,6 +163,38 @@ def _calibration(shapes, drift_A, references, *, mixtures=None, endpoint_groups=
     return edges, curves, evidence, weights, labels
 
 
+def _inverse(shapes, drift_A, units, unit_references):
+    """Give every part its own simplex and share only the dark offset."""
+    names = [u["id"] for u in units]
+    if not isinstance(unit_references, dict) or not unit_references.keys() <= set(names):
+        raise ValueError("supply a mapping of unit ids to independent references")
+    domain, curves, weights = [], {}, {}
+    evidence = dict(inputs={}, matches=[], gaps=[])
+    seen = set()
+    for i, name in enumerate(names):
+        refs = unit_references.get(name)
+        if refs is None and name in unit_references:
+            raise ValueError("omit units without independent references")
+        edges, response, data, symbols, labels = _calibration(shapes, drift_A, refs)
+        if labels:
+            raise ValueError("unknown per-unit mixtures require fixed endpoint responses")
+        for entry in data["inputs"].values():
+            if entry["raw_sha256"] in seen:
+                raise ValueError("cannot reuse an independent reference exposure")
+            seen.add(entry["raw_sha256"])
+        evidence["inputs"][name] = data["inputs"]
+        for field in ("matches", "gaps"):
+            evidence[field].extend(dict(unit=name, **item) for item in data[field])
+
+        def local(key):
+            return key if key == "dark" else f"{i}:{key}"
+
+        weights[name] = {k: local(v) for k, v in symbols.items()}
+        domain.extend(({local(k): x for k, x in a.items()}, b, strict) for a,b,strict in edges)
+        curves[name] = {key: {local(k): x for k, x in a.items()} for key, a in response.items()}
+    return domain, curves, evidence, weights
+
+
 def _candidate(check, product, settings, curves):
     grades = [v for k, v in check["grades"].items() if k != "receiver"]
     edges = []
@@ -212,7 +248,7 @@ def _regions(tests, domain, point, grades=()):
 
 
 def assess(report, protocol, shapes, *, source, drift_A, references=None,
-           unit_weights=None, reference_weights=None, endpoint_groups=None):
+           unit_weights=None, reference_weights=None, endpoint_groups=None, unit_references=None):
     files = shapes["baseline"]
     settings = {b["id"]: b.get("detector", {}) for b in protocol["receiver"]["bands"]
                 if "detector" in b or b["id"] in files}
@@ -235,13 +271,19 @@ def assess(report, protocol, shapes, *, source, drift_A, references=None,
             or endpoint_groups.keys() != shapes.keys()
             or not all(isinstance(v, str) and v.strip() for v in endpoint_groups.values())):
         raise ValueError("name one endpoint group per shape")
-    domain, curves, evidence, weights, labels = _calibration(
-        shapes, drift_A, references, mixtures=mixtures, endpoint_groups=endpoint_groups)
+    inverse = unit_references is not None
+    if inverse:
+        if mixtures is not None or references is not None:
+            raise ValueError("choose unit_references without fixed mixtures or global references")
+        domain, curves, evidence, weights = _inverse(shapes, drift_A, report["units"], unit_references)
+    else:
+        domain, curves, evidence, weights, labels = _calibration(
+            shapes, drift_A, references, mixtures=mixtures, endpoint_groups=endpoint_groups)
     point = _point(domain)
     info = dict(source=source, drift_A=drift_A, shared_rows=True, regions=0)
     report["continuous"] = info
     units = report["units"]
-    if references is not None:
+    if inverse or references is not None:
         info["references"] = evidence
         evidence["status"] = ("inconsistent" if point is None else "unresolved"
                               if evidence["gaps"] else "compatible")
@@ -251,7 +293,16 @@ def assess(report, protocol, shapes, *, source, drift_A, references=None,
             unit["status"] = "unresolved"
         return report
 
+    if inverse:
+        info["weight_ranges"] = {u: {k: _point(domain, v) for k,v in row.items()}
+                                 for u,row in weights.items()}
+        info["drift_range_A"] = _point(domain, "dark")
+
     def describe(p):
+        if inverse:
+            return dict(drift_A=str(p["dark"]), units={
+                u: dict(weights={k: str(p[v]) for k,v in row.items()}, weighted_rows=[])
+                for u,row in weights.items()})
         if mixtures is not None:
             def at(mix):
                 return dict(weights={k: str(v) for k, v in mix.items()}, weighted_rows=[
@@ -276,7 +327,7 @@ def assess(report, protocol, shapes, *, source, drift_A, references=None,
         else:
             for check, product in zip(case["checks"], case["batch"]["result"]["products"]):
                 grade, edges = _candidate(check, product, settings,
-                                          curves if mixtures is None else curves[unit["id"]])
+                                          curves if mixtures is None and not inverse else curves[unit["id"]])
                 tests.append((min(0, grade) if unit.get("missing_holdouts") else grade, edges))
         spans.append(slice(start, len(tests)))
     outcomes = [set() for _ in units]
