@@ -1,4 +1,5 @@
 """Time-resolved coherent camera with transverse native shutters and rigid sensor rotation."""
+from dataclasses import dataclass
 import json
 import sys
 
@@ -8,6 +9,15 @@ from scipy.spatial.transform import Rotation
 
 from . import space_paths as paths
 from .space_guide import _real, _complex, _unit, _pairs
+
+
+@dataclass(frozen=True)
+class _Nodes:
+    xy_mm: np.ndarray
+    weight: np.ndarray
+    times_s: np.ndarray
+    sag_mm: np.ndarray
+    rim_mm: float
 
 
 def _crossings(xy, radius, offsets, times, delay):
@@ -26,7 +36,7 @@ def _crossings(xy, radius, offsets, times, delay):
                 yield t+(end-t)*f-delay
 
 
-def _plan(ray, masks, motions, times, grid, branch, speed, pose, offsets, cfg):
+def _plan(ray, masks, motions, times, grid, branch, speed, pose, offsets, cfg, rim=0.):
     """Prescribed optical legs, inserting a fresh retarded shutter visit on each."""
     from os_optics.optics.surfaces.geometry import support_of
 
@@ -37,7 +47,7 @@ def _plan(ray, masks, motions, times, grid, branch, speed, pose, offsets, cfg):
         point, d, medium, _, frame = state[:5]
         if step is None:
             z = (pose.translation-point+offsets)@d
-            margin = np.linalg.norm(grid, axis=-1).max()
+            margin = max(rim, np.linalg.norm(grid, axis=-1).max())
             near, far = z.min()-margin, z.max()+margin
         else:
             state = paths._trace(branch=[step], previous=state, **ray)
@@ -99,29 +109,38 @@ def _trace(ray, route, motions, times, now):
     return state, visits
 
 
-def _receive(state, start, stop, pose, grid, active, motion, speed, pitch, k):
+def _receive(state, start, stop, pose, grid, active, motion, speed, pitch, k, nodes=None):
     point, d, _, field, frame, _, path = state
     times, offsets, axis, angles = motion
     delay = sum(e["delay_s"] for e in path)
     data = dict(status="arrived")
+    rise = 0.
     size = np.linalg.norm(grid, axis=-1).max()
+    if nodes is not None:
+        grid, weight, size = nodes.xy_mm, nodes.weight, nodes.rim_mm
+        clock, sag = nodes.times_s, nodes.sag_mm
+        active = weight > 0
+        rise = (np.abs(np.diff(sag, axis=0)).max(axis=(1, 2))/np.diff(clock)).max()
     # A sufficient condition for a unique forward root, including the rim.
-    if np.any(np.diff(offsets, axis=0)@d+size*abs(np.diff(angles)) >= speed*np.diff(times)):
+    if np.any(np.diff(offsets, axis=0)@d+size*abs(np.diff(angles)) >= (speed-rise)*np.diff(times)):
         return dict(status="unresolved_crossing")
 
-    def coordinates(t, xy):
+    def coordinates(t, i):
         axes = Rotation.from_rotvec(axis*np.interp(t, times, angles)).as_matrix()@pose.rotation
         shift = np.array([np.interp(t, times, a) for a in offsets.T])
-        return pose.translation-point+shift+axes[:, :2]@xy, axes
+        delta = pose.translation-point+shift+axes[:, :2]@grid[i]
+        if nodes is not None:
+            delta += axes[:, 2]*np.interp(t, clock, sag[:, i[0], i[1]])
+        return delta, axes
 
     clocks = np.full((*grid.shape[:2], 3), np.nan)
-    out = np.zeros_like(field)
+    out = np.zeros(grid.shape, complex)
     errors, lost, alias = [], [], []
     for i in np.ndindex(grid.shape[:2]):
         for m, t0 in enumerate([start, (start+stop)/2, stop]):
             launch = t0+delay
             def residual(t):
-                return (t-launch)*speed-coordinates(t, grid[i])[0]@d
+                return (t-launch)*speed-coordinates(t, i)[0]@d
             if launch >= times[-1] or residual(times[-1]) < 0:
                 data["status"] = "not_caught_by_end"
                 continue
@@ -131,7 +150,7 @@ def _receive(state, start, stop, pose, grid, active, motion, speed, pitch, k):
             clocks[i][m] = root
             errors.append(abs(residual(root))/speed)
             if m == 1 and active[i]:
-                delta, axes = coordinates(root, grid[i])
+                delta, axes = coordinates(root, i)
                 if axes[:, 2]@d <= 1e-10:
                     return dict(status="unresolved_orientation")
                 v, backward, aliased, _ = paths._tilt(
@@ -139,8 +158,11 @@ def _receive(state, start, stop, pose, grid, active, motion, speed, pitch, k):
                 out[i] = v[0]
                 lost.append(backward)
                 alias.append(aliased)
+    if nodes is not None:
+        out *= np.sqrt(weight)[..., None]
     data["arrival_s"] = np.where(np.isfinite(clocks), clocks, None).tolist()
-    data["uncovered_pixels"] = int(np.count_nonzero(~np.isfinite(clocks[..., 2])))
+    missed = "uncovered_nodes" if nodes is not None else "uncovered_pixels"
+    data[missed] = int(np.count_nonzero(~np.isfinite(clocks[..., 2])))
     if data["status"] != "arrived":
         return data
     if np.any(np.diff(clocks, axis=-1) <= 0):
@@ -148,7 +170,8 @@ def _receive(state, start, stop, pose, grid, active, motion, speed, pitch, k):
     freq2 = sum(a*a for a in np.meshgrid(*[np.fft.fftfreq(n, pitch) for n in field.shape[:2][::-1]]))
     rejected = paths._power(np.fft.fft2(field, axes=(0, 1), norm="ortho")[freq2 >= k*k])
     pixel = (abs(out)**2).sum(axis=-1)
-    data.update(pixel_J=pixel.tolist(), field_sqrt_J=_pairs(out), clock_error_s=max(errors),
+    data["node_J" if nodes is not None else "pixel_J"] = pixel.tolist()
+    data.update(field_sqrt_J=_pairs(out), clock_error_s=max(errors),
                 detector_J=float(pixel.sum()), rejected_J=rejected,
                 max_backward_J=max(lost, default=0.), max_alias_J=max(alias, default=0.),
                 detector_deficit_J=paths._power(field)-rejected-float(pixel.sum()))
@@ -172,7 +195,7 @@ def _response(a, b, begin, end, tau):
 
 
 def _propagate(*, project, source, observation, branch, wavelength_nm, pitch_nm, pulses,
-               trajectory, subdivisions):
+               trajectory, subdivisions, nodes=None):
     """Integrate overlapping rectangular envelopes in the common source carrier frame."""
     from os_optics.config import NumericalConfig
     from os_optics.contracts import ProjectSnapshot
@@ -226,7 +249,8 @@ def _propagate(*, project, source, observation, branch, wavelength_nm, pitch_nm,
         edges.update([start, start+dt])
     ray = dict(project=model, source=source, observation=None, wavelength_nm=wavelength_nm,
                pitch_nm=pitch_nm, vector=True, field_sqrt_W=pulses[0]["field_sqrt_J"])
-    plan, conflict = _plan(ray, masks, motions, t, grid, branch, speed, pose, offsets, cfg)
+    plan, conflict = _plan(ray, masks, motions, t, grid, branch, speed, pose, offsets, cfg,
+                           nodes.rim_mm if nodes is not None else 0.)
     if conflict:
         return dict(status="unresolved_mask_order", conflict=conflict)
     route, breaks, final = plan
@@ -264,7 +288,7 @@ def _propagate(*, project, source, observation, branch, wavelength_nm, pitch_nm,
                        remap_deficit_J=sum(e["remap_deficit_W"] for e in events),
                        final_leg_J=paths._power(state[3]))
             row.update(_receive(state, start, stop, pose, grid, active, (t, offsets, axis, angles),
-                                velocity, pitch, k))
+                                velocity, pitch, k, nodes))
             if row["status"] != "arrived":
                 continue
             if min(row["detector_deficit_J"], row["remap_deficit_J"]) < -1e-10*source_J:
@@ -275,6 +299,8 @@ def _propagate(*, project, source, observation, branch, wavelength_nm, pitch_nm,
                interference_J=sum(r["interference_J"] for r in rows),
                uncovered_source_J=sum(r["source_J"] for r in rows
                                       if r["status"] not in ("arrived", "unresolved_gain")))
+    if nodes is not None:
+        out.pop("inactive_pixels")
     return out
 
 

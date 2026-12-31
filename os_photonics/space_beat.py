@@ -106,6 +106,13 @@ def _network(thermal, shape):
 def solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics,
           thermal, calibration):
     """Trace native input ports, then integrate the common detector and heat balance."""
+    return _solve(arms=arms, observation=observation, pitch_nm=pitch_nm, trajectory=trajectory,
+                  subdivisions=subdivisions, electronics=electronics, thermal=thermal,
+                  calibration=calibration)
+
+
+def _solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics,
+           thermal, calibration, nodes=None, owners=None, calibrator=calibrate):
     from os_optics.contracts import ProjectSnapshot
 
     if not arms or not all(arm["pulses"] for arm in arms):
@@ -126,7 +133,7 @@ def solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics,
             project=model, source=arm["source"], observation=observation,
             branch=arm["branch"], wavelength_nm=arm["wavelength_nm"], pitch_nm=pitch_nm,
             pulses=arm["pulses"], trajectory=dict(trajectory, mask_mm=arm["mask_mm"]),
-            subdivisions=subdivisions))
+            subdivisions=subdivisions, nodes=nodes))
     status = next((r["status"] for r in records if r["status"] != "solved"), "solved")
     out = dict(status=status, arms=records)
     if all("source_J" in r for r in records):
@@ -147,11 +154,19 @@ def solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics,
                       | (opens < 0) | (closes <= opens) | (closes > times[-1]))):
         raise ValueError("invalid thermal parameters, coverage or gate")
     matrix, bath = _network(thermal, shape)
-    terms = list(_terms(arms, records, shape))
+    terms = list(_terms(arms, records, shape if nodes is None else owners.shape))
+
+    def integrate(start, stop):
+        if nodes is None:
+            return _energy(terms, start, stop, opens, closes, tau)
+        gate = [a.ravel()[owners] for a in (opens, closes, tau)]
+        return tuple(np.bincount(owners.ravel(), a.ravel(), minlength=temp.size).reshape(shape)
+                     for a in _energy(terms, start, stop, *gate))
+
     rows = [s for r in records for s in r["slices"]]
     available = sum(s["final_leg_J"]-s["rejected_J"] for s in rows)
     isolated = sum(s["detector_J"] for s in rows)
-    energy, _ = _energy(terms, 0., times[-1], opens, closes, tau)
+    energy, _ = integrate(0., times[-1])
     total = float(energy.sum())
     out.update(isolated_J=isolated, detector_J=total, interference_J=total-isolated,
                detector_deficit_J=available-total)
@@ -167,7 +182,7 @@ def solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics,
         response = gain+slope*(temp-ref)
         if np.any((fraction < 0) | (fraction > 1) | (response < 0)):
             return dict(out, status="outside_calibration", start_s=start)
-        pulse, gated = _energy(terms, start, stop, opens, closes, tau)
+        pulse, gated = integrate(start, stop)
         if np.any((pulse < -tol) | (gated < -tol) | (gated > pulse+tol)):
             return dict(out, status="unresolved_integral", start_s=start)
         heat = fraction*pulse
@@ -182,13 +197,14 @@ def solve(*, arms, observation, pitch_nm, trajectory, subdivisions, electronics,
                             heat_J=heat.tolist(), bath_J=leak.tolist(),
                             stored_J=stored.tolist(), temperature_K=temp.tolist(),
                             residual_J=float((heat-leak-stored).sum()), photo_C=charge.tolist()))
-    bounds = calibrate(read_K=temp, **calibration)
+    bounds = calibrator(read_K=temp, **calibration)
     background = dark*(closes-opens)
     charge = photo+background
-    lower = np.asarray(bounds["lower_open_C"], float)
+    open_lower = "lower_open_C" in bounds
+    lower = np.asarray(bounds["lower_open_C" if open_lower else "lower_closed_C"], float)
     upper = np.asarray(bounds["upper_closed_C"], float)
     above = np.full(shape, None, object)
-    above[charge <= lower] = False
+    above[(charge <= lower) if open_lower else (charge < lower)] = False
     above[charge >= upper] = True
     above[np.asarray(bounds["inconsistent"])] = None
     out["readout"] = dict(pixel_J=energy.tolist(), photo_C=photo.tolist(),
