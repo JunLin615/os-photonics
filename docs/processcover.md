@@ -1019,6 +1019,30 @@ protocol_sha256 及独立 holdout 文件，所选每个选项在 followup 文件
 上述 process_protocol 测试合成留出 335、补测 274 时联合可行，改为 212
 后两项各自可解释却无法共用同一材料，联合排除且整机验收回到未决。
 
+### Ambiguous line calibration / 多组候选仪器线型
+
+If independent evidence supports several complete scan alternatives, use
+`raw_csv["profile_set"] = {"first": file1, "second": file2}` instead of
+profiles. Each named file follows the profiles contract. The same choice
+must apply to every row and lot. For every material inspect profiles by id
+for training and validation evidence. retained_profiles uses training only.
+The material's shared_joint.status is feasible if any one alternative is
+feasible across all lots. This is consistency, not proof of instrument
+identity. Count planning uses a hull over retained scans for each material.
+Check the separate predictions for gaps and numerical brackets. The hull
+can hide useful discrimination. Work and storage grow with scan count.
+Only the supplied discrete alternatives share this selection. Existing
+continuous response axes remain local to each lot.
+
+若独立证据支持多份完整候选线型，在 profile_set 以编号映射到各份
+profiles 格式文件，代替单文件。所有行和批次共用同一选择。逐材料查
+profiles 内的训练与联合证据。任一组全批可行即有相容解，不保证唯一。
+retained_profiles 只依训练，补测按这些线型计数的外包区间选取，可能保守。
+只联动所列离散备选，连续响应误差轴仍按批独立。运行上述 process_protocol
+合成测试，增加 383 nm 备选后，折射率 2 的预报扩至 211.87–274.23 计数，
+与另一材料重叠，不再推荐该项。收窄训练使其只容许原线型时，留出 382
+只能由另一线型解释，因此联合排除。没有假设线型之间的连续插值。
+
 ### Coherent two-sided launch and calibration bounds / 双侧相干照明与标定界
 
 Declare both R and T for each of two distinct sides of one converter device.

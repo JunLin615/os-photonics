@@ -153,3 +153,41 @@ def followup(file,options,lots,evidence,repeats):
             values[row["row"]] = sample
     evidence["followup"] = dict(source,acquired=acquired)
     return acquired
+
+
+def merge_profiles(reports,models,plan_only):
+    """One unknown line scan, fixed across all acquisitions for each hypothesis."""
+    def status(values):
+        return next(s for s in ("feasible","possible","excluded") if s in values)
+
+    def envelope(rows):
+        estimates = []
+        for predictions in zip(*rows):
+            first = predictions[0]
+            query = {k:first[k] for k in ("row","lot","instrument","time_s")}
+            spans = [p["counts"] for p in predictions]
+            if all(spans):
+                estimates.append(dict(query,counts=[min(v[0] for v in spans),max(v[1] for v in spans)]))
+            else:
+                missing = next(p for p in predictions if p["counts"] is None)
+                estimates.append(dict(missing))
+        return estimates
+
+    grouped = {model["id"]:{} for model in models}
+    for report in reports:
+        grouped[report["id"]][report["profile_id"]] = report
+    out = []
+    for model in models:
+        variants = grouped[model["id"]]
+        training = [v for v in variants.values() if v["status"]!="excluded"]
+        summary = dict(id=model["id"],source=model["source"],profiles=variants,
+                       status=status([v["status"] for v in variants.values()]),shared_joint=None,
+                       retained_profiles=[v["profile_id"] for v in training])
+        if training:
+            if not plan_only:
+                summary["shared_joint"] = dict(status=status([v["shared_joint"]["status"] for v in training]))
+            for key in ("option_counts","blind_counts"):
+                if key in training[0]:
+                    summary[key] = envelope([v[key] for v in training])
+        out.append(summary)
+    return out

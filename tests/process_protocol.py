@@ -122,3 +122,30 @@ except ValueError as exc:
     assert "protocol changed" in str(exc)
 else:
     raise AssertionError("changed plan")
+
+# An independently ambiguous scan is common across all lots and measurements.
+study = deepcopy(frozen)
+raw = study["raw_csv"]
+red = raw.pop("profiles")
+alternate = dict(red,source="alternate scan",text="""profile,wavelength_nm,weight,relative_response
+red,600,1,
+blue,383,1,
+""")
+raw["profile_set"] = dict(normal=red,alternate=alternate)
+multi = process_lots.solve(**study)
+assert multi["retained"]==["1.6","2"] and multi["status"]=="feasible"
+assert multi["count_plan"]["selected"]==[]
+assert multi["count_plan"]["remaining"]==[["1.6","2"]]
+n2 = multi["models"][1]
+assert n2["profiles"]["alternate"]["shared_joint"]["status"]=="excluded"
+assert n2["profiles"]["normal"]["shared_joint"]["status"]=="feasible"
+a,b = n2["option_counts"][0]["counts"]
+print("two profiles",a,b)
+assert a<30+1000*airy(2,383)<b and b>274
+# Training now forces normal. The alternate would explain 382 only by
+# silently changing the instrument response between training and validation.
+raw["text"] = raw["text"].replace("250,150","333,3").replace("251,150","334,3")
+raw["holdout"]["text"] = raw["holdout"]["text"].replace("335","382")
+inconsistent = process_lots.solve(**study)
+assert inconsistent["models"][1]["retained_profiles"]==["normal"]
+assert inconsistent["status"]=="excluded" and inconsistent["retained"]==["2"]
