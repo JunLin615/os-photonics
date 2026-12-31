@@ -648,3 +648,39 @@ integrates the transmitted charge.
 共轭投影，逐频功率归一后相干接收。示例透射独立列出，未加入图像差分。
 引线正反损耗合并为逐线热源，另列端子净源功、透射和未分配功率，
 未分配量没有假设热化。该例为合成端子与给定耦合，未测量实际模场。
+
+### Two-zone campaign / 双区补测至多谱整机
+
+~~~sh
+python -BI -m os_photonics.workflow --example campaign > campaign.json
+python -BI -m os_photonics.workflow < campaign.json
+~~~
+
+With OS Optics installed, workflow.example("campaign") builds a synthetic
+study using public project contracts. The first operation enumerates rear
+paths through two faces with at most two reflections. Inspect paths.front
+and paths.truncated for omissions. The second compiles group delays and
+complex transmission at 600 and 603 nm. The third replays two planned
+CSV acquisitions on a spatially varying hot coating and retains the
+independent part check. Inspect study.history for recommendations, actual
+choices and costs. The system target does not enter the fit.
+
+The two zones now emit distinct phase-locked carriers through separate
+ideal relays onto one mode. Use the supplied fixed optical phases, relative
+analyzers, dark current and calibrated A/W. Keep the acquisition clock
+in seconds separate from the repeated 0.4–1 ps gate. Inspect
+study.report.bands.assembled.charge_C, tables.assembled.comb_nodes and
+midpoint_delta_A. The model uses the supplied 3 µA allowance on the
+assembled prediction. Six midpoint tests sample the interpolation error
+without bounding the entire volume. The outer surfaces, coherent feedback
+and hot states are synthetic. No source phase recovery, lateral diffraction
+in the one-pixel mode, electronic filtering, or beat heating is included.
+See tests/workflow_campaign.py for a direct hot solve at an interior point
+and a separate plate formula with 100000 temporal samples.
+
+用原生工程合同构造合成色散平板，枚举至二次反射。前向出口之外还要看
+反向和截断支路。按实际选择回放两次合成补测，历史推荐、支出与独立
+成品留出分列。空间两区分别发出 600 和 603 nm 锁相光，经理想中继在
+同一模式接收，给定相对相位与复检偏。采集秒钟和 0.4–1 ps 快门分开。
+整机门限不参与训练。检查上述电荷范围、节点拍频与六个单纯形中点误差，
+3 µA 是给定允许值，未证明全域界。单像元未解析横向衍射、电子滤波和拍频发热。

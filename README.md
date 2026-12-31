@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can two hot regions share a calibrated detector? / 双区补测至多谱整机 | [workflow.example campaign](docs/workflow.md#two-zone-campaign--双区补测至多谱整机) | tests/workflow_campaign.py and tests/film_comb.py with OS Optics |
 | How do reflective leads change depth heating and detector charge? / 引线回扰、分层吸热和多窗电荷 | [stack_experiment](docs/workflow.md#layered-camera-and-thermal-network--分层多窗与热网) | tests/stack_experiment.py and tests/stack_loaded.py with OS Physics |
 | Where does a finite terminal return energy? / 双向引线和吸收半空间 | [yee_feedback](docs/yee3d.md) | tests/yee_feedback.py |
 | Can several delayed ghosts interfere in a hot instrument? / 多谱热态与双向鬼像 | [space_paths and space_comb](docs/space_guide.md) | tests/space_paths.py and tests/space_comb.py with OS Optics |
