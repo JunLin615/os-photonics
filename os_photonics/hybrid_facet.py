@@ -109,7 +109,9 @@ def _blocks(layer, scale, k, n):
         for ix,rx in enumerate(offsets[0]):
             if "column_index" not in layer and not _inside(layer,ix,iy):
                 continue
-            if "vertices_nm" in layer:
+            if "_blocks" in layer:
+                block = layer["_blocks"][ix,iy]
+            elif "vertices_nm" in layer:
                 block = _quad(n,layer["vertices_nm"],ix,iy,scale)
             elif angle:
                 location = [center[0]+c*rx-s*ry,center[1]+s*rx+c*ry]
@@ -403,7 +405,9 @@ def _junction(sides, scale, k, n, sector, layers, traces=None):
                 for i in range(2)]
     losses = []
     if layers:
-        left,right,losses,result["volumes"] = _cascade(modes,layers,scale,k,n,sector,launches)
+        from .hybrid_sweep import cascade
+        propagate = cascade if any("faces_nm" in layer for layer in layers) else _cascade
+        left,right,losses,result["volumes"] = propagate(modes,layers,scale,k,n,sector,launches)
         outgoing_fields = (-left,right)
     else:
         # Use H for the common trace. Reflected waves preserve transverse E.
@@ -480,12 +484,14 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
     if layers is None:
         layers = []
-    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm"} != {"guide","length_nm"}
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm","faces_nm"} != {"guide","length_nm"}
             or type(t.get("k_core",0)) not in (int,float) or not 0 <= t.get("k_core",0) < math.inf
             or type(t.get("k_clad",0)) not in (int,float) or not 0 <= t.get("k_clad",0) < math.inf
             or not _positive(t["length_nm"]) for t in layers):
         raise ValueError("supply ordered guide sections with positive length_nm")
     for layer in layers:
+        if "faces_nm" in layer and ("column_index" not in layer or "vertices_nm" in layer):
+            raise ValueError("faces_nm requires column_index and replaces vertices_nm")
         if "vertices_nm" in layer and "column_index" not in layer:
             raise ValueError("vertices_nm requires column_index")
         if "column_epsilon" in layer:
@@ -526,6 +532,12 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
             if "column_index" in layer:
                 if "vertices_nm" in layer:
                     _check_mesh(layer,nx+2*px,ny+2*py)
+                if "faces_nm" in layer:
+                    faces = layer["faces_nm"]
+                    if not isinstance(faces,list) or len(faces)!=layer["shape"][2]+1:
+                        raise ValueError("require nz+1 transverse faces_nm")
+                    for mesh in faces:
+                        _check_mesh(dict(layer,vertices_nm=mesh),nx+2*px,ny+2*py)
                 values = layer["column_index"]
                 if (not isinstance(values,list) or len(values)!=(nx+2*px)*(ny+2*py) or
                         any(not isinstance(v,list) or len(v)!=2 or not _positive(v[0])
