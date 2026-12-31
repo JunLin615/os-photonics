@@ -144,3 +144,51 @@ Earlier files remain readable with the same reader.
 内面平均速度取上游密度，边界只按接触速度抽取。场仅用于输运，未解自洽电势，
 不另加电场功及焦耳热，偏置为每库仑总输入。各支路电阻、负载单元和电容按
 接触同名给字典，共偏置、独立电压、分别沉积电阻热。标量参数仍共用负载。
+
+## Electrode-driven exposure / 自洽电极曝光
+
+    python -I -m os_photonics.workflow --example tetra_bias | python -I -m os_photonics.workflow
+
+With NumPy and SciPy, use tetra_bias.expose for fixed-voltage contacts
+and frames of mutually incoherent absorbed_W and quantum_yield per cell
+and wavelength_nm. Use explicit dark frames. Pass carrier_C as previous_C
+to continue. For an independent interval call tetra_bias.step with the
+device keywords, previous_C, dt_s and nonnegative generated_A per cell.
+Use tetra_mesh labels, cell arrays in tetrahedron order, signed fixed_C,
+positive relative epsilon_r, sign ±1 and the transport parameters above.
+Electrodes specify voltage_V, speed_m_s and reservoir_C_m3. Exchange is
+speed times area times the difference of cell and reservoir unsigned
+densities. Unnamed exterior groups insulate. Ground each connected component
+through at least one voltage contact.
+
+The cell Poisson graph uses two normal half-cell distances in series.
+Backward Euler diffusion and upwind drift use the potential difference
+and harmonic mobility. Iterate with relaxation until the maximum potential
+update before damping meets tolerance_V. Inspect residual_V and gauss_error_C.
+An exhausted iteration budget returns unresolved and no new usable state.
+This two-point approximation omits tangential corrections on skew meshes.
+Check mesh and time convergence. Synthetic discrete checks in tests/tetra_bias.py.
+
+transport reports gross collection and includes reservoir injection in
+the source. terminals.net_out_A subtracts injection (unsigned carrier
+convention). Supply charge equals electrode displacement minus signed net
+carrier collection. supply_J sums this times electrode voltage. creation_J
+uses midpoint potential times signed generation less recombination.
+field_work_J uses midpoint voltage drops along interior and contact flows,
+including diffusion. It can be negative. balance_J subtracts this work and
+field_change_J from supply plus creation. This is an electrostatic ledger.
+Do not add the separate prescribed bias of tetra_clock or turn the entire
+work into heat. No paired species, chemical potentials, RC feedback or
+thermal closure. Avoid subtracting nearly equal energies, see #1990.
+
+上例依赖 NumPy 与 SciPy。逐帧输入各波长逐体吸收瓦数和量子产额，暗帧显式
+给零。末态 carrier_C 可续作 previous_C。单步 step 将 device 展开并给秒数和
+逐体生成电流。单种载流子，固定背景带符号，电荷存量及库密度按绝对值。
+电极给电压、交换速度和库密度，净抽取等于速度乘面积乘体与库的密度差，
+其余面绝缘。每连通块需电压参考。两点法向串联电容解泊松方程，隐式扩散与
+迎风漂移迭代到松弛前电势差达标，超限报未决。斜网格未校正切向误差。
+
+transport 给毛抽取，terminals 给扣注入后净流出。供电量为极板电荷变化减带符号
+净收集，乘电压得供能。供能加生成减复合的中点电势能，减去内面与接触流的
+中点场功和逐边储能变化得余额。场功可负，不能直接作热或再叠加时钟偏置。
+未解双载流子、化学势、负载反馈或热闭合。近等储能相减问题见 #1990。
