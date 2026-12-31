@@ -1537,3 +1537,35 @@ The archive and its validation split stay unchanged.
 `python -BI tests/process_regions.py` checks synthetic linear drift
 (290 at 7 s implies 280.133–284.133 at 10 s) and a second meter
 at twice the gain. 合成线性漂移和双倍增益仪表均按解析关系核对。
+
+### Time-varying line scans / 时变仪表线型
+
+Add `"profile_times_s":[0,5,10]` alongside `raw_csv.profile_mix` in
+the frozen descriptor for a piecewise linear mixture on a shared clock.
+Use at least two strictly increasing times. At each knot solve for one
+normalized mixture shared by all lots, meters and measurement rows.
+Interpolate **normalized** weights between knots. The original constant
+model remains the default. The timed `outer_profile_weights` and witness
+`profile_weights` are lists of time_s and weights. Each knot adds one LP
+variable per scan, and each projected weight costs two optimizations.
+Optical work is unchanged. Check lp_limits for the additional work.
+
+Repeated readings and joint count windows reuse a common power per
+lot, row and knot. The outer LP bounds each knot separately within the
+optical cell, so a common exact optical response across knots may still
+be unresolved. The inner witness covers the entire interpolated interval.
+Model gain, dark drift and reference counts separately. Sample readings
+and count windows outside the knot span are invalid. Forecasts and repeat
+queries there return outside_profile_times_s without extrapolation.
+
+冻结方案时在 raw_csv.profile_mix 旁给出 profile_times_s，至少两个严格
+递增时刻。每锚点求一组归一权重，所有批次、仪表及测量行共用，锚点间
+按同一时钟线性插值。默认仍为常量。时变模式按 time_s 和 weights 列出
+各锚点边际范围及见证。每个锚点每条线型增加一个变量，每个权重投影
+求两次极值，光学工作量不变。按批、行和锚点共享复测功率，外层分别
+包住各锚点，跨时同一真实光学响应仍可能未决。内层见证覆盖完整插值
+区间。增益、暗漂移及参考计数单独建模。域外样品读数和约束窗口拒收，
+预测域外标记 outside_profile_times_s。
+`python -BI tests/process_timed_profiles.py` checks synthetic quarter-
+and half-wave scans with weights .2 → .8 → .4, a blind 262.8 count
+and a 241 count conditioned midpoint. 合成四分之一波与半波膜按解析值核对。

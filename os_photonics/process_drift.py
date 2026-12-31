@@ -274,13 +274,51 @@ def mix_ranges(boxes,i):
                max(b["profiles"][k][i][1] for b in boxes)] for k in boxes[0]["profiles"]}
 
 
+class ProfileMix:
+    """One simplex per time knot, shared by all instruments and lots."""
+    def __init__(self,names,times=None):
+        self.names = tuple(names)
+        self.times = (None,)
+        if times is not None:
+            if not isinstance(times,list) or len(times)<2:
+                raise ValueError("give at least two profile_times_s")
+            self.times = tuple(map(_number,times))
+            if any(a>=b for a,b in zip(self.times,self.times[1:])):
+                raise ValueError("profile_times_s must increase")
+
+    def covers(self,t):
+        return self.times==(None,) or self.times[0]<=t<=self.times[-1]
+
+    def at(self,t):
+        from bisect import bisect_left
+        if self.times==(None,):
+            return [(None,1)]
+        j = bisect_left(self.times,t)
+        if j==len(self.times) or t<self.times[0]:
+            raise ValueError("measurement time outside profile_times_s")
+        if t==self.times[j]:
+            return [(t,1)]
+        a,b = self.times[j-1:j+1]
+        return [(a,(b-t)/(b-a)),(b,(t-a)/(b-a))]
+
+    def report(self,values):
+        if self.times==(None,):
+            return values[None]
+        return [dict(time_s=float(a),weights=values[a]) for a in self.times]
+
+
 def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=None,remeasure=None):
     """Normalize all count inequalities by positive gains, retaining one
     unknown power per common sample. Scale dark coefficients from minima."""
     constraints = []
-    weights = {k:4*len(meters)+i for i,k in enumerate(mixture or ())}
-    if weights:
-        constraints.extend([({u:sign for u in weights.values()},sign) for sign in (-1,1)])
+    weights = {}
+    offset_col = 4*len(meters)
+    if mixture:
+        for time in mixture.times:
+            block = {name:offset_col+i for i,name in enumerate(mixture.names)}
+            weights[time] = block
+            constraints.extend([({u:sign for u in block.values()},sign) for sign in (-1,1)])
+            offset_col += len(block)
     powers = {}
     origins = {}
     names = ("dark_counts","drift_counts_s","quadratic_counts_s2")
@@ -305,22 +343,26 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
             # lower <= power <= upper after dark subtraction and scaling
             lower = {start:low-offset,start+1:-1,start+2:-t,start+3:-t*t}
             upper = {start:offset-high,start+1:1,start+2:t,start+3:t*t}
-            if common is not None:
-                if common not in powers:
-                    u = powers[common] = 4*len(meters)+len(weights)+len(powers)
-                    top,bottom = {u:1},{u:-1}
-                    if mixed:
-                        for k,v in weights.items():
-                            top[v],bottom[v] = -span[k][1],span[k][0]
-                    constraints.extend([(top,right),(bottom,-left)])
-                u = powers[common]
-                lower[u],upper[u] = -1,1
-                left = right = 0
-            elif mixed:
-                # Inner witness accepts all optical values at one common
-                # mixture. Outer query needs only one allowed value.
-                for k,v in weights.items():
-                    lower[v],upper[v] = -span[k][0 if inner else 1],span[k][1 if inner else 0]
+            # For a fixed optical cell, the power at an intermediate
+            # time is a convex combination of the same two knot powers.
+            for time,factor in (mixture.at(t) if mixed else [(None,1)]):
+                if common is not None:
+                    token = time,common
+                    if token not in powers:
+                        u = powers[token] = offset_col+len(powers)
+                        top,bottom = {u:1},{u:-1}
+                        if mixed:
+                            for k,v in weights[time].items():
+                                top[v],bottom[v] = -span[k][1],span[k][0]
+                        constraints.extend([(top,right),(bottom,-left)])
+                    u = powers[token]
+                    lower[u],upper[u] = -factor,factor
+                    left = right = 0
+                elif mixed:
+                    # The inner witness accepts the entire optical interval.
+                    for k,v in weights[time].items():
+                        lower[v] = -factor*span[k][0 if inner else 1]
+                        upper[v] = factor*span[k][1 if inner else 0]
             constraints.extend([(lower,left if inner else right),(upper,-right if inner else -left)])
 
         for ref in meter["references"]:
@@ -334,23 +376,26 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
                 observe(strip,None if inner else sample)
         if query and query[0]==key:
             observe(query[1])
-    n = 4*len(meters)+len(weights)+len(powers)
+    n = offset_col+len(powers)
     if remeasure:
         queries,lots,conditional = remeasure
         if conditional and _feasible(n,constraints,lp=lp) is None:
             return None
-        return _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp)
+        return _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp,mixture)
     if ranges:
         from math import nextafter, inf
         out = dict(outer_calibration=_ranges(n,constraints,meters,names,origins,lp))
         if weights:
-            bands = out["outer_profile_weights"] = {}
-            for name,col in weights.items():
-                bands[name] = []
-                for sign in (-1,1):
-                    opt = _feasible(n,constraints,{col:sign},lp=lp)[col]
-                    x = float(opt)
-                    bands[name].append(nextafter(x,sign*inf) if sign*x<sign*opt else x)
+            values = {}
+            for time,block in weights.items():
+                bands = values[time] = {}
+                for name,col in block.items():
+                    bands[name] = []
+                    for sign in (-1,1):
+                        opt = _feasible(n,constraints,{col:sign},lp=lp)[col]
+                        x = float(opt)
+                        bands[name].append(nextafter(x,sign*inf) if sign*x<sign*opt else x)
+            out["outer_profile_weights"] = mixture.report(values)
         return out
     point = _feasible(n,constraints,lp=lp)
     if point is None:
@@ -364,9 +409,10 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=N
             if name in meter:
                 result[name] = float(origins[key][k-1]+gain*point[4*j+k])
         calibration.append(result)
+    values = {a:{k:float(point[v]) for k,v in block.items()} for a,block in weights.items()}
     return dict(calibration=calibration,
-                **(dict(profile_weights={k:float(point[v]) for k,v in weights.items()}) if weights else {}),
-                standard_fractions={s["id"]:float(point[powers[s["id"]]]) for s in standards})
+                **(dict(profile_weights=mixture.report(values)) if weights else {}),
+                standard_fractions={s["id"]:float(point[powers[None,s["id"]]]) for s in standards})
 
 
 def _measurement(row,span):
@@ -545,6 +591,9 @@ def forecast(meters, training, repeats, held, queries, steps, standards=(), *, l
             predictions.append(dict(query,counts=None,reason="outside_valid_s",valid_s=meter["valid_s"]))
             continue
         t = _number(query["time_s"])
+        if mixture and not mixture.covers(_number(query["time_s"])):
+            predictions.append(dict(query,counts=None,reason="outside_profile_times_s"))
+            continue
         span = spans[query["lot"]][query["row"]]
         if span is None:
             predictions.append(dict(query,counts=None))
@@ -588,7 +637,7 @@ def forecast(meters, training, repeats, held, queries, steps, standards=(), *, l
     return predictions
 
 
-def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp):
+def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp,mixture):
     from math import inf,nextafter
     indices = {m["id"]:i for i,m in enumerate(meters)}
     predictions = []
@@ -597,6 +646,9 @@ def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp)
         meter = meters[j]
         if not _valid(meter,query):
             predictions.append(dict(query,counts=None,reason="outside_valid_s"))
+            continue
+        if mixture and not mixture.covers(_number(query["time_s"])):
+            predictions.append(dict(query,counts=None,reason="outside_profile_times_s"))
             continue
         key = query["lot"],query["row"]
         lot = lots[key[0]]
@@ -610,13 +662,14 @@ def _predict_counts(n,constraints,meters,origins,powers,weights,queries,lots,lp)
             # Multiplying the inverse-gain variables by gain makes both
             # the count of a replicated sample and the dark law linear.
             coeff = {start+1:1,start+2:t,start+3:t*t}
-            if key in powers:
-                coeff[powers[key]] = 1
-            elif weights:
-                for name,col in weights.items():
-                    coeff[col] = _number(lot["profile_fractions"][key[1]][name][i])
-            else:
-                coeff[n] = _number(lot["fractions"][key[1]][i])
+            for time,factor in (mixture.at(t) if mixture else [(None,1)]):
+                if (time,key) in powers:
+                    coeff[powers[time,key]] = factor
+                elif weights:
+                    for name,col in weights[time].items():
+                        coeff[col] = factor*_number(lot["profile_fractions"][key[1]][name][i])
+                else:
+                    coeff[n] = _number(lot["fractions"][key[1]][i])
             point = _feasible(n+1,scaled,{k:sign*v for k,v in coeff.items()},lp=lp)
             if point is None:
                 raise ValueError("inconsistent archived process region")

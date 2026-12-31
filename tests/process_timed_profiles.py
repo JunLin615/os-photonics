@@ -1,0 +1,65 @@
+"""Synthetic quarter-wave / half-wave line scans with drifting mixture."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from os_photonics import process_files,process_lots,archive
+from os_photonics.utilities import guide
+
+
+def scan(w):
+    return dict(kind="synthetic",source="synthetic scan",
+                text=f"profile,wavelength_nm,weight,relative_response\nr,{w},1,\n")
+
+
+study = guide("process_lots")["example"]
+study["models"] = study["models"][1:]
+study["job"]["layer_radius_nm"] = [0]
+study["lots"].pop(1)
+for lot in study["lots"]:
+    del lot["readings"]
+study["job"]["rows"][0].update(profile="r",samples=[dict(weight=1,polarization="s",angle_deg=0)])
+q = dict(instrument="M",time_s=4,lot="C",row="witness")
+study.update(calibration_ranges=True,process_regions=True,forecast_steps=12,forecast_counts=[q,dict(q,time_s=11)],
+             shared_instruments=[dict(id="M",source="synthetic",gain_counts=[900,1100],
+                                     dark_counts=[0,20],drift_counts_s=[-10,10])])
+# Reference reads force dark(t)=10+2t, gain=1000. Air/2/air at
+# 600 and 300 nm gives R=.36 and 0. Weights .2 -> .8 -> .4.
+header = "acquisition,instrument,time_s,lot,row,power,counts,error_counts\n"
+raw = study["raw_csv"] = dict(source="synthetic",profile_mix=dict(a=scan(600),b=scan(300)),
+    replicates="joint",text=header+"""zero,M,0,,,0,10,0
+open,M,0,,,1,1010,0
+end,M,10,,,0,30,0
+a0,M,0,A,witness,,82,.1
+a5,M,5,A,witness,,308,.1
+a10,M,10,A,witness,,174,.1
+""")
+assert process_lots.solve(**study,plan_only=True)["retained"]==[]
+raw["profile_times_s"] = [0,5,10]
+with TemporaryDirectory() as work:
+    folder = Path(work)
+    job = folder/"job.json"
+    job.write_text(json.dumps(study))
+    plan = folder/"plan.zip"
+    process_files.write(plan,[("timed",job)],source="synthetic")
+    first = archive.read(plan,"timed")["result"]["models"][0]
+    predicted,missing = first["blind_counts"]
+    print(predicted,missing)
+    lo,hi = predicted["counts"]
+    assert lo<=262.8<=hi and hi-lo<.5 and missing["reason"]=="outside_profile_times_s"
+    held = dict(source="synthetic",text=header+"c,M,4,C,witness,,262.8,.1\n")
+    job.write_text(json.dumps(dict(holdout=held)))
+    done = folder/"done.zip"
+    process_files.write(done,[("timed",job)],source="synthetic",previous=plan)
+    result = archive.read(done,"timed")["result"]
+    assert result["status"]=="feasible" and result["models"][0]["blind_counts"]==first["blind_counts"]
+    joint = result["models"][0]["shared_joint"]
+    print(joint["outer_profile_weights"])
+    for knot,w in zip(joint["outer_profile_weights"],[.2,.8,.4],strict=True):
+        a,b = knot["weights"]["a"]
+        assert a<=w<=b and b-a<.00056
+    checks = [dict(q,time_s=t) for t in (5,7.5,10,11)]
+    out = process_files.remeasure(done,"timed",checks,windows=[[308,308],None,[174,174],None])
+    assert out["conditioning"]["profile_times_s"]==[0,5,10]
+    # The midpoint shares both knot powers, including their optical uncertainty.
+    assert out["predictions"][1]["counts"]==[241,241]
+    assert out["predictions"][3]["reason"]=="outside_profile_times_s"
