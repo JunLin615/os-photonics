@@ -913,3 +913,23 @@ Run tests/focus_near.py for matched-index dipole checks and Jones replay.
 按参考辐照度对应的背景平面波幅值归一。保存后可按波长和偏振重读。
 分别核对空界面、直接、反射、合成复场及积分状态。未求玻璃内部场，
 不能由局部电场模方直接推断净功率。近格点仍须另做网格检验。
+
+### Site-specific optical tables / 逐点温变光学常数
+
+Set thermal_tables=True on the focused array_patch request before
+building the cold packet. Assign each distinct coating a named
+[temperature model](materials.md) with temperature_K equal to
+reference_K. For return_focus or steady_focus, use [0,0] slopes for
+each layer containing these models. At each occupied site rebuild,
+evaluate its two bracketing spectra at the vacuum wavelength and
+interpolate in kelvin. Inspect thermal_sites for material name, source,
+kind, bracket and weight. Missing table coverage blocks that line.
+Other materials retain layer slopes. Background and support stay
+fixed. With thermal_tables omitted, all sites retain the old slope
+behavior. See tests/focus_temperature.py for synthetic spectra with
+coincident cold indices and distinct hot losses.
+
+冷态建表前设置 thermal_tables=True，材料名称关联温变模型，冷态温度
+须等于参考温度，该层斜率设为零。热态按各格点温度重新查询光谱并
+保留插值依据，不外推。未开启时沿用原有分层斜率。合成数据仅核对
+读回过程，真实温变材料谱与有效范围需外部提供。
