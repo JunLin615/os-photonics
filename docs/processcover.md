@@ -1254,3 +1254,33 @@ a frozen holdout, independent oblique Airy check and standalone reader.
 合成空气中 75 nm、n=2 单膜 s 光独立 Airy 反射率 0.613886，若误用边缘分布
 乘积则为 0.626331。移走扫描文件后，归档留出和独立读表得到 1 mW 入射下
 透射 386.114 µW。未推断缺失谱角格、相干性或真实线型误差。
+
+### Calibration after follow-up / 补采后的校准参数范围
+
+Set `calibration_ranges=True` in `process_lots.solve` with shared meters,
+starting at the blind plan. Inspect each material (and each profile if
+applicable). Non-excluded shared_training and shared_joint results include
+outer_calibration by instrument. With a followup file, shared_before_followup
+records training plus holdout alone. Decisions, selected options and blind
+forecasts retain their original evidence split.
+
+For each meter multiply all inverse-gain constraints by that meter's
+positive gain, fixing its scaled inverse gain to one. Gain and shifted
+dark coefficients become linear. Rational simplex extrema are rounded
+outward. This costs two extra optimizations per reported coefficient per
+stage. The constraints preserve common references, standards and repeated
+fractions but use the hull per optical row across process boxes. Marginal
+endpoints can be incompatible with each other. These are set bounds with
+no probability model, and possible cases can still lack a physical solution.
+
+共享仪器在冻结计划时即启用 calibration_ranges。按材料和候选线型查
+shared_training（训练）、shared_before_followup（有补测时单列加入留出）
+和 shared_joint（联合）的 outer_calibration，排除时不报范围。按目标仪器
+正增益缩放所有约束，以有理单纯形求各系数极值并向外舍入。各阶段每个系数
+增加两次优化。保留共同标准和重复读数约束，但各光学行取跨工艺盒外包，
+端点不能任意组合，未决范围也不保证存在真实解。盲预测和选项不回填。
+`tests/process_posterior.py` 合成四分之一波膜 R=0.36，计数为
+380 + r t + 0.25 t²。训练、5 秒留出和 10 秒补采后 r 依次约为
+[−4,4]、[2.6,3.4] 和 [2.9,3.1] 计数/秒。把补采改为 500 计数则排除。
+`tests/process_transfer.py` 共享半功率标准在第二台仪器 ±5 计数对应增益
+[1990,2010]。均为合成数据。

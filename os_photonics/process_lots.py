@@ -104,10 +104,12 @@ def _acquire(raw, lots, meters, standards):
 
 def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024, raw_csv=None,
           forecast_counts=None, forecast_steps=32, transfer_standards=(),
-          count_options=None, count_budget=None, plan_only=False, protocol_sha256=None):
+          count_options=None, count_budget=None, plan_only=False, protocol_sha256=None, calibration_ranges=False):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
+    if type(calibration_ranges)!=bool or (calibration_ranges and not shared_instruments):
+        raise ValueError("calibration_ranges requires a boolean and shared instruments when enabled")
     repeats = {}
     spectra = acquired = variants = None
     if type(plan_only)!=bool or (plan_only and (raw_csv is None or "holdout" in raw_csv)):
@@ -120,6 +122,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         protocol = dict(job=job,models=models,lots=lots,systems=systems,shared_instruments=shared_instruments,
                         max_groups=max_groups,raw_csv=fixed,forecast_counts=forecast_counts,forecast_steps=forecast_steps,
                         transfer_standards=transfer_standards,count_options=count_options,count_budget=count_budget)
+        if calibration_ranges:
+            protocol["calibration_ranges"] = True
         digest = _digest(json.dumps(protocol,sort_keys=True,separators=(",",":"),allow_nan=False))
         if protocol_sha256 is not None and protocol_sha256!=digest:
             raise ValueError("the pre-acquisition protocol changed")
@@ -172,6 +176,8 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         raise ValueError("supply one reading per observation on each lot")
     if raw_csv is not None and follow is not None:
         from .process_protocol import followup
+        if calibration_ranges:
+            prior_lots,prior_repeats = deepcopy((lots,repeats))
         acquired = followup(follow,count_options,lots,evidence,repeats)
     labels = {layer["material_id"] for d in job["stacks"] for face in ("layers","back_layers")
               for layer in d["stack"].get(face,[]) if "material_id" in layer}
@@ -243,10 +249,14 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         extra = {}
         if shared_instruments is not None:
             fit_records = [r for r in records if r[0]["role"]=="fit"]
-            fit = assess(shared_instruments, fit_records, max_groups, repeats, transfer_standards)
+            fit = assess(shared_instruments, fit_records, max_groups, repeats, transfer_standards, calibration_ranges)
             status = fit["status"]
             extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if plan_only or status=="excluded" else
-                         assess(shared_instruments, records, max_groups, repeats, transfer_standards))
+                         assess(shared_instruments, records, max_groups, repeats, transfer_standards, calibration_ranges))
+            if calibration_ranges and acquired and status!="excluded":
+                prior = [(lot,r) for lot,(_,r) in zip(prior_lots,records)]
+                extra["shared_before_followup"] = assess(shared_instruments,prior,max_groups,
+                                                        prior_repeats,transfer_standards,True)
             if count_options is not None and status!="excluded":
                 from .process_drift import forecast
                 extra["option_counts"] = forecast(shared_instruments,fit_records,repeats,

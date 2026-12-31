@@ -152,8 +152,8 @@ def _project(meter, observations, inner, replicated=()):
                 dark_counts=float(offset),**extra)
 
 
-def _feasible(n, constraints):
-    """Rational dual simplex, zero objective. x>=0 and A x <= b."""
+def _feasible(n, constraints, objective=None):
+    """Rational dual feasibility then optional primal maximization. x>=0 and A x <= b."""
     rows = [[Fraction(b)]+[Fraction(a.get(i,0)) for i in range(n)] for a,b in constraints]
     basic = list(range(n,n+len(rows)))
     free = list(range(n))
@@ -161,14 +161,24 @@ def _feasible(n, constraints):
     while True:
         i = min((i for i,r in enumerate(rows) if r[0]<0),key=basic.__getitem__,default=None)
         if i is None:
-            values = [Fraction(0)]*n
-            for k,r in zip(basic,rows):
-                if k<n:
-                    values[k] = r[0]
-            return values
-        j = min((j for j in range(n) if rows[i][j+1]<0),key=free.__getitem__,default=None)
-        if j is None:
-            return None
+            j = None
+            if objective:
+                def cost(j):
+                    return objective.get(free[j],0)-sum(
+                        objective[k]*row[j+1] for k,row in zip(basic,rows) if k in objective)
+                j = min((j for j in range(n) if cost(j)>0),key=free.__getitem__,default=None)
+            if j is None:
+                values = [Fraction(0)]*n
+                for k,r in zip(basic,rows):
+                    if k<n:
+                        values[k] = r[0]
+                return values
+            i = min((i for i,r in enumerate(rows) if r[j+1]>0),
+                    key=lambda i:(rows[i][0]/rows[i][j+1],basic[i]))
+        else:
+            j = min((j for j in range(n) if rows[i][j+1]<0),key=free.__getitem__,default=None)
+            if j is None:
+                return None
         basic[i],free[j] = free[j],basic[i]
         pivot,rows[i][j+1] = rows[i][j+1],Fraction(1)
         rows[i] = [v/pivot for v in rows[i]]
@@ -178,7 +188,33 @@ def _feasible(n, constraints):
                 rows[k] = [v-scale*u for v,u in zip(row,rows[i])]
 
 
-def _joint(meters,data,inner,standards,query=None):
+def _ranges(n,constraints,meters,names,origins):
+    """Return marginal outer bounds over the coupled calibration polytope."""
+    from math import nextafter, inf
+    result = []
+    for j,meter in enumerate(meters):
+        # Homogenize by meter gain h, so w=h*x and w[4*j]=1.
+        # Gain and all shifted dark coefficients are now linear.
+        start = 4*j
+        scaled = [({**a,n:-b},0) for a,b in constraints]
+        scaled.extend([({start:1},1),({start:-1},-1)])
+        bounds = dict(id=meter["id"])
+        for i,key in enumerate(("gain_counts",)+names):
+            if key not in meter:
+                continue
+            col = start+i if i else n
+            shift = origins[meter["id"]][i-1] if i else 0
+            band = []
+            for sign in (-1,1):
+                opt = _feasible(n+1,scaled,{col:sign})[col]+shift
+                x = float(opt)
+                band.append(nextafter(x,sign*inf) if sign*x<sign*opt else x)
+            bounds[key] = band
+        result.append(bounds)
+    return result
+
+
+def _joint(meters,data,inner,standards,query=None,ranges=False):
     """Normalize all count inequalities by positive gains, retaining one
     unknown power per common sample. Scale dark coefficients from minima."""
     constraints = []
@@ -224,7 +260,10 @@ def _joint(meters,data,inner,standards,query=None):
                 observe(strip,None if inner else sample)
         if query and query[0]==key:
             observe(query[1])
-    point = _feasible(4*len(meters)+len(powers),constraints)
+    n = 4*len(meters)+len(powers)
+    if ranges:
+        return _ranges(n,constraints,meters,names,origins)
+    point = _feasible(n,constraints)
     if point is None:
         return None
     calibration = []
@@ -249,10 +288,13 @@ def _coupled(data):
     return False
 
 
-def assess(meters, records, limit, repeats=None, standards=()):
+def assess(meters, records, limit, repeats=None, standards=(), calibration_ranges=False):
     """Search the Cartesian product by pruning entire groups of lot boxes."""
     def report(status, witness=None, budget=False):
-        return dict(status=status, visited=visited, budget=budget, witness=witness)
+        out = dict(status=status, visited=visited, budget=budget, witness=witness)
+        if calibration_ranges and status!="excluded":
+            out["outer_calibration"] = project(all_groups,False,ranges=True)
+        return out
 
     repeats = repeats or {}
     visited = 0
@@ -277,7 +319,7 @@ def assess(meters, records, limit, repeats=None, standards=()):
     if not all(groups):
         return report("excluded")
 
-    def project(groups, inner):
+    def project(groups, inner, ranges=False):
         data = {m["id"]: {} for m in meters}
         for group,(lot, result) in zip(groups, records):
             for k,v in lot["readings"].items():
@@ -288,8 +330,8 @@ def assess(meters, records, limit, repeats=None, standards=()):
                     key = lot["id"],k
                     for obs in [v]+repeats.get(key,[]):
                         data[obs["instrument"]].setdefault(key,[]).append(_strip(obs,span))
-        if standards or _coupled(data):
-            return _joint(meters,data,inner,standards)
+        if standards or ranges or _coupled(data):
+            return _joint(meters,data,inner,standards,ranges=ranges)
         projections = []
         for m in meters:
             rows = data[m["id"]].values()
@@ -297,6 +339,7 @@ def assess(meters, records, limit, repeats=None, standards=()):
                                         [row for row in rows if len(row)>1]))
         return dict(calibration=projections) if all(projections) else None
 
+    all_groups = groups
     pending = [groups]
     possible = False
     while pending and visited < limit:
