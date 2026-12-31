@@ -12,12 +12,19 @@ except ModuleNotFoundError as exc:
     np = None
 
 
+FFT_WIDTH = 20
+FFT_CELLS = FFT_WIDTH**3
+FFT_EDGES = 3*FFT_WIDTH*(FFT_WIDTH+1)**2
+
+
 def _green(t, radius, n):
     # Outgoing (exp(-iwt)) resolvent. Deform each positive half interval
     # below its real axis. Even symmetry gives a cosine transform.
     x = np.pi*(np.arange(n)+.5)/n
-    q = x-.65j*np.sin(x)
-    weight = (1-.65j*np.cos(x))/n
+    # Limit exponential growth of the cosine products at larger offsets.
+    depth = .65 if radius <= 15 else 8/radius
+    q = x-1j*depth*np.sin(x)
+    weight = (1-1j*depth*np.cos(x))/n
     symbol = 4*np.sin(q/2)**2
     kernel = 1/(symbol[:, None, None]+symbol[:, None]+symbol-t*t)
     basis = weight*np.cos(np.arange(radius+1)[:, None]*q)
@@ -64,12 +71,13 @@ def _receive(t, h, xyz2, axes, chi, field, n, probes, e, q):
     points = np.array(probes)
     extent = max((points.max(axis=0)*2-xyz2.min(axis=0)).max(),
                  (xyz2.max(axis=0)-points.min(axis=0)*2).max())
-    if extent > 25:
-        raise ValueError("probe must be within 12 pitches per axis of every source center")
+    if extent > 2*FFT_WIDTH+1:
+        raise ValueError(f"probe must be within {FFT_WIDTH} pitches per axis of every source center")
     g = _green(t, int(extent)//2+3, n)
     scattered, direct = [], []
-    for i in range(0, len(probes), 8):
-        edges = [edge for p in probes[i:i+8] for edge in _edges(p)]
+    batch = max(1, min(8, 48000//len(axes)))
+    for i in range(0, len(probes), batch):
+        edges = [edge for p in probes[i:i+batch] for edge in _edges(p)]
         x, j = map(np.array, zip(*edges))
         scattered.append(_dyadic(t, xyz2, axes, n, (x, j), g) @ (field*chi))
         direct.append(e[j]*np.exp(.5j*(x @ q)))
@@ -92,10 +100,34 @@ def _radiate(t, h, positions, axes, polarization, rays):
     jac = 1/np.cos(q/2).prod(axis=1)
     moments = polarization[:, None]*np.eye(3)[axes]
     vector = np.empty((len(q), 3), complex)
-    for i in range(0, len(q), 256):
-        vector[i:i+256] = np.exp(-1j*(q[i:i+256] @ positions.T)) @ moments
+    batch = max(1, min(256, 1600000//len(axes)))
+    for i in range(0, len(q), batch):
+        vector[i:i+batch] = np.exp(-1j*(q[i:i+batch] @ positions.T)) @ moments
     transverse = vector-rays*(vector*rays).sum(axis=1, keepdims=True)
     return (h*t*t/(4*np.pi))**2*jac*(abs(transverse)**2).sum(axis=1)
+
+
+def _shell_radiation(t, h, xyz2, axes, moment, shell):
+    # Every azimuth on one latitude has the same q_z. Transform z once
+    # per latitude, then apply the two remaining plane-wave factors.
+    address = xyz2//2
+    origin = address.min(axis=0)
+    address -= origin
+    shape = tuple(address.max(axis=0)+1)
+    grid = np.zeros((*shape, 3), complex)
+    grid[(*address.T, axes)] = moment
+    q = 2*np.arcsin(t*shell/2)
+    coords = [np.arange(size)+base for size, base in zip(shape, origin)]
+    z = np.exp(-1j*q[:, 0, 2, None]*coords[2])
+    plane = np.tensordot(z, grid, axes=(1, 2))
+    x = np.exp(-1j*q[:, :, 0, None]*coords[0])
+    y = np.exp(-1j*q[:, :, 1, None]*coords[1])
+    vector = np.einsum("lax,lxyi,lay->lai", x, plane, y, optimize=True)
+    # Restore transverse half-pitch shifts, different for each component.
+    vector *= np.exp(-.5j*(q.sum(axis=2, keepdims=True)-q))
+    transverse = vector-shell*(vector*shell).sum(axis=2, keepdims=True)
+    jac = 1/np.cos(q/2).prod(axis=2)
+    return (h*t*t/(4*np.pi))**2*jac*(abs(transverse)**2).sum(axis=2)
 
 
 def _convolution(t, xyz2, axes, n):
@@ -165,7 +197,10 @@ def _run(t, h, positions2, axes, chi, incident, cell_edges, loss, n, rays, detec
     phi = np.arange(n)*2*np.pi/n
     x = np.sqrt(1-mu[:, None]**2)*np.exp(1j*phi)
     shell = np.stack((x.real, x.imag, np.broadcast_to(mu[:, None], x.shape)), axis=-1)
-    intensity = _radiate(t, h, positions2/2, axes, moment, shell.reshape(-1, 3))
+    if controls[0] == "fft":
+        intensity = _shell_radiation(t, h, positions2, axes, moment, shell)
+    else:
+        intensity = _radiate(t, h, positions2/2, axes, moment, shell.reshape(-1, 3))
     scatter = (2*np.pi/n)*(w @ intensity.reshape(-1, n).sum(axis=1))
     differential = _radiate(t, h, positions2/2, axes, moment, rays)
     result = dict(nodes=n, residual=residual, extinction_nm2=float(extinction),
@@ -251,7 +286,7 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
         except ModuleNotFoundError:
             return dict(status="missing_dependency", package="scipy")
     controls = (backend, linear_rtol, max_iterations)
-    limit, edges_limit, width = (1728, 6084, 12) if backend == "fft" else (128, 640, 10)
+    limit, edges_limit, width = (FFT_CELLS, FFT_EDGES, FFT_WIDTH) if backend == "fft" else (128, 640, 10)
     if (not isinstance(source, str) or not source.strip() or _number(wavelength_nm) <= 0
             or _number(pitch_nm) <= 0 or _number(rtol) <= 0 or type(nodes) is not int
             or not 8 <= nodes <= 48 or not 1 <= len(cells) <= limit or not 1 <= len(rays) <= 512):
