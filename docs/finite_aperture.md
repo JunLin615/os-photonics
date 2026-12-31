@@ -1225,3 +1225,18 @@ See tests/sheet_volume.py for an independent on-axis Airy check.
 以局部坐标给体元角点和间距，编号从零。前后行波含 TM 法向分量，按中心
 求积，局部 x 最快。仅总场损耗乘热化率转至台架米制点功率，不能再与
 全平面收支相加。须分别检查扩窗、体元间距、薄片网格和频谱截断。
+
+### Select slab modes / 自动选择平板导模
+
+For two sheets and a transparent spacer set contour_depth and
+guided_splits=dict(max_modes=32). sheet_edges.slab_modes uses the
+strictly decreasing core phase minus both reflection lags to count
+strictly bound modes per polarization, then bisects in effective index.
+Order zero is fundamental. Adjacent brackets set contour band dividers.
+Read orders in guided_channels, including empty bands as leakage checks.
+The budget must cover both polarizations together. Floating
+brackets do not certify cutoff classification or contour convergence.
+
+两片之间单层透明平板允许非对称包层，按往返相位逐阶二分，两偏振共用
+模数预算。相邻有效折射率之间分窗，空窗也保留。截止附近分类和积分精度
+另核。tests/sheet_modes.py 对照手动分窗及独立色散方程。

@@ -86,6 +86,44 @@ def _volume(np,spec,positions):
     return origin+(indices+.5)*pitch
 
 
+def slab_modes(*,media_n,thickness_nm,wavelength_nm,max_modes):
+    """All strictly bound TE and TM poles of one transparent isotropic slab."""
+    from math import sqrt,atan2
+    if (len(media_n)!=3 or not all(_number(v) and v>0 for v in
+            (*media_n,thickness_nm,wavelength_nm)) or type(max_modes)!=int or max_modes<1):
+        raise ValueError("supply three transparent indices, positive lengths and a mode budget")
+    a,n,b = media_n
+    exterior = max(a,b)
+    modes = []
+    if n<=exterior:
+        return modes
+    for pol in ("TE","TM"):
+        def phase(x):
+            h = sqrt((n-x)*(n+x))
+            value = 2*pi*thickness_nm/wavelength_nm*h
+            for s in (a,b):
+                decay = sqrt((x-s)*(x+s))
+                value -= atan2(decay*((n/s)**2 if pol=="TM" else 1),h)
+            return value
+        # The core phase decreases strictly and both reflection lags increase.
+        start = phase(exterior)
+        order = 0
+        while start>order*pi:
+            if len(modes)>=max_modes:
+                raise ValueError("increase max_modes to resolve the complete slab")
+            lo,hi = exterior,n
+            while lo<(mid:=(lo+hi)/2)<hi:
+                if phase(mid)>order*pi:
+                    lo = mid
+                else:
+                    hi = mid
+            if lo==exterior or hi==n:
+                raise ValueError("unresolved slab pole at a light line")
+            modes.append(dict(polarization=pol,order=order,neff=[lo,hi]))
+            order += 1
+    return sorted(modes,key=lambda r:r["neff"])
+
+
 def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights,
              directions,limit,apertures,iteration,cells,blocks,depth,panels,usage,cap,beams,splits,volume):
     drive = np.zeros(len(layer),complex)
@@ -111,6 +149,16 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     if panels>1:
         cuts = cuts[:-1]+np.linspace(cuts[-2],cuts[-1],panels+1)[1:].tolist()
     exterior = max(media[0].real,media[-1].real)
+    poles = None
+    if isinstance(splits,dict) and set(splits)=={"max_modes"}:
+        poles = slab_modes(media_n=media.real.tolist(),thickness_nm=positions[-1].item()-positions[0].item(),
+                           wavelength_nm=2*pi/k0,max_modes=splits["max_modes"])
+        splits = []
+        for a,b in zip(poles,poles[1:]):
+            mid = (a["neff"][1]+b["neff"][0])/2
+            if not a["neff"][1]<mid<b["neff"][0]:
+                raise ValueError("unresolved separation of guided poles")
+            splits.append(mid)
     if splits is not None:
         if (not depth or not isinstance(splits,list) or not all(map(_number,splits))
                 or splits!=sorted(set(splits)) or any(not exterior<v<media.real.max() for v in splits)):
@@ -291,6 +339,12 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
                  azimuth_W=values.tolist())
             for (lo,hi),pair in zip(zip(bounds,bounds[1:]),channels)
             for pol,values in zip(("TE","TM"),pair)]
+    if poles is not None:
+        diagnostics["slab_modes"] = poles
+        for channel in diagnostics["guided_channels"]:
+            lo,hi = channel["interval"]
+            channel["orders"] = [p["order"] for p in poles if p["polarization"]==channel["polarization"]
+                                 and lo<p["neff"][0] and p["neff"][1]<hi]
     if depth:
         diagnostics.update(guided_W=guided,contour_depth=depth)
     if lossy:
