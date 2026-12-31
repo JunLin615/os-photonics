@@ -606,14 +606,55 @@ def _finite_holdouts(designs,channels,contrasts,holdouts_csv):
     return output
 
 
-def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,envelopes=None,holdouts_csv=None):
+def _reference_ports(job,frames,channels):
+    """Replay both balanced outputs using a new external local oscillator."""
+    import cmath
+    modes = list(job["objectives"])
+    if (set(frames)-set(channels) or set(frames)&set(modes) or
+            not all("glass_pupil" in line for line in job["lines"])):
+        raise ValueError("register separate frame channel names for focused modes")
+    settings = {}
+    for name,spec in frames.items():
+        if (set(spec)!={"objective","output","references"} or spec["objective"] not in modes
+                or spec["output"] not in ("plus","minus") or len(spec["references"])!=len(job["lines"])):
+            raise ValueError("require focused objective, plus or minus output, and references for each line")
+        refs = []
+        for line,ref in zip(job["lines"],spec["references"]):
+            if (set(ref)!={"wavelength_nm","reference_sqrt_W","phase_rad"} or
+                    ref["wavelength_nm"]!=line["wavelength_nm"] or len(ref["reference_sqrt_W"])!=2):
+                raise ValueError("register each reference amplitude and phase at its line wavelength")
+            z = complex(*(_real(v,False) for v in ref["reference_sqrt_W"]))
+            refs.append((1 if spec["output"]=="plus" else -1)*z*cmath.exp(1j*_real(ref["phase_rad"],False)))
+        settings[name] = modes.index(spec["objective"]),refs
+
+    def extend(row):
+        if row["status"]!="within_tolerance":
+            return row
+        lines = []
+        for i,line in enumerate(row["lines"]):
+            selected = dict(line["selected_W"])
+            for name,(j,refs) in settings.items():
+                selected[name] = []
+                for level in line["levels"]:
+                    port = level["finite"]["beam"]["receivers"][j]
+                    signal = complex(*port["signal_sqrt_W"])
+                    power = abs(signal+refs[i])**2/2
+                    selected[name].append(_real(power,False))
+            lines.append(dict(line,selected_W=selected))
+        return dict(row,lines=lines)
+    return extend
+
+
+def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,envelopes=None,holdouts_csv=None,frames=None):
     """Read independent objective currents from a two-pitch finite patch archive."""
     if (report["status"]!="computed" or not channels or not source.strip()
             or kind not in ("synthetic","measured","fitted")):
         raise ValueError("require attributed calibration and a computed patch report")
     job = report["job"]
-    if not job.get("objectives") or set(channels)-set(job["objectives"]):
+    frames = {} if frames is None else frames
+    if not job.get("objectives") or set(channels)-set(job["objectives"])-set(frames):
         raise ValueError("unregistered objective")
+    extend = _reference_ports(job,frames,channels) if frames else None
     waves = [line["wavelength_nm"] for line in job["lines"]]
     background = {} if background is None else background
     if background and any("glass_pupil" in line for line in job["lines"]):
@@ -663,6 +704,8 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
     for design,scenarios in report["designs"].items():
         rows = {}
         for label,row in scenarios.items():
+            if extend:
+                row = extend(row)
             values = {k:(_dark_read(fits[k],row,k,waves,background.get(k),**c) if k in fits else read(row,k,**c))
                       for k,c in channels.items()}
             signed = {k:_contrast(values,fits,waves,**spec) for k,spec in contrasts.items()}
@@ -701,7 +744,7 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
                 holdouts_csv=holdouts_csv,validation=validation,
                 accepted_with_holdouts=[k for k in accepted if validation.get(k,{}).get("status")=="pass"],
                 objectives=job["objectives"],lines=job["lines"],fits=fits,background=background,
-                contrasts=contrasts,process=process,envelopes=envelopes,accepted=accepted)
+                contrasts=contrasts,process=process,envelopes=envelopes,accepted=accepted,frames=frames)
 
 
 def _decision(states):
