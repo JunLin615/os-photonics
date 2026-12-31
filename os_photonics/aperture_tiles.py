@@ -16,6 +16,38 @@ def _pair(values, lower):
             and all(type(v) is int and v >= lower for v in values))
 
 
+def detector_grid(path, *, pixels, A_W, fine=True):
+    """Resolve selected active rectangles on a common, tilted observation lattice."""
+    from .finite_aperture import _detector_grid, _number
+    from math import isclose
+    step = path["steps"][-1]
+    (rows,cols),center,pitch,active,count = _detector_grid(step["detector"])
+    if (type(fine) is not bool or not _number(A_W) or A_W<0 or not isinstance(pixels,list)
+            or not pixels or any(not _pair(p,0) or p[0]>=rows or p[1]>=cols for p in pixels)
+            or len(set(map(tuple,pixels)))!=len(pixels)):
+        raise ValueError("supply distinct detector pixels and nonnegative responsivity")
+    m = 2*count if fine else count
+
+    def axis(k,n):
+        spacing = active[k]/m
+        stride = round(pitch[k]/spacing) if n>1 else m
+        if n>1 and not isclose(stride*spacing,pitch[k],rel_tol=1e-13):
+            raise ValueError("pixel pitch must span whole subcells")
+        offset = center[k]-((n-1)*pitch[k]+(m-1)*spacing)/2
+        return spacing,stride,offset,(n-1)*stride+m
+
+    dx,sx,x,nx = axis(0,cols)
+    dy,sy,y,ny = axis(1,rows)
+    frame = step["frame"]
+    origin = [o+x*u+y*v for o,u,v in zip(frame["origin_nm"],frame["u"],frame["v"])]
+    grid = dict(step,frame=dict(frame,origin_nm=origin),dx_nm=dx,dy_nm=dy,shape=[ny,nx])
+    del grid["detector"]
+    contacts = [dict(id=f"{j},{i}",rows=[j*sy,j*sy+m],columns=[i*sx,i*sx+m],A_W=A_W)
+                for j,i in pixels]
+    return dict(path=dict(path,steps=[*path["steps"][:-1],grid]),channels=contacts,
+                samples_per_axis=m,shape=[ny,nx])
+
+
 def solve(*, path, first, shape, strip_columns=None):
     if strip_columns is None:
         return _tile(path,first,shape,None)
