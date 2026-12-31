@@ -119,3 +119,31 @@ yield estimate is implied.
 取最小值的角点与按十进制有理数求得的共同允许倍率。示例中两项单独
 通过，联合作用使中段缩至 124 nm，130 nm 限制仅允许 5/6 倍。
 光学仍按指定点浮点复算，留出另看 sampled.validation，不能推断连续光学通过。
+
+### Reduced spectral orders / 降阶复衍射谱
+
+Run `python -I tests/order_spectrum.py` with NumPy and Node. Use
+`order_spectrum.reduce(bank, knots_nm=[600,610], tolerance=.002, max_step_nm=10)`
+on a trusted order bank at one angle and fixed transparent exterior indices.
+Supply dispersive layer data in the original bank. Keep its original file.
+Retain both endpoints. Reserve at least one other calculated interior
+wavelength in each interval. The table stores those inputs and the
+Frobenius error over all complex order matrices separately from harmonic
+changes. It rejects untested intervals, changes in propagating sets,
+failed tolerances and detected p,s basis discontinuities. Exact knots
+have their own harmonic status. A narrow feature can escape these tests.
+
+Read at w nm with order_spectrum.read(table,w), or run
+`python -I -S os_photonics/order_spectrum.py table.json 607`.
+Direction follows the grating equation. Complex power waves are linearly
+interpolated in their local bases. For a cone use order_spectrum.receive
+with the same arguments as order_meter.read. Recheck actual receiver
+power at fresh wavelengths. A cone boundary can change acceptance even
+for smooth matrix entries. Deficits include interpolation loss.
+
+固定角度与透明端口，使用原始材料表计算全部节点，保留首尾及指定波长，
+其余内部节点检验复矩阵插值，另列谐波变化。逐级方向按光栅方程重算，
+局部功率波做复数线性插值。未检验、级次变化和超限段不提供插值。
+独立标准库脚本可读取可信表。接收锥边缘会改变收集结果，仍须新波长
+独立核验。测试中 605 nm 用于段内检验，607 nm 另算整机功率。
+未保证区间误差，插值功率缺口不能作热源。
