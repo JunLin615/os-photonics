@@ -1,5 +1,7 @@
 """Sample correlated process errors, then challenge the frozen shortlist."""
 from copy import deepcopy
+import csv
+import io
 import json
 import math
 import sys
@@ -161,13 +163,20 @@ def disk(*,edges_K,radial,sectors):
     return nodes
 
 
-def _disks(*,edges_K,radial,sectors,tolerance_A):
+def _disk_size(*,edges_K,radial,sectors,tolerance_A):
+    if any(type(v)!=int or v<1 or v%2 for v in (radial,sectors)):
+        raise ValueError("require even positive counts for independent halving")
+    edges = [0]+[_real(x) for x in edges_K]
+    if any(a>=b for a,b in zip(edges,edges[1:])):
+        raise ValueError("require increasing positive radii")
     if len(edges_K)<2 or _real(tolerance_A,False)<0:
         raise ValueError("give at least two rings and a nonnegative comparison tolerance")
+    return len(edges_K)*radial*sectors
+
+
+def _disks(*,edges_K,radial,sectors,tolerance_A):
     options = dict(edges_K=edges_K,radial=radial,sectors=sectors)
     fine = disk(**options)
-    if radial%2 or sectors%2:
-        raise ValueError("require even counts for independent halving")
     return dict(full=fine,cutoff=fine[:-radial*sectors],
                 radial=disk(**dict(options,radial=radial//2)),
                 azimuth=disk(**dict(options,sectors=sectors//2)))
@@ -204,7 +213,24 @@ def _compare(full,probes,tolerance_A):
     return dict(full,status=status,full_status=full["status"],probes=probes,shifts_A=shifts)
 
 
-def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=None):
+def estimate(report,*,quadrature,detector):
+    """Upper counts for the shortlist, before allocating disk nodes or starting workers."""
+    cases = len(report["shortlist"])*len(report["scenarios"])*len(detector["lines"])
+    if "disk" in quadrature:
+        if set(quadrature)!={"disk"}:
+            raise ValueError("choose disk controls or explicit R and T nodes")
+        points = 3*_disk_size(**quadrature["disk"])  # two faces, 1.5 times the full disk
+        probes = 4
+    else:
+        points = sum(len(quadrature[k]) for k in "RT")
+        probes = 1
+    return dict(weyl_solves=2*cases*points,linear_solves=2*cases*probes,
+                worker_sessions=2*cases,
+                unknowns=max(3*sum(len(line[f]["cells"]) for f in ("front","rear"))
+                             for line in detector["lines"]))
+
+
+def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=None,max_weyl_solves=None):
     """Rebuild the bilateral instrument for each frozen, fabricated crossed grating."""
     from . import order_near
     from .rcwa import np
@@ -221,15 +247,19 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=Non
     if any("return_bank" in line[face] for line in detector["lines"] for face in ("front","rear")):
         raise ValueError("return banks must be computed per manufactured geometry")
 
+    budget = estimate(report,quadrature=quadrature,detector=detector)
+    if max_weyl_solves is not None:
+        if type(max_weyl_solves)!=int or max_weyl_solves<0:
+            raise ValueError("require nonnegative integer solve cap")
+        if budget["weyl_solves"]>max_weyl_solves:
+            return dict(status="unresolved",estimate=budget,max_weyl_solves=max_weyl_solves,accepted=[])
     disks = None
-    if "disk" in quadrature:
-        if set(quadrature)!={"disk"}:
-            raise ValueError("choose disk controls or explicit R and T nodes")
+    if "disk" in quadrature and report["shortlist"]:
         disks = _disks(**quadrature["disk"])
 
     def evaluate(bank):
         table = order_near.reduce_grid(bank,**grid)
-        lines = deepcopy(detector["lines"])
+        lines = [dict(line,front=dict(line["front"]),rear=dict(line["rear"])) for line in detector["lines"]]
         missing = [line["wavelength_nm"] for line in lines if line["wavelength_nm"] not in grid["knots_nm"]]
         if missing:
             return dict(status="unresolved",missing_knots_nm=missing)
@@ -290,9 +320,95 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=Non
         designs[name] = dict(optical=optical,current=validation,system=system,
                              scenarios=scenarios,comparisons=evidence,
                              status=_decision([optical,validation,system]))
-    return dict(status="computed",designs=designs,grid=grid,quadrature=quadrature,detector=detector,
+    return dict(status="computed",estimate=budget,designs=designs,grid=grid,quadrature=quadrature,detector=detector,
                 required=required,holdouts=holdouts,errors=errors,accepted=[k for k,v in designs.items() if v["status"]=="pass"])
 
 
+def _evidence(report,batches,holdouts_csv):
+    reader = csv.DictReader(io.StringIO(holdouts_csv),strict=True)
+    columns = "batch design scenario reading observed_A tolerance_A kind source".split()
+    if sorted(reader.fieldnames or [])!=sorted(columns):
+        raise ValueError("require current evidence columns "+",".join(columns))
+    rows = []
+    for row in reader:
+        if None in row or any(not v or not v.strip() for v in row.values()):
+            raise ValueError("require complete current evidence rows")
+        row.update(observed_A=_real(float(row["observed_A"]),False),
+                   tolerance_A=_real(float(row["tolerance_A"]),False))
+        design = report["designs"].get(row["design"])
+        if (row["batch"] not in batches or not design or row["scenario"] not in design["scenarios"]
+                or row["kind"] not in ("analytic","independent_numerical","synthetic","measured")
+                or row["tolerance_A"]<0):
+            raise ValueError("unknown batch, design, scenario or invalid current evidence")
+        rows.append(row)
+    return rows
+
+
+def _recompute(raw,detector,*,positive,negative,calibrations,errors=None):
+    from . import order_near
+    if "missing_knots_nm" in raw:
+        return raw
+    if not len(raw["lines"])==len(calibrations)==len(detector["lines"]):
+        raise ValueError("match calibration to all spectral lines")
+    saved = iter(raw["lines"])
+    def reuse(table,*,wavelength_nm,**kwargs):
+        line = next(saved)
+        if line["calibration"]["wavelength_nm"]!=wavelength_nm:
+            raise ValueError("optical archive line mismatch")
+        return line["optical"]
+    lines = [dict(line,calibration=c) for line,c in zip(detector["lines"],calibrations)]
+    result = order_near._band(reuse,None,**dict(detector,lines=lines,positive=positive,negative=negative))
+    return result if errors is None else order_near.calibrate(result,**errors)
+
+
+def replay(report,*,batches,holdouts_csv,required):
+    """Apply replacement calibrations and design-specific holdouts to trusted arrays output."""
+    if report["status"]!="computed" or not batches or not required:
+        raise ValueError("require arrays output, calibration batches and current windows")
+    rows = _evidence(report,batches,holdouts_csv)
+    outputs = {}
+    for batch,cal in batches.items():
+        designs = {}
+        for name,design in report["designs"].items():
+            scenarios = {}
+            for key,record in design["scenarios"].items():
+                raw = record["readout"]
+                result = _recompute(raw,report["detector"],**cal)
+                if "disk" in report["quadrature"] and "missing_knots_nm" not in raw:
+                    if set(raw["probes"])!={"cutoff","radial","azimuth"}:
+                        raise ValueError("incomplete disk probes")
+                    probes = {k:_recompute(v,report["detector"],**cal) for k,v in raw["probes"].items()}
+                    result = _compare(result,probes,report["quadrature"]["disk"]["tolerance_A"])
+                windows = {k:_window(result,k,v) for k,v in required.items()}
+                evidence = []
+                for row in rows:
+                    if (row["batch"],row["design"],row["scenario"])!=(batch,name,key):
+                        continue
+                    x,d = row["observed_A"],row["tolerance_A"]
+                    evidence.append(dict(record=row,status=_window(result,row["reading"],[x-d,x+d])))
+                current = _decision([e["status"] for e in evidence])
+                system = _decision(list(windows.values()))
+                # Keep repeated electronic results compact. Original optical records stay in report.
+                keep = ("status","readings","coarse","bounds","offsets_A","shifts_A","missing_knots_nm")
+                scenarios[key] = dict(windows=windows,current=current,system=system,comparisons=evidence,
+                                      readout={k:result[k] for k in keep if k in result},
+                                      status=_decision([system,current]))
+            status = _decision([design["optical"]]+[v["status"] for v in scenarios.values()])
+            designs[name] = dict(optical=design["optical"],scenarios=scenarios,status=status)
+        outputs[batch] = dict(designs=designs,accepted=[k for k,v in designs.items() if v["status"]=="pass"])
+    return dict(status="computed",results=outputs,batches=batches,required=required,holdouts_csv=holdouts_csv)
+
+
 if __name__=="__main__":
-    json.dump(solve(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
+    if len(sys.argv)==1:
+        result = solve(**json.load(sys.stdin))
+    else:
+        import argparse
+        parser = argparse.ArgumentParser()
+        parser.add_argument("operation",choices=["estimate","arrays","replay"])
+        parser.add_argument("report")
+        args = parser.parse_args()
+        run = {"estimate":estimate,"arrays":arrays,"replay":replay}[args.operation]
+        with open(args.report,encoding="utf8") as f:
+            result = run(json.load(f),**json.load(sys.stdin))
+    json.dump(result,sys.stdout,allow_nan=False)
