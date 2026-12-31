@@ -1,6 +1,6 @@
 """Fixed-geometry polarization response of a finite coherent receiver."""
 from copy import deepcopy
-from math import cos, sin, hypot, isfinite, sqrt
+from math import cos, sin, hypot, isfinite, sqrt, fsum
 
 
 def _pair(z):
@@ -45,14 +45,31 @@ def _audit(packet):
     return floors
 
 
-def build(request, input_x=None, source=None, wavelengths_nm=None):
+def build(request, input_x=None, source=None, wavelengths_nm=None, incidence_deg=None):
     """Generate a JSON-compatible response and one independent holdout."""
     from . import solve
     case = deepcopy(request)
     if wavelengths_nm is not None:
         if input_x is not None or source is not None:
             raise ValueError("use the patch source and p,s basis")
-        return _spectrum(case, wavelengths_nm)
+        if incidence_deg is None:
+            return _spectrum(case, wavelengths_nm)
+        if "angle_deg" in case or "azimuth_deg" in case:
+            raise ValueError("omit fixed angles for incidence_deg")
+        samples = {}
+        for angle, azimuth in incidence_deg:
+            if (not all(type(x) in (float,int) and isfinite(x) for x in (angle,azimuth))
+                    or abs(angle) >= 90 or (angle,azimuth) in samples):
+                raise ValueError("expected distinct physical incidence pairs")
+            samples[angle,azimuth] = _spectrum(dict(case, angle_deg=angle, azimuth_deg=azimuth),
+                                               wavelengths_nm)
+        if not samples:
+            raise ValueError("empty incidence list")
+        states = {r["status"] for r in samples.values()}
+        status = next(iter(states)) if len(states)==1 else "partial"
+        return dict(kind="supported_patch_beam", status=status, spectra=list(samples.values()))
+    if incidence_deg is not None:
+        raise ValueError("incidence_deg requires wavelengths_nm")
     if case.get("task") == "array_patch":
         receivers = case.pop("receivers", None)
         if (not isinstance(receivers, list) or len(receivers) != 1 or input_x is not None
@@ -343,7 +360,60 @@ def read_spectrum(packet, wavelength_nm, angle_deg, azimuth_deg, ensemble):
                 mean_signal_sqrt_W=result["mean_mode_sqrt_W"], frames=frames)
 
 
+def read_beam(packet, rays):
+    """Dwell-weighted exposures at fixed irradiance and reference settings."""
+    if packet["kind"] != "supported_patch_beam":
+        raise ValueError("expected supported patch beam")
+    table = {}
+    common = None
+    for spectrum in packet["spectra"]:
+        case = dict(spectrum["patch"])
+        key = case.pop("angle_deg"), case.pop("azimuth_deg")
+        if key in table or (common is not None and common != case):
+            raise ValueError("inconsistent device or duplicate direction")
+        table[key] = spectrum
+        common = case
+    if not table:
+        raise ValueError("empty angular table")
+    rows = []
+    for ray in rays:
+        weight = ray["weight"]
+        if type(weight) not in (float,int) or not isfinite(weight) or weight < 0:
+            raise ValueError("require nonnegative dwell fractions")
+        query = dict(ray)
+        del query["weight"]
+        key = query["angle_deg"], query["azimuth_deg"]
+        if not all(type(x) in (float,int) and isfinite(x) for x in key):
+            raise ValueError("require finite incidence")
+        if key in table:
+            rows.append(dict(read_spectrum(table[key], **query), weight=weight))
+        else:
+            if not _wavelength(query["wavelength_nm"]):
+                raise ValueError("require positive wavelength")
+            rows.append(dict(weight=weight, status="outside_domain", angle_deg=key[0],
+                             azimuth_deg=key[1], wavelength_nm=query["wavelength_nm"]))
+    if abs(fsum(row["weight"] for row in rows)-1) > 1e-12:
+        raise ValueError("dwell fractions must sum to one")
+    ok = [r for r in rows if r["status"] == "computed" and r["weight"] > 0]
+    covered = fsum(r["weight"] for r in ok)
+    missed = fsum(r["weight"] for r in rows if r["status"] != "computed")
+    result = dict(rows=rows, covered_weight=covered, missing_weight=missed,
+                  status="unavailable" if not ok else "partial" if missed else "computed")
+    if ok:
+        totals = {k: fsum(r["weight"]*r[k] for r in ok)
+                  for k in ("collected_W", "selected_W", "signal_W")}
+        totals["frames"] = [
+            dict(phase_rad=f["phase_rad"], **{
+                k: fsum(r["weight"]*r["frames"][i][k] for r in ok)
+                for k in ("plus_W", "minus_W", "balanced_W")})
+            for i,f in enumerate(ok[0]["frames"])]
+        result["covered_contribution"] = totals
+    return result
+
+
 def _read(packet, query):
+    if packet.get("kind") == "supported_patch_beam":
+        return read_beam(packet, **query)
     if packet.get("kind") == "supported_patch_spectrum":
         return read_spectrum(packet, **query)
     if set(query) == {"ensemble"}:
