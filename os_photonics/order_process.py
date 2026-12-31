@@ -864,7 +864,44 @@ def _illumination_planes(mask,maps,readings,t,scale):
                 yield [v-w for v,w in zip(a,b)],Fraction(0)
 
 
-def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None,power_scale=None,alternatives=None):
+def _frozen_masks(report,raw,alternatives):
+    """Union feasible trajectories for discrete, time-invariant map choices."""
+    choices = raw["fixed_choices"]
+    if not isinstance(choices,dict) or not choices:
+        raise ValueError("require named fixed anchor choices")
+    options = [[base,*group] for base,group in zip(raw["anchors"],alternatives)]
+    jobs = {k:v for k,v in raw.items() if k not in ("fixed_choices","alternatives")}
+    result = dict(raw=raw,systems=0,excluded=[],choice=[],weights=[],
+                  anchor_index=list(range(len(options))))
+    if raw["drift"] is not None:
+        result["trajectories"] = []
+    joint = []
+    for name,indices in choices.items():
+        if (not name.strip() or len(indices)!=len(options) or
+                any(type(i)!=int or not 0<=i<len(group) for group,i in zip(options,indices))):
+            raise ValueError("select one valid map per family for each named choice")
+        jobs["anchors"] = [group[i] for group,i in zip(options,indices)]
+        jobs["max_systems"] = raw["max_systems"]-result["systems"]
+        if jobs["max_systems"]<1:
+            return dict(status="unresolved",reason="system_budget",raw=raw,stopped_at=name)
+        fit = masks(report,**jobs)
+        result["systems"] += fit.get("systems",0)
+        if fit.get("reason")=="inconsistent_masks":
+            result["excluded"].append(name)
+        elif fit["status"]!="computed":
+            return dict(fit,raw=raw,stopped_at=name,systems=result["systems"])
+        else:
+            result["choice"].extend([name]*len(fit["weights"]))
+            result["weights"].extend(fit["weights"])
+            if "trajectories" in result:
+                result["trajectories"].extend(fit["trajectories"])
+            joint.extend(fit["batch"]["joint"])
+    if not joint:
+        return dict(result,status="unresolved",reason="inconsistent_masks")
+    return dict(result,status="computed",batch=dict(joint=joint))
+
+
+def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000,drift=None,power_scale=None,alternatives=None,fixed_choices=None):
     """Intersect mixed-illumination standards with a convex family of whole detectors."""
     from fractions import Fraction
     from itertools import combinations
@@ -878,6 +915,9 @@ def masks(report,*,source,kind,anchors,powers_csv,currents_csv,max_systems=10000
         alternatives = [[] for _ in anchors]
     if len(alternatives)!=len(anchors):
         raise ValueError("provide one list of alternate maps per anchor")
+    if fixed_choices is not None:
+        raw["fixed_choices"] = fixed_choices
+        return _frozen_masks(report,raw,alternatives)
     family = [i for i,group in enumerate(alternatives) for _ in range(1+len(group))]
     anchors = [a for base,group in zip(anchors,alternatives) for a in [base,*group]]
     def unresolved(reason,**kw):
