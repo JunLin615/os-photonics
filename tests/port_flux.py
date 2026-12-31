@@ -60,8 +60,8 @@ with np.testing.assert_raises(ValueError):
 np.testing.assert_allclose(loss["relative_cross_bound"],1/np.sqrt(1.75*3.75))
 
 # The full signed basis retains cross flux even for the rejected sample.
-del request["cross_tolerance"]
-signed = port_metric.signed(**dict(request,samples=[bad]))
+signed_request = {k:v for k,v in request.items() if k!="cross_tolerance"}
+signed = port_metric.signed(**dict(signed_request,samples=[bad]))
 line = dict(frequency_Hz="194e12",incident=pairs(a))
 result = port_metric.apply(report=signed,lines=[line])
 net = 0.
@@ -76,4 +76,4 @@ np.testing.assert_allclose(sum(result["output_power"])-result["incident_power"],
 np.testing.assert_allclose(result["lines"][0]["native_outgoing"],pairs(s@a))
 null = deepcopy(bad)
 null["faces"][1]["outgoing"] = np.zeros((1,2,4,2)).tolist()
-assert port_metric.signed(**dict(request,samples=[null]))["status"]=="unresolved"
+assert port_metric.signed(**dict(signed_request,samples=[null]))["status"]=="unresolved"
