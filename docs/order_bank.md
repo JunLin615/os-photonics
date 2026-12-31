@@ -44,3 +44,38 @@ watts are separate and never assigned to the detector.
 Without NumPy, the RCWA branch reports missing_dependency. Crossed banks
 can still use Node and standard Python. 未安装 NumPy 时条纹分支报告缺依赖，
 双周期分支仍可用。顶层 status 对所有节点汇总，接收时按节点判断。
+
+## Manufacturing and holdouts / 制造与留出
+
+Run with a new file / 使用新文件
+
+~~~sh
+python -I examples/grating_process.py study.json
+python -I tests/order_process.py
+~~~
+
+order_process.solve accepts a common model (order_bank arguments except
+geometry), designs mapping labels to geometries and scenarios mapping
+names to one perturbation object per layer. List nominal explicitly.
+Add depth_nm to thickness, dx_nm and (crossed only) dy_nm to absolute
+layer shifts. For strips, edges_nm moves each internal segment boundary
+toward +x, fixing the period. Screen each resulting thickness and each
+individual segment width or pixel pitch against min_depth_nm and
+min_width_nm. This conservative element rule does not merge like materials.
+
+Each requirement gives a meter receiver and inclusive lower_W and upper_W
+for collected power. Require all sampled scenarios. A classification
+change between cutoffs or uncovered input leaves that check unresolved.
+Use records[design][scenario]["bank"] with the standalone meter. Preserve
+rejected geometries and keep holdouts separate. A holdout gives scenario,
+receiver, source, kind, observed_W and absolute tolerance_W. The caller
+must ensure independence. Finite scenarios do not certify yield or bound
+intermediate deviations. Malformed requests and unsupported solves raise.
+
+按候选和同一组工艺偏差逐项筛选。层厚与平移用增量，条纹各内部边界
+独立位移，外边界不变。检查单段宽或像素间距，不合并同材质。要求所有
+列出的工况都满足功率上下限，截断改变判定或有未覆盖功率时该项未决。
+先固定入围名单，再对照有来源的留出值。独立性由调用者保证。合成例中
+宽条偏差后余隙仅 83 nm，低于 90 nm。另两款均入围，独立傅里叶轴向
+差分在 620 nm 给出 825.1705 µW，半周期款为 825.1598 µW，窄条款
+867.9176 µW，后者未通过 1 µW 留出容差。离散情景不能推断实际良率。
