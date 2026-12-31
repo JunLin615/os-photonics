@@ -165,3 +165,50 @@ def calibrate(*, wavelengths_nm, angles_deg, port, source, observations, rank_rt
                           calibration_sigma_A=float(np.linalg.norm(x@root)))
         residuals.append(result)
     return dict(model, residuals=residuals)
+
+
+def compare(model, stacks, exposures, *, reference):
+    """Compare named designs and manufacturing variants under shared calibration."""
+    axes = _axes(model)
+    if reference not in stacks or any(not isinstance(k, str) or not k.strip() for k in stacks):
+        raise ValueError("provide named stacks including reference")
+    used = {o["id"].strip() for o in model["observations"]}
+    results = []
+    for exposure in exposures:
+        name = exposure["id"]
+        if not isinstance(name, str) or not name.strip() or name.strip() in used:
+            raise ValueError("need independent exposure ids")
+        used.add(name.strip())
+        rays = list(exposure["rays"])
+        product = exposure.get("product")
+        if product is not None:
+            if (product["kind"] not in ("synthetic", "measured")
+                    or not isinstance(product["source"], str) or not product["source"].strip()):
+                raise ValueError("label product evidence")
+            observed, sigma = _array([product["current_A"], product["sigma_A"]], (2,))
+            if sigma <= 0:
+                raise ValueError("need positive product uncertainty")
+        _, missing = _row(axes, rays)
+        item = dict(id=name, rays=rays, product=product, missing_indices=missing,
+                    status="uncovered" if missing else model["status"], predictions={})
+        results.append(item)
+        if missing or model["status"] not in ("physical", "boundary"):
+            continue
+        rows = {}
+        for key, stack in stacks.items():
+            output = propagate(stack, rays, port=model["port"])
+            rows[key], _ = _row(axes, output)
+            item["predictions"][key] = read(model, output)
+        item["status"] = "covered"
+        baseline = item["predictions"][reference]["current_A"]
+        for key, prediction in item["predictions"].items():
+            # Subtract before propagating covariance to cancel the common dark term.
+            change = rows[key] - rows[reference]
+            prediction.update(delta_A=prediction["current_A"]-baseline,
+                              delta_sigma_A=float(np.linalg.norm(change@model["covariance_root"])))
+            if product is not None:
+                residual = prediction["current_A"]-observed
+                prediction.update(product_residual_A=residual,
+                                  product_z=residual/np.hypot(sigma, prediction["calibration_sigma_A"]))
+    return dict(reference=reference, source=model["source"], port=model["port"],
+                stacks=stacks, exposures=results)

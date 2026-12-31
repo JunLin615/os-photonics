@@ -55,3 +55,25 @@ no continuous performance bound.
 各节点拟合厄米响应矩阵，双线性插值，暗流共用。秩亏、非物理或越界不出
 整机读数。标定标准差按全协方差传播，仅含独立电流噪声，未含材料、插值及
 模型误差。不能分离响应度与透过率，不能恢复绝对相位或给出连续区间保证。
+
+## Manufacturing variants / 工艺变体与成品对照
+
+```python
+from os_photonics.film_instrument import compare
+variants = {"nominal": stack, "as_built": dict(stack, layers=[dict(n=2, thickness_nm=83)])}
+records = [dict(id="sample-A", rays=rays,
+                product=dict(kind="synthetic", source="trial", current_A=5e-5, sigma_A=1e-7))]
+report = compare(model, variants, records, reference="nominal")
+```
+
+Supply **incident** rays here. Each exposure may include a new, independent
+product reading for the same arm and beam. product_z combines its standard
+uncertainty and calibration sigma in quadrature. Compare alternatives against
+that same reading. The residuals share errors. Avoid treating them as independent
+or using a fit-selected product for blind validation. delta_A subtracts the
+reference design. delta_sigma_A uses the difference of calibration weights
+before applying the covariance root. Any out-of-grid ray skips that exposure.
+
+输入为入射光束，可附同支路同光束的独立成品读数。差值按方案减参考，
+先减共同标定权重再传递协方差，抵消共用暗流。成品标准化残差仅合并独立
+读数与标定标准差。各方案共用成品读数，残差相关。若据此选型须另做盲验。
