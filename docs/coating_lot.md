@@ -152,3 +152,30 @@ possible 是至少一个候选可能通过的外界。剩余误差间的相关�
 缩小范围。饱和上端开，ratios 仅按输入浮点数求精确比值，不保证光学精度。
 逐端点扫描共同倍率，包含孤立点。合成例两件各自可能合格，窄容差下最多
 一件同时通过。扩大容差并缩小倍率范围后，无法指定哪件但至少一件通过。
+
+## Hand off the decision / 导出验收与补测表
+
+```sh
+python -I -m os_photonics.archive read first.zip lot | python -I -m os_photonics.lot_report
+python -I -m os_photonics.archive read first.zip lot | python -I -m os_photonics.lot_report --view currents
+```
+
+Use a trusted coating_manifest study. Installed Python alone can read it.
+Call `os_photonics.lot_report.rows(saved, view="units")` for dictionaries
+or export_csv for machine CSV. The units view includes unscored parts,
+pending spectra and mandatory exposures, even when both are absent.
+Arrays and objects are JSON. The currents view lists one row per retained
+product and detector band. No such rows means an empty output. Predicted
+raw amperes include dark and span the gain bounds before clipping.
+Blank high means unbounded. Blank observed_A may indicate clipping, check
+saturated. Nominal columns use gain one. Use status and lot_status for
+the actual decision. The manifest digest identifies the roster alone.
+Retain the archive for raw provenance. Treat CSV identifiers as text
+and disable spreadsheet formula interpretation.
+
+安装后用可信单例直接读出，无需 Node 或重新求解。units 按件号列出验收和
+待补光谱及必需曝光，数组和对象按 JSON 读。currents 仅列保留候选和探测波段，
+无对应记录时输出为空。预测电流为计入暗底和倍率范围的削顶前安培值，上界
+空白表示无界，观测空白需查饱和标志。nominal 列限倍率 1，实际看 status
+和 lot_status。清单摘要只标识名单，原始依据请保留档案。按文本读取标识符，
+禁用表格公式解释。见 tests/lot_report.py。
