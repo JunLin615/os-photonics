@@ -20,7 +20,7 @@ def _field(rows,side,drive,wave,point):
         a,b = row["K"]
         q = complex(*row["q"])
         phase = cmath.exp(2j*math.pi/wave*(a*x+b*y+q*(d if side=="T" else -d)))
-        u,v = [phase*sum(complex(*z)*w for z,w in zip(r,drive)) for r in row["xy_ps"]]
+        u,v = [phase*sum(complex(*z)*w for z,w in zip(r,drive)) for r in (row["xy_ps"] if "xy_ps" in row else row["xy_xy"])]
         z = -(a*u+b*v)/q
         for i,(electric,magnetic) in enumerate(zip((u,v,z),(b*z-q*v,q*u-a*z,a*v-b*u))):
             e[i] += electric
@@ -223,8 +223,80 @@ def _feedback(np,table,wave,host,xyz,points,nodes,tol_e,tol_h):
     return kernel,evidence
 
 
+def _registration(table,wave,side):
+    inputs = [r["input"] for r in table["knots"] if r["input"]["wavelength_nm"]==wave]
+    if not inputs or table["solver"]!="crossed" or side not in ("R","T"):
+        raise ValueError("use a crossed wavelength knot and a single R/T exterior")
+    def media(row):
+        return row.get("incident_n",1),row.get("substrate_n",1),row["materials"]
+    front,back,materials = media(inputs[0])
+    if any(media(row)!=media(inputs[0]) for row in inputs):
+        raise ValueError("return requires identical materials across angles")
+    return dict(geometry=table["geometry"],harmonics=table["harmonics"],wavelength_nm=wave,
+                side=side,incident_n=front,substrate_n=back,materials=materials)
+
+
+def weyl_bank(table,*,wavelength_nm,side,nodes):
+    """Solve a reusable reflected Green spectrum in either local exterior."""
+    from . import session
+    registration = _registration(table,_real(wavelength_nm),side)
+    device = dict(registration["geometry"],wavelength_nm=wavelength_nm,
+                  incident_n=registration["incident_n"],substrate_n=registration["substrate_n"])
+    materials = registration["materials"]
+    layers = [dict(layer,indices=[[materials[name] for name in row] for row in layer["indices"]])
+              for layer in device["layers"]]
+    if side=="T":
+        layers.reverse()
+        device["incident_n"],device["substrate_n"] = device["substrate_n"],device["incident_n"]
+    if not nodes:
+        raise ValueError("give a transverse quadrature")
+    records = []
+    with session() as run:
+        for node in nodes:
+            x,y = map(_real,node["K"])
+            if _real(node["weight_K2"])<=0:
+                raise ValueError("positive dimensionless transverse area required")
+            fields = []
+            for h in registration["harmonics"]:
+                result = run(dict(device,task="crossed",layers=layers,harmonics=h,
+                                  incident_K=[x,y]))["result"]
+                fields.append([r for r in result["tangential_fields"] if r["side"]=="R"])
+            records.append(dict(K=[x,y],weight_K2=node["weight_K2"],q=result["incident_q"],
+                                reflected=fields))
+    return json.loads(json.dumps(dict(schema="os-photonics/weyl/1",source=table["source"],
+                                      registration=registration,nodes=records),allow_nan=False))
+
+
+def _weyl(np,bank,table,wave,side,host,xyz,points,tol_e,tol_h):
+    if (bank["schema"]!="os-photonics/weyl/1" or not bank["nodes"]
+            or bank["registration"]!=_registration(table,wave,side)):
+        raise ValueError("return spectrum does not match the requested device and face")
+    k = 2*math.pi/wave
+    kernel = np.zeros((2,len(points),6,len(xyz)*3),complex)
+    evidence = []
+    # Local +z points into the stack. Magnetic field is axial under z reflection.
+    transform = np.array([1,1,-1,-1,-1,1]) if side=="T" else np.ones(6)
+    for node in bank["nodes"]:
+        x,y = node["K"]
+        q = complex(*node["q"])
+        v = np.array([x,y,q])
+        projection = (np.eye(3)-np.outer(v,v)/host**2)[:2]*transform[:3]
+        source = (1j*node["weight_K2"]/(8*math.pi**2*q)
+                  *np.exp(-1j*k*((xyz*[1,1,-1])@v)))
+        for i,axis in enumerate(projection):
+            drive = [1-i,i]
+            fields = np.array([[_field(level,"R",drive,wave,p) for p in points]
+                               for level in node["reflected"]]).reshape(2,len(points),6)*transform
+            de,dh = [float(np.linalg.norm(part,axis=1).max())
+                     for part in np.split(fields[1]-fields[0],2,axis=1)]
+            evidence.append(dict(K=[x,y],axis="xy"[i],change_V_m=de,change_A_m=dh,
+                                 status="within_tolerance" if de<=tol_e and dh<=tol_h else "unresolved"))
+            kernel += fields[...,None]*np.outer(source,axis).ravel()
+    return kernel,evidence
+
+
 def scatter(table, *, wavelength_nm, beams, side, cells, pitch_nm, points_nm,
-            tolerance_V_m, tolerance_A_m, tolerance_W, return_pupil=None, include_incident=False):
+            tolerance_V_m, tolerance_A_m, tolerance_W, return_pupil=None, include_incident=False, return_bank=None):
     """Drive a finite passive cluster from outgoing orders in a prescribed exterior."""
     try:
         import numpy as np
@@ -274,19 +346,29 @@ def scatter(table, *, wavelength_nm, beams, side, cells, pitch_nm, points_nm,
     rhs = fields[:,:len(xyz),:3].reshape(2,-1)
     returned = np.zeros_like(fields)
     extra = {"include_incident":True} if include_incident else {}
-    if return_pupil is None:
+    feedback = return_pupil is not None or return_bank is not None
+    if not feedback:
         moments = np.linalg.solve(matrix,rhs.T).T
     else:
-        if side!="R":
-            raise ValueError("return pupil requires front-side data")
-        kernel,evidence = _feedback(np,table,wavelength_nm,host,xyz,points,return_pupil,tolerance_V_m,tolerance_A_m)
+        if return_bank is not None:
+            if return_pupil is not None:
+                raise ValueError("choose one return quadrature")
+            kernel,evidence = _weyl(np,return_bank,table,wavelength_nm,side,host,xyz,points,
+                                    tolerance_V_m,tolerance_A_m)
+            extra["return_area_K2"] = sum(n["weight_K2"] for n in return_bank["nodes"])
+        else:
+            if side!="R":
+                raise ValueError("use a rear Weyl bank for transmission-side feedback")
+            kernel,evidence = _feedback(np,table,wavelength_nm,host,xyz,points,return_pupil,
+                                        tolerance_V_m,tolerance_A_m)
+            extra["return_solid_angle_sr"] = sum(n["weight_sr"] for n in return_pupil)
         if kernel is None or any(r["status"]!="within_tolerance" for r in evidence):
             return dict(status="unresolved",checks=checks,return_checks=evidence,
                         samples=[],cell_absorbed_W=None)
         interaction = kernel[:,:len(xyz),:3].reshape(2,len(inv)*3,-1)
         moments = np.stack([np.linalg.solve(matrix-g,b) for g,b in zip(interaction,rhs)])
         returned = np.einsum("lijk,lk->lij",kernel,moments)
-        extra.update(return_checks=evidence,return_solid_angle_sr=sum(n["weight_sr"] for n in return_pupil))
+        extra["return_checks"] = evidence
     p = moments.reshape(2,-1,3)
     absorbed = -factor*inv.imag*np.sum(abs(p)**2,axis=2)
     extracted = factor*np.sum((rhs.conj()*moments).imag,axis=1)
@@ -294,7 +376,7 @@ def scatter(table, *, wavelength_nm, beams, side, cells, pitch_nm, points_nm,
     np.fill_diagonal(radiative,host/(6*math.pi))
     emitted = factor*np.sum((moments.conj()*(moments@radiative)).real,axis=1)
     correction = factor*np.sum((p.conj()*returned[:,:len(xyz),:3]).imag,axis=(1,2))
-    if return_pupil is not None:
+    if feedback:
         extra["return_work_W"] = float(correction[1])
     change = float(np.max(abs(np.diff(np.column_stack((absorbed,extracted,emitted,correction)),axis=0))))
     ok = change<=tolerance_W and all(r["status"]=="within_tolerance" for r in runs)
@@ -324,7 +406,7 @@ def scatter(table, *, wavelength_nm, beams, side, cells, pitch_nm, points_nm,
                             change_V_m=de,change_A_m=dh))
     return dict(status="within_tolerance" if ok else "unresolved",checks=checks,samples=samples,
                 side=side,wavelength_nm=wavelength_nm,host_n=host,source=table["source"],
-                grating_rescattering=return_pupil is not None,**extra,cell_absorbed_W=absorbed[1].tolist(),
+                grating_rescattering=feedback,**extra,cell_absorbed_W=absorbed[1].tolist(),
                 extracted_W=float(extracted[1]),radiated_host_W=float(emitted[1]),
                 balance_error_W=float(extracted[1]-emitted[1]-correction[1]-sum(absorbed[1])),
                 harmonic_change_W=change)

@@ -371,3 +371,26 @@ The latter is an interference correction, not grating absorption.
 多次往返。include_incident 另行决定是否叠加入射场。表中可含出射倏逝级，
 未包含入射倏逝谱、后侧回扰及积分域外的返回。需独立检查角域和采样加密。
 能量恒等式只核对本离散系统，返回功带符号，不能作为光栅发热。
+
+### Two-sided Weyl return / 两侧倏逝与传播返回
+
+Build order_near.weyl_bank(table,wavelength_nm=600,side="T",nodes=nodes)
+with Node at an exact wavelength knot. Each node gives K=[kx/k0,ky/k0]
+and positive weight_K2 for dimensionless area dKx dKy. Include the polar
+Jacobian if needed. Supply identical materials across angles. Store the JSON
+and pass it as return_bank to scatter with the same table and side, omitting
+return_pupil. The bank covers the declared points only. Inspect both harmonic
+levels, refine the quadrature and increase its extent separately. Avoid
+grazing orders. This calculation still uses one cluster on one side.
+
+With local +z into the stack, v=(K,q) and outgoing square root q, use
+i d²K/(8π²q) times I−vvᵀ/n² without conjugation. Propagate to the face
+and multiply its first two rows by the reflected tangential response.
+For T reverse layer order and swap media. Reverse Ez and Hx,Hy when
+converting the local solution back. Distances start at the chosen face.
+
+在指定波长节点按真空波数归一的横向面积给权，允许倏逝和传播节点混合。
+T 侧将层序和介质反转，实验室系恢复时电场法向和磁场切向反号。只在所选
+一侧放置偶极簇。保存复表后可离线更换簇和探针。分别检查求积范围、密度和
+谐波截断。python -BI tests/order_weyl.py 用三点离散玻璃解析解核对两侧，
+不能证明连续谱收敛。
