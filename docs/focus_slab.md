@@ -105,3 +105,24 @@ a synthetic heated plate and independent affine displacement check.
 宿主网格不得重叠，所有频率须共用占用格点。位移作用于偶极中心，
 材料、体元尺寸和热网格保持参考态，不含应变光学。位移后体元不可
 交叠。有限板的 surface 仍为参考几何，实际偏移见 solid_projection。
+
+## Self-heating / 自热弯曲
+
+With OS Physics installed, call `cubepolar.steady_focus` with an additional
+`mechanics` object containing the unheated bench solid and tolerance_m.
+The finite optical volume supplies heat to a fixed cell grid. Grid temperatures
+are linearly interpolated at vertices with constant extension from the outer
+cell centers to the boundaries. The reference temperature is stress-free.
+Each iteration updates temperature-dependent indices and volume-averaged
+dipole shifts from the undeformed lattice. The residual includes every
+thermal cell. Inspect mechanical_temperature_K for the applied state,
+thermal.temperature_K for the resulting state, and packet.solid_projection
+for the solved solid. Export packet for standalone optical replay.
+Run `python -B -I examples/focus_bow_loop.py` for a synthetic check.
+
+给 steady_focus 增加 mechanics，其中 solid 为未加热的台架固体，
+tolerance_m 为配准容差。以 reference_K 为无热应变态，从固定网格
+插值温度到固体节点，每轮从参考几何重算体元位移。只移动有限体元，
+不移动入瞳和无限界面，不可同时指定 support_layers。折射率斜率按
+轴向切片给定。须检查网格、温度残差和总散热，仅 converged 表示
+已满足给定阈值。
