@@ -11,13 +11,13 @@ module.exports=function stack(input,k,m) {
   const layers=input.support_layers;
   if(layers===undefined) return null;
   const host=input.background_n??1;
-  const plate=m===1&&Array.isArray(layers)&&layers.every(l=>l?.n>=host&&(l.n_z??l.n)>=host)&&
-    layers.some(l=>l.n>host&&(l.n_z??l.n)>host);
+  const plate=m>=1&&Array.isArray(layers)&&layers.every(l=>l?.n>=host&&(l.n_z??l.n)>=host)&&
+    layers.some(l=>l.n>input.substrate_n&&(l.n_z??l.n)>input.substrate_n);
   if(!input.glass_pupil||!(m>1||plate)||!Array.isArray(layers)||!layers.length||
      layers.some(l=>!l||!(Number.isFinite(l.n)&&l.n>0&&(plate||l.n<=input.substrate_n)&&
        (l.n_z===undefined||(Number.isFinite(l.n_z)&&l.n_z>0&&(plate||l.n_z<=input.substrate_n)))&&
        Number.isFinite(l.thickness_nm)&&l.thickness_nm>0)))
-    throw Error("focused layers require transparent immersion or matched claddings with high-index layers and positive thickness_nm");
+    throw Error("focused layers require transparent immersion or guiding layers above the rear index and positive thickness_nm");
   const depth=layers.reduce((sum,l)=>sum+l.thickness_nm,0);
   function at(w,v,q,mode) {
     function transfer(parts,p) {
@@ -86,6 +86,7 @@ module.exports=function stack(input,k,m) {
     }
     return {rs,rp,bs,bp,ds,dp,ts,tp,inside};
   }
-  return {at,depth,modes:!plate?null:layers.length===1?require("./focus_slab.cjs")(layers[0],host,k):
-    require("./stack_modes.cjs")(layers,host,k)};
+  const modes=!plate?null:m===1&&layers.length===1?require("./focus_slab.cjs")(layers[0],host,k):
+    require("./stack_modes.cjs")(layers,host,k,m);
+  return {at,depth,tailStart:Math.sqrt((m-1)*(m+1)),modes:modes?.length?modes:null};
 };

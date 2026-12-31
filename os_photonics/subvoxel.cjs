@@ -77,9 +77,9 @@ function green(m,H,r,N,stack) {
     Z=add(Z,scale(p,a*q*q));
     C=sub(C,mul(pw,[0,q*c]));
   }
-  contour(m,N,visit,tail);
+  contour(m,N,visit,stack?.modes?null:tail);
   if(stack?.modes) require("./focus_slab.cjs").tail(stack,integrate,tail.panels,H,
-    (u,W,mode)=>visit([0,u],[0,u],Math.hypot(1,u),W,"tail",null,null,mode));
+    (u,W,mode)=>visit([0,u],[0,Math.sqrt((u-U)*(u+U))],Math.hypot(1,u),W,"tail",null,null,mode));
   return [L,T,Z,C];
 }
 
@@ -363,11 +363,11 @@ function glassProbe(point,moments,pupil,k,m,N) {
         }
       }
       const panels=n*(2+Math.ceil(r/H));
-      contour(m,n,visit,U?{end:Math.acosh(1+40/(U*H)),panels}:null);
+      contour(m,n,visit,U&&!pupil.stack?.modes?{end:Math.acosh(1+40/(U*H)),panels}:null);
       // With equal indices the two branch points coalesce. Continue
       // from w=0 to i infinity using u=sinh(t), w=v=i u.
       if(pupil.stack?.modes) require("./focus_slab.cjs").tail(pupil.stack,integrate,panels,H+D,
-        (u,W,mode)=>visit([0,u],[0,u],Math.hypot(1,u),W,"tail",null,null,mode));
+        (u,W,mode)=>visit([0,u],[0,Math.sqrt((u-U)*(u+U))],Math.hypot(1,u),W,"tail",null,null,mode));
       else if(!U) integrate(Math.asinh(40/(H+D)),panels,(t,W)=>{
         const w=[0,Math.sinh(t)],q=Math.cosh(t);
         visit(w,w,q,W*q,"tail",zero(),zero());

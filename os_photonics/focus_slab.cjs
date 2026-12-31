@@ -39,11 +39,14 @@ module.exports.tail=function tail(stack,integrate,N,H,visit) {
   const last=modes.at(-1).u;
   const stop=last+1;
   for(const [i,mode] of modes.entries()) {
-    const a=i?(modes[i-1].u+mode.u)/2:0;
+    const a=i?(modes[i-1].u+mode.u)/2:stack.tailStart;
     const b=modes[i+1]?(modes[i+1].u+mode.u)/2:stop;
     let pv=Math.log((b-mode.u)/(mode.u-a));
-    integrate(b-a,N,(t,W)=>{
-      const u=a+t;
+    // Resolve the rear light line with a quadratic map in the first panel.
+    const transform=!i&&a>0;
+    integrate(transform?Math.sqrt(b-a):b-a,N,(t,W)=>{
+      const u=a+(transform?t*t:t);
+      if(transform) W*=2*t;
       if(Math.abs(u-mode.u)<1e-11) throw Error("unresolved plate quadrature node");
       visit(u,[W,0]);
       pv-=W/(u-mode.u);
