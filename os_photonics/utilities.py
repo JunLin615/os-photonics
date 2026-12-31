@@ -186,6 +186,12 @@ def _records():
         "slab_path": ("solve", "slab_path", dict(
             wavelengths_nm=[1000, 1550], thickness_nm=500, n_core=2, n_clad=1.45,
             polarization="TE", order=1, length_nm=10000, alpha_power_m_inv=100)),
+        "port_metric": ("solve", "touchstone", dict(
+            source="synthetic overlapping channels", channels=["a","b"], reference_planes_nm=[0,0],
+            phase="exp(-iwt)", power_unit="W", max_condition=20, gain_tolerance=1e-10,
+            samples=[dict(frequency_Hz="193e12", S=[[[.5,0],[0,.1]],[[0,0],[.4,0]]],
+                          incident_gram=[[[1,0],[0,.6]],[[0,-.6],[1,0]]],
+                          outgoing_gram=[[[1,0],[.3,0]],[[.3,0],[1,0]]])])),
         "port_receiver": ("solve", "touchstone", dict(
             source="synthetic quadrature launch", channels=["L", "R"], reference_planes_nm=[0, 5000],
             phase="exp(-iwt)", power_unit="W", lines=[
@@ -519,6 +525,7 @@ def guide(name=None):
     catalog["hybrid_facet"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_loop"]["requires_python_packages"] = ["numpy","scipy","os-physics"]
     catalog["hybrid_mechanics"]["requires_python_packages"] = ["numpy"]
+    catalog["port_metric"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_band"]["requires_python_packages"] = ["numpy"]
     catalog["hybrid_bend"]["requires_python_packages"] = ["numpy"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
