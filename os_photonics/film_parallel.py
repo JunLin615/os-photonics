@@ -67,6 +67,12 @@ def validate_calendar(schedule,lots):
     if "handover_s" in schedule and (not named or not _number(schedule["handover_s"])
                                      or schedule["handover_s"]<=0):
         raise ValueError("register positive handover seconds and named shifts")
+    if "relay_s" in schedule:
+        cuts = schedule["relay_s"]
+        if ("handover_s" not in schedule or not isinstance(cuts,list)
+                or any(not _number(t) or not any(s["slot_s"][0]<t<s["slot_s"][1]
+                       for s in schedule["shifts"]) for t in cuts) or cuts!=sorted(set(cuts))):
+            raise ValueError("ordered distinct intra-shift relay times require named handover")
     if "flexible" in schedule and (parallel is None or type(schedule["flexible"])!=bool):
         raise ValueError("flexible reservations require parallel scheduling and a boolean")
 
@@ -158,7 +164,7 @@ def _assign(staff,tasks):
 
 
 def _handover(schedule,work,locked):
-    """One lead per task per shift. A replacement joins before the boundary."""
+    """Allow a new lead at shift boundaries and registered intra-shift cuts."""
     delay = schedule.get("handover_s",0)
     shifts = schedule["shifts"]
     occupied = list(locked)
@@ -180,7 +186,9 @@ def _handover(schedule,work,locked):
                       and _skills(task.get("skills",[]))<=set(staff[p])]
             if not people:
                 return None
-            tasks.append((start,end,job,people,start>a))
+            cuts = [start]+[t for t in schedule.get("relay_s",[]) if start<t<end]+[end]
+            for u,v in zip(cuts,cuts[1:]):
+                tasks.append((u,v,job,people,u>a))
         if clock!=b:
             return None
 
@@ -189,25 +197,27 @@ def _handover(schedule,work,locked):
         return all(other["operator"]!=entry["operator"] or
                    other["slot_s"][0]>=b or other["slot_s"][1]<=a for other in occupied)
 
-    def visit(index):
+    def visit(index,lead=None,since=None):
         if index==len(tasks):
             return True
         a,b,job,people,continuing = tasks[index]
-        for p in people:
+        for p in sorted(people,key=lambda p:"relay_s" in schedule and continuing and p!=lead):
             entry = dict(operator=p,task=job,slot_s=[a,b])
             if not free(entry):
                 continue
-            overlap = continuing and occupied[-1]["operator"]!=p
+            overlap = continuing and lead!=p
             if overlap:
                 first = a-delay
-                if (first<tasks[index-1][0] or first>=a or p not in tasks[index-1][3]):
+                if (first<since or first<tasks[index-1][0] and "relay_s" not in schedule
+                        or first>=a or any(p not in previous[3]
+                        for previous in tasks[:index] if previous[2]==job and previous[1]>first)):
                     continue
                 join = dict(operator=p,task=job,slot_s=[first,a],handover=True)
                 if not free(join):
                     continue
                 occupied.append(join)
             occupied.append(entry)
-            if visit(index+1):
+            if visit(index+1,p,a if not continuing or overlap else since):
                 return True
             occupied.pop()
             if overlap:

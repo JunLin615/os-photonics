@@ -477,3 +477,65 @@ resolved_s 至少覆盖本次收据、失约结束与已登记时刻，默认取
 schedule 为预计批末状态，reservation 留原态、时钟及现计划。保留父档和摘要，
 独立读器只核边际区间，待结时禁止开盲，文件隔离及防分叉仍由操作者负责。
 上述选项写 /5，旧档沿用原语义。测试均为合成或独立数值对照，未做实测。
+
+## Adaptive optical bounds and order exchange / 自适应光学包络与换单
+
+After installation, use this synthetic job or pass your own rows to
+`film_yield.solve`. A single coarse process cell demonstrates optical
+integration and may produce no purchase. Run `python -BI tests/film_adaptive.py`
+for the separate eight-cell order and independent reader.
+
+```python
+from os_photonics import workflow, film_frozen
+job = film_frozen.adaptive_example(workflow.example("swept_wafer"))
+packet = workflow.solve(**job)["results"]["packet"]
+print(packet["boxes"][0]["unscaled"]["A"])
+```
+
+On any instrument scan, `refine={"power_span":.02,"max_segments":6}`
+caps the **total** segments in each process cell. Alternatively call
+`film_surface.adaptive_scan(row, response)` with a function enclosing
+passive power on a wavelength interval in nm. Among moving segments above tolerance, bisect the
+one maximizing integrated exposure times power span. Keep all original trajectory
+knots and intersect child bounds with the parent. Each result contains
+the refined scan, segments and zero-based unresolved exposed indices.
+The cap, process uncertainty and finite slit can leave wide bounds.
+Time shifts reuse the path and recompute integrated gain.
+
+Set `schedule.relay_s` to sorted distinct absolute seconds inside named
+shifts. At these additional boundaries, a replacement lead needs the
+same continuous qualified overlap as at a shift change. With flexible
+orders the following call exchanges one untouched pending quote for a
+different available frozen candidate. Use the **new** ID for time
+overrides or pass an empty times_s to retain its registered time.
+
+```python
+new = film_frozen.amend(archive=partial, expected_prediction=saved_digest,
+    now_s=3.25, replacements={"Z":"W"}, times_s={},
+    source="synthetic", permission="public")
+```
+
+Exchanges are one for one. Retire the displaced quote and release its
+full charge. Reprice the complete batch including switches, retaining
+previous missed-slot credits and all locked work. This assumes no
+cancellation fee. The original minimax ranking does not apply to the
+revised order. Keep each parent and external digest before receiving
+data. These options write /6. The detached reader recomputes committed
+charges and refunds as verified_remaining (null if historical revisions
+lack plans or the schedule is serial). It checks marginal predictions
+only and refuses blind files during outstanding reservations. Accounting
+does not authenticate receipts, source identity or prior blindness.
+
+仪器扫描行增加 refine 后，逐工艺格按曝光积分乘光学功率上下界之差，
+优先二分超过 power_span 且权重最大的移动段，保留原轨迹节点，子段与父段
+包络取交。max_segments 限制总段数，unresolved 从零列出仍超差的曝光段。
+有限狭缝和工艺不确定度可能限制收紧。也可直接调用 adaptive_scan，回调按
+波长区间（nm）返回无源功率上下界。改时复用路径，重算时谱增益。
+
+具名班内可按绝对秒递增登记 relay_s，换人须连续共同在岗 handover_s 秒。
+灵活排程下，未启动且尚未切台的余单可逐项换成冻结可用候选，times_s 用新
+编号，空表沿用新单原时刻。旧单退出并释放全部费用，保留原失约退款、
+锁定任务及人员，重新检查全批资源与换台费。假设取消免费，原最坏分歧
+排序不再适用。新选项写 /6，独立读器核收据边际与余额，缺旧修订计划
+或串行时余额返回空值。未结拒开盲，仍须外部留存各版及摘要、隔离盲件。
+上例为单格合成光学计算，可能无采购，八格交接与换单见独立测试。

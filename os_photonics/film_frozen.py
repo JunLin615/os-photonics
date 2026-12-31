@@ -10,6 +10,10 @@ _CALENDAR = "wafer-campaign/3"
 
 
 def _schema(schedule,boxes,study,history):
+    if ("relay_s" in schedule or any("replacements" in e.get("amend",{}) for e in history)
+            or any("refine" in r for lot in study["lots"].values()
+                   for stage in ("training","blind","candidates") for r in lot.get(stage,[]))):
+        return "wafer-campaign/6"
     if ("handover_s" in schedule or schedule.get("flexible") or
             any("scan" in r for lot in study["lots"].values()
                 for stage in ("training","blind","candidates") for r in lot.get(stage,[]))):
@@ -152,8 +156,8 @@ def _attach(result,reservation):
     return result
 
 
-def amend(*,archive,expected_prediction,times_s,now_s,source,permission):
-    """Commit the selected portfolio and move only unstarted scans and switches."""
+def amend(*,archive,expected_prediction,times_s,now_s,source,permission,replacements=None):
+    """Move or exchange only unstarted orders. Times use post-exchange IDs."""
     from copy import deepcopy
     from itertools import combinations
     from .finite_aperture import _number
@@ -161,8 +165,10 @@ def amend(*,archive,expected_prediction,times_s,now_s,source,permission):
     packet = verify(archive,expected_prediction)
     design = packet["design"]
     pending = design["selected"]
+    replacements = {} if replacements is None else replacements
     if (not packet["schedule"].get("flexible") or not pending or
-            not isinstance(times_s,dict) or not times_s or not times_s.keys()<=set(pending)
+            not isinstance(times_s,dict) or not isinstance(replacements,dict)
+            or not (times_s or replacements) or not replacements.keys()<=set(pending)
             or not source.strip() or not permission.strip()):
         raise ValueError("need flexible selected reservations and amendment provenance")
     batch = packet.get("reservation") or _reserved(packet["schedule"],design)
@@ -175,7 +181,20 @@ def amend(*,archive,expected_prediction,times_s,now_s,source,permission):
     slots = dict(old["slots_s"])
     fixed = {k for k,(a,b) in slots.items() if a<now_s}
     fixed.update(c["before"] for c in old.get("switches",[]) if c["slot_s"][0]<now_s)
-    for k,t in times_s.items():
+    available = set(packet["available"])-set(keys)
+    if (fixed.intersection(replacements) or len(set(replacements.values()))!=len(replacements)
+            or not set(replacements.values())<=available):
+        raise ValueError("exchange only untouched orders for distinct unused quotes")
+    keys = [replacements.get(k,k) for k in keys]
+    pending = [replacements.get(k,k) for k in pending]
+    booked = [quotes[k][1]["booking"] for k in keys if "booking" in quotes[k][1]]
+    if len(set(booked))!=len(booked) or not times_s.keys()<=set(pending):
+        raise ValueError("duplicate booking or nonpending adjustment")
+    for k in replacements:
+        del slots[k]
+    changes = {k:quotes[k][1]["time_s"] for k in replacements.values()}
+    changes.update(times_s)
+    for k,t in changes.items():
         q = quotes[k][1]
         if (k in fixed or not _number(t) or
                 not now_s<=t-q["duration_s"]<t<=schedule["deadline_s"]):
@@ -206,8 +225,11 @@ def amend(*,archive,expected_prediction,times_s,now_s,source,permission):
     plan.update(selected=keys,slots_s=slots,cost=cost,end_s=max(b for a,b in slots.values()))
     history = packet["history"]+[dict(parent=expected_prediction,design=design,previous=old,
         source=source,permission=permission,amend=dict(now_s=now_s,times_s=dict(times_s)))]
+    history[-1]["revised"] = plan
+    if replacements:
+        history[-1]["amend"]["replacements"] = dict(replacements)
     result = _seal(study,deepcopy(packet["boxes"]),history,remaining,_commit(schedule,plan),
-                   {k:quotes[k] for k in packet["available"] if k not in keys},
+                   {k:quotes[k] for k in sorted(available-set(keys))},
                    pending,packet.get("training_audit"))
     return _attach(result,dict(origin=schedule,plan=plan,clock_s=now_s))
 
@@ -354,4 +376,15 @@ def example(job):
         scan = l["candidates"][0]
         scan.update(booking=scan["id"])
         l["candidates"].append(dict(scan,id=scan["id"]+"Early",time_s=4))
+    return job
+
+
+def adaptive_example(job):
+    """Add a synthetic bounded optical sweep and a relay opportunity."""
+    args = job["steps"][1]["arguments"]
+    args["schedule"].update(handover_s=.5,relay_s=[4],
+                            shifts=[dict(slot_s=[0,55],operators=2,staff=dict(a=[],b=[]))])
+    for lot in args["lots"].values():
+        scan = lot["candidates"][0]
+        scan.update(refine=dict(power_span=.02,max_segments=6))
     return job

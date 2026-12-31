@@ -50,7 +50,7 @@ def _reading(row,plan,maps,width):
 def _fit(gain, pred, row):
     if isinstance(pred,dict):
         from .film_surface import scan_fit
-        return scan_fit(gain,row,pred["segments"])
+        return scan_fit(gain,dict(row,scan=pred.get("scan",row["scan"])),pred["segments"])
     a,b = pred
     l,h = row["limits"]
     if row["channel"]=="thickness_nm":
@@ -70,6 +70,7 @@ def _fit(gain, pred, row):
 def _scale(row,pred,gain):
     if isinstance(pred,dict):
         from .film_surface import project
+        row = dict(row,scan=pred.get("scan",row["scan"]))
         return [project(gain,row,[p[i] for p in pred["segments"]])[i] for i in (0,1)]
     if row["channel"] in ("R","T"):
         return [p*g for p,g in zip(pred,film_drift.project(gain,row))]
@@ -227,6 +228,8 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
             quotes[key] = name,q
         for r in l["training"]+l["candidates"]+l["blind"]:
             role,ch = r["role"],r["channel"]
+            if "refine" in r and "scan" not in r:
+                raise ValueError("adaptive refinement requires a scan")
             if any(k in r for k in ("integrate_gain","scan","scan_halfwidth_nm")) and (instruments is None or ch not in ("R","T")):
                 raise ValueError("gain integration requires instrument R/T")
             if ("skills" in r or "operator" in r) and (instruments is None or role=="blind"):
@@ -274,6 +277,8 @@ def solve(*,lots,sites_csv,training_csv,units,missing,width_nm,width_cells,gain=
     def read(name,row,box):
         if "scan" in row:
             fixed = {k:v for k,v in row.items() if k not in ("scan","scan_halfwidth_nm")}
+            if "refine" in row:
+                return film_surface.adaptive_scan(row,lambda band:read(name,dict(fixed,range_nm=band),box))
             return dict(segments=[read(name,dict(fixed,range_nm=band),box)
                                   for band in film_surface.scan_bands(row)])
         span = tuple(box["axes"][k] for k in tensor.axes(lots[name]))
