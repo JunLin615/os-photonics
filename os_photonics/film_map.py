@@ -1,4 +1,5 @@
 """Registered deposition maps, spectrometer calibration and held currents."""
+from itertools import combinations
 from math import fsum, isclose
 
 from .film_accept import check, readout
@@ -99,7 +100,7 @@ def _observe(row, plan, maps, h):
     return _score([gain*x+zero for x in _average(rows)],row["limits"])
 
 
-def solve(*, plan, positions_mm, hypotheses, observations, source, kind, permission):
+def solve(*, plan, positions_mm, hypotheses, observations, source, kind, permission, training_only=False):
     """Screen only on standards and tracked witnesses, then predict products."""
     if not plan:
         return dict(status="no_passing_schedule")
@@ -132,7 +133,9 @@ def solve(*, plan, positions_mm, hypotheses, observations, source, kind, permiss
             raise ValueError("use distinct IDs and matching channel fields")
         ids.add(row["id"])
         (held if role=="blind" else training).append(row)
-    if not held or {r["role"] for r in training}!={"standard","witness"}:
+    if type(training_only)!=bool or (training_only and held):
+        raise ValueError("omit blind observations during acquisition planning")
+    if (not held and not training_only) or {r["role"] for r in training}!={"standard","witness"}:
         raise ValueError("include reference, witness and independent product data")
     fits,retained = {},{}
     for key,h in hypotheses.items():
@@ -161,7 +164,7 @@ def solve(*, plan, positions_mm, hypotheses, observations, source, kind, permiss
                         violations.append(dict(plate=p,site=site,index=i,actual_nm=d,bounds_nm=[lo,hi]))
         predictions[key] = dict(thickness_nm=maps,blind=blind,bounds_violations=violations,
                                 training_resolved=all(v["status"]=="pass" for v in fits[key].values()))
-    return dict(status="evaluated" if retained else "inconsistent_training",source=source,
+    return dict(status="evaluated" if retained else "inconsistent_training",training_only=training_only,source=source,
                 permission=permission,kind=kind,plan=plan,positions_mm=positions_mm,hypotheses=hypotheses,
                 observations=observations,training=fits,predictions=predictions)
 
@@ -232,3 +235,103 @@ def forecast(*, audit, plate, channels, source):
             total = [fsum(b["current_A"][i] for b in bins.values()) for i in (0,1)]
             results[name] = dict(_score(total,channel["limits_A"]),bins=bins,unmapped_W=fsum(missing))
     return dict(status="evaluated",source=source,plate=plate,channels=channels,predictions=predictions)
+
+
+def probes(*, training, candidates, budget, cost_unit, max_states):
+    """Maximize distinct separated hypothesis pairs, then minimize integer cost."""
+    if training["status"]!="evaluated":
+        return dict(status=training["status"])
+    if training.get("training_only") is not True:
+        raise ValueError("use a training-only audit")
+    if (not candidates or not cost_unit.strip() or type(budget)!=int or budget<0
+            or type(max_states)!=int or max_states<1):
+        raise ValueError("supply quotes, nonnegative integer budget and positive search limit")
+    plan = training["plan"]
+    ids = {row["id"] for row in training["observations"]}
+    predictions = training["predictions"]
+    pairs = list(combinations(sorted(predictions),2))
+    quotes = {}
+    for row in candidates:
+        spec = dict(row)
+        key = spec["id"]
+        cost = spec.pop("cost")
+        error = spec.pop("halfwidth")
+        channel = spec["channel"]
+        fields = {"id","role","plate","spot","channel"}
+        if channel=="thickness_nm":
+            fields.add("layers")
+        elif channel in ("R","T"):
+            fields.update(("angle_deg","polarization","range_nm"))
+        else:
+            raise ValueError("use witness thickness or R/T")
+        if (set(spec)!=fields or not key.strip() or key in ids or key in quotes
+                or spec["role"]!="witness" or spec["plate"] not in plan["witnesses"]
+                or type(cost)!=int or cost<0 or not _number(error) or error<0):
+            raise ValueError("use new witness IDs and nonnegative costs and error bounds")
+        windows = {}
+        for name,item in predictions.items():
+            h = training["hypotheses"][name]
+            lo,hi = _observe(dict(spec,limits=[0,1]),plan,item["thickness_nm"],h)["prediction"]
+            windows[name] = [lo-error,hi+error]
+        separated = [i for i,(a,b) in enumerate(pairs)
+                     if windows[a][1]<windows[b][0] or windows[b][1]<windows[a][0]]
+        quotes[key] = dict(cost=cost,windows=windows,separated=separated)
+
+    names = sorted(quotes)
+    # The union of individually affordable suffixes is an optimistic count.
+    def bound(i,cost,covered):
+        possible = set(covered)
+        for name in names[i:]:
+            q = quotes[name]
+            if cost+q["cost"]<=budget:
+                possible.update(q["separated"])
+        return len(possible)
+
+    todo = [(0,0,[],set())]
+    visited = 0
+    best = dict(cost=0,selected=[],separated=[])
+    while todo and visited<max_states:
+        i,cost,chosen,covered = todo.pop()
+        visited += 1
+        if (len(covered),-cost)>(len(best["separated"]),-best["cost"]):
+            best = dict(cost=cost,selected=chosen,separated=sorted(covered))
+        if i==len(names) or (bound(i,cost,covered),-cost)<=(len(best["separated"]),-best["cost"]):
+            continue
+        key = names[i]
+        q = quotes[key]
+        todo.append((i+1,cost,chosen,covered))
+        extended = covered.union(q["separated"])
+        if extended!=covered and cost+q["cost"]<=budget:
+            todo.append((i+1,cost+q["cost"],chosen+[key],extended))
+    count = len(best["separated"])
+    upper = max([count]+[bound(i,c,s) for i,c,_,s in todo])
+    return dict(status="partial" if todo else "optimal",visited=visited,pairs=[list(p) for p in pairs],
+                quotes=quotes,best=best,separated_count=[count,upper],cost_unit=cost_unit,
+                budget=budget,candidates=candidates)
+
+
+def update(*, training, design, readings, source, permission):
+    """Replay the chosen acquisition and retain the original training evidence."""
+    if not source.strip() or not permission.strip() or not training["training_only"]:
+        raise ValueError("identify the additional training data")
+    chosen = design["best"]["selected"]
+    if not chosen or set(readings)!=set(chosen):
+        raise ValueError("supply one reading for each selected witness probe")
+    replay = probes(training=training,candidates=design["candidates"],budget=design["budget"],
+                    cost_unit=design["cost_unit"],max_states=design["visited"])
+    if replay!=design:
+        raise ValueError("acquisition does not replay against this training set")
+    rows = list(training["observations"])
+    for row in design["candidates"]:
+        if row["id"] in readings:
+            value = readings[row["id"]]
+            if not _number(value):
+                raise ValueError("finite meter reading required")
+            d = row["halfwidth"]
+            fields = {k:v for k,v in row.items() if k not in ("cost","halfwidth")}
+            rows.append(dict(fields,limits=[value-d,value+d]))
+    out = solve(**{k:training[k] for k in ("plan","positions_mm","hypotheses","source","kind","permission")},
+                observations=rows,training_only=True)
+    out["acquisitions"] = training.get("acquisitions",[])+[
+        dict(source=source,permission=permission,readings=readings,design=design)]
+    return out

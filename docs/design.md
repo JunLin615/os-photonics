@@ -593,3 +593,28 @@ that failed a holdout. Use only trusted reports with their original plan.
 可从已存 audit 离线重配各空间点的谱角偏振功率。每个分箱加 site，入射瓦数已含空间权重。
 未登记位置按无源上限计入并单列瓦数，禁止把其余点重新归一。留出失败的假设照列，
 按同一假设联合读取各通道。只用保有原排程的可信记录。
+
+### Choose and replay a mapped witness probe / 面内补测与回填
+
+Run workflow example mapped_probes before acquisition and mapped_followup
+for a synthetic return. Use film_map.solve with training_only=true and omit
+all blind rows. Register proposed witness sites in advance. film_map.probes
+takes fresh witness observation IDs without limits, adding integer cost and
+nonnegative halfwidth in instrument units. Closed prediction windows include
+that error on both sides. A pair is separated if at least one chosen reading
+has disjoint windows. Maximize the number of distinct separated pairs under
+the budget then minimize cost. An interrupted search bounds the count using
+the union of individually affordable remaining choices. Even equal bounds
+can leave cost unresolved. Preserve the training report and design together.
+
+Use film_map.update with the original reports and readings keyed by selected
+ID, in the same units and of the same kind as training. It rechecks the search,
+appends symmetric intervals, stores the acquisition source and permission and
+refits the finite hypotheses. No authentication is provided. Preserve original
+files separately. The example uses synthetic costs and observations. No
+probability, calibration extrapolation or statistical independence is inferred.
+
+预先登记见证位置，训练专用模式拒收成品留出。候选给整数费用和仪表单位的误差半宽。
+预算内最大化可分假设对数，同数取最低费用。闭区间相交不算可分。受限搜索只界定
+对数，费用可能未决。回填必须对应全部已选编号、同一数据类型，复算选择后再追加区间，
+另存来源、许可与原始数据。合成例选择外点透射谱，0.8965 仅为模拟输入。
