@@ -26,17 +26,64 @@ def _green(t, radius, n):
     return kernel
 
 
-def _dyadic(t, xyz2, axes, n):
-    delta = xyz2[:, None]-xyz2
-    g = _green(t, int(abs(delta).max())//2+2, n)
-    unit = np.eye(3, dtype=int)[axes]
+def _dyadic(t, xyz2, axes, n, target=None, green=None):
+    points, components = (xyz2, axes) if target is None else target
+    delta = points[:, None]-xyz2
+    g = _green(t, int(abs(delta).max())//2+2, n) if green is None else green
+    unit = np.eye(3, dtype=int)
     def value(x):
         return g[tuple((abs(x)//2).transpose(2, 0, 1))]
     # Electric edge offsets in half-cells. The two staggered derivatives
     # together sample only integer offsets of the scalar Green function.
-    a, b = unit[:, None], unit[None, :]
-    return (t*t*(axes[:, None] == axes)*value(delta)
+    a, b = unit[components, None], unit[None, axes]
+    return (t*t*(components[:, None] == axes)*value(delta)
             + value(delta+a+b)-value(delta+a-b)-value(delta-a+b)+value(delta-a-b))
+
+
+def _edges(p):
+    for axis in range(3):
+        for a, b in itertools.product((-1, 1), repeat=2):
+            v = [2*i for i in p]
+            v[(axis+1)%3] += a
+            v[(axis+2)%3] += b
+            yield tuple(v), axis
+
+
+def _center(edge, t):
+    # Edge order for E_i is (--,-+,+-,++) in transverse cyclic axes.
+    f = edge.reshape(-1, 3, 2, 2)
+    e = f.mean(axis=(2, 3))
+    da = (f[:, :, 1, :]-f[:, :, 0, :]).mean(axis=2)
+    db = (f[:, :, :, 1]-f[:, :, :, 0]).mean(axis=2)
+    zh = (np.roll(db, 1, axis=1)-np.roll(da, -1, axis=1))/(1j*t)
+    return e, zh
+
+
+def _receive(t, h, xyz2, axes, chi, field, n, probes, e, q):
+    # Evaluate outgoing fields on the twelve edges of each empty cell.
+    points = np.array(probes)
+    extent = max((points.max(axis=0)*2-xyz2.min(axis=0)).max(),
+                 (xyz2.max(axis=0)-points.min(axis=0)*2).max())
+    if extent > 25:
+        raise ValueError("probe must be within 12 pitches per axis of every source center")
+    g = _green(t, int(extent)//2+3, n)
+    scattered, direct = [], []
+    for i in range(0, len(probes), 8):
+        edges = [edge for p in probes[i:i+8] for edge in _edges(p)]
+        x, j = map(np.array, zip(*edges))
+        scattered.append(_dyadic(t, xyz2, axes, n, (x, j), g) @ (field*chi))
+        direct.append(e[j]*np.exp(.5j*(x @ q)))
+    inc = _center(np.concatenate(direct), t)
+    sca = _center(np.concatenate(scattered), t)
+    total = tuple(a+b for a, b in zip(inc, sca))
+    def report(pair):
+        electric, magnetic = pair
+        flux = np.cross(electric, magnetic.conj()).real
+        def pack(v):
+            return np.stack((v.real, v.imag), axis=-1).tolist()
+        return dict(E=pack(electric), Z0H=pack(magnetic), flux=flux.tolist())
+    return dict(xyz_nm=(points*h).tolist(), incident=report(inc),
+                scattered=report(sca), total=report(total)), np.stack(sca)
 
 
 def _radiate(t, h, positions, axes, polarization, rays):
@@ -92,7 +139,7 @@ def _unit(v):
 
 
 def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
-          polarization=(1, 0, 0), rays=((0, 0, 1), (0, 0, -1)), nodes=24, rtol=.001):
+          polarization=(1, 0, 0), rays=((0, 0, 1), (0, 0, -1)), nodes=24, rtol=.001, probes=None):
     """Solve a vacuum-host finite object. Double contour and angular sampling."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -121,19 +168,16 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
             raise ValueError("require distinct integer centers and passive dielectric")
         centers.add(p)
         contrast.append(index**2-1)
-        ids = []
-        for axis in range(3):
-            for a, b in itertools.product((-1, 1), repeat=2):
-                v = [2*i for i in p]
-                v[(axis+1)%3] += a
-                v[(axis+2)%3] += b
-                key = (tuple(v), axis)
-                ids.append(edges.setdefault(key, len(edges)))
-        incidence.append(ids)
+        incidence.append([edges.setdefault(key, len(edges)) for key in _edges(p)])
     xyz2 = np.array([key[0] for key in edges])
     axes = np.array([key[1] for key in edges])
     if len(edges) > 640 or np.ptp(xyz2, axis=0).max() > 20:
         raise ValueError("limit object to 640 edges and ten pitches per axis")
+    if probes is not None:
+        if (not 1 <= len(probes) <= 256 or any(
+                len(p) != 3 or any(type(i) is not int or abs(i)>10**6 for i in p)
+                or tuple(p) in centers for p in probes)):
+            raise ValueError("require 1–256 empty integer probe cells")
     chi = np.zeros(len(edges), complex)
     np.add.at(chi, incidence, np.array(contrast)[:, None]/4)
     q = 2*np.arcsin(t*d/2)
@@ -145,7 +189,16 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
     change = max(abs(fine[k]-coarse[k]) for k in ("extinction_nm2","scattering_nm2","absorption_nm2"))
     error = max(abs(fine["balance_nm2"]), change)
     score = max(float(np.max(abs(field-old))), fine["residual"], error/scale if scale else error)
-    result = dict(schema="os-photonics/open3d/1", source=source, wavelength_nm=wavelength_nm,
+    extra = {}
+    if probes is not None:
+        before, after = [
+            _receive(t, pitch_nm, xyz2, axes, chi, values, n, probes, e, q)
+            for n, values in ((nodes, old), (2*nodes, field))]
+        delta = float(np.max(abs(before[1]-after[1])))
+        score = max(score, delta)
+        coarse["receiver"], fine["receiver"] = before[0], after[0]
+        extra.update(probes=probes, receiver_change=delta)
+    result = dict(**extra, schema="os-photonics/open3d/1", source=source, wavelength_nm=wavelength_nm,
                   pitch_nm=pitch_nm, cells=cells, direction=direction, polarization=polarization,
                   rays=rays, rtol=rtol, phase_step_rad=q.tolist(), coarse=coarse, fine=fine,
                   max_change=score, grid_refinement_verified=False,
