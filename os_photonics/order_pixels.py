@@ -4,7 +4,7 @@ import json
 import math
 import sys
 from .order_meter import _number, _pair, _unit, condition
-from .order_spectrum import read_grid
+from .order_spectrum import read_grid, _GRID, _VOLUME
 
 
 def _cross(a,b):
@@ -53,19 +53,18 @@ def _pixel(waves,side,*,center_nm,size_nm,u,v):
 
 def read(table,*,wavelength_nm,beams,side,pixels):
     """Sum propagating orders and directions coherently at one vacuum wavelength."""
-    if (table["schema"]!="os-photonics/order-grid/1" or side not in ("R","T")
+    if (table["schema"] not in (_GRID,_VOLUME) or side not in ("R","T")
             or not beams or not pixels):
         raise ValueError("supply a grid, side, beams and pixels")
     base = table["knots"][0]["input"]
     index = base.get("incident_n" if side=="R" else "substrate_n",1)
-    az = base.get("azimuth_deg",0)
     waves,checks = [],[]
     for beam in beams:
         if set(beam)!={"angle_deg","azimuth_deg","ps_sqrt_W_m2"}:
             raise ValueError("expected incidence angles and complex normal-flux amplitudes")
         w,a,z = condition(wavelength_nm,beam["angle_deg"],beam["azimuth_deg"])
         p,s = map(_pair,beam["ps_sqrt_W_m2"])
-        item = read_grid(table,w,a) if z==az else dict(status="outside",orders=[])
+        item = read_grid(table,w,a,z)
         checks.append({k:v for k,v in item.items() if k!="orders"})
         waves.extend(_field(o,[p,s],index,w) for o in item["orders"] if o["side"]==side)
     ok = all(c["status"] in ("exact","interpolated") for c in checks)

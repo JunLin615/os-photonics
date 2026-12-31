@@ -213,3 +213,40 @@ backaction is included.
 仅含向外传播级，近界面倏逝场、有限光栅边缘和探测器反作用需另算。
 缺束不报总值。合成 ±20° 两束例，独立项 240 nW，干涉项 −148.797 nW，
 净通量与解析条纹相符。另验整周期双侧读出与逐级功率之和。
+
+### Wavelength, incidence and azimuth / 波长、入射角和方位角
+
+For a crossed grating use a trusted order bank with every corner of the
+three-axis grid and at least one strictly interior held point per box.
+Keep the same exterior media, device and material dispersion throughout.
+For example, after installation run `python -I tests/order_azimuth.py`.
+
+~~~python
+from os_photonics import order_spectrum as grid
+table = grid.reduce_grid(bank, knots_nm=[600,610], angles_deg=[18,20],
+                         azimuths_deg=[30,32,34], max_step_nm=10,
+                         max_step_deg=2, max_step_azimuth_deg=2, tolerance=.003)
+row = grid.read_grid(table,607,19.3,30.4)
+~~~
+
+The order-volume/1 JSON reader also works standalone with
+`python -I -S os_photonics/order_spectrum.py table.json 607 19.3 30.4`.
+Azimuth is an increasing unwrapped degree coordinate. Use a consistent
+branch for queries, e.g. 361° for 1° on a 359–363° grid. receive_grid
+and order_pixels.read both accept this table. Local complex power waves
+are trilinear. For each retained harmonic check extrema of the reciprocal
+vector projected on the azimuth axis. Squared transverse wave number is
+affine in this projection for fixed wavelength and incidence. Check the
+extreme projections over the full wavelength and sine-incidence rectangle
+for changes of propagation or basis. Face tests constrain both adjacent
+boxes but cannot replace interior tests. Keep narrow resonances,
+evanescent waves and higher harmonics outside the accuracy claim.
+
+交叉光栅需三轴所有角点，每盒另留严格内部点。保持外介质、器件和材料
+色散一致，方位按展开角递增，不自动跨周。局域 p,s 功率波复数三线性插值，
+方向与基按光栅方程重算。以倒格矢在方位轴的投影极值检查传播级截止和
+基翻转。面上留出同时约束相邻盒，不能替代内部留出。测试中 455 nm 周期
+样例的角点和留出均无 −1 级，方位区间内部却出现，整盒拒用。另一合成
+L 形器件两束新工况，接收锥插值与直接计算为 1.968539 和 1.968821 mW，
+同相输入的有限像元为 855.575 和 855.698 nW。仅为离散计算对照，
+未保证连续误差，未含倏逝场或未保留的高阶谐波。

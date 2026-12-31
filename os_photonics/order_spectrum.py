@@ -1,4 +1,5 @@
 """Standalone interpolation of trusted spectral and angular diffraction banks."""
+from itertools import product
 import json
 import math
 import sys
@@ -15,10 +16,11 @@ def _blend(bank,left,right,w):
     return _mix(bank,[left,right],[1-t,t],w,a.get("angle_deg",0))
 
 
-def _mix(bank,rows,weights,w,angle):
+def _mix(bank,rows,weights,w,angle,azimuth=None):
     a = rows[0]["input"]
     u,v = rows[0]["input"]["wavelength_nm"],rows[-1]["input"]["wavelength_nm"]
-    alpha = math.radians(a["azimuth_deg"] if "azimuth_deg" in a else 0)
+    phis = [row["input"].get("azimuth_deg",0) for row in rows]
+    alpha = math.radians(phis[0] if azimuth is None else azimuth)
     c,s = math.cos(alpha),math.sin(alpha)
     front,back = a.get("incident_n",1),a.get("substrate_n",1)
     tangent = front*math.sin(math.radians(angle))
@@ -38,22 +40,35 @@ def _mix(bank,rows,weights,w,angle):
             dx,dy = m/px,n/py
             if low==high and not (m or n):
                 continue
-            # Minimum radius on the four edges of the parallelogram.
-            # An interior zero requires collinear axes (wavelength > 0),
-            # in which case the zero set also intersects an edge.
-            dot = c*dx+s*dy
-            def norm(q,z):
-                return math.hypot(q*c+z*dx,q*s+z*dy)
-            radius = min(norm(min(high,max(low,-z*dot)),z) for z in (u,v))
+            # Squared radius is affine in the projection of G onto
+            # the azimuth axis. Test its extrema, including interior ones.
+            dots = [dx*math.cos(math.radians(p))+dy*math.sin(math.radians(p))
+                    for p in (min(phis),max(phis))]
             if m or n:
-                for q in (low,high):
-                    radius = min(radius,norm(q,min(v,max(u,-q*dot/(dx*dx+dy*dy)))))
+                if min(phis)!=max(phis):
+                    peak = math.degrees(math.atan2(dy,dx))
+                    for p,sign in ((peak,1),(peak+180,-1)):
+                        if (p-min(phis))%360<=max(phis)-min(phis):
+                            dots.append(sign*math.hypot(dx,dy))
                 if bank["solver"]=="crossed" and any((side,m,n) in lhs for side in ("R","T")):
-                    if low+min(u*dot,v*dot)<=0<=high+max(u*dot,v*dot) and dx*s!=dy*c:
+                    shifts = [z*d for z in (u,v) for d in dots]
+                    if (low+min(shifts)<=0<=high+max(shifts)
+                            and (min(phis)!=max(phis) or dx*s!=dy*c)):
                         return "basis_change",[]
-            if any((side,m,n) not in lhs and radius<=index
-                   for side,index in (("R",front),("T",back))):
-                return "order_change",[]
+            # At fixed dot the convex quadratic has its minimum on
+            # an edge (or a line of zeros reaching one). Maximum at a corner.
+            g2 = dx*dx+dy*dy
+            radii = []
+            for dot in (min(dots),max(dots)):
+                points = list(product((low,high),(u,v)))
+                points.extend((min(high,max(low,-z*dot)),z) for z in (u,v))
+                if g2:
+                    points.extend((q,min(v,max(u,-q*dot/g2))) for q in (low,high))
+                radii.extend((q+z*dot)**2+z*z*max(0,g2-dot*dot) for q,z in points)
+            for side,index in (("R",front),("T",back)):
+                if ((side,m,n) not in lhs and min(radii)<=index**2 or
+                    (side,m,n) in lhs and max(radii)>=index**2):
+                    return "order_change",[]
     orders = []
     for key,o in lhs.items():
         side,m,n = key
@@ -172,99 +187,119 @@ def receive(table, *, lines, axis, half_angle_deg):
     return dict(result,spectrum=records,source=table["source"])
 
 
-def _key(row):
-    a = row["input"]
-    return a["wavelength_nm"],a["angle_deg"]
+_FIELDS = ("wavelength_nm","angle_deg","azimuth_deg")
+_GRID = "os-photonics/order-grid/1"
+_VOLUME = "os-photonics/order-volume/1"
 
 
-def _bilinear(bank,knots,cell,w,a):
-    u,v = cell["wavelength_nm"]
-    b,c = cell["angle_deg"]
-    x,y = (w-u)/(v-u),(a-b)/(c-b)
-    rows = [knots[i,j] for i in (u,v) for j in (b,c)]
-    return _mix(bank,rows,[(1-x)*(1-y),(1-x)*y,x*(1-y),x*y],w,a)
+def _key(row,fields):
+    return tuple(row["input"].get(k,0) for k in fields)
 
 
-def reduce_grid(bank, *, knots_nm, angles_deg, tolerance, max_step_nm, max_step_deg):
-    """Keep a tensor grid. Test each rectangle against strictly interior rows."""
+def _interpolate(bank,knots,cell,point):
+    ranges = [cell[k] for k in _FIELDS[:len(point)]]
+    rows = [knots[key] for key in product(*ranges)]
+    t = [(x-a)/(b-a) for x,(a,b) in zip(point,ranges)]
+    weights = [math.prod(w) for w in product(*[(1-x,x) for x in t])]
+    return _mix(bank,rows,weights,*point)
+
+
+def reduce_grid(bank, *, knots_nm, angles_deg, tolerance, max_step_nm, max_step_deg,
+                azimuths_deg=None, max_step_azimuth_deg=None):
+    """Reserve a strict interior check per rectangle or azimuth box."""
     if bank["schema"]!="os-photonics/order-bank/1":
         raise ValueError("require order bank")
-    for axis,step in ((knots_nm,max_step_nm),(angles_deg,max_step_deg)):
+    axes = [(knots_nm,max_step_nm),(angles_deg,max_step_deg)]
+    if azimuths_deg is not None:
+        if bank["solver"]!="crossed" or max_step_azimuth_deg is None:
+            raise ValueError("azimuth grid requires crossed solver and maximum step")
+        axes.append((azimuths_deg,max_step_azimuth_deg))
+    elif max_step_azimuth_deg is not None:
+        raise ValueError("missing azimuth knots")
+    for axis,step in axes:
         if (len(axis)<2 or sorted(set(axis))!=axis or not 0<step<math.inf
                 or not all(type(x) in (int,float) and math.isfinite(x) for x in axis)):
             raise ValueError("require increasing knots and positive step limits")
     if not 0<=tolerance<math.inf:
         raise ValueError("invalid tolerance")
-    nodes = {_key(row):row for row in bank["nodes"]}
-    bounds = [(w,a) for w in knots_nm for a in angles_deg]
-    if (len(nodes)!=len(bank["nodes"]) or not set(bounds)<=nodes.keys() or
-        any(not (knots_nm[0]<=w<=knots_nm[-1] and angles_deg[0]<=a<=angles_deg[-1])
-            for w,a in nodes)):
+    fields = _FIELDS[:len(axes)]
+    nodes = {_key(row,fields):row for row in bank["nodes"]}
+    bounds = list(product(*(axis for axis,_ in axes)))
+    retained = set(bounds)
+    if (len(nodes)!=len(bank["nodes"]) or not retained<=nodes.keys() or
+        any(not axis[0]<=x<=axis[-1] for point in nodes for x,(axis,_) in zip(point,axes))):
         raise ValueError("require complete grid enclosing every test")
-    media = {(r.get("incident_n",1),r.get("substrate_n",1),r.get("azimuth_deg",0))
+    media = {(r.get("incident_n",1),r.get("substrate_n",1),
+              r.get("azimuth_deg",0) if azimuths_deg is None else None)
              for r in (row["input"] for row in nodes.values())}
     if len(media)!=1:
-        raise ValueError("fixed exterior indices and azimuth required")
+        raise ValueError("require fixed exterior indices and every varying axis")
     cells = []
-    for u,v in zip(knots_nm,knots_nm[1:]):
-        for b,c in zip(angles_deg,angles_deg[1:]):
-            checks,reasons = [],set()
-            cell = dict(wavelength_nm=[u,v],angle_deg=[b,c],checks=checks)
-            if v-u>max_step_nm or c-b>max_step_deg:
-                reasons.add("step")
-            interior = False
-            for (w,a),row in sorted(nodes.items()):
-                if not (u<=w<=v and b<=a<=c):
-                    continue
-                if row["status"]!="within_tolerance":
-                    reasons.add("harmonics")
-                if (w,a) in bounds:
-                    continue
-                interior |= u<w<v and b<a<c
-                status,orders = _bilinear(bank,nodes,cell,w,a)
-                error = _change(orders,row["orders"]) if orders else None
-                checks.append(dict(input=row["input"],matrix_error=error,
-                                   harmonic_change=row["matrix_change"]))
-                if status!="interpolated":
-                    reasons.add(status)
-                elif error is None or error>tolerance:
-                    reasons.add("interpolation")
-            if not interior:
-                reasons.add("untested")
-            cells.append(dict(cell,reasons=sorted(reasons)))
-    return dict(schema="os-photonics/order-grid/1",status="unresolved" if any(
+    for ranges in product(*(zip(axis,axis[1:]) for axis,_ in axes)):
+        checks,reasons = [],set()
+        cell = {key:list(pair) for key,pair in zip(fields,ranges)}
+        if any(b-a>step for (a,b),(_,step) in zip(ranges,axes)):
+            reasons.add("step")
+        interior = False
+        for point,row in sorted(nodes.items()):
+            if not all(a<=x<=b for x,(a,b) in zip(point,ranges)):
+                continue
+            if row["status"]!="within_tolerance":
+                reasons.add("harmonics")
+            if point in retained:
+                continue
+            interior |= all(a<x<b for x,(a,b) in zip(point,ranges))
+            status,orders = _interpolate(bank,nodes,cell,point)
+            error = _change(orders,row["orders"]) if orders else None
+            checks.append(dict(input=row["input"],matrix_error=error,
+                               harmonic_change=row["matrix_change"]))
+            if status!="interpolated":
+                reasons.add(status)
+            elif error is None or error>tolerance:
+                reasons.add("interpolation")
+        if not interior:
+            reasons.add("untested")
+        cells.append(dict(cell,checks=checks,reasons=sorted(reasons)))
+    return dict(schema=_GRID if azimuths_deg is None else _VOLUME,status="unresolved" if any(
         r["reasons"] for r in cells) else "tested",source=bank["source"],
         solver=bank["solver"],geometry=bank["geometry"],harmonics=bank["harmonics"],
         harmonic_tolerance=bank["tolerance"],tolerance=tolerance,max_step_nm=max_step_nm,
-        max_step_deg=max_step_deg,cells=cells,knots=[nodes[key] for key in bounds])
+        max_step_deg=max_step_deg,cells=cells,knots=[nodes[key] for key in bounds],
+        **({"max_step_azimuth_deg":max_step_azimuth_deg} if azimuths_deg is not None else {}))
 
 
-def read_grid(table,wavelength_nm,angle_deg):
-    w,a = wavelength_nm,angle_deg
-    if table["schema"]!="os-photonics/order-grid/1" or not (0<w<math.inf and abs(a)<90):
-        raise ValueError("require order grid and valid illumination")
-    nodes = {_key(r):r for r in table["knots"]}
-    if (w,a) in nodes:
-        row = nodes[w,a]
+def read_grid(table,wavelength_nm,angle_deg,azimuth_deg=None):
+    point = (wavelength_nm,angle_deg)
+    if table["schema"]==_VOLUME:
+        if azimuth_deg is None or not math.isfinite(azimuth_deg):
+            raise ValueError("require azimuth_deg for multi-azimuth grid")
+        point += (azimuth_deg,)
+    elif table["schema"]!=_GRID:
+        raise ValueError("require order grid")
+    elif azimuth_deg is not None and azimuth_deg!=table["knots"][0]["input"].get("azimuth_deg",0):
+        return dict(status="outside",orders=[])
+    if not (0<wavelength_nm<math.inf and abs(angle_deg)<90):
+        raise ValueError("require valid illumination")
+    fields = _FIELDS[:len(point)]
+    nodes = {_key(r,fields):r for r in table["knots"]}
+    if point in nodes:
+        row = nodes[point]
         valid = row["status"]=="within_tolerance"
         return dict(status="exact" if valid else "unresolved",orders=row["orders"] if valid else [],
                     harmonic_change=row["matrix_change"])
-    matches = [r for r in table["cells"] if r["wavelength_nm"][0]<=w<=r["wavelength_nm"][1]
-               and r["angle_deg"][0]<=a<=r["angle_deg"][1]]
+    matches = [r for r in table["cells"] if all(r[k][0]<=x<=r[k][1] for k,x in zip(fields,point))]
     for cell in matches:
         if not cell["reasons"]:
-            status,orders = _bilinear(table,nodes,cell,w,a)
+            status,orders = _interpolate(table,nodes,cell,point)
             return dict(status=status,orders=orders,cell=cell)
     return dict(status="unresolved" if matches else "outside",orders=[],cells=matches)
 
 
 def receive_grid(table, *, lines, axis, half_angle_deg):
     from . import order_meter
-    az = table["knots"][0]["input"].get("azimuth_deg",0)
     rows,records = [],[]
-    for w,a in dict.fromkeys((r["wavelength_nm"],r["angle_deg"]) for r in lines
-                             if r.get("azimuth_deg",0)==az):
-        item = read_grid(table,w,a)
+    for w,a,az in dict.fromkeys((r["wavelength_nm"],r["angle_deg"],r.get("azimuth_deg",0)) for r in lines):
+        item = read_grid(table,w,a,az)
         inp = dict(wavelength_nm=w,angle_deg=a,azimuth_deg=az)
         records.append(dict(input=inp,**item))
         if item["status"]!="outside":
@@ -280,5 +315,5 @@ if __name__=="__main__":
     with open(sys.argv[1],encoding="utf8") as f:
         table = json.load(f)
         args = [float(x) for x in sys.argv[2:]]
-        reader = read_grid if len(args)==2 else read
+        reader = read_grid if len(args)>1 else read
         json.dump(reader(table,*args),sys.stdout,allow_nan=False)
