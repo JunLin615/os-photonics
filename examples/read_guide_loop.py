@@ -68,6 +68,10 @@ def audit(run,settings):
             raise ValueError("moving thermal residual mismatch")
         if any(grid[k]!=v for k,v in run["history"][-2]["next_target"].items()):
             raise ValueError("inconsistent moving thermal layout")
+    if settings.get("mechanics",{}).get("relief_snap_nm") is not None:
+        if not last["faces_settled"] or any(run["report"]["relief"][k]!=state["report"]["relief"][k]
+                                            for k in ("entrance_nm","exit_nm")):
+            raise ValueError("moving relief mismatch")
     residual = max(changes)
     if residual!=last["residual_K"] or not residual<=settings["tolerance_K"]:
         raise ValueError("steady residual mismatch")

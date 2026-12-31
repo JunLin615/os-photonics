@@ -288,7 +288,7 @@ def return_band(**request):
     return report
 
 
-def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, **projection):
+def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_nodes_m=None, relief_snap_nm=None, **projection):
     """Sample bench cell temperatures at reference or moved vertices and solve a linear solid."""
     from os_physics import solve as physics
     from itertools import product
@@ -312,7 +312,21 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_no
         nodal += np.prod(np.where(corner,part,1-part),axis=1)*values[tuple(ids.T)]
     body = dict(solid,delta_K=(nodal-stress_free_K).tolist())
     result = physics(body)
-    report = return_band(band=band,solid=body,result=result,**projection)
+    if relief_snap_nm is None:
+        report = return_band(band=band,solid=body,result=result,**projection)
+    else:
+        from .hybrid_band import solve as scatter
+        params = band["parameters"]
+        if (set(projection)!={"tolerance_m"} or len(params["layers"])!=1
+                or params["polarization"]!="both"):
+            raise ValueError("relief requires one both-sector layer and tolerance_m without strain projection")
+        profile = relief(layer=params["layers"][0],solid=body,result=result,
+                         tolerance_m=tol,snap_nm=relief_snap_nm)
+        if profile["planes_nm"][0]!=0:
+            raise ValueError("relief requires first occupied entrance at bench z=0 after snapping")
+        sections = profile.pop("layers")
+        report = scatter(**dict(band,parameters=dict(params,layers=sections)))
+        report["relief"] = profile
     return dict(report=report,solid=body,mechanical=result,nodal_K=nodal.tolist(),
                 **({"sample_nodes_m":nodes} if sample_nodes_m is not None else {}))
 
