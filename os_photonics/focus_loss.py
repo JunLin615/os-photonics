@@ -42,7 +42,7 @@ def _channel(np, layers, depths, q, w, v, k, rear, host, tm):
 
 
 def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
-          near_nm=(),host_n=1,tolerance=1e-6,cells=None,pitch_nm=None):
+          near_nm=(),host_n=1,tolerance=1e-6,cells=None,pitch_nm=None,na_edges=None):
     """Solve a support, ordered from the front face toward the objective."""
     try:
         import numpy as np
@@ -128,15 +128,15 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
             B,D = p[index]
             index += 1
             flux.append(mean((E*H.conj()+D*B.conj()).real/v))
-        return np.array([R,T,*np.diff(flux)]),fields,1.
+        return np.array([R,T,*np.diff(flux)]),fields,1.,np.array([])
 
-    if cells is not None or pitch_nm is not None or "modes" in p:
+    if cells is not None or pitch_nm is not None or "modes" in p or na_edges is not None:
         from .focus_scatter import coupled
-        integrate = coupled(np,layers,depths,probes,k,rear_n,host_n,p,a,b,cells,pitch_nm)
-    budget,fields,norm = integrate(2*radial,2*azimuth,.5)
+        integrate = coupled(np,layers,depths,probes,k,rear_n,host_n,p,a,b,cells,pitch_nm,na_edges)
+    budget,fields,norm,channels = integrate(2*radial,2*azimuth,.5)
     def delta(other):
-        values,rows,other_norm = other
-        return max([abs(other_norm/norm-1),float(np.max(abs(values-budget)))]+[
+        values,rows,other_norm,ports = other
+        return max([abs(other_norm/norm-1),float(np.max(abs(ports-channels),initial=0)),float(np.max(abs(values-budget)))]+[
             float(np.linalg.norm(row-ref)) for (_,row),(_,ref) in zip(rows,fields)])
     dr = delta(integrate(radial,2*azimuth,.5))
     da = delta(integrate(2*radial,azimuth,.125))
@@ -160,6 +160,12 @@ def solve(*,source,wavelength_nm,support_layers,glass_pupil,rear_n,jones,
         result["cell_absorbed_W"] = (power*budget[2+len(layers):]).tolist()
     if "modes" in p:
         result["pupil_mean_square"] = norm
+    if na_edges is not None:
+        keys = ("empty_W","scattered_W","interference_W","total_W")
+        result["annuli"] = [
+            dict(na=[lo,hi],side=side,polarization=pol,**dict(zip(keys,(power*row).tolist())))
+            for (pol,side),channel in zip((("s","rear"),("s","front"),("p","rear"),("p","front")),channels)
+            for lo,hi,row in zip(na_edges,na_edges[1:],channel)]
     json.dumps(result,allow_nan=False)
     return result
 
