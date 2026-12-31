@@ -69,7 +69,8 @@ def _coating(spec, plane, shape):
                         to_midplane=[factor.real,factor.imag])
 
 
-def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers=None):
+def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers=None,
+          radiation=None):
     """Drive the front side only. All sheet coefficients use the original chart."""
     if ("ex" not in plane or type(max_sweeps) is not int or max_sweeps < 1 or
             not _number(tolerance_V_m) or tolerance_V_m < 0 or
@@ -148,6 +149,16 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m, receivers
     result = dict(source=source, status="converged" if residual <= tolerance_V_m else "unresolved",
                   residual_V_m=history, tolerance_V_m=tolerance_V_m,
                   reflected=reflected, transmitted=forward)
+    if radiation is not None:
+        from ._radiation import ledger
+        # Use a common pair of incident fields per sheet. The last backward
+        # sweep updates incidence after the forward sweep, so recompute
+        # internal forward emission. The outside fields are unchanged.
+        plus,minus = [],[]
+        for f,b,(t,r,u,v) in zip(incoming,back,coeff):
+            plus.append(_scatter(f,b,t,r))
+            minus.append(_scatter(f,b,u,v))
+        result["radiation"] = ledger(radiation,plane,incoming,back,plus,minus)
     if films:
         result["films"] = films
     if receivers is not None:
