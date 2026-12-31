@@ -467,3 +467,32 @@ a null reflection, since it subtracts two separately sampled fields.
 同位置入射场，翻转接收模式传播方向及外法向。近零反射要留意相消误差。
 tests/focus_column_modes.py 核对均匀介质背侧零信号和低 NA 离焦单界面
 带符号菲涅耳极限，反射振幅约 −1.973e−7 √W。
+
+### Finite patterned membrane / 有限图案膜
+
+For a finite isotropic coating **above** a planar lossy support,
+use grid feedback with `membrane`, omitting local_columns, cells and
+pitch_nm at the case level. See `python -BI tests/focus_membrane.py`.
+Supply membrane.pitch_nm, origin_xy_nm of the first column center,
+bottom_nm[y][x] above z=0 and counts[layer][y][x] in whole cubes.
+Order layers from the support outward (+z). A zero count omits material
+there. The bottom can vary continuously. Give line_indices[line][layer]
+as absolute indices, and append one law per membrane layer to each
+line_laws row. The exterior medium fills the rest. Provide thermal
+conductivity and mechanical geometry independently.
+
+Each occupied site samples its own reference-volume temperature and
+optional tetrahedral displacement. The coupled dipoles include mutual
+scattering, lossy support return and full pupil receivers. The planar
+support still uses layer averages. Keep translated cubes disjoint,
+check pitch and angular refinement and retain the same small-motion
+limitations as individual cubes. membrane_absorbed_W is grouped by line
+and layer after power scaling but before thermalization. Inspect
+membrane_sites for reference ordering in stationary output.
+
+平面有损支撑前方可输入有限各向同性弯膜。给出首列中心、各列底面高度及
+沿 +z 的逐层整数体元数，零表示缺口。每谱线逐层给折射率和热学参数。
+体元之间以及与支撑的散射联立求解，逐体元更新温度和位移。支撑仍为分层
+均温。移动后体元不可重叠，热导与机械模型需另给。分层吸收已乘曝光倍率，
+尚未乘热化率。合成拱膜两层吸收 643.13、125.07 nW，与独立排序的显式
+体元求解对照，关光后五点位移回落。未验证连续体极限。
