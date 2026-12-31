@@ -195,3 +195,57 @@ continuum value for this finite-wavelength strip has been established.
 For incidence from the substrate including total internal reflection, see
 [glass-side illumination](open2d.md#illumination-from-glass--基底侧照明).
 基底侧照明时角度由 −z 朝 +x 计，基准为相同入射辐照度。
+
+## Infinite absorbing coatings / 无限有损膜系
+
+~~~python
+from os_photonics import solve
+case = dict(task="substrate2d", wavelength_nm=532, pitch_nm=20, angle_deg=25,
+            gap_nm=30, indices=[[1.3,[1.45,.02],1.3]], substrate_n=1.5,
+            layers=[dict(thickness_nm=70, n=[1.6,.1]), dict(thickness_nm=130, n=[1.3,.03])])
+for pol in ("TE","TM"):
+    out = solve(dict(case, polarization=pol))["result"]
+    print(out["status"], out["specular"], out["layer_excess_absorption_nm"])
+~~~
+
+Supply layers from z=0 toward +z with film material indices. At least one
+layer must absorb to exclude real guided poles of a fully transparent
+stack. Keep both half spaces transparent. Use host plane incidence and
+point cells only. For each transverse frequency, recursively combine
+interfaces and decaying traversals for Ey or host-impedance-scaled Hy.
+Use the resulting reflection in both the incident drive and the reflected
+Green tensor, including evanescent waves in both exteriors. The lower
+spectrum now refers to the last interface. For matched exterior indices
+the evanescent integral uses q=cosh t.
+
+* specular reports dimensionless bare-stack R, T and per-layer fractions.
+* layer_scattered_absorption_nm integrates normal flux drops from the
+  downward scattered spectrum, weighted by |down|² dq/(8π k |w|²).
+  Its sum coating_nm enters extinction closure alongside scattering_nm
+  and the finite object's absorption_nm.
+* interference_nm contains the integrated upper, lower and layer cross
+  terms with the bare plane wave. Integration over x selects q=sin θ.
+  Adding each layer's cross term gives layer_excess_absorption_nm, the
+  signed change from the bare infinite stack. excess_balance_nm adds
+  these changes, object absorption and both net outgoing changes.
+  Both balances and each layer's scattered and excess changes enter
+  the quadrature test. Sharp resonances may require additional sampling.
+
+膜层从 z=0 沿 +z 排列，材料同 film。至少一层有损以避开全透明结构的
+实轴导模极点，外侧两个半空间保持透明。仅支持上方平面波和点格。
+各横波数分别求 Ey 或按背景阻抗缩放的 Hy 的反射与透射，含两侧均倏逝的
+分量。反射同时进入激励和格林张量，透射谱以末界面为参考。
+specular 是无散射体时的无量纲镜面功率与逐层吸收比例。散射场单独引起的
+逐层损耗宽度合计为 coating_nm，与辐射和散射体自身吸收核对消光。
+沿 x 积分的干涉项仅取入射横波数，与逐层散射损耗相加得到相对裸膜的
+有符号变化 layer_excess_absorption_nm。该变化、散射体吸收和两个出射
+变化之和应为零。两套平衡及逐层变化都参与求积判据。尖锐共振需另查采样。
+
+The synthetic example gives layer changes in nm of [0.470578, 0.218532]
+for TE and [0.215989, 0.103214] for TM. Run
+`python -I tests/substrate_layers.py` after installation with NumPy.
+Independent backward characteristic matrices, 512-point Gauss intervals
+and a shorter tail on one cell at substrate indices 1 and 1.5 give
+absolute reflected self-term differences below 7.84e−11 and coating loss
+differences below 1.38e−11 nm. 上例与单格独立特征矩阵及不同积分区间
+对照均为合成计算，未验证空间精度或真实样品。
