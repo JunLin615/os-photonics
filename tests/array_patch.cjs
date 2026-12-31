@@ -142,3 +142,23 @@ const directPoint=require('../os_photonics/voxel.cjs')(small.voxel_model)
 close(patch({...spec,iterative:{}}).finite.absorption_nm2,directPoint.absorption_nm2,1e-9)
 assert.throws(()=>patch({...scan,iterative:{}}))
 assert.throws(()=>patch({...wide,iterative:{cells:[]}}))
+
+// Global shifts move both models. A local repair affects only the patch.
+const stacked={...bare,periods:[2,1],layers:[{indices:[[n,1]],shift_pixels:[1,0]}]}
+const moved=patch(stacked)
+const cyclic=patch({...bare,periods:[2,1],indices:[[1,n]]})
+close(moved.periodic.A,cyclic.periodic.A)
+assert.deepEqual(moved.finite.sites.map(s=>s.center_nm),cyclic.finite.sites.map(s=>s.center_nm))
+assert.equal(moved.periodic_model.layers[0].shift_x_nm,45)
+const repair=patch({...stacked,materials,overrides:[
+  {at:[0,0,0],indices:[['glass','air']],shift_pixels:[-1,1]},
+  {at:[1,0,0],indices:[[1,1]]}]})
+assert.equal(repair.cubes,1)
+assert.deepEqual(repair.finite.sites[0].center_nm,[-67.5,45,22.5])
+assert.deepEqual(repair.periodic,moved.periodic)
+close(repair.finite.absorption_W,one.finite.absorption_W,1e-26)
+const half=patch({...stacked,subdivision:2,overrides:[{at:[0,0,0],shift_pixels:[.5,0]}]})
+assert.equal(half.finite.sites[0].center_nm[0],-11.25)
+assert.throws(()=>patch({...stacked,overrides:[{at:[0,0,0],shift_pixels:[2,0]}]}),/overlap/)
+assert.throws(()=>patch({...stacked,overrides:[{at:[0,0,0],shift_pixels:[.5,0]}]}),/align/)
+assert.throws(()=>patch({...stacked,missing:[[0,0]],overrides:[{at:[0,0,0],indices:[[1,1]]}]}))
