@@ -334,7 +334,8 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current):
     from .touchstone import _decimal
     hot = solve(source=table["source"]+" (thermal return)",parameters=params,min_overlap=cold["min_overlap"],
                 frequencies_Hz=[_decimal(r["frequency_Hz"]) for r in cold["samples"]],
-                reference_ohm=float(Fraction(table["reference_ohm"])))
+                reference_ohm=float(Fraction(table["reference_ohm"])),
+                assignment_gap=table.get("assignment_gap"))
     return dict(status=hot["status"],mean_K=means,materials=materials,expansion_per_K=expansion_per_K,report=hot)
 
 
