@@ -1005,7 +1005,7 @@ for separate Simpson integrations over both exterior hemispheres.
 
 聚焦阵列按前表面到入瞳侧背面的顺序给出透明平行层。上例前表面为零，
 背面为 −150 nm，入瞳与下半球相位参考背面。上下外部均可读场，层内
-探针不支持。每一角谱分量的相干多次反射参与偶极反馈、空场、远场和
+探针见下文。每一角谱分量的相干多次反射参与偶极反馈、空场、远场和
 相干接收。入瞳侧折射率需高于上方背景且不低于任何一层，避免漏计
 受限导模。厚板需另查采样，未计吸收、粗糙和非相干返回。上列均为合成验证。
 
@@ -1036,3 +1036,21 @@ The TM normal wave number divided by k₀ is n√(1−NA²/n_z²).
 折射率与无量纲光弹系数分开，前面不动，入瞳跟随后表面。稳态残差含各层
 均温。无剪切、弯曲和约束求解。示例用合成温度回读，对照独立斜入射
 Berreman 求解器的两偏振复反射，包含全反射工况。
+
+### Internal plate fields / 板内近场
+
+Use support.near_nm for interior points too. In cubepolar.focus_near,
+support_layer counts from zero at the patch end. At exact internal
+interfaces take the layer toward the pupil. At the two exterior
+interfaces use the exterior limits. Coordinates always refer to the
+current front face, so check layer registration after thickness changes.
+Internal empty includes the standing wave. There are no separate incident
+and returning keys inside a layer. The transmitted contribution sums
+the three dipole spectra with the original exterior light lines.
+No pointwise power follows from electric intensity alone.
+
+层内采样按前表面向入瞳方向从零编号，内界面取靠近入瞳的一层，
+两外界面均取外侧。形变后复核探针所在层。层内空场已含驻波，不拆分
+入射与返回。偶极贡献按外部光线划分，不能用电场模方直接代替净通量。
+用 `python -I tests/focus_inside.py` 检查合成单轴双层的三个界面，
+分别核对切向电场和法向电位移连续性。
