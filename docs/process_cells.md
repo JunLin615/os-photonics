@@ -683,3 +683,38 @@ recombines reflections. Independent dense solution at 1 mW gives
 781.41 and 124.85 µW outside, 49.56 and 44.18 µW absorbed.
 The hot transfer remains possible, so acceptance stays unresolved.
 合成稠密矩阵对照及离线热态回读，制造转移未确认，验收保留未决。
+
+### Optical Touchstone feedback / 光学复端口回耦
+
+Use a table returned by touchstone.read_snp or one of the tables
+from touchstone.solve. For a two-film, two-external-port example use
+
+~~~python
+channels = [side+"."+p for side in ("Xf","Xr","Yf","Yr","E0","E1") for p in "sp"]
+cavity = dict(table=table,channels=channels,reference_planes_nm=[0]*8+[1,1,2,2],
+              source="synthetic s,p registration",output=0,error_norm=.001)
+~~~
+
+List the table labels in the required near/far/external order.
+The reader permutes rows and columns together and checks the
+requested plane positions against the registered table in nm.
+Use orthogonal unit-watt waves in exp(−iωt) convention after import.
+Document physical alignment to the film reference planes and
+polarizations and an additional absolute operator error bound in
+source. The reader adds recorded S_error_frobenius_bound and Frobenius
+norms of absolute_error_bounds and phase_only_error on the sample,
+deembedding and alignment records. Cover any remaining uncertainty
+in error_norm. Require passivity throughout this norm ball. Each
+2×2 block inherits the total bound, potentially conservative. An
+absent or unresolved wavelength is uncovered for detection and
+cannot drive heating. Matching is by exact stored wavelength_nm.
+
+按近端、远端、外部次序给出表中标签及参考面位置，行列同步重排。
+使用导入后的负时间相位约定、正交单位瓦功率波。调用方在 source
+说明实际参考面与偏振配准、额外算子误差依据。表内已有的去嵌、
+相位与逐元误差按 Frobenius 范数另加，整个误差球须无源，各分块
+共用总界可能保守。只匹配存储的精确波长，缺失或未决项不可供热。
+
+Run python -BI tests/process_ports.py. A synthetic reversed-channel
+positive-time file gives 617.983 µW, enclosed by 587.299–649.449 µW
+with a 0.001 operator radius. 合成正时间相位逆序表，另核热态求解。
