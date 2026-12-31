@@ -37,3 +37,22 @@ for n in (6,12):
     assert isclose(resonator["work_J"],resonator["stored_J"],rel_tol=1e-13)
 print(errors)
 assert errors[1]<errors[0]/3
+
+pulse = dict(case,steps=14,save_fields=True,vacuum_padding=13,
+             drives=[dict(case["drives"][0],J_A_m2=case["drives"][0]["J_A_m2"][:14])])
+open_run = yee3d.solve(**pulse)
+more = yee3d.solve(**dict(pulse,vacuum_padding=16))
+closed = yee3d.solve(**dict(pulse,vacuum_padding=None))
+for key in ("E_V_m","H_A_m","probes","cells"):
+    assert open_run[key]==more[key]
+assert open_run["E_V_m"]!=closed["E_V_m"]
+assert 0<open_run["outside_stored_J"]<open_run["stored_J"]
+assert isclose(open_run["work_J"],open_run["dissipated_J"]+open_run["region_stored_J"]
+               +open_run["outside_stored_J"],rel_tol=1e-13)
+print(open_run["outside_stored_J"],open_run["balance_J"])
+try:
+    yee3d.solve(**dict(pulse,vacuum_padding=2))
+except ValueError as exc:
+    assert "isolate" in str(exc)
+else:
+    raise AssertionError("uncertified open window")
