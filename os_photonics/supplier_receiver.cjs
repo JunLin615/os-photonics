@@ -14,6 +14,9 @@ module.exports = function receiver({source,spectrum,bands,source_scale}) {
       !Array.isArray(bands) || !bands.length || new Set(bands.map(b=>b.id)).size!==bands.length)
     throw new RangeError("supply passive spectrum without comparison and distinct bands");
 
+  if (spectrum.resolved_outputs!==undefined && typeof spectrum.resolved_outputs!=="boolean")
+    throw new RangeError("expected boolean resolved_outputs");
+  const resolve=spectrum.resolved_outputs ? require("./converted_power.cjs")({spectrum,source}) : null;
   const reports=bands.map(band=>{
     checkBand(band);
     const {id,detector,quantity,min,max,rays,uncovered_W=0}=band;
@@ -21,31 +24,8 @@ module.exports = function receiver({source,spectrum,bands,source_scale}) {
         rays.some(r=>r.site!==undefined || r.coherence!==undefined))
       throw new RangeError("expected named detector band with sampled rays on one specimen");
     const index=prepare(band), cap=detector.missing_max_A_per_W;
-    const samples=[], objectives=rays.map(r=>({...r,band:"optical"}));
-    // A nonnegative linear objective on the same passive polygon. Weights
-    // for current are incident W times A/W, numerically in A.
-    for (const [i,ray] of rays.entries()) {
-      const {wavelength_nm:w,angle_deg:a,polarization:p}=ray;
-      const states=p==="unpolarized" ? ["s","p"] : [p];
-      const incident_W=ray.power_W/states.length;
-      for (const polarization of states) {
-        const match=index?.get(key(w,a,polarization));
-        const q=index ? match?.responsivity_A_per_W : ray.responsivity_A_per_W;
-        samples.push({ray:i,polarization,incident_W,row:match?.row??null,
-          responsivity_A_per_W:q??null});
-        function objective(band,weight) {
-          if (weight>0) objectives.push({band,wavelength_nm:w,angle_deg:a,polarization,
-            power_W:incident_W*weight});
-        }
-        if (q===undefined) objective("missing",1);
-        objective("low",Array.isArray(q) ? q[0] : q);
-        objective("high",Array.isArray(q) ? q[1] : q??cap);
-      }
-    }
-    const result=beam({spectrum,source,rays:objectives,summary:true});
-    const field=quantity==="T" ? "transmitted_W" : "reflected_W";
-    const bounds=name=>result.bands[name]?.[field]??[0,0];
-    const optical=result.bands.optical;
+    const {samples,bounds,optical}=resolve ? resolve(band,index) :
+      diagonal(spectrum,source,rays,index,cap,quantity);
     const incident_W=optical.incident_W+uncovered_W;
     if (!Number.isFinite(incident_W)) throw new RangeError("power overflow");
     const power_W=[bounds("optical")[0],bounds("optical")[1]+uncovered_W];
@@ -61,3 +41,32 @@ module.exports = function receiver({source,spectrum,bands,source_scale}) {
     source,spectrum_source:spectrum.source,kind:spectrum.kind,bands:reports,
     status:joint(reports.map(r=>r.status))};
 };
+
+function diagonal(spectrum,source,rays,index,cap,quantity) {
+  const samples=[], objectives=rays.map(r=>({...r,band:"optical"}));
+  // A nonnegative linear objective on the same passive polygon. Weights
+  // for current are incident W times A/W, numerically in A.
+  for (const [i,ray] of rays.entries()) {
+    const {wavelength_nm:w,angle_deg:a,polarization:p}=ray;
+    const states=p==="unpolarized" ? ["s","p"] : [p];
+    const incident_W=ray.power_W/states.length;
+    for (const polarization of states) {
+      const match=index?.get(key(w,a,polarization));
+      const q=index ? match?.responsivity_A_per_W : ray.responsivity_A_per_W;
+      samples.push({ray:i,polarization,incident_W,row:match?.row??null,
+        responsivity_A_per_W:q??null});
+      function objective(band,weight) {
+        if (weight>0) objectives.push({band,wavelength_nm:w,angle_deg:a,polarization,
+          power_W:incident_W*weight});
+      }
+      if (q===undefined) objective("missing",1);
+      objective("low",Array.isArray(q) ? q[0] : q);
+      objective("high",Array.isArray(q) ? q[1] : q??cap);
+    }
+  }
+  const result=beam({spectrum,source,rays:objectives,summary:true});
+  const field=quantity==="T" ? "transmitted_W" : "reflected_W";
+  const bounds=name=>result.bands[name]?.[field]??[0,0];
+  const optical=result.bands.optical;
+  return {samples,bounds,optical};
+}
