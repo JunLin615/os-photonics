@@ -143,9 +143,13 @@ def project(*,window,pitch_nm,ports,rtol=1e-10):
     return dict(out,status="computed")
 
 
-def prepare(*,source,shape,pitch_nm,courant,steps,cells,excitations,valid_nm,wavelength_nm,
-            interface,layers,nodes=32):
+def prepare(**case):
     """Solve all drive columns with one material matrix and return a window reader."""
+    return _prepare(False, **case)
+
+
+def _prepare(freeze, *,source,shape,pitch_nm,courant,steps,cells,excitations,valid_nm,wavelength_nm,
+            interface,layers,nodes=32):
     if open3d.np is None:
         return dict(status="missing_dependency",package="numpy"),None
     import numpy as np
@@ -189,11 +193,7 @@ def prepare(*,source,shape,pitch_nm,courant,steps,cells,excitations,valid_nm,wav
     for d in drives:
         keys.setdefault(key(d),len(keys))
     xyz,axes = map(np.array,zip(*keys))
-    def check(points):
-        if (np.max(points[:,2])>=2*z or np.min(points[:,2])<2*z-48
-                or np.ptp(np.vstack((xyz[:,:2],points[:,:2])),axis=0).max()>48):
-            raise ValueError("keep edges strictly before support, within 24 pitches of it and 24 laterally")
-    check(xyz)
+    _check(xyz,z,xyz)
     weights = dt*np.exp(2j*angle*(np.arange(steps)+.5))
     direct = np.zeros((len(keys),len(excitations)),complex)
     for i,col in enumerate(excitations.values()):
@@ -217,19 +217,41 @@ def prepare(*,source,shape,pitch_nm,courant,steps,cells,excitations,valid_nm,wav
         joint[:n] += moment
         residual = np.linalg.norm(fields-total[:n],axis=0)/np.where(
             np.linalg.norm(blank[:n],axis=0)>0,np.linalg.norm(blank[:n],axis=0),1.)
+    if freeze:
+        state = dict(keys=list(keys), names=list(excitations), t=float(t), center=float(center),
+                     direct=current._pairs(direct), joint=current._pairs(joint),
+                     total=current._pairs(total), material_edges=n, residual=residual.tolist())
+        return summary,state
+    return _output(summary,keys,direct,joint,total,t,center,link,cells,drives,
+                   list(excitations),n,residual)
+
+
+def _check(xyz,z,points):
+    import numpy as np
+    if (np.max(points[:,2])>=2*z or np.min(points[:,2])<2*z-48
+            or np.ptp(np.vstack((xyz[:,:2],points[:,:2])),axis=0).max()>48):
+        raise ValueError("keep edges strictly before support, within 24 pitches of it and 24 laterally")
+
+
+def _output(summary,keys,direct,joint,total,t,center,link,cells,drives,excitations,n,residual):
+    import numpy as np
+    nodes, layers, interface = (summary[k] for k in ("nodes","layers","interface"))
+    pitch_nm = summary["pitch_nm"]
+    dx, z = pitch_nm*1e-9, interface-.5
+    xyz = np.array([p for p,axis in keys])
     top,bottom,high = _radiation(t,dx,center,nodes,layers,z,keys,joint)
     factor = 2*center/(MU*C)*dx**2*t
     work = factor*(direct.conj()*total).sum(axis=0).imag
     heat = factor*(total.conj()*(joint-direct)).sum(axis=0).imag
     report = {}
     for i,name in enumerate(excitations):
-        report[name] = dict(relative_residual=residual[i],source_J_Hz=work[i],voxel_heat_J_Hz=heat[i],
+        report[name] = dict(relative_residual=None if residual is None else residual[i],source_J_Hz=work[i],voxel_heat_J_Hz=heat[i],
             vacuum_J_Hz=top[i],substrate_cone_J_Hz=bottom[i],substrate_supercritical_J_Hz=high[i],
             balance_J_Hz=work[i]-heat[i]-top[i]-bottom[i]-high[i])
     summary.update(status="computed",material_edges=n,all_edges=len(keys),energy=report)
     json.dumps(summary,allow_nan=False)
     occupied = {tuple(c["ijk"]) for c in cells}
-    driven = {key(d) for d in drives}
+    driven = {current._key(d["ijk"],"xyz".index(d["axis"])) for d in drives}
 
     def read(*,index,first,shape,ports=None):
         if (type(index)!=int or len(first)!=2 or len(shape)!=2
@@ -245,7 +267,7 @@ def prepare(*,source,shape,pitch_nm,courant,steps,cells,excitations,valid_nm,wav
                     if k in driven:
                         raise ValueError("window touches impressed current")
                     points.append(target.setdefault(k,len(target)))
-        check(np.array([k[0] for k in target]))
+        _check(xyz,z,np.array([k[0] for k in target]))
         data = link(keys,target,np.column_stack((direct,joint)))
         windows = {}
         for i,name in enumerate(excitations):
@@ -264,6 +286,49 @@ def prepare(*,source,shape,pitch_nm,courant,steps,cells,excitations,valid_nm,wav
         json.dumps(windows,allow_nan=False)
         return windows
     return summary,read
+
+
+def _digest(data):
+    from hashlib import sha256
+    return sha256(json.dumps(data,sort_keys=True,allow_nan=False,separators=(",",":")).encode()).hexdigest()
+
+
+def freeze(**case):
+    """Save a self-contained complex response basis for a fixed device and frequency."""
+    from .study import engine
+    case = json.loads(json.dumps(case,allow_nan=False))
+    summary,state = _prepare(True,**case)
+    if state is None:
+        return summary
+    payload = dict(format="yee-stack/1",summary=summary,state=state,case=case,engine=engine())
+    return dict(status="computed",payload=payload,sha256=_digest(payload))
+
+
+def illuminate(*,bank,mixtures,windows):
+    """Apply complex incident weights before power, radiation and port evaluation."""
+    import numpy as np
+    data = bank["payload"]
+    if data["format"]!="yee-stack/1" or bank["sha256"]!=_digest(data):
+        raise ValueError("wrong or damaged stack bank")
+    case,state = data["case"],data["state"]
+    names = state["names"]
+    if (not isinstance(mixtures,dict) or not mixtures or any(
+            not isinstance(k,str) or not k or not isinstance(v,dict) or set(v)!=set(names)
+            for k,v in mixtures.items())):
+        raise ValueError("specify every drive weight for each named mixture")
+    coeff = yee_modes._complex([[v[name] for name in names] for v in mixtures.values()]).T
+    if coeff.shape!=(len(names),len(mixtures)):
+        raise ValueError("one complex pair per weight")
+    direct,joint,total = (yee_modes._complex(state[k])@coeff for k in ("direct","joint","total"))
+    keys = [(tuple(p),axis) for p,axis in state["keys"]]
+    summary = dict(data["summary"],bank_sha256=bank["sha256"],mixtures=mixtures,
+                   basis_relative_residual=dict(zip(names,state["residual"])))
+    link = _background(state["t"],summary["nodes"],summary["layers"],summary["interface"]-.5)
+    drives = [d for col in case["excitations"].values() for d in col]
+    summary,read = _output(summary,keys,direct,joint,total,state["t"],state["center"],link,
+                           case["cells"],drives,list(mixtures),state["material_edges"],None)
+    summary["windows"] = [read(**w) for w in windows]
+    return summary
 
 
 def solve(*,windows,**case):
@@ -285,5 +350,6 @@ def example():
 
 
 if __name__=="__main__":
-    json.dump(example() if sys.argv[1:]==["--example"] else solve(**json.load(sys.stdin)),
+    action = {"--freeze":freeze,"--illuminate":illuminate}.get(sys.argv[1] if len(sys.argv)>1 else "",solve)
+    json.dump(example() if sys.argv[1:]==["--example"] else action(**json.load(sys.stdin)),
               sys.stdout,allow_nan=False)

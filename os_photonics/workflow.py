@@ -11,6 +11,8 @@ _OPERATIONS = {
     "film_feedback": ("solve", "screen", "conduction"),
     "space_field": ("solve", "register"),
     "film_array": ("design", "solve", "screen", "fit"),
+    "film_lots": ("solve",),
+    "yee_stack": ("solve", "freeze", "illuminate", "project"),
     "yee_remote": ("solve", "receive"),
     "receiver_store": ("write", "detect", "project"),
     "yee_current": ("solve",),
@@ -425,6 +427,20 @@ def example(operation):
             dict(id="read", call="yee_current.solve", arguments=job)],
             outputs=outputs,
             select_spool=True, spool_bytes=1000000)
+    if operation == "stratified":
+        from . import yee_stack
+        case = yee_stack.example()
+        windows = case.pop("windows")
+        mixes = dict(diagonal=dict(x=[1,0],y=[1,0]), quadrature=dict(x=[1,0],y=[0,1]))
+        return dict(steps=[
+            dict(id="basis",call="yee_stack.freeze",arguments=case),
+            dict(id="study",call="yee_stack.illuminate",
+                 arguments=dict(bank={"$result":["basis"]},mixtures=mixes,windows=windows)),
+            dict(id="port",call="yee_stack.project",arguments=dict(pitch_nm=case["pitch_nm"],
+                 window={"$result":["study","windows",0,"quadrature"]},
+                 ports=dict(linear={"$result":["study","windows",0,"diagonal","signal"]})))],
+            outputs=dict(energy={"$result":["study","energy"]},port={"$result":["port"]}),
+            spool_bytes=2000000,select_spool=True)
     if operation == "receiver":
         from . import yee_current
         case = yee_current.example()

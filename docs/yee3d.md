@@ -1230,3 +1230,36 @@ differences as well as missing area. Neither difference measures absorption.
 −9.13e−11。另用独立三节点方程检查两种偏振的传播及倏逝反射，去掉支撑
 对比原真空核。以上没有验证空间加密、厚层求积或真实样品，#1990 的有限
 时窗和吸收边界差仍未决。
+
+### Offline coherent illumination / 离线重配相干激励
+
+~~~sh
+python -BI -m os_photonics.workflow --example stratified | python -BI -m os_photonics.workflow
+~~~
+
+Use yee_stack.freeze(**case) or the module flag --freeze with a prepare
+request (omit windows). On computed, save the complete JSON object.
+Pass it to yee_stack.illuminate or --illuminate as bank, alongside
+windows and mixtures. Each named mixture must specify dimensionless
+[real, imaginary] weights for every excitation, for example
+`{"delay":{"x":[1,0],"y":[0,1]}}`. Coefficients multiply the complex
+source spectra in the pulse-start reference. A delay τ adds exp(+iωτ).
+There is no implicit power normalization. Apply independent incoherent
+weights to final powers separately.
+
+The trusted bank includes the original inputs and runtime, half-pitch
+edge keys, ordered names, impressed and total source columns (direct and
+joint in V s/m), total electric spectra, and basis residuals. Its checksum
+covers the payload with sorted keys. It does not authenticate provenance.
+New mixtures combine linear states before evaluating source work, voxel
+heat, both radiation hemispheres and window fields. No material solve
+is repeated. The propagation kernels and angular quadrature are rebuilt.
+Keep the same installation and check against fresh solutions. Mixed
+residuals are null because only basis solves were checked. Cancellation
+may amplify relative errors. All arrays must fit memory.
+
+同一频率、器件和分层环境下，按原激励名称逐一给复权重，先混合场和源再算功率。
+延迟的相位符号为正，权重不自动归一。两次调用之间可只保存完整 JSON，
+依原脉冲起点恢复相位。校验只防误改。重建传播核和辐射求积，无需重解材料。
+仅原基列有残差，强相消时需另核。tests/stack_bank.py 用一格时延电流重解核对双窗、
+吸热和辐射。工作流另以同相模板投影正交相位激励。
