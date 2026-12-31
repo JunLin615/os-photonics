@@ -947,3 +947,26 @@ power_W 为总入射功率，每个出射口各列一路。无相干反馈。
 `python -BI tests/process_jones.py` 用合成双侧同相照明和每块 0.02
 误差，亮端 672.8–768.8 µW，暗端 0–0.4 µA，100 组独立复矩阵扰动
 均落在界内。两侧反射同号时即使单侧检查均通过也拒绝。
+
+### Calibration windows and attribution / 标定有效期与分项对照
+
+Optionally give converter channels and individual detector ports a calibration
+object with id, source and valid_s (two ordered seconds on a common clock).
+All channels of the same paired converter must cite one identical record.
+Calibrated matrices require explicit error_norm at every sample. Supply time_s
+on the path row. Both dark currents and every traversed converter must have
+valid calibrations at that time, including endpoints, where declared.
+
+Use `process_table.read(table=table, rows=rows, calibration_budget=True)`
+to repeat the calculation with Jones errors set to zero, detector dark and
+responsivity intervals set to midpoints, then both. The three conditional
+ranges retain process, power-table and unknown-phase uncertainty. Inspect
+unmatched_indices for changes in coverage. Nonlinear widths need not add.
+Only the original ranges determine acceptance.
+
+转换器和探测器各端可用 calibration 指明编号、来源及共同时钟上的
+valid_s 秒区间。配对器件共用一份标定，逐样本显式给 error_norm。
+路径行 time_s 必须在所用标定的有效期交集内，含端点。
+开启 calibration_budget 后，合成例 `python -BI tests/process_jones.py`
+固定转换器得 287–433 µA，固定双端暗流和响应度得 336.4–384.4 µA，
+同时固定为 360 µA。各项宽度不可直接相加，原判定仍未决。

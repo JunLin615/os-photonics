@@ -32,9 +32,59 @@ def _power(x):
     return x
 
 
-def read(*, table, rows):
+def read(*, table, rows, calibration_budget=False):
     """Integrate new incoherent powers at exact stored conditions only."""
-    return _score(table,rows,[])
+    if type(calibration_budget) is not bool:
+        raise ValueError("use a boolean calibration_budget")
+    result = _score(table,rows,[])
+    if calibration_budget:
+        from copy import deepcopy
+        nominal = dict(table["data"])
+        if "converters" in nominal:
+            nominal["converters"] = deepcopy(nominal["converters"])
+        for channel in nominal.get("converters",[]):
+            for sample in channel["samples"]:
+                sample["error_norm"] = 0
+        fixed = dict(data=nominal,sha256=_digest(nominal))
+        centered = deepcopy(rows)
+        def midpoint(span):
+            a,b = span
+            return [a+(b-a)/2]*2
+        for row in centered:
+            for port in row.get("ports",{}).values():
+                port["dark_A"] = midpoint(port["dark_A"])
+                for sample in port["samples"]:
+                    sample["responsivity_A_W"] = midpoint(sample["responsivity_A_W"])
+        # Diagnostics only. Never replace the original acceptance decision.
+        for name,t,r in (("nominal_jones",fixed,rows),("centered_ports",table,centered),
+                         ("both_fixed",fixed,centered)):
+            check = _score(t,r,[])
+            for c,d in zip(result["channels"],check["channels"]):
+                key = "predicted_A" if "predicted_A" in d else "predicted_W"
+                c.setdefault("calibration_budget",{})[name] = {
+                    key:d[key],"unmatched_indices":d["unmatched_indices"]}
+    return result
+
+
+def _calibration(item):
+    cal = item.get("calibration")
+    if "calibration" not in item:
+        return None
+    if (not isinstance(cal,dict) or set(cal)!={"id","source","valid_s"}
+            or not all(isinstance(cal[k],str) and cal[k].strip() for k in ("id","source"))):
+        raise ValueError("name calibration and cite source and validity interval")
+    a,b = cal["valid_s"]
+    if any(type(t) not in (float,int) or not isfinite(t) for t in (a,b)) or a>b:
+        raise ValueError("expected ordered finite validity interval")
+    return cal
+
+
+def _check_time(cal,row):
+    if cal is not None:
+        t = row.get("time_s")
+        a,b = cal["valid_s"]
+        if type(t) not in (float,int) or not isfinite(t) or not a<=t<=b:
+            raise ValueError(f'give time_s in validity interval of calibration {cal["id"]}')
 
 
 def _interval(span):
@@ -55,9 +105,10 @@ def _ports(row):
             raise ValueError("require contrast limits in [-1,1]")
     result = {}
     for key,port in row["ports"].items():
-        if (set(port)!={"source","dark_A","linear_max_A","samples"}
+        if (set(port)-{"calibration"}!={"source","dark_A","linear_max_A","samples"}
                 or not isinstance(port["source"],str) or not port["source"].strip()):
             raise ValueError("cite detector calibration and give dark current, linear range and samples")
+        _check_time(_calibration(port),row)
         samples = {}
         for sample in port["samples"]:
             wave = _power(sample["wavelength_nm"])
@@ -181,15 +232,18 @@ def _converters(data):
     known = {row["id"] for row in data["domain"]}
     result = {}
     groups = {}
+    calibrations = {}
+    devices = {}
     for channel in data["converters"]:
         name = channel["id"]
-        if (set(channel)-{"device"}!={"id","kind","source","quantity","side","planes","samples"}
+        if (set(channel)-{"device","calibration"}!={"id","kind","source","quantity","side","planes","samples"}
                 or any(not isinstance(channel[k],str) or not channel[k].strip()
                        for k in ("id","source","side","planes"))
                 or channel["quantity"] not in ("R","T") or name in known or name in result
                 or channel["kind"] not in ("synthetic","simulated","measured","fitted")
                 or not channel["samples"]):
             raise ValueError("name distinct sourced Jones channels with side and phase planes")
+        cal = calibrations[name] = _calibration(channel)
         lookup = result[name] = {}
         for item in channel["samples"]:
             key = _power(item["wavelength_nm"]),_power(item["angle_deg"])
@@ -197,6 +251,8 @@ def _converters(data):
                     or not key[0] or key[1]>=90):
                 raise ValueError("give unique positive wavelengths and incidence in [0,90)")
             matrix = tuple(tuple(map(_scalar,r)) for r in item["matrix"])
+            if cal and "error_norm" not in item:
+                raise ValueError("specify calibration error at every sample")
             error = _power(item.get("error_norm",0))
             if len(matrix)!=2 or any(len(r)!=2 for r in matrix) or sqrt(_singular(matrix)[1])+error>1+1e-14:
                 raise ValueError("expected a passive 2 by 2 Jones matrix")
@@ -205,6 +261,8 @@ def _converters(data):
             device = channel["device"]
             if not isinstance(device,str) or not device.strip():
                 raise ValueError("name the paired converter device")
+            if devices.setdefault(device,cal)!=cal:
+                raise ValueError("use one common calibration per paired device")
             pair = groups.setdefault(device,{}).setdefault(channel["side"],{})
             if channel["quantity"] in pair:
                 raise ValueError("duplicate port for a paired converter")
@@ -218,7 +276,7 @@ def _converters(data):
         if "device" in a and len(groups[a["device"]])==2:
             other = next(pair for side,pair in groups[a["device"]].items() if side!=a["side"])
             partners[a["id"]] = other["R" if a["quantity"]=="T" else "T"][0]
-    return result,partners
+    return result,partners,calibrations
 
 
 def attach(*, table, converters=(), observations=()):
@@ -260,13 +318,15 @@ def attach(*, table, converters=(), observations=()):
     return dict(data=data,sha256=_digest(data))
 
 
-def _paths(row,domain,ports,converters,partners):
+def _paths(row,domain,ports,converters,partners,calibrations):
     """Compile routes on a common process box, retaining missing branches."""
     current = "limits_A" in row
     fields = {"limits_A","uncovered_A"} if current else {"limits_W","uncovered_W"}
     if ports:
         fields.update(("ports","contrast_limits"))
-    if set(row)-{"id","paths"}-fields or not row["paths"]:
+    if "time_s" in row and (type(row["time_s"]) not in (float,int) or not isfinite(row["time_s"])):
+        raise ValueError("give finite acquisition time")
+    if set(row)-{"id","paths","time_s"}-fields or not row["paths"]:
         raise ValueError("supply named paths and matching receiver limits")
     for path in row["paths"]:
         fields = {"power_W","steps"}
@@ -323,6 +383,7 @@ def _paths(row,domain,ports,converters,partners):
             if step["channel"] in converters:
                 if set(ray)!={"wavelength_nm","angle_deg","polarization"}:
                     raise ValueError("give exact converter wavelength, incidence and launch label")
+                _check_time(calibrations[step["channel"]],row)
                 value = converters[step["channel"]].get((wave,ray["angle_deg"]))
                 if value is None:
                     route = None
@@ -399,7 +460,7 @@ def _score(table, rows, grades):
     data = table["data"]
     if data["format"] not in ("process-power-1","process-jones-1") or _digest(data)!=table["sha256"]:
         raise ValueError("unrecognized or changed process table")
-    converters,partners = _converters(data) if data["format"]=="process-jones-1" else ({},{})
+    converters,partners,calibrations = _converters(data) if data["format"]=="process-jones-1" else ({},{},{})
     domain = {}
     start = 0
     for channel in data["domain"]:
@@ -425,7 +486,7 @@ def _score(table, rows, grades):
         ports = _ports(row)
         terms,unknown = [],[]
         if "paths" in row:
-            for i,(route,weight) in enumerate(_paths(row,domain,ports,converters,partners)):
+            for i,(route,weight) in enumerate(_paths(row,domain,ports,converters,partners,calibrations)):
                 if route is None:
                     unknown.append(i)
                 terms.append((route,weight))
@@ -445,6 +506,8 @@ def _score(table, rows, grades):
         _power(total+absent)
         channels.append({"id":row["id"],"covered_"+unit:total,"uncovered_"+unit:absent,
                          "unmatched_indices":unknown,"limits_"+unit:[low,high],"predicted_"+unit:None})
+        if "time_s" in row:
+            channels[-1]["time_s"] = row["time_s"]
         if ports:
             channels[-1]["ports"] = {k:dict(source=v["source"],linear_max_A=v["limit"],predicted_A=None)
                                       for k,v in ports.items()}
