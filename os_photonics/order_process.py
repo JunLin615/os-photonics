@@ -606,6 +606,72 @@ def _finite_holdouts(designs,channels,contrasts,holdouts_csv):
     return output
 
 
+def _phase_range(terms,gains,half):
+    """Extrema of sum g_j (a_j + b_j cos(t) + c_j sin(t)) on a common arc."""
+    cuts = {-half,half}
+    for a,b,c in terms:
+        size = math.hypot(b,c)
+        if size and abs(a)<=size:
+            peak = math.atan2(c,b)
+            delta = math.acos(-a/size)
+            for root in (peak-delta,peak+delta):
+                t = math.remainder(root,math.tau)
+                if -half<t<half:
+                    cuts.add(t)
+    grid = sorted(cuts)
+    def value(coeff,t):
+        a,b,c = coeff
+        return a+b*math.cos(t)+c*math.sin(t)
+    out = []
+    for low,high in zip(grid,grid[1:]):
+        for end in (0,1):
+            weights = [g[end if value(term,(low+high)/2)>=0 else 1-end] for g,term in zip(gains,terms)]
+            total = [math.fsum(w*x for w,x in zip(weights,col)) for col in zip(*terms)]
+            peak = math.atan2(total[2],total[1])
+            out.extend(value(total,t) for t in (low,high,peak,math.remainder(peak+math.pi,math.tau))
+                       if low<=t<=high)
+    return [min(out),max(out)]
+
+
+def _phase_read(row,waves,half,fit,coefficients,*,window_A,tolerance_A,limit_A=None,standards_csv=None):
+    """Use the same unknown oscillator phase across lines, frames and meshes."""
+    lo,hi = (_real(v,False) for v in window_A)
+    if lo>hi or _real(tolerance_A,False)<0 or any(_real(c,False)==0 for c in coefficients.values()):
+        raise ValueError("require ordered current window, mesh tolerance and nonzero weights")
+    if "reason" in fit or row["status"]!="within_tolerance":
+        return dict(status="unresolved",reason=fit.get("reason","patch"))
+    pitch = []
+    for j in (0,1):
+        terms = []
+        for w in fit["wavelengths_nm"]:
+            terms.append([math.fsum(c*line["harmonics_W"][key][j][k]
+                                    for key,c in coefficients.items()
+                                    for line,wave in zip(row["lines"],waves) if wave==w)
+                          for k in range(3)])
+        pitch.append(terms)
+    diff = [[u-v for u,v in zip(a,b)] for a,b in zip(*pitch)]
+    dark = math.fsum(coefficients.values())
+    ranges = [[],[]]
+    changes = []
+    for point in fit["points"]:
+        gains = point["gain_ranges_A_per_W"]
+        for acc,terms in zip(ranges,pitch):
+            acc.extend(dark*point["dark_A"]+v for v in _phase_range(terms,gains,half))
+        changes.extend(map(abs,_phase_range(diff,gains,half)))
+    bounds = [[min(r),max(r)] for r in ranges]
+    low,high = min(map(min,bounds)),max(map(max,bounds))
+    result = dict(status="unresolved",current_ranges_A=bounds,mesh_bound_A=max(changes))
+    if limit_A is not None and high>limit_A:
+        result["reason"] = "possible_overload"
+    elif max(changes)>tolerance_A:
+        result["reason"] = "mesh"
+    elif lo<=low and high<=hi:
+        result["status"] = "pass"
+    elif low>hi or high<lo:
+        result["status"] = "fail"
+    return result
+
+
 def _reference_ports(job,frames,channels):
     """Replay both balanced outputs using a new external local oscillator."""
     import cmath
@@ -633,19 +699,23 @@ def _reference_ports(job,frames,channels):
         lines = []
         for i,line in enumerate(row["lines"]):
             selected = dict(line["selected_W"])
+            harmonics = {}
             for name,(j,refs) in settings.items():
                 selected[name] = []
+                harmonics[name] = []
                 for level in line["levels"]:
                     port = level["finite"]["beam"]["receivers"][j]
                     signal = complex(*port["signal_sqrt_W"])
+                    product = signal*refs[i].conjugate()
+                    harmonics[name].append([(abs(signal)**2+abs(refs[i])**2)/2,product.real,product.imag])
                     power = abs(signal+refs[i])**2/2
                     selected[name].append(_real(power,False))
-            lines.append(dict(line,selected_W=selected))
+            lines.append(dict(line,selected_W=selected,harmonics_W=harmonics))
         return dict(row,lines=lines)
     return extend
 
 
-def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,envelopes=None,holdouts_csv=None,frames=None):
+def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,envelopes=None,holdouts_csv=None,frames=None,phase_halfwidth_rad=None):
     """Read independent objective currents from a two-pitch finite patch archive."""
     if (report["status"]!="computed" or not channels or not source.strip()
             or kind not in ("synthetic","measured","fitted")):
@@ -663,6 +733,9 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
                                             for specs in background.values()):
         raise ValueError("match blank powers to channel and illumination order")
     fits = {name:_dark_fit(waves,**spec) for name,spec in channels.items() if "standards_csv" in spec}
+    half = phase_halfwidth_rad
+    if half is not None and (not 0<_real(half,False)<=math.pi or set(frames)!=set(channels) or set(fits)!=set(frames)):
+        raise ValueError("use raw standards for all frame channels and a phase halfwidth in (0,pi]")
     contrasts = {} if contrasts is None else contrasts
     for spec in contrasts.values():
         keys = spec["coefficients"]
@@ -706,9 +779,19 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
         for label,row in scenarios.items():
             if extend:
                 row = extend(row)
-            values = {k:(_dark_read(fits[k],row,k,waves,background.get(k),**c) if k in fits else read(row,k,**c))
-                      for k,c in channels.items()}
-            signed = {k:_contrast(values,fits,waves,**spec) for k,spec in contrasts.items()}
+            if half is not None:
+                values = {k:_phase_read(row,waves,half,fits[k],{k:1},**spec) for k,spec in channels.items()}
+                signed = {}
+                for k,spec in contrasts.items():
+                    keys = spec["coefficients"]
+                    if any("reason" in values[key] for key in keys):
+                        signed[k] = dict(status="unresolved",reason="channel")
+                    else:
+                        signed[k] = _phase_read(row,waves,half,fits[next(iter(keys))],**spec)
+            else:
+                values = {k:(_dark_read(fits[k],row,k,waves,background.get(k),**c) if k in fits else read(row,k,**c))
+                          for k,c in channels.items()}
+                signed = {k:_contrast(values,fits,waves,**spec) for k,spec in contrasts.items()}
             states = [v["status"] for v in (*values.values(),*signed.values())]
             rows[label] = dict(status=_decision(states),channels=values,contrasts=signed)
         designs[design] = dict(status=_decision([v["status"] for v in rows.values()]),scenarios=rows)
@@ -744,7 +827,8 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
                 holdouts_csv=holdouts_csv,validation=validation,
                 accepted_with_holdouts=[k for k in accepted if validation.get(k,{}).get("status")=="pass"],
                 objectives=job["objectives"],lines=job["lines"],fits=fits,background=background,
-                contrasts=contrasts,process=process,envelopes=envelopes,accepted=accepted,frames=frames)
+                contrasts=contrasts,process=process,envelopes=envelopes,accepted=accepted,frames=frames,
+                phase_halfwidth_rad=half)
 
 
 def _decision(states):
