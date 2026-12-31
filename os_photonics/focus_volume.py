@@ -42,7 +42,7 @@ def _registration(np, case, grid):
 
 
 def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tolerance_W,
-           max_steps=20,relaxation=1,mechanics=None,interval=None,local_columns=False):
+           max_steps=20,relaxation=1,mechanics=None,interval=None,local_columns=False,membrane=None):
     """Map layer midpoint density and integrated cube losses to Physics, x fastest."""
     try:
         import numpy as np
@@ -59,6 +59,9 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
         return ([x["thickness_nm"] for x in c["support_layers"]],
                 [x["center_nm"] for x in c.get("cells",[])],c.get("pitch_nm"))
 
+    if membrane is not None:
+        from .focus_membrane import expand
+        case,line_laws,sites = expand(case,line_laws,**membrane)
     if len(case)!=len(line_laws) or any(geometry(c)!=geometry(case[0]) for c in case):
         raise ValueError("supply common ordered geometry and one law list per line")
     parts,weights = _registration(np,case[0],grid)
@@ -124,6 +127,13 @@ def _step(*,case,source,grid,reference_K,valid_K,line_laws,tolerance_K,power_tol
                           [float(g*r["total_W"]) for r in o.get("receivers",[])] for o,g in zip(results,scale)])
         history.append(record)
         out = dict(source=source,history=history,case=hot,optical=results)
+        if membrane is not None:
+            out["membrane_sites"] = sites
+            groups = [s["layer"] for s in sites]
+            record["membrane_absorbed_W"] = [
+                (gain*np.bincount(groups,weights=o["cell_absorbed_W"],
+                                  minlength=len(membrane["counts"]))).tolist()
+                for gain,o in zip(scale,results)]
         if local_columns:
             del record["layer_minus_window_W"]
             record["interface_dz_nm"] = shift.tolist()
