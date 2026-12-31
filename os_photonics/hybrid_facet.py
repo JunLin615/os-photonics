@@ -685,7 +685,7 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
         raise ValueError("continuous left windows require angular sampling")
     if layers is None:
         layers = []
-    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"opening","continuous_orders","k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm","faces_nm"} != {"guide","length_nm"}
+    if not isinstance(layers,list) or any(not isinstance(t,dict) or set(t)-{"edge_return","opening","continuous_orders","k_core","k_clad","padding","shape","nodes","core_mask","column_index","column_epsilon","vertices_nm","faces_nm"} != {"guide","length_nm"}
             or type(t.get("k_core",0)) not in (int,float) or not 0 <= t.get("k_core",0) < math.inf
             or type(t.get("k_clad",0)) not in (int,float) or not 0 <= t.get("k_clad",0) < math.inf
             or not _positive(t["length_nm"]) for t in layers):
@@ -693,7 +693,7 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
     if any("continuous_orders" in t for t in layers) and any("faces_nm" in t for t in layers):
         raise ValueError("continuous spacers require planar guide sections")
     for layer in layers:
-        if "opening" in layer and "continuous_orders" not in layer:
+        if ("opening" in layer or "edge_return" in layer) and "continuous_orders" not in layer:
             raise ValueError("opening requires a continuous spacer")
         if "faces_nm" in layer and ("column_index" not in layer or "vertices_nm" in layer):
             raise ValueError("faces_nm requires column_index and replaces vertices_nm")

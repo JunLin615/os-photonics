@@ -81,7 +81,7 @@ def gap(layer,scale,k,n,sector):
     orders = layer["continuous_orders"]
     d = k*layer["length_nm"]
     if (guide["n_core"]!=c or "epsilon_lossless" in guide
-            or set(layer)-{"shape","opening"}!={"guide","length_nm","continuous_orders"} or c*d>=math.pi
+            or set(layer)-{"shape","opening","edge_return"}!={"guide","length_nm","continuous_orders"} or c*d>=math.pi
             or not isinstance(orders,list) or len(orders)!=2
             or any(type(i) is not int or not 8<=i<=512 for i in orders) or orders[1]%2):
         raise ValueError("use a uniform lossless sub-half-wave spacer, radial and even angular orders 8..512")
@@ -112,14 +112,18 @@ def gap(layer,scale,k,n,sector):
                 A += 1j*(factor*z*(1+travel**2)).imag*h
                 B -= 1j*(factor*z*2*travel).imag*h
     A,B = (A+A.T)/2,(B+B.T)/2
-    if "opening" not in layer:
+    if "opening" not in layer and "edge_return" not in layer:
         return A,B
     if sector!="both":
         raise ValueError("local opening requires both sectors")
     from .hybrid_wedge import roots
-    root,inverse = roots(layer,scale,k,n)
+    root,inverse = roots(layer,scale,k,n) if "opening" in layer else (np.eye(len(A)),)*2
     even = root @ (A+B) @ root
     odd = inverse @ (A-B) @ inverse
     h,_ = _polar(c,k,scale,n,sector,x,y,phase)
     ports = math.pi*k/math.sqrt(d*len(phi)) * (h.T @ inverse)
+    if "edge_return" in layer:
+        from .hybrid_slide import load as terminate
+        correction,ports = terminate(ports,k*c,layer["edge_return"])
+        odd += 2*correction
     return (even+odd)/2,(even-odd)/2,ports
