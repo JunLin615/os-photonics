@@ -207,3 +207,22 @@ is assumed. See python -BI tests/film_layers.py for synthetic corner checks.
 限制。单点失败保留实际各层误差，预算不足保留各轴区间。层数不同的设计
 分开验收。合成双层例在 599–601 nm、19–21°、共同 ±0.1% 下另加
 [−1,2]、[−2,1] nm，独立散射法复核角点和失败点。区间不代表良率。
+
+### Finite plates / 有限基板连续验收
+
+Use a backside stack with explicit coherence 0 or 1 in film_accept.check.
+Supply a transparent substrate_n and positive substrate_thickness_nm.
+The substrate stays fixed. Scale and errors cover layers then back_layers
+in +z order. exit_n defaults to air. Omit alpha_power_m_inv. The coherent
+case includes the full substrate phase. Thick plates can exhaust the box
+budget. For uniform phase use front T, R and reverse reflectance U and
+rear V (reflection), W (transmission) at the same transverse wave number.
+Reciprocity gives the same front T in reverse. Bound T W/(1−U V) and
+R + T² V/(1−U V) by monotonicity, allowing the full upper limit for a
+singular upper denominator. Total A follows by conservation.
+
+按 backside 的层序指定透明有限基板和相干度 0 或 1，省略路径衰减参数。
+厚度倍率和独立误差按前膜再背膜排列，基板厚度固定。相干时包含整段相位，
+均匀随机相位时按同一横波数计算前膜正反向与背膜响应，利用互易性和单调性
+包住多次返回的总功率。预算不足保留未决。运行 python -BI tests/film_plate.py
+核对裸玻璃反射 1/13 和双面有损膜 599–601 nm、35–37° 的独立散射结果。
