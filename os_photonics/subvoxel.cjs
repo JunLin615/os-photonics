@@ -429,10 +429,14 @@ function solve(input,cache) {
   const evaluate=p=>collect(p,spectrum,k,m,N,M,fine.scattering_nm2,status,quadrature_rtol,sites,moments);
   const collection=pupil?evaluate(pupil):null;
   const collections=pupils?.map(evaluate);
-  if(focus&&collection?.receive) {
-    beam.receive=focus.receive(collection,projector(collection.analyzer),quadrature_rtol);
-    if(beam.status!=="computed") beam.receive.status="source_unresolved";
+  function totalPort(c) {
+    if(!c.receive) return null;
+    const port=focus.receive(c,projector(c.analyzer),quadrature_rtol);
+    if(beam.status!=="computed") port.status="source_unresolved";
+    return port;
   }
+  if(focus&&collection?.receive) beam.receive=totalPort(collection);
+  if(focus&&collections) beam.receivers=collections.map(totalPort);
   return {status,...(beam?{beam}:{}),jones,illumination:focus?.diagnostics??illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,gradient:active.gradient,
       grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
@@ -728,9 +732,9 @@ function localHeat(input,actual) {
 module.exports=function subvoxel(input) {
   if(input.collections!==undefined) {
     const list=input.collections;
-    if(input.collection!==undefined||input.basis||input.glass_pupil!==undefined||
+    if(input.collection!==undefined||input.basis||
         !Array.isArray(list)||!list.length||list.length>16)
-      throw Error("provide 1–16 collections for one plane wave without basis or collection");
+      throw Error("provide 1–16 collections without basis or collection");
     const intensities=new Set(list.filter(c=>c?.receive).map(c=>c.receive.irradiance_W_m2));
     if(input.heat) intensities.add(input.heat.irradiance_W_m2);
     if(intensities.size>1) throw Error("inconsistent irradiance across receivers and heat");
