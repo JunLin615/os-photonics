@@ -599,3 +599,24 @@ not prove the derivative bound or exclude unobserved cutoffs.
 可按同一判据接收。仅补未采频率，保留已记录的截止和失败。需自行确认
 模态、相位及参考面一致。给定全段二阶导数范数上界后才输出条件功率区间，
 独立理想延迟对照覆盖 8 W 和 1 W。不推断热源或连续域精度。
+
+For uncertain samples pass sample_errors with one frequency_Hz, source and
+nonnegative frobenius radius per solved row. Omission assumes exact samples.
+At a held frequency, add the linearly weighted endpoint radii and check
+radius to the nominal discrepancy for the tolerance gate. A curvature
+conflict requires a discrepancy beyond both uncertainty and curvature
+combined. At a new line, combine endpoint uncertainty and the conditional
+curvature remainder. Recorded lines need only their own radius.
+
+Pass analyzers as a mapping of names to complex unit vectors in the
+outgoing channel order. Each is an alternative measurement of |v†b|².
+Combine amplitudes before taking power, then sum across frequencies.
+Different analyzers need not be orthogonal. Do not sum them as independent
+power channels. Missing lines prevent a total. The ideal-delay control in
+tests/port_interpolation.py has a nominally dark analyzer with conditional
+upper power 0.325 mW and the bright analyzer interval contains 4 W.
+
+可给每个已解频点注明来源和复矩阵 Frobenius 误差半径。留点判定同时
+计入两端加权误差及该点误差。新频率的读数范围还需要全段曲率上界。
+analyzers 按输出通道顺序给复单位矢量，每项独立相干投影后跨频加功率，
+不要求互相正交，不能直接相加。名义暗端为零仍可能有泄漏。
