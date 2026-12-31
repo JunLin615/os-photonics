@@ -485,3 +485,17 @@ held source. Inspect heat_J and sampled_peak_K independently.
 即停止。用 python -BI tests/yee_sources.py 复算合成快速散热单格对照。
 同为 2.81371 fJ，整段均值和逐步供热的采样峰温分别为 307.850 和
 316.175 K。解析热递推只验证所选离散源，未证连续峰温或材料可实现性。
+
+### Thermal dispersion / 温变极点
+
+In train, each slopes row may also specify lorentz in the same pole order
+and with the same keys as the material. Values are additive slopes per
+kelvin from reference_K. Keep frequency and strength positive and damping
+nonnegative. Each switch preserves polarization P and its velocity V.
+With S = ε₀ Δε ω² the jump in (V² + ω² P²)/(2 S) enters modulation_J,
+weighted by the edge volume share. Damping heats only during integration.
+
+温度斜率按原极点次序给出，每开尔文的绝对增量。省略 lorentz 表示极点固定。
+换段保持极化及其速度，储能跳变计入外部调制功。合成两步解析核对
+python -BI tests/yee_poles.py 得调制功 4.20144e−19 J、热量 7.17000e−16 J、
+采样峰温 305.736 K，另查双极点收支。实际材料温变关系需外部依据。
