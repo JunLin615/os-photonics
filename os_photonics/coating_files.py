@@ -1,0 +1,69 @@
+"""Run a coating design and a predeclared, file-level witness/holdout comparison."""
+import csv
+import json
+import sys
+
+from . import session
+from .spectra import observations, read_spectrum, rectangular_band
+
+
+def prepare(files):
+    """Read whole CSVs. Preserve raw hashes and normalized observations for replay."""
+    rows, sources, seen = [], [], set()
+    for spec in files:
+        reader = dict(spec)
+        split = reader.pop("split")
+        quantity = reader.pop("quantity")
+        band = reader.pop("band", None)
+        if "passive_bounds" in reader:
+            raise ValueError("standard uncertainties required")
+        table = read_spectrum(**reader)
+        digest = table["raw_sha256"]
+        if digest in seen:
+            raise ValueError("duplicate raw spectrum across input files")
+        seen.add(digest)
+        points = observations(table, split=split, quantity=quantity)
+        if band is not None:
+            points = rectangular_band(points, **band)
+        rows.extend(points)
+        sources.append(dict({k: v for k, v in table.items() if k != "rows"},
+                            split=split, quantity=quantity, count=len(points)))
+    if {r["split"] for r in rows} != {"fit", "holdout"}:
+        raise ValueError("supply separate fit and holdout spectra")
+    return rows, sources
+
+
+def run(*, design, receiver, files):
+    """Export compatible trials and evaluate the unchanged products across all bands."""
+    if design.get("task") not in ("design", "refine"):
+        raise ValueError("expected design or refine")
+    calibration = receiver["calibration"]
+    if (receiver.get("task", "coating_batch") != "coating_batch" or
+            "candidates" in receiver or "observations" in calibration or
+            not calibration.get("specimens")):
+        raise ValueError("supply receiver with specimen mappings, omit candidates and observations")
+    rows, sources = prepare(files)
+    with session() as solve:
+        planned = solve(dict(design, export_cases=True))
+        lots = planned["result"]["products"]
+        if not lots:
+            return dict(status="no_products", sources=sources, design=planned,
+                        observations=rows, batch=None, checks=[])
+        batch = solve(dict(receiver, task="coating_batch", candidates=lots,
+                           calibration=dict(calibration, observations=rows)))
+    checks = []
+    for product in batch["result"]["products"]:
+        lot = lots[product["index"]]
+        grades = dict(design="pass" if lot["meets_limits"] else "fail",
+                      fit=product["fit"], holdout=product["holdout"], receiver=product["status"])
+        status = ("fail" if "fail" in grades.values() else
+                  "pass" if set(grades.values()) == {"pass"} else "unresolved")
+        checks.append(dict(id=lot["id"], grades=grades, status=status))
+    return dict(status="evaluated", sources=sources, design=planned, batch=batch, checks=checks)
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(run(**json.load(sys.stdin)), allow_nan=False))
+    except (ValueError, TypeError, KeyError, OSError, csv.Error) as exc:
+        sys.exit(str(exc))

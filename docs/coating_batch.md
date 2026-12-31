@@ -81,3 +81,65 @@ products and cannot be combined into a fictitious stack.
 其余未决。总结果只描述保留集的预测性能，有未决候选即未决。
 选用模型前另查拟合及留出等级。各波段端点可能来自不同膜系，不能拼接。
 有限候选不代表置信区间或出厂认证。
+
+## Local CSV workflow / 本地光谱文件到联合判定
+
+Run this synthetic example with the installed package. To use local
+measurements, supply your own design, receiver and file list. The same
+three keys as JSON on stdin work with `python -I -m os_photonics.coating_files`.
+Use trusted inputs only. Paths are local to the invoking process.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from os_photonics import solve
+from os_photonics.coating_files import run
+
+examples = solve({"task":"examples"})
+design = dict(examples["design"], scenarios=[])
+receiver = examples["coating_batch"]
+del receiver["candidates"], receiver["calibration"]["observations"]
+receiver["calibration"]["specimens"][1] = dict(
+    id="part", source="candidate itself", use_product=True)
+with TemporaryDirectory() as root:
+    files = []
+    for specimen, split, row in [
+        ("witness", "fit", "600,0,s,4,1"),
+        ("part", "holdout", "400,0,s,36,1")]:
+        path = Path(root) / (specimen + ".csv")
+        path.write_text("wavelength,angle_deg,polarization,R,sigma_R\n" + row + "\n")
+        files.append(dict(path=str(path), source="synthetic Airy", kind="synthetic",
+                          instrument="ideal", specimen=specimen, split=split,
+                          quantity="R", wavelength_unit="nm", power_unit="percent"))
+    report = run(design=design, receiver=receiver, files=files)
+print(report["checks"])
+assert solve(report["batch"]["input"]) == report["batch"]
+```
+
+Use a design or refine request. All exported process-compatible trials
+enter the batch. Inspect design.result for the original ranking and
+excluded cases. No products yields no_products. Use [spectrum
+CSV](spectra.md) with one R or T channel selected per file and positive
+sigma. Optional file field band supplies rectangular_band keyword
+arguments. Use kind measured for instrument data. Whole files go into
+one split. Repeated file digests are rejected, but only the caller can
+establish independent acquisition and control correlated errors. Archive
+the original files alongside the source digests and both solver records.
+
+Checks cover fit-retained products. Passing requires the original optical
+targets for that trial, both chi-square limits and every receiver band.
+A failed grade dominates, otherwise missing limits or uncertain coverage
+leave the decision unresolved. Here neither product passes. Changing the
+held reading from 36% to 0% interchanges the validation grades without
+changing membership.
+
+以上合成例可直接安装后运行。实际使用请提供自有 design 或 refine、接收机
+和本地文件，实测注明 measured。每份 CSV 选择一个 R 或 T 通道并提供正标准
+不确定度。band 可传 rectangular_band 参数。整份文件只能归属拟合或留出一方，
+拒绝相同文件摘要，仍需自行保证独立采集并处理相关性。留存原文件、摘要与
+两次求解记录。只用可信文件路径。
+
+设计侧查原排名、工艺违规及无成品状态 no_products。checks 只列拟合保留集，
+单一工况须同时满足原设计目标、两项卡方限值及所有波段。任一失败即失败，
+否则缺阈值或覆盖未决则联合判定未决。此例无联合通过。把留出从 36% 改成
+0% 只会交换两项验证等级，保留集不变。
