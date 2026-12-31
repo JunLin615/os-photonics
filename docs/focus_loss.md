@@ -552,14 +552,14 @@ with a common −3 dB corner and optional initial currents (default zero).
 Analytic propagation starts at t=0 and continues across closed shutters.
 Each gate adds end_IQ_A and integrated_IQ_C, the latter divided by gate
 duration gives mean currents. Optical energies are unchanged. No
-saturation, mismatch, shot noise or downstream mixer is modeled.
+saturation, mismatch or shot noise is modeled.
 
 在 readout 加入上述 electronics，可输入两种本振相位对应的初始电流，
 默认均为零。双端响应度相同，差分电流经过一阶低通，带宽为 −3 dB 频率。
 电子状态从零时刻连续演进，任意重叠或乱序门控只读取末端电流和积分电荷。
 tests/focus_bandwidth.py 用独立双端光功率和 SciPy 分段积分对照。合成
 85 MHz 带宽、250 MHz 拍频，关光后 2 ns 仍有 −47.09、−24.52 µA。
-未计饱和、失配、散粒噪声或后级混频，无实测标定。
+未计饱和、失配或散粒噪声，无实测标定。
 
 ### Three-dimensional support / 三维有限支撑
 
@@ -591,3 +591,21 @@ sampling. Check quadrature and refine the dipole mesh separately.
 热化率。需另给三维热学网格与空隙的性质。背衬仍逐层均温，非无限横变膜。
 合成拱膜下五点支座 315.259–315.558 K，膜吸收由无支座的 342.54 nW
 变为 327.89 nW。48×32 采样未决，96×48 通过原判据。未证连续体收敛。
+
+### Single-channel lock-in / 单通道锁相解调
+
+Add `"mixer":{"reference_Hz":250000000,"phase_rad":0.21}` inside
+electronics. Each gate returns demodulated_XY_A as the real and
+imaginary parts of the gate mean of 2 I(t) exp[i(2π f_ref t + phase)].
+Use the filtered **real** current I from the original local oscillator.
+The alternative optical Q current does not enter the RF mixer.
+Reference phase starts at simulation time zero. Both sum and difference
+frequencies and the decaying circuit transient are integrated analytically.
+A rectangular gate is the only averaging filter after multiplication.
+The factor two also applies at zero frequency.
+
+在 electronics 内加入 mixer，单路差分电流经低通后分别乘两倍余弦和
+两倍正弦参考，在门内取平均，单位 A。参考从仿真零时刻起算，保留和频、
+差频与电路暂态。即使参考频率为零也保留因子二。上述独立光学正交
+通道不参与解调。tests/focus_bandwidth.py 的合成 250 MHz 参考相位
+0.21 rad，6–8 ns 暗门得到 13.037、110.216 µA，逐门与微分方程积分对照。
