@@ -50,3 +50,19 @@ with TemporaryDirectory() as folder:
                                source="synthetic")["entries"]
     print(row)
     assert not row["ok"] and "LP" in row["error"]
+
+# A small tableau whose elimination creates wider denominators.
+from os_photonics.process_drift import _feasible, LPBudget
+from fractions import Fraction
+budget = LPBudget({"max_bits":8})
+constraints = [({0:-7},-1),({0:1,1:-5},0)]
+assert _feasible(2,constraints,lp=budget)==[Fraction(1,7),Fraction(1,35)]
+assert budget.used["bits"]==6
+assert budget.used["table_bytes"]==64*3+16+6*112
+for limits in (dict(max_bits=5),dict(max_table_bytes=879)):
+    try:
+        _feasible(2,constraints,lp=LPBudget(limits))
+    except ValueError as exc:
+        assert next(iter(limits)) in str(exc)
+    else:
+        raise AssertionError(limits)

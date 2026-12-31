@@ -1362,18 +1362,26 @@ sum of entries at construction, pivot count and solve count without
 the max_ prefix. These span all alternatives, training, projections,
 joint checks and forecast bisections in one call. Caps are checked
 before allocating each dense tableau or executing a pivot. A breach
-raises ValueError and process_files records a failed study. Sparse
-input, rational bit lengths, RAM, elapsed time and optical work need
-separate accounting. The protocol freezes limits, so reserve room
+raises ValueError and process_files records a failed study. Optional max_bits checks the larger reduced numerator or denominator
+bit length at construction and every tableau assignment. max_table_bytes
+checks a reproducible dense storage estimate before construction (one
+bit minimum) and as that width grows. For m rows and C entries charge
+64(m+1)+8m+C(104+8 ceil(bits/30)) bytes per table using its own peak
+width. This models list headers, pointers, Fractions and unshared 30-bit
+limbs. It excludes list slack, sparse inputs, indices, temporary arithmetic,
+objective, optical work and other process memory. Use a separate OS limit
+for RSS. The protocol freezes limits, so reserve room
 for later holdout and followup work when planning.
 
 在 process_lots.solve 或 process_files 描述中设置 lp_limits 的任意
 非空正整数限额组合。所有共用仪表改走有理单纯形法。lp_usage 依次统计
 单表峰值格数（含右端列）、建表累计格数、换基次数和求解次数。一次调用
 跨模型、线型、拟合、留出、补采、投影和盲算共用额度。在建稠密表或换基前
-超限抛错，归档标失败。未计稀疏输入、有理数位长、内存字节、用时和光学
-工作量。冻结协议时给后续联合计算留余量。`python -BI tests/process_lp.py`
-核对独立多边形分支与同额重放，并检查四种限额各减一和追加留出超限。
+超限抛错，归档标失败。max_bits 在建表和换基逐格检查约分后分子与分母的最大位长。
+max_table_bytes 在建表前按最小一位估算，再按表内峰值位长动态更新。
+上式按每格独立整数估计稠密表，未计列表余量、稀疏输入、索引、临时运算、
+目标及光学工作量，进程内存硬限需另设。冻结协议时给后续联合计算留余量。`python -BI tests/process_lp.py`
+核对独立多边形分支与同额重放，并检查六种限额各减一和追加留出超限。
 
 ### Continuous scan mixtures / 连续线型混合
 
