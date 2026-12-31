@@ -112,3 +112,24 @@ assert assess(meters,records,1,**kwargs)["status"]=="possible"
 refined = assess(meters,records,1,**kwargs,max_product_splits=1)
 print(refined)
 assert refined["status"]=="excluded" and refined["product_usage"]["splits"]==1
+
+# A single uncertain static a-response x has w0*x=0 and w1*x=.4.
+# Thus x>=.4 and the withheld pure-a probe must see w0=0. The
+# unsplit relaxation allows w0=.6. Two splits remove x<.25.
+from os_photonics.process_drift import forecast
+train = [(dict(id="A",role="fit",readings=dict(witness=read(0,0))),records[0][1])]
+held = [dict(id="C",blind_fractions=dict(witness=[0,1]),
+             profile_fractions=dict(witness=dict(a=[1,1],b=[0,0])))]
+params = meters,train,{("A","witness"):[read(1,400)]},held,[dict(q,time_s=0)],12
+wide, = forecast(*params,mixture=args[6])
+usage = dict(limit=2,splits=0,relaxed_extrema=0)
+tight, = forecast(*params,mixture=args[6],product_usage=usage)
+print(wide,tight,usage)
+assert wide["counts"][1]>=600 and tight["counts"]==[0,0] and usage["splits"]==2
+
+study.update(max_product_splits=2,count_options=[dict(q,id="probe",cost=1,error_counts=1)],count_budget=1)
+model = process_lots.solve(**study,plan_only=True)["models"][0]
+assert model["option_counts_product_usage"]["limit"]==model["blind_counts_product_usage"]["limit"]==2
+assert model["option_counts"][0]==model["blind_counts"][0]
+a,b = model["blind_counts"][0]["counts"]
+assert a<=262.8<=b and b-a<.5

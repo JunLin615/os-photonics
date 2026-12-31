@@ -1945,8 +1945,8 @@ Outer feasibility checks split inconsistent products with unit
 homogenizing coordinate. They discard a group only after all branches
 are excluded. See product_usage.splits and relaxed_checks in each shared
 report. A remaining relaxed solution only keeps a possibility. The inner
-witness test, marginal calibration and profile ranges, and blind count
-projection algorithm stay unchanged. The separate remeasure and plan_counts
+witness test, marginal calibration and profile ranges
+stay unchanged. The separate remeasure and plan_counts
 budgets still control post-acquisition count extrema.
 
 在初始工艺描述中配合 process_regions、profile_mix、profile_times_s
@@ -1955,7 +1955,7 @@ budgets still control post-acquisition count extrema.
 后续采集不会占用先前训练的额度，lp_limits 仍覆盖整次求解。可行性检查
 固定齐次坐标为 1，全部分支排除才丢弃该组。各共享报告的 product_usage
 记录二分次数及额度耗尽时尚有偏差的检查次数 relaxed_checks。松弛解仅保留
-可能性。内证判据、标定和混合权重边界、盲测投影算法不变。复测计数极值
+可能性。内证判据、标定和混合权重边界不变。复测计数极值
 和选点另给额度。tests/process_timed_profiles.py excludes the conflicting
 400 reading in one split during assessment. tests/process_recheck.py
 carries this protocol through the heated receiver. 合成验证一次细分排除
@@ -1978,3 +1978,23 @@ not probabilities. More finely partitioned systems can have more conflicts.
 这是逐对优先级，细分更多可能产生更多冲突，不能解释成概率。
 tests/process_decision_counts.py checks the synthetic choice switches from two
 unit conflicts to one worth three. 合成对照从两对等权冲突转选一对权重三的冲突。
+
+### Predict before unsealing / 开封前预测
+
+With max_product_splits set, process_lots.solve directly optimizes the two
+gain-scaled count extrema for forecast_counts and count_options. Only fit
+readings and standards constrain the calibration. The holdout contributes
+optical bounds to the objective. Each model gets separate allowances for
+blind_counts_product_usage and option_counts_product_usage, shared in query
+order within each list. The method field is scaled_product_extrema instead
+of a bisection width. forecast_steps still applies without refinement.
+If refinement excludes the training relaxation the query reports null
+counts and excluded_training_relaxation. It cannot score a separation.
+
+给定 max_product_splits 后，盲测和选点分别按列表顺序共用各自的分割额度，
+直接优化增益缩放后的上下界。仅训练读数与标准约束标定，盲样光学范围只进
+目标函数。报告两份用量和投影方法，未启用细分仍用 forecast_steps 二分。
+细分排除训练松弛时计数留空，该查询不计区分。tests/process_timed_profiles.py
+uses synthetic w0 x = 0, w1 x = 0.4, forcing w0 = 0. Two splits reduce
+the upper blind count from 600.098 to zero. 合成静态响应非零，首时刻权重
+必为零，两次细分把盲测上界从约 600.098 降至零。
