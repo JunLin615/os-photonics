@@ -1651,3 +1651,22 @@ large motion or internal action-reaction pair is modeled.
 均布轴压、线性小位移，反力每步叠加在原始载荷上。仅外支座，不代表
 内部两件接触。用 OS Physics 4acfff9 和 tests/guide_reactions.py 复算
 串联柔度及偏心半面力矩。合成端面 −4.167 nN，位移约 −0.476 pm。
+
+### Loaded steady state / 带载热平衡
+
+Set hybrid_loop settings.modal_return to a dictionary with load,
+load_source, max_condition and optional load_gauges as described in
+[guided receiver returns](touchstone.md). Keep receiver.lines as fixed
+source injection. At every thermal iteration and once on the final hot
+report the solver closes the modal return anew. Read history[].modal_return,
+returned.modal_return and the loaded output_drive. The passive load is
+held fixed in the exported channel coordinates. Use fixed exterior planes
+for motion. A changed plane returns moved_exit even with follow_exit.
+Missing or ill-conditioned lines prevent complete thermal output.
+Only guide heating enters the thermal network. Check temperature residuals
+and changes in optical output separately near resonances.
+
+固定注入和外部负载，逐热步及最终热态重解回波，输出带载入射与接收。
+波导外负载的热耗不映射。合成 tests/guide_loaded_heat.py 与 OS Physics
+4acfff9 联算，无回波和 0.5i 对角回波的波导热分别约 51.63 与 41.10 nW。
+参考面移动须重配外路，导模基随热态变化时需另核实负载的物理配准。

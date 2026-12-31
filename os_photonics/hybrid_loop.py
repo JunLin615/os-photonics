@@ -39,6 +39,8 @@ def solve(*, band, receiver, settings, physics_source, axial_slices=None):
     if result["status"]=="converged":
         hot = result["returned"]["report"]
         drive = dict(receiver,reference_planes_nm=hot["tables"][0]["reference_planes_nm"])
+        if "modal_return" in result["returned"]:
+            drive["lines"] = result["returned"]["modal_return"]["loaded_lines"]
         result.update(output_drive=drive,output_power=port_receiver.heat(
             report=hot,heat_fraction=settings["heat_fraction"],**drive))
     return result
