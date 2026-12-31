@@ -324,15 +324,106 @@ def arrays(report, *, grid, quadrature, detector, required, holdouts, errors=Non
                 required=required,holdouts=holdouts,errors=errors,accepted=[k for k,v in designs.items() if v["status"]=="pass"])
 
 
-def _evidence(report,batches,holdouts_csv):
-    reader = csv.DictReader(io.StringIO(holdouts_csv),strict=True)
-    columns = "batch design scenario reading observed_A tolerance_A kind source".split()
+def _csv_rows(text,columns):
+    reader = csv.DictReader(io.StringIO(text),strict=True)
     if sorted(reader.fieldnames or [])!=sorted(columns):
-        raise ValueError("require current evidence columns "+",".join(columns))
-    rows = []
+        raise ValueError("require columns "+",".join(columns))
     for row in reader:
         if None in row or any(not v or not v.strip() for v in row.values()):
-            raise ValueError("require complete current evidence rows")
+            raise ValueError("require complete CSV rows")
+        yield row
+
+
+def reference(report,*,source,kind,dark_csv,cells_csv,positive_limit_A,negative_limit_A):
+    """Enclose passive collection from isolated-cell exposures and independent gains."""
+    if (report["status"]!="computed" or not source.strip() or kind not in ("synthetic","measured")):
+        raise ValueError("require attributed isolated-cell standards and computed array archive")
+    from fractions import Fraction
+    raw = dict(source=source,kind=kind,dark_csv=dark_csv,cells_csv=cells_csv,
+               positive_limit_A=positive_limit_A,negative_limit_A=negative_limit_A)
+    limits = [_real(positive_limit_A),_real(negative_limit_A)]
+    channels = ("positive_A","negative_A")
+    def exact(token):
+        _real(float(token),False)
+        return Fraction(token)
+    def box(row,k):
+        mid = exact(row[k])
+        radius = exact(row[k+"_error"])
+        if radius<0:
+            raise ValueError("negative reference radius")
+        return mid-radius,mid+radius
+    def intersect(pairs):
+        return max(x for x,y in pairs),min(y for x,y in pairs)
+    def center(pair):
+        a,b = pair
+        return float((a+b)/2)
+    def radius(pair):
+        return float((pair[1]-pair[0])/2)
+    def unresolved(reason,**kw):
+        return dict(status="unresolved",reason=reason,raw=raw,**kw)
+    current = "positive_A positive_A_error negative_A negative_A_error"
+    dark = list(_csv_rows(dark_csv,current.split()))
+    if not dark:
+        return unresolved("missing_dark")
+    zeros = [intersect([box(r,key) for r in dark]) for key in channels]
+    if any(not 0<=lo<=hi<=Fraction(str(limit)) for (lo,hi),limit in zip(zeros,limits)):
+        return unresolved("inconsistent_or_out_of_range_dark")
+    settings = dict(source=source,kind=kind)
+    errors = dict(settings,positive_A=radius(zeros[0]),negative_A=radius(zeros[1]),lines=[])
+    batch = dict(positive=dict(dark_A=center(zeros[0]),limit_A=limits[0]),
+                 negative=dict(dark_A=center(zeros[1]),limit_A=limits[1]),errors=errors,calibrations=[])
+    standards = {}
+    columns = ("wavelength_nm side x_nm y_nm distance_nm absorbed_W absorbed_W_error "
+               "A_per_absorbed_W A_per_absorbed_W_error "+current).split()
+    for row in _csv_rows(cells_csv,columns):
+        xyz = tuple(_real(float(row[k]),False) for k in ("x_nm","y_nm","distance_nm"))
+        key = (_real(float(row["wavelength_nm"])),row["side"],xyz)
+        standards.setdefault(key,[]).append(row)
+    for line in report["detector"]["lines"]:
+        wave = line["wavelength_nm"]
+        calibration = dict(settings,wavelength_nm=wave,R=[],T=[])
+        uncertainty = dict(wavelength_nm=wave,R=[],T=[])
+        for side,face in zip("RT",("front","rear")):
+            for cell in line[face]["cells"]:
+                xyz = cell["center_nm"]
+                rows = standards.pop((wave,side,tuple(xyz)),[])
+                location = dict(wavelength_nm=wave,side=side,center_nm=xyz)
+                if not rows:
+                    return unresolved("missing_reference",**location)
+                gain = intersect([box(r,"A_per_absorbed_W") for r in rows])
+                if not 0<gain[0]<=gain[1]:
+                    return unresolved("inconsistent_or_nonpositive_gain",**location)
+                fractions = [[(0,1)],[(0,1)]]
+                for row in rows:
+                    p,q = box(row,"absorbed_W")
+                    if p<=0:
+                        return unresolved("nonpositive_reference_power",**location)
+                    for i,k in enumerate(channels):
+                        lo,hi = box(row,k)
+                        a,b = zeros[i]
+                        if hi>Fraction(str(limits[i])):
+                            return unresolved("possible_reference_overload",**location)
+                        fractions[i].append((max(0,lo-b)/(q*gain[1]),(hi-a)/(p*gain[0])))
+                (a,b),(c,d) = map(intersect,fractions)
+                if a>b or c>d or a+c>1:
+                    return unresolved("inconsistent_or_nonpassive_collection",**location)
+                # Marginal projection onto the simplex puts the midpoint inside it.
+                intervals = [(a,min(b,1-c)),(c,min(d,1-a))]
+                calibration[side].append(dict(center_nm=xyz,A_per_absorbed_W=center(gain),
+                                              collection=list(map(center,intervals))))
+                uncertainty[side].append(dict(center_nm=xyz,A_per_absorbed_W=radius(gain),
+                                              collection=list(map(radius,intervals))))
+        batch["calibrations"].append(calibration)
+        errors["lines"].append(uncertainty)
+    if standards:
+        raise ValueError("unregistered reference cell or wavelength")
+    return dict(status="computed",raw=raw,batch=batch)
+
+
+def _evidence(report,batches,holdouts_csv):
+    columns = "batch design scenario reading observed_A tolerance_A kind source".split()
+    rows = []
+    for row in _csv_rows(holdouts_csv,columns):
         row.update(observed_A=_real(float(row["observed_A"]),False),
                    tolerance_A=_real(float(row["tolerance_A"]),False))
         design = report["designs"].get(row["design"])
@@ -405,10 +496,10 @@ if __name__=="__main__":
     else:
         import argparse
         parser = argparse.ArgumentParser()
-        parser.add_argument("operation",choices=["estimate","arrays","replay"])
+        parser.add_argument("operation",choices=["estimate","arrays","replay","reference"])
         parser.add_argument("report")
         args = parser.parse_args()
-        run = {"estimate":estimate,"arrays":arrays,"replay":replay}[args.operation]
+        run = {"estimate":estimate,"arrays":arrays,"replay":replay,"reference":reference}[args.operation]
         with open(args.report,encoding="utf8") as f:
             result = run(json.load(f),**json.load(sys.stdin))
     json.dump(result,sys.stdout,allow_nan=False)

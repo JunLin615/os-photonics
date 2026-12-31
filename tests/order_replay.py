@@ -56,3 +56,29 @@ for malformed in [csv.replace("glass","unregistered"),csv.replace("9e-22","nan")
     else:
         raise AssertionError("unregistered or malformed evidence")
 assert saved==json.dumps(frozen,allow_nan=False)
+
+# Raw currents are from isolated reference cells, not the glass holdout.
+current = "positive_A,positive_A_error,negative_A,negative_A_error\n"
+headers = ("wavelength_nm,side,x_nm,y_nm,distance_nm,absorbed_W,absorbed_W_error,"
+           "A_per_absorbed_W,A_per_absorbed_W_error,"+current)
+standards = ("600,T,0,0,70,1e-18,0,.4,0,1e-20,0,4.2e-19,0\n"
+             "600,R,0,0,70,1e-18,0,.5,0,4.1e-19,1e-20,7e-20,0\n"
+             "600,R,0,0,70,2e-18,0,.5,0,8.1e-19,0,1.2e-19,0\n")
+refs = dict(dark_csv=current+"1e-20,0,2e-20,0\n",cells_csv=headers+standards,
+            source="isolated synthetic standards",kind="synthetic",positive_limit_A=1e-18,negative_limit_A=1e-18)
+calibrated = process.reference(frozen,**refs)
+assert calibrated["status"]=="computed"
+fractions = calibrated["batch"]["calibrations"][0]["R"][0]["collection"]
+assert max(abs(x-y) for x,y in zip(fractions,[.8,.1]))<1e-14
+request["batches"]["normal"] = calibrated["batch"]
+assert process.replay(frozen,**request)["results"]["normal"]["accepted"]==["glass"]
+for rows,reason in [(headers,"missing_reference"),
+                    (headers+standards.replace("8.1e-19","6.1e-19"),"inconsistent_or_nonpassive_collection"),
+                    (headers+standards.replace("4.2e-19","2e-18"),"possible_reference_overload")]:
+    out = process.reference(frozen,**dict(refs,cells_csv=rows))
+    assert out["reason"]==reason and "batch" not in out
+loose = standards.replace(".5,0,", ".5,.01,").replace("1e-18,0,", "1e-18,1e-20,")
+wide = process.reference(frozen,**dict(refs,cells_csv=headers+loose))
+assert wide["batch"]["errors"]["lines"][0]["R"][0]["collection"][0]>0
+request["batches"]["normal"] = wide["batch"]
+assert process.replay(frozen,**request)["results"]["normal"]["designs"]["glass"]["status"]=="unresolved"
