@@ -841,3 +841,31 @@ linear drift assumption, without a probability distribution.
 仅首笔时 0.75 时刻可行范围为 [0.05,0.50]，补末笔后锁定 0.50。
 总电流窗口半宽 10⁻²¹ A 由未决转通过，10⁻²² A 仍因求积变化未决。
 漂移限 0.39 时两次数据矛盾。未验证非线性漂移或实测标准。
+
+### Shared power monitor and uncertain anchors / 共用功率计及收集锚误差
+
+For masks, pass optional power_scale={"a":[0.2,0.8]} for exposure a
+(and one positive ordered interval for every other exposure). Actual
+absorbed watts equal powers_csv times one common factor per exposure.
+Give the same dark pair on every map. After subtracting dark and clipping
+the lower current at zero let [L,U] be the allowed signal on each contact,
+x its nominal signal under the mixed map, and [l,h] the scale interval.
+Require l x ≤ U, h x ≥ L and Lᵢ xⱼ ≤ Uⱼ xᵢ for both contact orders.
+These six linear constraints exactly eliminate the scale even with zero
+response. Independent spatial illumination errors are out of scope.
+
+Optional alternatives is one list per anchor, each containing additional
+complete point maps. Model correlated response uncertainty by the convex
+hull of that anchor and its alternatives, including gain and split jointly
+in amperes per watt. Output anchor_index maps each expanded coordinate
+to its original family (zero based). With drift, max_change caps family
+weight changes. The internal mixture may vary freely between endpoints,
+with expanded weights interpolated linearly. This does not enforce a
+single fixed fabrication offset through time.
+
+每次曝光的所有格及两触点共用同一功率倍率。扣除固定暗电流后，交叉
+相乘消去倍率，每笔曝光六个平面。alternatives 为逐锚附加完整响应图，
+以凸包描述相关误差。漂移上限约束整组总权重，组内首尾可重新分配。
+tests/order_standards.py 中合成双触点电流扣暗后为 6 和 2 × 10⁻²⁰ A，
+标称吸收 2 × 10⁻¹⁹ W，唯一倍率 0.4，平分和全正锚各占一半。
+倍率下限 0.41 时矛盾。未计逐格照明误差，未用实测。
