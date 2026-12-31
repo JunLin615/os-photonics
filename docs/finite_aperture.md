@@ -265,3 +265,44 @@ The three cases above give about 1.00745e−19, 0 and 2.01490e−19 W.
 再加两臂独立瓦数。response 中 real_W、imag_W 分别乘相干度实、虚部。
 可另存 JSON 在固定光路下重算相干度，保留完整档案追溯采样变化。交叉项可负，
 未引入分束器或反作用。合成例第二路已有四分之一周期相移。
+
+## Reproduce a camera decision / 图像面项目验收与复算
+
+Run from the installed revision's checkout with a new trusted filename.
+
+```sh
+python -I examples/image_project.py image.zip --revision "$(git rev-parse HEAD)"
+python -I examples/image_project.py image.zip
+python -I -m os_photonics.archive read image.zip nominal
+```
+
+For local inputs, add `--input study.json` to creation. Provide name, source
+and cases, an object mapping IDs to complete aperture_camera requests.
+Each needs criterion with holdout_ids and a caller-selected max_chi2 per
+frame. Use `python -I -m os_photonics --python-example aperture_camera`
+for the base input. Retain project files separately, including failed
+requests. The ZIP stores successful inputs with raw DN, maps, paths,
+limits and results. Supply the actual installed commit. Revision labels
+are declarations. Environment comparison and zero-tolerance replay are
+reported separately. Exit code 1 indicates row or replay failure.
+
+Read selected acceptance separately from coverage and repeatability.
+Each required frame needs all pixels, an independent holdout label
+and an unsaturated prediction. A complete frame above the limit fails
+the joint check. Otherwise missing or unusable evidence stays unresolved.
+Scores are separate because frames reuse calibration. The synthetic
+limit is 4. The nominal model passes at χ² ≈ 0.892, a half-amplitude
+stop fails at 74.415 and absent red response stays unresolved. These
+are illustrative fixed comparisons. Choosing a design using a held
+frame requires fresh independent validation.
+
+从实际安装的提交运行，指定新的可信档案名。创建时可加 `--input study.json`，
+输入 name、source、按编号组织的 cases。每项是完整 aperture_camera 请求，
+加 criterion，含预选 holdout_ids 和逐帧 max_chi2。成功行保存原始读数、
+标定图、光路、判据和结果，失败行请另存原始文件。版本号由调用者声明，
+另查环境差异和零容差复算。退出码 1 表示求解行或复算失败。
+
+验收、预测覆盖与复现分开。每个必需帧须为独立留出、全像元可用且预测
+未饱和。有完整帧超限则联合失败，否则证据不足保留未决。共用标定时不合并
+各帧分数。合成阈值 4 下，原方案约 0.892 通过，半幅方案约 74.415 失败，
+缺红光响应未决。若利用留出帧选择设计，须另取独立数据验证。
