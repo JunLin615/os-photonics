@@ -2,6 +2,7 @@
 import json
 import sys
 
+from .lot_gain import assess
 from .coating_record import solve as qualify
 
 
@@ -9,7 +10,8 @@ def _named(x):
     return isinstance(x, str) and x.strip()
 
 
-def solve(*, source, kind, roster, min_pass, protocol, records, required_holdouts=None):
+def solve(*, source, kind, roster, min_pass, protocol, records, required_holdouts=None,
+          shared_gain=None):
     """Count parts once across all retained explanations and missing records."""
     if not _named(source) or kind not in ("synthetic", "measured"):
         raise ValueError("identify lot source and observation kind")
@@ -73,7 +75,8 @@ def solve(*, source, kind, roster, min_pass, protocol, records, required_holdout
         for item in report["sources"][len(shared):]:
             sources.setdefault(item["raw_sha256"], []).append(unit)
 
-    return _count(source, kind, min_pass, units, sources)
+    nominal = _count(source, kind, min_pass, units, sources)
+    return nominal if shared_gain is None else assess(nominal, protocol, shared_gain)
 
 
 def _count(source, kind, min_pass, units, sources):

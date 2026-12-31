@@ -7,6 +7,7 @@ import math
 import sys
 from copy import deepcopy
 
+from .lot_gain import assess
 from .coating_lot import _count, solve as screen
 
 
@@ -90,7 +91,7 @@ def prepare(*, source, kind, manifest, spectra, protocol, min_pass,
     return lot, raw
 
 
-def solve(**arguments):
+def solve(*, shared_gain=None, **arguments):
     lot, raw = prepare(**arguments)
     units = screen(**lot)["units"]
     by_id = {u["id"]: u for u in units}
@@ -100,8 +101,9 @@ def solve(**arguments):
         digest = raw["spectra"].get(row["spectrum"])
         if digest:
             sources.setdefault(digest, []).append(by_id[row["unit"]])
-    return dict(_count(lot["source"], lot["kind"], lot["min_pass"], units, sources),
-                acquisitions=raw)
+    nominal = _count(lot["source"], lot["kind"], lot["min_pass"], units, sources)
+    result = nominal if shared_gain is None else assess(nominal, lot["protocol"], shared_gain)
+    return dict(result, acquisitions=raw)
 
 
 def supplement(saved, *, spectra=None, exposure_files=None):
@@ -116,7 +118,7 @@ def supplement(saved, *, spectra=None, exposure_files=None):
         job["spectra"].update(spectra)
     if exposure_files is not None:
         job["exposure_files"] = (job.get("exposure_files") or []) + exposure_files
-    prepare(**job)
+    prepare(**{k: v for k, v in job.items() if k != "shared_gain"})
     return request
 
 

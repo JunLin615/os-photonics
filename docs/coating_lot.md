@@ -108,3 +108,47 @@ protocol，接收电流按件号和波段另交 CSV。未饱和填 false、电�
 （安培），饱和填 true、留空两数。核对独立采集和光束、仪器设置。光谱未齐
 暂不评分，已交部分仍参与查重。可信归档从 input 恢复原文，supplement
 只增补，另存新档。合成例 C 的光谱和接收留出均补齐后确认两件通过。
+
+## Common calibration / 共同标定误差
+
+```python
+from os_photonics.coating_manifest import solve
+from os_photonics.utilities import guide
+
+job = guide("coating_manifest")["example"]
+result = solve(**job, shared_gain=dict(source="synthetic reference", interval=[.9,1.4]))
+print(result["pass_count"], result["units"][0]["guaranteed"])
+```
+
+Both coating_lot and coating_manifest accept shared_gain. Its positive
+closed interval multiplies all predicted net currents, including any
+bounds on missing responses. Supply this only for detectors sharing one
+scale correction. Dark offsets, measured raw currents, saturation levels,
+current thresholds, incident watts and film scores stay fixed. Avoid
+counting the same uncertainty in both response rows and shared_gain.
+The nominal subreport evaluates unit gain for reference even if outside
+the interval. Its optional source_scale plan concerns illumination alone.
+
+For each unit, guaranteed gives gains where **every** retained product
+meets the criteria for its entire response interval. Possible windows
+cover gains where **some** retained product could pass. These are outer
+bounds when residual errors are correlated. A missing mandatory exposure
+prevents a guarantee. Saturation excludes its threshold. Ratios give
+exact endpoints for the supplied binary numbers, including the solver's
+rounded currents. They do not bound optical discretization error.
+
+The count sweeps starts and ends across the whole lot, including isolated
+points. In tests/lot_gain.py two nominal 0.64 mA signals face independent
+0.64 and 0.80 mA readings with 0.01 mA tolerances. Each unit could pass
+individually within [0.9,1.4], yet at most one can pass at the same gain.
+With 0.09 mA tolerances and [0.95,1.3], at least one passes even though
+neither unit is guaranteed throughout. All values are synthetic.
+
+两种逐件入口均支持 shared_gain。正闭区间内同一个倍率乘所有预测净电流，
+含缺测响应上界。仅限共用同一标定误差的通道。暗底、饱和、原始电流、
+限值和入射功率固定，勿与逐行误差重复计算。nominal 为倍率 1 的对照，
+source_scale 另指照明。guaranteed 要求全部候选与响应区间均通过，
+possible 是至少一个候选可能通过的外界。剩余误差间的相关性可能进一步
+缩小范围。饱和上端开，ratios 仅按输入浮点数求精确比值，不保证光学精度。
+逐端点扫描共同倍率，包含孤立点。合成例两件各自可能合格，窄容差下最多
+一件同时通过。扩大容差并缩小倍率范围后，无法指定哪件但至少一件通过。
