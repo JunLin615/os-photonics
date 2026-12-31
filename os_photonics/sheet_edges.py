@@ -1,0 +1,197 @@
+"""Open parallel impedance patches with flux-continuous rooftop currents."""
+import json
+import sys
+from math import pi
+
+from .aperture_path import _basis
+from .finite_aperture import _number, _pair
+
+
+def _mesh(sheets):
+    # One scalar current per shared conducting edge, along +u or +v.
+    edges, cells = [], []
+    for layer,s in enumerate(sheets):
+        x,y,z = s["offset_nm"]
+        dx,dy = s["pitch_nm"]
+        mesh = s["impedance_ohm"]
+        if (not all(map(_number,(x,y,z,dx,dy,s["heat_fraction"])))
+                or min(dx,dy)<=0 or not 0<=s["heat_fraction"]<=1
+                or not isinstance(s["source"],str) or not s["source"].strip()
+                or s["kind"] not in ("synthetic","measured","fitted")
+                or not mesh or not mesh[0] or any(len(row)!=len(mesh[0]) for row in mesh)
+                or layer and z<=sheets[layer-1]["offset_nm"][2]):
+            raise ValueError("give sourced rectangular sheets in strictly increasing z")
+        lookup = {}
+        for j,row in enumerate(mesh):
+            for i,value in enumerate(row):
+                if value is None:
+                    continue
+                if not _pair(value) or value[0]<0 or not abs(complex(*value)):
+                    raise ValueError("require passive nonzero impedance pairs or null")
+                ids = []
+                for a in range(2):
+                    for sign in (-1,1):
+                        r,c = j+sign*a,i+sign*(1-a)
+                        if 0<=r<len(mesh) and 0<=c<len(row) and mesh[r][c] is not None:
+                            key = a,max(j,r),max(i,c)
+                            if key not in lookup:
+                                lookup[key] = len(edges)
+                                edges.append((layer,*key,x+(key[2]+a/2)*dx,
+                                              y+(key[1]+(1-a)/2)*dy,z,dx,dy))
+                            ids.append(lookup[key])
+                if not ids:
+                    raise ValueError("subdivide isolated conducting cells before solving")
+                cells.append((layer,j,i,ids,complex(*value)*dx*dy/6))
+        if not lookup:
+            raise ValueError("empty sheet")
+    return edges,cells
+
+
+def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanescent_limit,
+          max_unknowns=None):
+    """Compute edge currents, radiation into each half space and registered heat."""
+    import numpy as np
+    axes = np.array(_basis(frame))
+    if (not sheets or not waves or not all(_number(x) and x>0 for x in (wavelength_nm,n,evanescent_limit))
+            or type(radial_nodes)!=int or radial_nodes<1 or type(azimuth_nodes)!=int
+            or azimuth_nodes<4 or azimuth_nodes%2
+            or max_unknowns is not None and (type(max_unknowns)!=int or max_unknowns<1)):
+        raise ValueError("require sheets, illumination, positive scales and even azimuth sampling")
+    edges,cells = _mesh(sheets)
+    count = len(edges)
+    if max_unknowns is not None and count>max_unknowns:
+        return dict(status="unresolved",reason="max_unknowns",unknowns=count,max_unknowns=max_unknowns)
+    layer,axis,jj,ii = np.array([e[:4] for e in edges]).T
+    x,y,z,dx,dy = np.array([e[4:] for e in edges]).T
+    k = 2*pi*n/wavelength_nm
+
+    def basis(p):
+        # Triangle along the current, constant transverse to it.
+        sx = np.sinc(p[:,0,None]*dx*k/(2*pi))
+        sy = np.sinc(p[:,1,None]*dy*k/(2*pi))
+        return dx*dy*sx*sy*np.where(axis==0,sx,sy)*np.exp(-1j*k*(p@np.stack([x,y])))
+
+    drive = np.zeros(count,complex)
+    for wave in waves:
+        p,e = wave["k_uv"],wave["E_uv_V_m"]
+        if (set(wave)!={"k_uv","E_uv_V_m","side"} or wave["side"] not in ("front","back")
+                or not _pair(p) or sum(a*a for a in p)>=1 or len(e)!=2 or not all(map(_pair,e))):
+            raise ValueError("supply propagating waves referenced to frame.origin_nm")
+        q = np.sqrt(1-sum(a*a for a in p))*(1 if wave["side"]=="front" else -1)
+        drive += basis(np.array([p]))[0].conj()*np.exp(1j*k*q*z)*np.array([complex(*a) for a in e])[axis]
+
+    operator = np.zeros((count,count),complex)
+    blocks = []
+    for _,_,_,ids,scale in cells:
+        a = axis[ids]
+        block = scale*((a[:,None]==a).astype(int)+np.eye(len(a)))
+        operator[np.ix_(ids,ids)] += block
+        blocks.append(block.real)
+
+    roots,weights = np.polynomial.legendre.leggauss(radial_nodes)
+    phi = np.arange(azimuth_nodes)*2*pi/azimuth_nodes
+    directions = np.stack([np.cos(phi),np.sin(phi)],axis=1)
+    scale = (376.730313/n)/2*(k/(2*pi))**2*(2*pi/azimuth_nodes)
+    groups = [np.flatnonzero(axis==a) for a in range(2)]
+    def samples(limit,near):
+        for t,w in zip((roots+1)*limit/2,weights*limit/2):
+            q = 1j*t if near else t
+            p = directions*np.sqrt(1-(q*q).real)
+            yield q,p,basis(p),scale*w*(-1j if near else 1)
+
+    distance = abs(z[:,None]-z)
+    for limit,near in ((1,False),(evanescent_limit,True)):
+        for q,p,f,w in samples(limit,near):
+            phase = np.exp(1j*k*q*distance)
+            for a,ia in enumerate(groups):
+                for b,ib in enumerate(groups):
+                    proj = (a==b)-p[:,a]*p[:,b]
+                    idx = np.ix_(ia,ib)
+                    operator[idx] += w*phase[idx]*(f[:,ia].conj().T@(proj[:,None]*f[:,ib]))
+    current = np.linalg.solve(operator,drive)
+    # Independently integrate the two outgoing spectra, including interference.
+    radiation = dict(front=0.,back=0.)
+    for q,p,f,w in samples(1,False):
+        for side,sign in (("front",1),("back",-1)):
+            spectrum = f*(current*np.exp(sign*1j*k*q*z))
+            vector = np.stack([spectrum[:,ids].sum(axis=1) for ids in groups],axis=1)
+            radiation[side] += float(.25e-18*w*((abs(vector)**2).sum()-(
+                abs((vector*p).sum(axis=1))**2).sum()))
+    results = []
+    for l,s in enumerate(sheets):
+        du,dv = s["pitch_nm"]
+        ids = np.flatnonzero(layer==l)
+        amps = current[ids]
+        results.append(dict(source=s["source"],kind=s["kind"],offset_nm=s["offset_nm"],
+            pitch_nm=s["pitch_nm"],missing_axes=sorted({0,1}-set(axis[ids])),
+            edge_axis_ji=np.stack([axis,jj,ii],axis=1)[ids].tolist(),
+            current_A_m=np.stack([amps.real,amps.imag],axis=1).tolist(),
+            cell_absorbed_W=[[0.]*len(row) for row in s["impedance_ohm"]],
+            heat=dict(frame="bench",source=s["source"],points_m=[],power_W=[],
+                      cell_edges_m=(axes[:2]*np.array([[du],[dv]])*1e-9).tolist())))
+    for (l,j,i,ids,_),block in zip(cells,blocks):
+        a = current[ids]
+        loss = float(.5e-18*np.vdot(a,block@a).real)
+        results[l]["cell_absorbed_W"][j][i] = loss
+        h = results[l]["heat"]
+        s = sheets[l]
+        du,dv = s["pitch_nm"]
+        center = np.array(s["offset_nm"])+[(i+.5)*du,(j+.5)*dv,0]
+        h["points_m"].append(((frame["origin_nm"]+center@axes)*1e-9).tolist())
+        h["power_W"].append(loss*s["heat_fraction"])
+    for r in results:
+        r["absorbed_W"] = sum(map(sum,r["cell_absorbed_W"]))
+        r["heat"]["total_W"] = sum(r["heat"]["power_W"])
+    absorbed = sum(r["absorbed_W"] for r in results)
+    scattered = sum(radiation.values())
+    extracted = float(.5e-18*np.vdot(current,drive).real)
+    return dict(status="computed",unknowns=count,frame=frame,n=n,wavelength_nm=wavelength_nm,
+                sheets=results,absorbed_W=absorbed,scattered_W=scattered,outgoing_W=radiation,
+                extracted_W=extracted,balance_W=extracted-absorbed-scattered,
+                residual_V_m=float(np.linalg.norm((operator@current-drive)/(dx*dy))))
+
+
+def refine(*,request,factor,quadrature,tolerance_W):
+    """Compare mesh, cutoff and angular integration on each original footprint."""
+    import numpy as np
+    keys = {"radial_nodes","azimuth_nodes","evanescent_limit"}
+    if (type(factor)!=int or factor<2 or not _number(tolerance_W) or tolerance_W<0
+            or set(quadrature)!=keys or any(quadrature[k]<=request[k] for k in keys)):
+        raise ValueError("increase quadrature and cutoff, subdivide by >=2, give nonnegative watts")
+    def split(s):
+        return dict(s,pitch_nm=[d/factor for d in s["pitch_nm"]],
+                    impedance_ohm=[[z for z in row for _ in range(factor)]
+                                   for row in s["impedance_ohm"] for _ in range(factor)])
+    fine = dict(request,**quadrature,sheets=[split(s) for s in request["sheets"]])
+    previous = None
+    changes = {}
+    for name,case in (("base",request),
+                      ("quadrature",dict(request,**dict(quadrature,evanescent_limit=request["evanescent_limit"]))),
+                      ("cutoff",dict(request,**quadrature)),("mesh",fine)):
+        result = solve(**case)
+        if result["status"]!="computed":
+            return dict(result,stage=name,changes=changes)
+        if previous:
+            differences = []
+            for old,new in zip(previous["sheets"],result["sheets"]):
+                loss = np.asarray(new["cell_absorbed_W"])
+                if name=="mesh":
+                    ny,nx = np.shape(old["cell_absorbed_W"])
+                    loss = loss.reshape(ny,factor,nx,factor).sum(axis=(1,3))
+                differences.append(float(abs(loss-old["cell_absorbed_W"]).sum()))
+            changes[name] = dict(sheet_l1_W=differences,cell_l1_W=sum(differences),
+                                 extracted_W=result["extracted_W"]-previous["extracted_W"],
+                                 **{side+"_W":p-previous["outgoing_W"][side]
+                                    for side,p in result["outgoing_W"].items()})
+        previous = result
+    ok = all(abs(value)<=tolerance_W for item in changes.values()
+             for key,value in item.items() if key!="sheet_l1_W")
+    if not ok:
+        for sheet in result["sheets"]:
+            sheet["heat"] = None
+    return dict(status="within_tolerance" if ok else "unresolved",fine=result,changes=changes,
+                tolerance_W=tolerance_W,factor=factor,quadrature=quadrature)
+
+
+if __name__=="__main__":
+    json.dump(solve(**json.load(sys.stdin)),sys.stdout,allow_nan=False)
