@@ -519,3 +519,39 @@ positive-weight exposure lacks a computed balance.
 各矩阵最小特征值不得低于该尺度的 −1e−10。另保留探针闭合差，
 不保证各弱吸收层的相对精度。旧档案仍可读取接收机，功率账缺失时
 标为 unavailable。已覆盖的正权曝光中若有功率账未通过，则不汇总。
+
+## Common glass-side pupil / 基底共用孔径
+
+```python
+from os_photonics import solve
+sample = dict(task="array_patch", source="synthetic", wavelength_nm=532,
+              pixel_nm=30, indices=[[[1.4,.04]]], periods=[1,1], irradiance_W_m2=1000,
+              angle_deg=30, azimuth_deg=40, support=dict(n=1.5,gap_nm=0,
+              collection=dict(na=1.3,span_deg=50,azimuth_deg=-40,analyzer=[1,0,0])))
+r = solve(sample)["result"]
+print(r["periodic"]["collection"])
+if r["finite"]["collection"]["status"] == "computed":
+    print(r["finite"]["collection"]["selected_nm2"]*1e-18*sample["irradiance_W_m2"])
+```
+
+In compare, support.collection also gates discrete periodic orders on
+the requested side. Each hit uses substrate coordinates (x,−y,D−z),
+radial_na = exit index times transverse direction norm and signed
+margins to both aperture edges. Boundaries are included. An axial order
+belongs to every closed sector with inner_na zero. Avoid counting it
+twice when combining sectors. The power-normalized Jones vector rotates
+with the ray to the nearest normal before applying the same analyzer as
+subvoxel. selected_W sums accepted analyzed powers. collected_W,
+specular_W, diffracted_W and supercritical_W precede the analyzer.
+Supercritical orders exceed host NA. The periodic calculation includes
+background orders and excludes the finite receiver reference and mode
+overlap. The finite signal excludes background. Their difference cannot
+isolate edge scattering.
+
+比较模式用 support.collection 同时筛选所选侧的周期级次。逐级用基底
+坐标系，出射折射率乘方向横向模长给出 NA，保留径向和方位边距。
+边界计入，中心级属于所有内径为零的闭扇区，合并时勿重复计数。
+功率归一偏振随出射方向转到同侧法线，再用与 subvoxel 相同的检偏器。
+selected_W 合计入孔检偏功率，其余功率在检偏前。超临界级次 NA
+超过背景折射率。周期模型含背景级次，不计模式重叠或参考光，有限
+模型只算散射，两者之差不能直接代表边缘散射。

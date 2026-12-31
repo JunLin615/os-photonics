@@ -228,3 +228,32 @@ assert.equal(accepted[0].m,1)
 assert.equal(accepted[0].side,'T')
 close(accepted[0].xy_m[0],0,1e-14)
 assert(off.diffracted_W>0)
+
+// Shared glass-side annular sector, with azimuth in the substrate frame.
+{
+  const setup={...spec,pixel_nm:30,angle_deg:30,azimuth_deg:40}
+  const aperture=(collection,extra={})=>patch({...setup,...extra,support:{n:1.5,gap_nm:0,collection}})
+  const sector={na:1.3,span_deg:50,azimuth_deg:-40}
+  const t=aperture(sector), r=aperture({...sector,side:'upper',na:.9})
+  close(t.periodic.collection.specular_W,t.periodic.T*t.footprint_W,1e-25)
+  close(r.periodic.collection.specular_W,r.periodic.R*r.footprint_W,1e-25)
+  close(t.periodic.collection.hits[0].radial_na,.5)
+  close(t.periodic.collection.hits[0].azimuth_deg,-40)
+  assert.equal(aperture({...sector,azimuth_deg:40}).periodic.collection.collected_W,0)
+  assert.equal(aperture({...sector,inner_na:.6}).periodic.collection.collected_W,0)
+  const p=aperture({...sector,analyzer:[1,0,0]})
+  // Include the small solver cross-polarized amplitude. The ideal
+  // zero-conversion reference is tracked independently in #1990.
+  const [P,S]=p.periodic.orders.find(o=>o.side==='T').amplitude
+  const phi=40*Math.PI/180
+  const xx=P.reduce((sum,v,i)=>sum+(v*Math.cos(phi)-S[i]*Math.sin(phi))**2,0)
+  close(p.periodic.collection.selected_W,p.footprint_W*xx,1e-25)
+  const h=Math.SQRT1_2
+  const circular=aperture({...sector,analyzer:[0,0,-1]},
+    {indices:[[1]],angle_deg:0,azimuth_deg:0,jones:[[h,0],[0,h]]})
+  close(circular.periodic.collection.selected_W,circular.periodic.T*circular.footprint_W,1e-25)
+  const high=aperture({na:1.5,inner_na:1.1},
+    {pixel_nm:45,indices:[[1,1,1,1,n,1,1,1,1]],angle_deg:0,azimuth_deg:0})
+  assert(high.periodic.collection.supercritical_W>0)
+  close(high.periodic.collection.supercritical_W,high.periodic.collection.diffracted_W,1e-25)
+}

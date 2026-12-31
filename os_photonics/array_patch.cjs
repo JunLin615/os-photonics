@@ -283,6 +283,11 @@ module.exports = function patch({
     if (result.receivers.some(r=>r.status!=='computed')) result.warnings.push('receiver_unresolved')
   }
   const {moments,...summary}=solved
+  if (periodic && support?.collection) {
+    result.periodic.collection=require('./patch_aperture.cjs').annulus(
+      support.collection,result.periodic.orders,result.footprint_W,finite)
+    result.warnings.push('periodic_total_and_finite_scattered_power_differ')
+  }
   const absorption_W=scale*solved.absorption_nm2
   return {...result,status,finite:{...summary,absorption_W,tiles,layer_W,sites,
     mean_edge_W:mean(true),mean_interior_W:mean(false),scattering_W:scale*solved.scattering_nm2,
