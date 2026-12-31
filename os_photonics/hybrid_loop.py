@@ -17,6 +17,12 @@ def solve(*, band, receiver, settings, physics_source, axial_slices=None):
         raise ValueError("supply a complete incident drive")
     if "mechanics" in settings and settings["mechanics"]["solid"]["kind"]!="solid":
         raise ValueError("mechanics requires a linear solid")
+    fitted = settings.get("mechanics",{}).get("fitted",False)
+    explicit = any("vertices_nm" in layer for layer in band["parameters"].get("layers",[]))
+    if fitted and (not explicit or settings.get("finite_clad") is None or axial_slices is not None):
+        raise ValueError("fitted mechanics needs explicit vertices, finite_clad and pre-sliced layers")
+    if explicit and "mechanics" in settings and not fitted:
+        raise ValueError("use fitted mechanics for explicit transverse vertices")
     if axial_slices is not None:
         from .hybrid_solid import slices
         split = slices(band=band,mechanics=settings["mechanics"],materials=settings["materials"],
