@@ -539,8 +539,8 @@ def solve(*, left, right, wavelength_nm, scale_nm, terms, polarization, layers=N
             and polarization in ("Ex","Ey","both")):
         raise ValueError("positive vacuum wavelength and scales, 4 to 12 terms for Ex/Ey or 4 to 7 for both")
     if windows:
-        if (_traces is not None or not isinstance(windows,list)
-                or any(set(w)!={"id","side","width_nm","center_nm","angle_rad","distance_nm"}
+        if (not isinstance(windows,list)
+                or any(not isinstance(w,dict) or set(w)!={"id","side","width_nm","center_nm","angle_rad","distance_nm"}
                        or w["side"] not in ("left","right") or not isinstance(w["id"],str)
                        or not w["id"].strip() for w in windows)
                 or len({w["id"] for w in windows})!=len(windows)):

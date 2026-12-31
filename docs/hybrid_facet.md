@@ -1575,9 +1575,30 @@ An overlapping window is a separate observation. No receiving load is
 added to the power balance. Compare all projections and vary the length
 scale before use. A finite projected spectrum can recur at large distances.
 
-限单频 hybrid_facet，按端面向外量距，在相同无损外引线传播含衰减的出射场。
+单频 hybrid_facet，按端面向外量距，在相同无损外引线传播含衰减的出射场。
 窗口中心沿台架 x,y 定位，宽度为全宽，正角从 x 逆时针转。复入射可离线
 重算各窗有符号功率。余场含倏逝项，保留导模干涉，未加探测器回扰。
 有限投影可能在远处重现，须比较基组与尺度，保留通道数不稳。
 tests/guide_windows.py 核对整面极限、象限对称与旋转分窗。合成均匀出射侧
 全窗约 0.860954 W，偏置斜窗约 0.239495 W，不代表辐射已收敛。
+
+### Broadband windows / 宽带开窗
+
+Pass the same windows list to hybrid_band.solve. Measure distance_nm
+outward from the requested exterior plane, or the device facet by default.
+A finite lossy lead ends at that plane. Beyond it the guide is lossless.
+Bare offsets propagate the full outgoing field. For incident coordinates
+the forms use L† Q L where L includes the native lead phase and tracked
+or projected launch basis. The guided part includes unretained outputs.
+
+Use port_receiver.solve on the saved JSON, optionally with gauges.
+Each line reports windows_W. covered_windows_W sums available lines
+incoherently. windows_W is null on incomplete coverage when some forms
+are available. No window output is supplied if none are available.
+S interpolation does not supply missing window forms.
+
+宽带用同一组窗口，从外参考面（默认器件端面）向外量距。有损段到参考面
+结束。热态重算沿用窗口，固定台架时需指定 exterior_planes_nm。导模项
+计入未选出的导模。同频复振幅相干，跨频按瓦数相加，不计算拍频。
+tests/guide_band_windows.py 用显式双引线与完整基组核对两线跨截止接收。
+右引线芯消光系数从 0 改为 0.012，右窗从 113.194 变为 103.069 µW。

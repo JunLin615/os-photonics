@@ -83,6 +83,9 @@ def _registered(report,gauges,channels,reference_planes_nm):
         data = dict(status="solved",frequency_Hz=row["frequency_Hz"],channels=channels,
                     reference_planes_nm=reference_planes_nm,power_unit=row["power_unit"],
                     passive=row["passive"],S=transform(row["S"],incoming,outgoing))
+        if "windows" in row:
+            data["windows"] = {key:dict(w,forms={k:transform(g,incoming,incoming)
+                                for k,g in w["forms"].items()}) for key,w in row["windows"].items()}
         if "lead_absorption" in row:
             data["lead_absorption"] = {s:transform(g,incoming,incoming)
                                        for s,g in row["lead_absorption"].items()}
@@ -124,6 +127,7 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
             raise ValueError("response channels, reference planes or power units differ")
 
     records, powers, missing = [], [], []
+    specs = None
     seen = set()
     for line in lines:
         f = _frequency(line["frequency_Hz"])
@@ -152,6 +156,15 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
             powers.append(by_channel)
             rec.update(status="computed", outgoing=[[v.real, v.imag] for v in b],
                        outgoing_power=by_channel, passive=row["passive"])
+            if "windows" in row:
+                if power_unit!="W":
+                    raise ValueError("window forms require watts")
+                current = {key:w["spec"] for key,w in row["windows"].items()}
+                if specs is not None and specs!=current:
+                    raise ValueError("window geometry differs between frequencies")
+                specs = current
+                rec["windows_W"] = {key:{k:_quadratic(g,a) for k,g in w["forms"].items()}
+                                    for key,w in row["windows"].items()}
             if "lead_absorption" in row:
                 rec["lead_absorbed_W"] = {s:_quadratic(g,a) for s,g in row["lead_absorption"].items()}
             if "other_guided" in row:
@@ -161,7 +174,14 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
 
     total = fsum(r["incident_power"] for r in records)
     subtotal = [fsum(col) for col in zip(*powers)] if powers else None
-    return dict(status="uncovered" if not powers else "partial" if missing else "computed",
+    observations = {}
+    if specs is not None:
+        sampled = [r["windows_W"] for r in records if "windows_W" in r]
+        sums = {key:{name:fsum(row[key][name] for row in sampled)
+                     for name in sampled[0][key]} for key in specs}
+        observations.update(window_specs=specs,covered_windows_W=sums,
+                            windows_W=sums if len(sampled)==len(records) else None)
+    return dict(**observations,status="uncovered" if not powers else "partial" if missing else "computed",
                 source=source, channels=channels, reference_planes_nm=reference_planes_nm,
                 power_unit=power_unit, phase=phase, lines=records, incident_power=total,
                 uncovered_incident_power=fsum(missing), covered_output_power=subtotal,
