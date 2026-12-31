@@ -17,6 +17,14 @@ def _records():
     force = json.loads(resources.files("os_photonics").joinpath(
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
+        "screen_power": ("solve", "screens", dict(
+            source="synthetic incoherent orthogonal lines", dx_nm=200, dy_nm=200,
+            modes=[dict(id="green", wavelength_nm=500, power_W=.001, ex=[[[1,0]]], ey=[[[0,0]]]),
+                   dict(id="red", wavelength_nm=600, power_W=.002, ex=[[[0,0]]], ey=[[[0,2]]])],
+            steps=[dict(gap_nm=125, save=True, detector=dict(
+                       shape=[1,2], center_nm=[0,0], pitch_nm=[100,200])),
+                   dict(gap_nm=150, jones=[[[[[1,0],[0,0]],[[0,0],[.5,0]]]]],
+                        detector=dict(shape=[1,1], center_nm=[0,0], pitch_nm=[200,200]))])),
         "delay_alias": ("solve", "delay", dict(
             frequency_Hz=[193000000000000,193370000000000,194000000000000,195000000000000],
             phase_turns=[.49,.119,.19,-.11], radius_turns=[.002]*4,
@@ -315,7 +323,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("touchstone","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("screen_power","touchstone","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
