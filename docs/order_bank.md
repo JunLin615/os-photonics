@@ -430,3 +430,18 @@ testing the threshold. Check reference_checks and prediction separately.
 像元直接细算为 40.8524 nW，插值差 −47.63 pW，加密差 −85.96 pW。
 先相干合场再求通量。各差绝对值之和用于逐像元判定，仅限指定点和传播级，
 不能作为连续误差界。须单独核对材料来源，未含仪器或实测误差。
+
+### Split detector / 双端探测器
+
+Use order_near.detect with bilateral arguments, tolerance_A and calibration
+as in tests/order_bilateral.py. Register R and T rows by side, cell order
+and outward center_nm. Supply wavelength_nm, source and kind, per-cell
+A_per_absorbed_W and positive/negative collection fractions summing to at
+most one. Each channel adds dark_A. Above limit_A, readings remain linear
+predictions and status reports overload. Optical failures, inconsistent
+overload decisions or excessive harmonic changes in either current, sum or
+difference take precedence as unresolved.
+
+两侧吸收体共同参与散射。即使电极收集率为零，该体元仍影响邻居。
+逐格按吸收瓦数换算安培，双端按正、负顺序给出暗电流和线性上限。
+超限不模拟饱和曲线。示例为合成标定，未计噪声、标定误差和连续积分误差。

@@ -328,6 +328,51 @@ def bilateral(table, *, wavelength_nm, beams, front, rear, tolerance_V_m, tolera
                    tolerance_V_m,tolerance_A_m,tolerance_W,True,None)
 
 
+def detect(table, *, front, rear, calibration, tolerance_A, **settings):
+    """Map bilateral dipole absorption to two calibrated detector channels."""
+    wave = settings["wavelength_nm"]
+    if (not isinstance(calibration["source"],str) or not calibration["source"].strip()
+            or calibration["kind"] not in ("synthetic","measured","fitted")
+            or calibration["wavelength_nm"]!=wave or _real(tolerance_A)<0):
+        raise ValueError("require attributed calibration at the optical wavelength and tolerance_A")
+    channels = [calibration[key] for key in ("positive","negative")]
+    for channel in channels:
+        if _real(channel["dark_A"])<0 or _real(channel["limit_A"])<=0:
+            raise ValueError("expected nonnegative dark and positive current limit")
+    factors = []
+    for side,face in (("R",front),("T",rear)):
+        rows = calibration[side]
+        if len(rows)!=len(face["cells"]):
+            raise ValueError("one calibration row per cell on each face")
+        for row,cell in zip(rows,face["cells"]):
+            a,b = map(_real,row["collection"])
+            gain = _real(row["A_per_absorbed_W"])
+            if row["center_nm"]!=cell["center_nm"] or min(a,b,gain)<0 or a+b>1:
+                raise ValueError("match cell coordinates and passive collection fractions")
+            factors.append((a*gain,b*gain))
+    result = bilateral(table,front=front,rear=rear,**settings)
+    record = dict(optical=result,calibration=calibration,tolerance_A=tolerance_A)
+    if "faces" not in result:
+        return dict(record,status="unresolved",readings=None)
+
+    def read(key):
+        watts = [w for side in ("R","T") for w in result["faces"][side][key]]
+        p,m = [channel["dark_A"]+math.fsum(w*g[i] for w,g in zip(watts,factors))
+               for i,channel in enumerate(channels)]
+        return dict(positive_A=p,negative_A=m,difference_A=p-m,sum_A=p+m)
+
+    fine,coarse = read("cell_absorbed_W"),read("coarse_cell_absorbed_W")
+    delta = {k:abs(fine[k]-coarse[k]) for k in fine}
+    def overload(values):
+        return [values[k]>channel["limit_A"] for k,channel in
+                zip(("positive_A","negative_A"),channels)]
+    flags = overload(fine)
+    ok = (result["status"]=="within_tolerance" and max(delta.values())<=tolerance_A
+          and flags==overload(coarse))
+    return dict(record,status=("overload" if any(flags) else "within_tolerance") if ok else "unresolved",
+                readings=fine,harmonic_change=delta,overload=flags)
+
+
 def _prepare(np,table,wavelength_nm,beams,side,tolerance_V_m,tolerance_A_m,include_incident,
              cells,pitch_nm,points_nm,return_bank):
     from .focus_scatter import _cluster
@@ -479,6 +524,7 @@ def _couple(np,table,wave,beams,faces,te,th,tw,include_incident,pupil):
                                 b["orientation"],b["fields"],returned,p,te,th)
         ok = ok and good
         report = dict(side=side,samples=samples,host_n=b["host"],cell_absorbed_W=absorbed[1].tolist(),
+                      coarse_cell_absorbed_W=absorbed[0].tolist(),
                       extracted_W=float(extracted[1]),radiated_host_W=float(emitted[1]),
                       balance_error_W=float(extracted[1]-emitted[1]-correction[1]-sum(absorbed[1])))
         if evidence:
