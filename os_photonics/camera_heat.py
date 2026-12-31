@@ -112,7 +112,7 @@ def return_pose(case, *, conversion, nodes_m, triangles, displacement_m, mesh_fr
 
 
 def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh_frame,
-                   source, tolerance_m, temperature_K=None):
+                   source, tolerance_m, temperature_K=None, shadow_clearance_m=None):
     """Sample the vector field at moved cell centers with oriented area from four corners."""
     from copy import deepcopy
     from os_physics import solve as physics
@@ -161,9 +161,15 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
     for drive,record in zip(case["modes"],moved["modes"]):
         capture = []
         _path(**drive["path"],capture=capture.append)
+        visible = None
+        extra = {}
+        if shadow_clearance_m is not None:
+            from ._visibility import visibility
+            visible,extra["visibility"] = visibility(drive["path"],nodes_m,triangles,
+                                                      displacement_m,shadow_clearance_m)
         contributions = []
         for point,area in zip(locations,areas):
-            values = capture[0](*point)
+            values = capture[0](*point,visible=visible)
             flux = cross(values[:3],[h.conjugate() for h in values[3:]])
             contributions.append(_dot([z.real/2 for z in flux],[_dot(area,axis) for axis in basis]))
         data = iter(contributions)
@@ -172,14 +178,14 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
             for grid in row:
                 for line in grid:
                     line[:] = [next(data) for _ in line]
-        modes.append(dict(id=record["id"],signed_W=contributions,total_W=fsum(contributions)))
+        modes.append(dict(id=record["id"],signed_W=contributions,total_W=fsum(contributions),**extra))
     result.update(status="propagated", area_vectors_m2=areas, modes=modes,
                   material_conversion=convert(moved, **conversion))
     json.dumps(result,allow_nan=False)
     return result
 
 
-def steady(case, *, conversion, assembly, max_iterations, tolerance_W):
+def steady(case, *, conversion, assembly, max_iterations, tolerance_W, shadow_clearance_m=None):
     """Iterate reference-footprint watts through static Physics assembly and sensor motion."""
     from os_physics import solve as physics
     from .aperture_camera import solve
@@ -203,6 +209,7 @@ def steady(case, *, conversion, assembly, max_iterations, tolerance_W):
                                  triangles=assembly["triangles"], mesh_frame=structure["frame"],
                                  displacement_m=state["structure"]["displacement_m"],
                                  temperature_K=state["temperature_K"],
+                                 shadow_clearance_m=shadow_clearance_m,
                                  source="static assembly displacement",
                                  tolerance_m=assembly["tolerance_m"])
         result.update(input_heat=load, equilibrium=state, optical=optical)

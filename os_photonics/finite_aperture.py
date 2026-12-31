@@ -142,12 +142,15 @@ def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_n
         minimum = min(minimum, z)
         return x, y, z
 
-    def sample(x, y, normal_offset=0):
+    def sample(x, y, normal_offset=0, *, visible=None):
         z = gap_nm
         if frame is not None:
             x, y, z = position(x, y, normal_offset)
         if vector:
-            fields = _vector(emitters, x, y, z, k, n)
+            selected = emitters
+            if visible is not None:
+                selected = (e for e in emitters if visible(e[0],e[1],(x,y,z)))
+            fields = _vector(selected, x, y, z, k, n)
             if frame is None:
                 return fields
             return tuple(sum(a*b for a, b in zip(axis, values))
