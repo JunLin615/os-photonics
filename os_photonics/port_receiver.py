@@ -96,7 +96,8 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
 
 
 
-def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=None, **request):
+def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=None,
+                sample_errors=None, analyzers=None, **request):
     """Use validated linear S segments for missing modal lines only."""
     from bisect import bisect_left
     from math import sqrt
@@ -112,6 +113,21 @@ def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=N
     if any(k not in rows for k in knots):
         raise ValueError("each knot must be a recorded frequency")
     n = len(request["channels"])
+
+    errors = {}
+    if sample_errors is not None:
+        for item in sample_errors:
+            f = _frequency(item["frequency_Hz"])
+            value = item["frobenius"]
+            if (f in errors or not _number(value) or value<0 or not isinstance(item["source"],str)
+                    or not item["source"].strip()):
+                raise ValueError("supply distinct attributed matrix error radii")
+            errors[f] = value
+        if errors.keys()!={f for f,r in rows.items() if r.get("status")=="solved"}:
+            raise ValueError("supply errors for exactly the solved frequencies")
+
+    def uncertainty(a,b,f):
+        return float((b-f)/(b-a))*errors.get(a,0)+float((f-a)/(b-a))*errors.get(b,0)
 
     def matrix(row):
         if len(row["S"])!=n:
@@ -138,10 +154,11 @@ def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=N
             for f in inside:
                 delta = [x-y for u,v in zip(matrix(rows[f]),blend(a,b,f)) for x,y in zip(u,v)]
                 error = sqrt(_power(delta))
-                checks.append(dict(frequency_Hz=str(f),matrix_error=error))
-                if error>tolerance:
+                noise = uncertainty(a,b,f)+errors.get(f,0)
+                checks.append(dict(frequency_Hz=str(f),matrix_error=error,data_allowance=noise))
+                if error+noise>tolerance:
                     reasons.append("interpolation")
-                if curvature_per_Hz2 is not None and error>curvature_per_Hz2*float((f-a)*(b-f)/2):
+                if curvature_per_Hz2 is not None and error>noise+curvature_per_Hz2*float((f-a)*(b-f)/2):
                     reasons.append("curvature_conflict")
         evidence.append(dict(knots_Hz=[str(a),str(b)],checks=checks,reasons=sorted(set(reasons))))
 
@@ -152,6 +169,9 @@ def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=N
         i = bisect_left(knots,f)
         if f in rows:
             method = dict(method="recorded")
+            if f in errors:
+                method["sample_error"] = errors[f]
+                method["conditional_matrix_error"] = errors[f]
         elif not 0<i<len(knots):
             method = dict(method="outside")
         elif evidence[i-1]["reasons"]:
@@ -159,8 +179,10 @@ def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=N
         else:
             a,b = knots[i-1:i+1]
             method = dict(method="interpolated",segment=i-1)
+            method["sample_error"] = uncertainty(a,b,f)
             if curvature_per_Hz2 is not None:
-                method["conditional_matrix_error"] = curvature_per_Hz2*float((f-a)*(b-f)/2)
+                method["curvature_error"] = curvature_per_Hz2*float((f-a)*(b-f)/2)
+                method["conditional_matrix_error"] = method["sample_error"]+method["curvature_error"]
             additions.append(dict(frequency_Hz=str(f),status="solved",passive=True,
                                   channels=request["channels"],power_unit=request["power_unit"],
                                   reference_planes_nm=request["reference_planes_nm"],
@@ -170,14 +192,43 @@ def interpolate(*, report, knots_Hz, max_step_Hz, tolerance, curvature_per_Hz2=N
     result = solve(report=dict(report,samples=report["samples"]+additions),**request)
     for line,method in zip(result["lines"],methods):
         line.update(method)
-        if line["status"]=="computed" and curvature_per_Hz2 is not None:
+        if line["status"]=="computed" and (curvature_per_Hz2 is not None or
+                                           "conditional_matrix_error" in method):
             radius = method.get("conditional_matrix_error",0)*sqrt(line["incident_power"])
             line["conditional_output_ranges"] = [[max(0.,sqrt(p)-radius)**2,(sqrt(p)+radius)**2]
                                                  for p in line["outgoing_power"]]
-    if result["output_power"] is not None and curvature_per_Hz2 is not None:
+    if result["output_power"] is not None and all("conditional_output_ranges" in line
+                                                 for line in result["lines"]):
         result["conditional_output_ranges"] = [
             [fsum(line["conditional_output_ranges"][j][k] for line in result["lines"])
              for k in range(2)] for j in range(n)]
+    if sample_errors is not None:
+        result["sample_errors"] = sample_errors
+    if analyzers is not None:
+        if not analyzers:
+            raise ValueError("supply analyzer names and unit modal vectors")
+        result["analyzers"] = {}
+        for name,axis in analyzers.items():
+            v = _vector(axis,n)
+            if not isinstance(name,str) or not name.strip() or abs(_power(v)-1)>1e-12:
+                raise ValueError("each analyzer requires a name and unit modal vector")
+            records = []
+            for line in result["lines"]:
+                r = dict(frequency_Hz=line["frequency_Hz"],power=None)
+                if line["status"]=="computed":
+                    z = sum(x.conjugate()*y for x,y in zip(v,_vector(line["outgoing"],n)))
+                    r.update(amplitude=[z.real,z.imag],power=_power([z]))
+                    if "conditional_output_ranges" in line:
+                        radius = line.get("conditional_matrix_error",0)*sqrt(line["incident_power"]*_power(v))
+                        r["conditional_range"] = [max(0.,abs(z)-radius)**2,(abs(z)+radius)**2]
+                records.append(r)
+            item = dict(axis=axis,lines=records,power=None)
+            if result["output_power"] is not None:
+                item["power"] = fsum(r["power"] for r in records)
+                if "conditional_output_ranges" in result:
+                    item["conditional_range"] = [fsum(r["conditional_range"][k] for r in records)
+                                                 for k in range(2)]
+            result["analyzers"][name] = item
     return dict(result,segments=evidence,curvature_per_Hz2=curvature_per_Hz2,
                 max_step_Hz=max_step_Hz,tolerance=tolerance)
 
