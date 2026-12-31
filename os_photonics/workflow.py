@@ -6,7 +6,7 @@ import sys
 _OPERATIONS = {
     "kernel": ("vectorchannel",),
     "port_receiver": ("feedback", "solve"),
-    "film_tensor": ("solve", "transfer"),
+    "film_tensor": ("solve", "transfer", "current_range"),
     "film_instrument": ("propagate", "read", "calibrate", "compare"),
     "patch_table": ("reduce", "read", "receive", "expose"),
     "space_guide": ("frames", "heat", "solve"),
