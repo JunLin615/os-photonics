@@ -53,7 +53,7 @@ def build(request, input_x=None, source=None, wavelengths_nm=None, incidence_deg
         if input_x is not None or source is not None:
             raise ValueError("use the patch source and p,s basis")
         if incidence_deg is None:
-            return _spectrum(case, wavelengths_nm)
+            return _channels(case, wavelengths_nm)
         if "angle_deg" in case or "azimuth_deg" in case:
             raise ValueError("omit fixed angles for incidence_deg")
         samples = {}
@@ -61,13 +61,14 @@ def build(request, input_x=None, source=None, wavelengths_nm=None, incidence_deg
             if (not all(type(x) in (float,int) and isfinite(x) for x in (angle,azimuth))
                     or abs(angle) >= 90 or (angle,azimuth) in samples):
                 raise ValueError("expected distinct physical incidence pairs")
-            samples[angle,azimuth] = _spectrum(dict(case, angle_deg=angle, azimuth_deg=azimuth),
+            samples[angle,azimuth] = _channels(dict(case, angle_deg=angle, azimuth_deg=azimuth),
                                                wavelengths_nm)
         if not samples:
             raise ValueError("empty incidence list")
-        states = {r["status"] for r in samples.values()}
-        status = next(iter(states)) if len(states)==1 else "partial"
-        return dict(kind="supported_patch_beam", status=status, spectra=list(samples.values()))
+        spectra = list(samples.values())
+        if spectra[0]["kind"] == "supported_patch_bank":
+            return _bank([_angular(list(group)) for group in zip(*(s["channels"] for s in spectra))])
+        return _angular(spectra)
     if incidence_deg is not None:
         raise ValueError("incidence_deg requires wavelengths_nm")
     if case.get("task") == "array_patch":
@@ -310,20 +311,75 @@ def _sum_ledger(samples):
                 balance_error_W=work-scattering-absorbed)
 
 
-def _spectrum(case, wavelengths):
+def _combined_status(rows):
+    states = {r["status"] for r in rows}
+    return next(iter(states)) if len(states)==1 else "partial"
+
+
+def _angular(spectra):
+    return dict(kind="supported_patch_beam", status=_combined_status(spectra), spectra=spectra)
+
+
+def _bank(channels):
+    return dict(kind="supported_patch_bank", status=_combined_status(channels), channels=channels)
+
+
+def _solve_probes(case, w):
     from . import solve
+    return solve([dict(case, wavelength_nm=w, operation="finite",
+                       jones=[_pair(x), _pair(y)]) for x,y in _probes()])
+
+
+def _channels(case, wavelengths):
+    support = case.get("support", {})
+    if "collections" not in support:
+        return _spectrum(case, wavelengths)
+    settings = dict(support)
+    detectors = settings.pop("collections")
+    if ("collection" in settings or not isinstance(detectors, list)
+            or not 1 <= len(detectors) <= 16 or not all(isinstance(d,dict) for d in detectors)):
+        raise ValueError("provide one to sixteen collections without collection")
+    channels = [dict(case, support=dict(settings, collection=d)) for d in detectors]
+    # Share the field solve across all objectives at one wavelength.
+    # If a pupil falls outside the dispersive exit medium's NA, preserve
+    # the other channels by retrying that wavelength independently.
+    tables = [[] for _ in channels]
+    _validate_wavelengths(wavelengths)
+    for w in wavelengths:
+        try:
+            shared = _solve_probes(case,w)
+        except ValueError:
+            shared = None
+        for i,channel in enumerate(channels):
+            single = None
+            if shared is not None:
+                single = []
+                for item in shared:
+                    result = dict(item["result"])
+                    finite = dict(result.get("finite", {}))
+                    if "collections" in finite:
+                        finite["collection"] = finite.pop("collections")[i]
+                    single.append(dict(result=dict(result,finite=finite)))
+            tables[i].extend(_spectrum(channel,[w],single)["rows"])
+    return _bank([_table(channel, rows) for channel,rows in zip(channels,tables)])
+
+
+def _validate_wavelengths(wavelengths):
+    if (not wavelengths or not all(map(_wavelength, wavelengths))
+            or len(set(wavelengths)) != len(wavelengths)):
+        raise ValueError("expected distinct positive wavelengths")
+
+
+def _spectrum(case, wavelengths, shared=None):
     collection = case.get("support", {}).get("collection", {})
     if (case.get("task") != "array_patch" or not collection.get("receive")
             or "stokes" in collection or {"wavelength_nm", "jones", "operation"} & case.keys()):
         raise ValueError("provide support.collection.receive without fixed wavelength, drive or operation")
-    if (not wavelengths or not all(map(_wavelength, wavelengths))
-            or len(set(wavelengths)) != len(wavelengths)):
-        raise ValueError("expected distinct positive wavelengths")
+    _validate_wavelengths(wavelengths)
     rows = []
     for w in wavelengths:
         try:
-            results = solve([dict(case, wavelength_nm=w, operation="finite",
-                                  jones=[_pair(x), _pair(y)]) for x,y in _probes()])
+            results = shared if shared is not None else _solve_probes(case,w)
             probes = []
             for item in results:
                 r = item["result"]
@@ -349,6 +405,10 @@ def _spectrum(case, wavelengths):
         except ValueError as exc:
             row = dict(status="error", error=str(exc))
         rows.append(dict(row, wavelength_nm=w))
+    return _table(case, rows)
+
+
+def _table(case, rows):
     valid = [r["wavelength_nm"] for r in rows if r["status"] == "computed"]
     return dict(kind="supported_patch_spectrum", patch=case, rows=rows,
                 status="computed" if len(valid)==len(rows) else "partial" if valid else "unavailable",
@@ -458,7 +518,22 @@ def read_beam(packet, rays):
     return result
 
 
+def read_bank(packet, **query):
+    """Replay an identical input on each independent receiver, in request order."""
+    if packet.get("kind") != "supported_patch_bank" or not packet["channels"]:
+        raise ValueError("expected a populated supported patch bank")
+    rows = []
+    for channel in packet["channels"]:
+        if channel["kind"] == "supported_patch_beam":
+            rows.append(read_beam(channel, **query))
+        else:
+            rows.append(read_spectrum(channel, **query))
+    return dict(status=_combined_status(rows), channels=rows)
+
+
 def _read(packet, query):
+    if packet.get("kind") == "supported_patch_bank":
+        return read_bank(packet, **query)
     if packet.get("kind") == "supported_patch_beam":
         return read_beam(packet, **query)
     if packet.get("kind") == "supported_patch_spectrum":
