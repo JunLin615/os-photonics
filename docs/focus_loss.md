@@ -658,15 +658,15 @@ noise.white matrices and the difference noise.covariance use the
 listed order and units (multiply the two labels' units per entry).
 Only the physical I setting is used. Mixer X/Y appear when requested.
 Check noise.status separately. Cancellation can limit very short gates
-or nearly dark ports. No shared laser noise or cross-gate covariance.
+or nearly dark ports. No shared laser noise. Cross-gate covariance is optional below.
 
 双端均指定 noise，shot 控制光电流和暗电流的泊松噪声，
 white_A_sqrt_Hz 为输入端附加单边白噪声幅值谱密度。假定相干光、
 初态确定、双端独立，按未经低通的瞬时电流计算噪声，从零时刻积至
 门末。各端分列散粒、白噪声协方差，差分端汇总。按 labels 顺序
 读实通道末电流、门电荷和可选解调 X、Y，单位按行列相乘。
-另查 noise.status。近暗端或极短门可能有相消误差，不含共用光源
-涨落及跨门协方差。tests/focus_noise.py 独立积分协方差演化方程，
+另查 noise.status。近暗端或极短门可能有相消误差，
+不含共用光源涨落，跨门协方差另选。tests/focus_noise.py 独立积分协方差演化方程，
 合成首门标准差约 6.65 nA、6.31 fC、2.46 nA、2.63 nA。
 
 ### Lateral backing temperature / 背衬横温
@@ -705,3 +705,19 @@ Check angular sampling, cube pitch and physical footprint separately.
 前后接收约 769.89、9.74 µW，手动换原点重排体元核对双侧复振幅和
 热源。128×48 方位采样未决，112×80 通过原判据。未证体元收敛，
 不代表无限横变背衬。
+
+### Joint gate covariance / 跨门协方差
+
+Set electronics.cross_gate_noise to true to request joint_noise in
+the readout. Both arms must specify noise. Stack the real electrical
+quantities in labels order for each gate in input order. The covariance
+matrix covers this entire vector. Use wᵀ C w for the variance of a
+linear combination with weights w. Overlapping and unsorted gates are
+allowed. Filter memory can correlate even non-overlapping gates.
+For large gate lists, request only the gates involved in the comparison.
+
+指定 electronics.cross_gate_noise=true 可取差分读数的 joint_noise。
+按输入门顺序逐门重复 labels 排列。权重为 w 的组合方差为 wᵀ C w。
+可用乱序和重叠门。即使相邻门不重叠，滤波记忆也可能使读数相关。
+tests/focus_gate_pairs.py 以整门和分门线性关系、分离时刻的指数衰减
+核对，合成相邻门电荷相关系数约 0.08658。

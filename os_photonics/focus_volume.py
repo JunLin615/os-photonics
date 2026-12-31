@@ -334,7 +334,9 @@ def detect(result,*,source,line,receiver,local_sqrt_W,detuning_Hz,gates_s,electr
                detuning_Hz=detuning_Hz,gates=gates)
     if electronics is not None:
         model = _dual if "arms" in electronics else _filter
-        model(pieces,gates,local,detuning_Hz,**electronics)
+        joint = model(pieces,gates,local,detuning_Hz,**electronics)
+        if joint is not None:
+            out["joint_noise"] = joint
         out["electronics"] = electronics
     return out
 
@@ -352,8 +354,12 @@ def _filter(pieces,gates,local,detuning_Hz,*,bandwidth_Hz,responsivity_A_W,
               initial_IQ_A,mixer,dark_difference_A)
 
 
-def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None):
+def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None,cross_gate_noise=False):
     """Retain each physical diode state before differencing the filtered currents."""
+    from .focus_noise import covariance,combine
+    if type(cross_gate_noise)!=bool or (cross_gate_noise and any("noise" not in s for s in arms)):
+        raise ValueError("cross_gate_noise requires explicit noise on both arms")
+    joint = []
     if len(arms)!=2:
         raise ValueError("supply plus and minus diode settings")
     outputs = []
@@ -370,9 +376,10 @@ def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None):
         rows = [dict(start_s=g["start_s"],end_s=g["end_s"]) for g in gates]
         _response(pieces,rows,local,detuning_Hz,bandwidth,gain,sign*gain,initial,mixer,dark)
         if "noise" in spec:
-            from .focus_noise import covariance
+            if cross_gate_noise:
+                joint.append(covariance(pieces,rows,local,detuning_Hz,spec,sign,mixer,**spec["noise"]))
             for row in rows:
-                row["noise"] = covariance(pieces,row,local,detuning_Hz,spec,sign,mixer,**spec["noise"])
+                row["noise"] = covariance(pieces,[row],local,detuning_Hz,spec,sign,mixer,**spec["noise"])
         outputs.append(rows)
     for gate,plus,minus in zip(gates,*outputs):
         gate["arms"] = [plus,minus]
@@ -383,13 +390,9 @@ def _dual(pieces,gates,local,detuning_Hz,*,arms,mixer=None):
         if "noise" in plus or "noise" in minus:
             if "noise" not in plus or "noise" not in minus:
                 raise ValueError("supply noise for both arms")
-            p,m = plus["noise"],minus["noise"]
-            if p["status"]==m["status"]=="computed":
-                total = [[sum(v) for v in zip(*rows)] for rows in
-                         zip(p["shot"],p["white"],m["shot"],m["white"])]
-                gate["noise"] = dict(status="computed",labels=p["labels"],covariance=total)
-            else:
-                gate["noise"] = dict(status="noise_unresolved")
+            gate["noise"] = combine(plus["noise"],minus["noise"])
+    if joint:
+        return combine(*joint)
 
 
 def _response(pieces,gates,local,detuning_Hz,bandwidth_Hz,common_gain,beat_gain,

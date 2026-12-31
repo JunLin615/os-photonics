@@ -31,33 +31,36 @@ def _kernels(rate,a,b,t,mixer):
     return [end,charge,x,y]
 
 
-def covariance(pieces,gate,local,detuning_Hz,spec,sign,mixer,*,shot,white_A_sqrt_Hz):
+def covariance(pieces,gates,local,detuning_Hz,spec,sign,mixer,*,shot,white_A_sqrt_Hz):
     """Propagate one diode's noise in the physical I channel, including pre-gate history."""
     if type(shot)!=bool or not 0<=white_A_sqrt_Hz<float("inf"):
         raise ValueError("require boolean shot and nonnegative one-sided white_A_sqrt_Hz")
     rate = 2*pi*spec["bandwidth_Hz"]
     gain = spec["responsivity_A_W"]
     w = -2j*pi*detuning_Hz
-    a,b = gate["start_s"],gate["end_s"]
+    windows = [(g["start_s"],g["end_s"]) for g in gates]
+    edges = sorted({t for window in windows for t in window})
     labels = ["end_I_A","integrated_I_C"]
     if mixer is not None:
         labels += ["X_A","Y_A"]
-    n = len(labels)
+    n = len(labels)*len(gates)
     matrices = {}
     for key in ("shot","white"):
-        terms = [[[] for _ in labels] for _ in labels]
+        terms = [[[] for _ in range(n)] for _ in range(n)]
         for left,right,signal in pieces:
-            if left>=b:
+            if left>=edges[-1]:
                 break
-            right = min(right,b)
-            for t in ([a,right] if left<a<right else [right]):
+            right = min(right,edges[-1])
+            for t in [e for e in edges if left<e<right]+[right]:
                 q = 1.602176634e-19 if shot else 0.
                 dc = gain*(abs(signal)**2+abs(local)**2)/2+spec.get("dark_A",0.)
                 beat = sign*gain*signal.conjugate()*local*exp(w*t)
                 # Only the real part survives multiplication by a real kernel product.
                 density = ([(q*dc,0),(q*beat,w)] if key=="shot"
                            else [(.5*white_A_sqrt_Hz**2,0)])
-                basis = _kernels(rate,a,b,t,mixer)
+                basis = []
+                for a,b in windows:
+                    basis.extend(_kernels(rate,a,b,t,mixer) if t<=b else [[]]*len(labels))
                 for i,row in enumerate(basis):
                     for j in range(i+1):
                         terms[i][j].extend((x*y*d*_integral(z+h+f,t-left)).real
@@ -68,3 +71,12 @@ def covariance(pieces,gate,local,detuning_Hz,spec,sign,mixer,*,shot,white_A_sqrt
             return dict(status="noise_unresolved",labels=labels)
         matrices[key] = matrix
     return dict(status="computed",labels=labels,**matrices)
+
+
+def combine(plus,minus):
+    """Difference covariance for statistically independent photodiodes."""
+    if plus["status"]!="computed" or minus["status"]!="computed":
+        return dict(status="noise_unresolved")
+    total = [[fsum(v) for v in zip(*rows)] for rows in
+             zip(plus["shot"],plus["white"],minus["shot"],minus["white"])]
+    return dict(status="computed",labels=plus["labels"],covariance=total)
