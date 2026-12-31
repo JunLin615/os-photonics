@@ -9,7 +9,12 @@ _BATCH = "wafer-campaign/2"
 _CALENDAR = "wafer-campaign/3"
 
 
-def _schema(schedule,boxes):
+def _schema(schedule,boxes,study,history):
+    if (schedule.get("audit_training") or any("staff" in s for s in schedule.get("shifts",[]))
+            or any("rebook" in event for event in history)
+            or any(r.get("integrate_gain") for lot in study["lots"].values()
+                   for stage in ("training","blind","candidates") for r in lot.get(stage,[]))):
+        return "wafer-campaign/4"
     if ("shifts" in schedule or "standards" in schedule or
             any(st.get("manual") for st in schedule.get("stations",{}).values()) or
             boxes and any("times_s" in g for g in boxes[0]["gain"].get("groups",{}).values())):
@@ -25,7 +30,7 @@ def _quotes(study):
     return {q["id"]:(name,q) for name,lot in study["lots"].items() for q in lot["candidates"]}
 
 
-def _seal(study,boxes,history,budget,schedule,quotes,pending=()):
+def _seal(study,boxes,history,budget,schedule,quotes,pending=(),training_audit=None):
     held = raw._specs(study["lots"],"blind")
     for b in boxes:
         b["forecast"] = {}
@@ -52,22 +57,27 @@ def _seal(study,boxes,history,budget,schedule,quotes,pending=()):
     else:
         for b in boxes:
             b.pop("offer",None)
-    packet = dict(schema=_schema(schedule,boxes),study=study,boxes=boxes,history=history,design=design,
+    packet = dict(schema=_schema(schedule,boxes,study,history),study=study,boxes=boxes,history=history,design=design,
                   remaining=budget,schedule=schedule,available=sorted(quotes),bounds=bounds,
                   status="outer_cover" if boxes else "inconsistent_training")
+    if training_audit is not None:
+        packet["training_audit"] = training_audit
     return dict(packet=packet,prediction_sha256=_digest(packet))
 
 
 def freeze(study,boxes):
-    from .film_parallel import stations, validate_calendar
+    from .film_parallel import audit, stations, validate_calendar
     validate_calendar(study["schedule"],study["lots"])
     for lot in study["lots"].values():
         ids = [r["id"] for stage in ("training","candidates","blind") for r in lot.get(stage,[])]
         if len(ids)!=len(set(ids)):
             raise ValueError("distinct training, purchase and blind IDs required in each lot")
     quotes = _quotes(study)
-    if "stations" in study["schedule"]:
-        meters = study.get("instruments") or (boxes[0]["gain"]["meters"] if boxes else {})
+    meters = study.get("instruments") or (boxes[0]["gain"]["meters"] if boxes else {})
+    training = None
+    if study["schedule"].get("audit_training"):
+        training = audit(study["schedule"],study["lots"],meters)
+    elif "stations" in study["schedule"]:
         stations(study["schedule"],meters)
     for _,q in quotes.values():
         if "refund" in q and ("parallel" not in study["schedule"] or
@@ -75,12 +85,12 @@ def freeze(study,boxes):
             raise ValueError("parallel missed-slot refund must be within quote cost")
         if "booking" in q and not q["booking"].strip():
             raise ValueError("identify mutually exclusive slots")
-    return _seal(study,boxes,[],study["budget"],study["schedule"],quotes)
+    return _seal(study,boxes,[],study["budget"],study["schedule"],quotes,training_audit=training)
 
 
 def verify(archive,expected_prediction):
     packet = archive["packet"]
-    schema = _schema(packet["schedule"],packet["boxes"])
+    schema = _schema(packet["schedule"],packet["boxes"],packet["study"],packet["history"])
     if (packet["schema"]!=schema or expected_prediction!=archive["prediction_sha256"]
             or expected_prediction!=_digest(packet) or not packet["boxes"]):
         raise ValueError("expected a feasible unchanged frozen prediction")
@@ -170,7 +180,46 @@ def _receive(packet,digest,text,source,permission,quotes,missed,resolved_s):
     if resolved_s is not None:
         history[-1]["resolved_s"] = resolved_s
     return _seal(packet["study"],boxes,history,budget,schedule,
-                 {k:quotes[k] for k in available},pending)
+                 {k:quotes[k] for k in available},pending,packet.get("training_audit"))
+
+
+def rebook(*,archive,expected_prediction,times_s,now_s,source,permission):
+    """Move uncommitted parallel quotes without changing optics or observations."""
+    from copy import deepcopy
+    from .finite_aperture import _number
+    from .film_parallel import _valid_standard
+    from .film_surface import setting
+    packet = verify(archive,expected_prediction)
+    schedule = packet["schedule"]
+    if ("parallel" not in schedule or packet["design"].get("reserved")
+            or not source.strip() or not permission.strip()):
+        raise ValueError("require uncommitted parallel plan and amendment provenance")
+    if (not _number(now_s) or not schedule["start_s"]<=now_s<=schedule["deadline_s"]
+            or not isinstance(times_s,dict) or not times_s or not times_s.keys()<=set(packet["available"])):
+        raise ValueError("register available quotes and monotone amendment time")
+    plan = packet["design"]
+    if (any(a<now_s for a,b in plan["slots_s"].values())
+            or any(c["slot_s"][0]<now_s for c in plan.get("switches",[]))):
+        raise ValueError("started batch must resolve through receipts or misses")
+    study = deepcopy(packet["study"])
+    quotes = _quotes(study)
+    previous = {}
+    for key,t in times_s.items():
+        _,q = quotes[key]
+        previous[key] = q["time_s"]
+        d = q["duration_s"]
+        if (not _number(t) or previous[key]-d<now_s or not now_s<=t-d<t<=schedule["deadline_s"]):
+            raise ValueError("only move future slots to a resolved future window")
+        q["time_s"] = t
+        if not _valid_standard(schedule,q):
+            raise ValueError("amended standard outside certificate")
+        if q["channel"] in ("R","T"):
+            setting(packet["boxes"][0]["gain"],q)
+    history = packet["history"]+[dict(parent=expected_prediction,design=packet["design"],
+        source=source,permission=permission,rebook=dict(previous_s=previous,times_s=dict(times_s),now_s=now_s))]
+    return _seal(study,deepcopy(packet["boxes"]),history,packet["remaining"],
+                 dict(schedule,start_s=now_s),{k:quotes[k] for k in packet["available"]},
+                 training_audit=packet.get("training_audit"))
 
 
 def check(*,archive,expected_prediction,blind_csv,source,permission):

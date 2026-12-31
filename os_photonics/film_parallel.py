@@ -61,6 +61,21 @@ def validate_calendar(schedule,lots):
         raise ValueError("parallel must count positive operator slots")
     if ("shifts" in schedule or "standards" in schedule) and parallel is None:
         raise ValueError("shifts and standards require parallel scheduling")
+    if type(schedule.get("audit_training",False))!=bool or schedule.get("audit_training") and parallel is None:
+        raise ValueError("audit_training requires parallel scheduling and a boolean")
+    named = _named(schedule)
+
+    def validate_task(task):
+        _skills(task.get("skills",[]))
+        if "operator" in task and (not isinstance(task["operator"],str) or not task["operator"].strip()):
+            raise ValueError("identify a named operator")
+        if ("skills" in task or "operator" in task) and not named:
+            raise ValueError("register named staff for skill or operator requirements")
+
+    for spec in schedule.get("stations",{}).values():
+        validate_task(spec)
+        if ("skills" in spec or "operator" in spec) and not spec.get("manual"):
+            raise ValueError("only manual switches can require staff")
     previous = 0
     for shift in schedule.get("shifts",[]):
         start,end = shift["slot_s"]
@@ -68,6 +83,14 @@ def validate_calendar(schedule,lots):
         if (not all(map(_number,(start,end))) or not previous<=start<end
                 or type(n)!=int or not 0<=n<=parallel):
             raise ValueError("ordered nonoverlapping shifts with staffing within parallel required")
+        if named:
+            staff = shift.get("staff")
+            if not isinstance(staff,dict) or len(staff)!=n:
+                raise ValueError("register all shift operators and their skills")
+            for name,skills in staff.items():
+                if not isinstance(name,str) or not name.strip():
+                    raise ValueError("identify each operator")
+                _skills(skills)
         previous = end
     for key,spec in schedule.get("standards",{}).items():
         start,end = spec["valid_s"]
@@ -76,6 +99,10 @@ def validate_calendar(schedule,lots):
     for lot in lots.values():
         for stage in ("training","candidates","blind"):
             for r in lot.get(stage,[]):
+                if stage!="blind":
+                    validate_task(r)
+                    if stage=="training" and ("skills" in r or "operator" in r) and not schedule.get("audit_training"):
+                        raise ValueError("training operator constraints require occupancy audit")
                 if "standard_id" in r:
                     if (r.get("role")!="standard" or
                             r["standard_id"] not in schedule.get("standards",{})):
@@ -94,19 +121,123 @@ def _valid_standard(schedule,row):
     return _number(t) and _number(d) and d>=0 and start<=t-d and t<=end
 
 
+def _skills(items):
+    if not isinstance(items,list) or any(not isinstance(x,str) or not x.strip() for x in items):
+        raise ValueError("skills must be a list of names")
+    return set(items)
+
+
+def _named(schedule):
+    return any("staff" in s for s in schedule.get("shifts",[]))
+
+
+def _assign(staff,tasks):
+    """Bipartite maximum matching, including reassignment of earlier jobs."""
+    eligible = [[p for p in sorted(staff) if _skills(task.get("skills",[]))<=set(staff[p])
+                 and task.get("operator",p)==p] for _,_,task in tasks]
+    owners = {}
+
+    def claim(i,seen):
+        for p in eligible[i]:
+            if p in seen:
+                continue
+            seen.add(p)
+            if p not in owners or claim(owners[p],seen):
+                owners[p] = i
+                return True
+        return False
+
+    if not all(claim(i,set()) for i in range(len(tasks))):
+        return None
+    return [dict(operator=p,task=tasks[i][1]) for p,i in sorted(owners.items())]
+
+
 def _staffed(schedule,work):
-    # Load can rise at a task start, capacity can drop at any shift end.
-    events = {a for a,b in work}
-    if "shifts" in schedule:
-        events.update(s["slot_s"][1] for s in schedule["shifts"])
-    for t in events:
-        capacity = schedule["parallel"]
-        if "shifts" in schedule:
-            capacity = sum(s["operators"] for s in schedule["shifts"]
-                           if s["slot_s"][0]<=t<s["slot_s"][1])
-        if sum(a<=t<b for a,b in work)>capacity:
-            return False
-    return True
+    events = {t for (a,b),_,_ in work for t in (a,b)}
+    shifts = schedule.get("shifts",[])
+    events.update(t for s in shifts for t in s["slot_s"])
+    result = []
+    cuts = sorted(events)
+    for t,end in zip(cuts,cuts[1:]):
+        jobs = [item for item in work if item[0][0]<=t<item[0][1]]
+        if not jobs:
+            continue
+        shift = next((s for s in shifts if s["slot_s"][0]<=t<s["slot_s"][1]),None)
+        capacity = shift["operators"] if shift else (0 if "shifts" in schedule else schedule["parallel"])
+        if len(jobs)>capacity:
+            return None
+        if shift and "staff" in shift:
+            assignments = _assign(shift["staff"],jobs)
+            if assignments is None:
+                return None
+            result.append(dict(slot_s=[t,end],assignments=assignments))
+    return result
+
+
+def _plan(schedule,owners,quotes,slots,keys):
+    ready,changes,work = {},[],[]
+    for k in sorted(keys,key=lambda k:slots[k][0]):
+        lot,q = quotes[k]
+        work.append((slots[k],dict(lot=lot,id=q["id"],kind="scan"),q))
+        meter = q.get("instrument")
+        if meter not in owners:
+            continue
+        name = owners[meter]
+        spec = schedule["stations"][name]
+        end,previous = ready.get(name,(schedule["start_s"],spec["active"]))
+        start,finish = slots[k]
+        if previous!=meter:
+            start -= spec["switch_s"]
+            switch = [start,slots[k][0]]
+            changes.append(dict(station=name,before=k,previous=previous,active=meter,
+                                slot_s=switch,cost=spec["switch_cost"]))
+            if spec.get("manual"):
+                work.append((switch,dict(lot=lot,id=q["id"],kind="switch"),spec))
+        if start<end:
+            return None
+        ready[name] = finish,meter
+    staff = _staffed(schedule,work)
+    if staff is not None:
+        plan = {}
+        if owners:
+            plan["switches"] = changes
+        if _named(schedule):
+            plan["staffing"] = staff
+        return plan
+
+
+def audit(schedule,lots,meters):
+    """Replay training from clock zero and verify selector state at handoff."""
+    owners = stations(schedule,meters)
+    quotes,slots,resources = {},{},{}
+    for name,lot in sorted(lots.items()):
+        for row in lot.get("training",[]):
+            t,d = row.get("time_s"),row.get("duration_s")
+            if not all(map(_number,(t,d))) or not 0<d<=t<=schedule["start_s"] or t-d==t:
+                raise ValueError("audit requires recorded training slots before planning")
+            key = (name,row["id"])
+            quotes[key] = name,row
+            slots[key] = [t-d,t]
+            resources[key] = _resources(name,row)
+    for i,j in combinations(slots,2):
+        if (max(slots[i][0],slots[j][0])<min(slots[i][1],slots[j][1])
+                and resources[i]&resources[j]):
+            raise ValueError("training double-booked a physical resource")
+    original = {}
+    for name,spec in schedule.get("stations",{}).items():
+        if spec.get("initial") not in spec["instruments"]:
+            raise ValueError("record each station's initial meter for audit")
+        original[name] = dict(spec,active=spec["initial"])
+    plan = _plan(dict(schedule,start_s=0,stations=original),owners,quotes,slots,slots)
+    if plan is None:
+        raise ValueError("infeasible historical occupancy or staffing")
+    active = {name:s["active"] for name,s in original.items()}
+    for change in plan.get("switches",[]):
+        active[change["station"]] = change["active"]
+        change["before"] = list(change["before"])
+    if any(schedule["stations"][k]["active"]!=v for k,v in active.items()):
+        raise ValueError("historical selector state disagrees with planning start")
+    return dict(plan,scans=[dict(lot=k,id=i,slot_s=slot) for (k,i),slot in slots.items()])
 
 
 def choose(conflicts,boxes,quotes,budget,horizon,partitions,schedule):
@@ -116,26 +247,6 @@ def choose(conflicts,boxes,quotes,budget,horizon,partitions,schedule):
     if type(parallel)!=int or parallel<1:
         raise ValueError("parallel must count positive operator slots")
     owners = stations(schedule,boxes[0]["gain"]["meters"])
-
-    def switches(keys):
-        ready = {}
-        changes = []
-        for k in sorted(keys,key=lambda k:slots[k][0]):
-            meter = quotes[k][1].get("instrument")
-            if meter not in owners:
-                continue
-            name = owners[meter]
-            spec = schedule["stations"][name]
-            end,previous = ready.get(name,(schedule["start_s"],spec["active"]))
-            start,finish = slots[k]
-            if previous!=meter:
-                start -= spec["switch_s"]
-                changes.append(dict(station=name,before=k,previous=previous,active=meter,
-                                    slot_s=[start,slots[k][0]],cost=spec["switch_cost"]))
-            if start<end:
-                return None
-            ready[name] = finish,meter
-        return changes
 
     slots = {}
     resources = {}
@@ -176,15 +287,10 @@ def choose(conflicts,boxes,quotes,budget,horizon,partitions,schedule):
                 cost = sum(quotes[k][1]["cost"] for k in keys)
                 if cost>budget or not feasible(keys):
                     continue
-                changes = switches(keys)
-                if changes is None:
+                plan = _plan(schedule,owners,quotes,slots,keys)
+                if plan is None:
                     continue
-                work = [slots[k] for k in keys]
-                work.extend(c["slot_s"] for c in changes
-                            if schedule["stations"][c["station"]].get("manual",False))
-                if not _staffed(schedule,work):
-                    continue
-                cost += sum(change["cost"] for change in changes)
+                cost += sum(change["cost"] for change in plan.get("switches",[]))
                 if cost>budget:
                     continue
                 # Marginal forecasts are a conservative planning cover. Actual
@@ -199,6 +305,5 @@ def choose(conflicts,boxes,quotes,budget,horizon,partitions,schedule):
                 end_s=end,conflict_weight=current,worst=worst,remaining=budget)
     if expired:
         design["invalid_standard_slots"] = sorted(expired)
-    if owners:
-        design["switches"] = switches(keys)
+    design.update(_plan(schedule,owners,quotes,slots,keys))
     return design
