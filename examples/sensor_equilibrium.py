@@ -29,3 +29,18 @@ assert isclose(result["reference"]["heat"]["total_W"],1.2280769590088926e-6)
 state = result["equilibrium"]
 assert not state["projection"]["uncovered_indices"]
 assert isclose(sum(state["sink_W"]),result["input_heat"]["total_W"],abs_tol=1e-15)
+
+# The synthetic reference flat is scaled for this brighter exposure.
+from os_photonics.camera_readout import extract, solve as read
+
+drift = dict(source="synthetic temperature and area sensitivity",kind="synthetic",
+             instrument="camera",reference_K=300,valid_K=[290,310],valid_area_strain=[-.01,.01],
+             bands=[dict(wavelength_nm=w,per_K=.02,per_area_strain=1) for w in (500,600)])
+inputs = extract(result,source="synthetic equilibrium",drift=drift)
+arguments = dict(calibration=dict(case["calibration"],flat_W_m2=2e8),
+                 response=case["response"],criterion=dict(holdout_ids=["held"],max_chi2=4),
+                 observations=[dict(id="held",source="synthetic",kind="synthetic",split="holdout",
+                                    raw_DN=[[80]])])
+hot = read(**inputs,**arguments)
+print(hot["comparison"]["calibration"]["pixels"][0][0]["predicted_DN"],hot["acceptance"])
+assert hot["acceptance"]["status"]=="pass"
