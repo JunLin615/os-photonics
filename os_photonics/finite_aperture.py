@@ -73,7 +73,7 @@ def _detector(spec, sample, check=None, flux_density=_flux):
 
 
 def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_nm, gap_nm,
-               subcells, input_z_nm, detector, frame=None, capture=None):
+               subcells, input_z_nm, detector, frame=None, capture=None, first=(0,0)):
     """Integrate constant source pixels into point samples in the forward half space."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the aperture and illumination")
@@ -145,7 +145,7 @@ def _integrate(*, source, plane, origin_nm, target_origin_nm, shape, dx_nm, dy_n
             value += weight*exp(1j*k*r)*(1-1j*k*r)*z/(tau*r**3)
         return [value.real, value.imag]
 
-    grid = [[sample(target_origin_nm[0]+i*dx_nm, target_origin_nm[1]+j*dy_nm)
+    grid = [[sample(target_origin_nm[0]+(i+first[1])*dx_nm, target_origin_nm[1]+(j+first[0])*dy_nm)
              for i in range(shape[1])] for j in range(shape[0])]
     result = dict(source=source, status="propagated", method="scalar_rayleigh_sommerfeld_I",
                   origin_nm=target_origin_nm, output_z_nm=input_z_nm+gap_nm,
