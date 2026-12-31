@@ -407,3 +407,24 @@ evidence and never changes original grades, fits or thresholds.
 按每个模型核对全份 CSV 内所有已给 R、T，任何一项超限则不相容，缺预测且
 无超限则未决。另查 unavailable。合成例与 150 nm 相容，与 300 nm 不相容。
 核实独立采集。verification 另行归档复算，不改原评分和入选模型。
+
+## Joint planning and sampled slit / 联合补测与离散线型
+
+For plan, compare or supplement verification use e.g.
+`band=dict(source="synthetic", coordinate="nm", offsets=[[0,0,3],[50,0,1]])`.
+Each triple gives a spectral offset in nm (default) or cm^-1, an angle
+offset in degrees and nonnegative integrated power, normalized by their
+sum. Include bin widths in weights for sampled densities. No interpolation
+or coherent mixing. A plan probe can override band, including null for
+a point. plan returns joint.selected, a greedy list of zero-based probe
+indices covering the most remaining distinguishable pairs at each step.
+Check joint.status and remaining_pairs. This assumes separate hard
+bounds, with no optimality or shared calibration guarantee. For two
+or more verification files, joint_verification intersects agreement
+by part, material and candidate across sites. See tests/lot_profiles.py.
+
+offsets 依次为波长或波数偏移、角偏移（度）、相对积分功率。输入密度需自行
+乘分箱宽度。按总和归一并非相干叠加。每项计划可单独指定 band。联合选择
+按尚未区分的候选对贪心选点，序号从零起，不保证最少点数，误差各自有界。
+合成 150、300、450 nm 三个膜厚在 400 或 450 nm 单独均有重合，联合
+可区分。多文件留出按件、材料、候选合取各测点判据。实机线型需独立提供。
