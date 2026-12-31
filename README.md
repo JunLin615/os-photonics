@@ -42,6 +42,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Will a folded detector pair pass? / 非共面双路验收 | [process_table.read](docs/processcover.md) | `python -I tests/process_detectors.py` checks differential current with unknown phase. |
+| How does the grating couple two particle groups? / 双侧回扰 | [order_near.bilateral](docs/order_bank.md) | `python -I tests/order_bilateral.py` checks reflection and transmission against a glass interface. |
+| How much do reduced orders change a pixel? / 降阶对读数影响 | [order_pixels.validate](docs/order_bank.md) | `python -I tests/order_validation.py` separates interpolation from harmonic changes. |
+| Where does a patterned sheet heat up? / 图案膜热化 | [sheet_heat.angular](docs/finite_aperture.md) | `python -I tests/sheet_angular.py` checks Joule work against flux including evanescent interference. |
+| How does receiver bandwidth affect gated readings? / 电子带宽与解调 | [focus_volume.detect](docs/focus_loss.md) | `python -I tests/focus_bandwidth.py` compares a transient lock-in with direct time integration. |
 | Can an offline receiver reweight the beam? / 离线整机重配光束 | [process_table.read](docs/processcover.md) | `python -I tests/process_table.py` checks a standalone reader and missing angles. |
 | Does sharing an instrument change qualification? / 跨批共用仪器 | [process_lots.solve](docs/processcover.md) with raw_csv | `python -I tests/process_csv.py` carries timed counts through a held lot to fresh design limits. |
 | Does the thermal clock resolve the peak? / 热时钟能否解析峰值 | [yee3d.train](docs/yee3d.md) | `python -I tests/yee_train.py` with Physics separates interval energy from sampled temperature. |
