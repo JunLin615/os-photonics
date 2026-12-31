@@ -721,3 +721,21 @@ For large gate lists, request only the gates involved in the comparison.
 可用乱序和重叠门。即使相邻门不重叠，滤波记忆也可能使读数相关。
 tests/focus_gate_pairs.py 以整门和分门线性关系、分离时刻的指数衰减
 核对，合成相邻门电荷相关系数约 0.08658。
+
+### Common source noise / 共源噪声
+
+For focus_volume.detect set electronics.shared_rin_Hz_inv to a one-sided
+white relative intensity noise power spectral density in 1/Hz. Declare
+both arms and their independent noise settings. The same fractional
+fluctuation multiplies both optical powers at the same instant, including
+the beat and excluding dark current. This assumes a shared source with
+negligible relative delay and linear response. Sum the signed current
+impulse responses before integrating their products with half the PSD.
+The differential noise and optional joint_noise include shared_rin in
+covariance. Individual arm noise entries still show independent terms only.
+
+两路光功率受同一时刻的相对强度白噪声调制，含拍频，不含暗流。输入单边
+功率谱密度，先对两端不同带宽的响应求差，再积分外积。各臂保留独立项，
+差分和跨门矩阵另列共源贡献并计入总量。忽略相对时延，不含有色噪声。
+python -BI tests/focus_shared.py 用独立脉冲积分核对两个重叠门和匹配臂抵消。
+合成首门 X、Y 共源标准差约 4.52、4.70 nA。

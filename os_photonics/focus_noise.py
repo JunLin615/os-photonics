@@ -80,3 +80,49 @@ def combine(plus,minus):
     total = [[fsum(v) for v in zip(*rows)] for rows in
              zip(plus["shot"],plus["white"],minus["shot"],minus["white"])]
     return dict(status="computed",labels=plus["labels"],covariance=total)
+
+
+def add_rin(total,pieces,gates,local,detuning_Hz,arms,mixer,density):
+    """Apply one fractional power fluctuation upstream of both optical paths."""
+    if total["status"]!="computed":
+        return total
+    windows = [(g["start_s"],g["end_s"]) for g in gates]
+    edges = sorted({t for window in windows for t in window})
+    n = len(total["covariance"])
+    terms = [[[] for _ in range(n)] for _ in range(n)]
+    w = -2j*pi*detuning_Hz
+    for left,right,signal in pieces:
+        if left>=edges[-1]:
+            break
+        right = min(right,edges[-1])
+        for t in [e for e in edges if left<e<right]+[right]:
+            dc = (abs(signal)**2+abs(local)**2)/2
+            beat = signal.conjugate()*local*exp(w*t)/2
+            # Combine the two signed responses BEFORE forming the outer product.
+            basis = [{} for _ in range(n)]
+            for sign,spec in zip((1,-1),arms):
+                rate = 2*pi*spec["bandwidth_Hz"]
+                gain = spec["responsivity_A_W"]
+                light = [(sign*dc,0),(beat,w),(beat.conjugate(),-w)]
+                for i,(a,b) in enumerate(windows):
+                    if t>b:
+                        continue
+                    kernels = _kernels(rate,a,b,t,mixer)
+                    for j,kernel in enumerate(kernels):
+                        row = basis[i*len(kernels)+j]
+                        for c,z in kernel:
+                            for power,f in light:
+                                row.setdefault(z+f,[]).append(c*gain*power)
+            for row in basis:
+                for key,values in row.items():
+                    row[key] = complex(fsum(x.real for x in values),fsum(x.imag for x in values))
+            for i,row in enumerate(basis):
+                for j in range(i+1):
+                    terms[i][j].extend((x*y*_integral(z+h,t-left)).real
+                                       for z,x in row.items() for h,y in basis[j].items())
+            left = t
+    shared = [[.5*density*fsum(terms[max(i,j)][min(i,j)]) for j in range(n)] for i in range(n)]
+    if not all(isfinite(x) for row in shared for x in row) or any(shared[i][i]<0 for i in range(n)):
+        return dict(status="noise_unresolved")
+    return dict(total,shared_rin=shared,covariance=[[x+y for x,y in zip(a,b)]
+                for a,b in zip(total["covariance"],shared)])
