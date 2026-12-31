@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can imported tetrahedra share optical fields, distributed ports and heat? / 贴体多材料光热与端口 | [tetra](docs/tetra_device.md) | tests/tetra_device.py, NumPy + SciPy |
 | Can two spectrometers share a wafer campaign? / 多仪器时谱标定与冻结补采 | [workflow.example instrument_wafer](docs/film_frozen.md) | tests/film_frozen.py, examples/read_wafer.py |
 | Does distributed heating change a loaded detector? / 外网热回馈与有限负载 | [workflow.example heated_circuit](docs/patch_feedback.md) | tests/patch_feedback.py |
 | How does a flowing guide store returning light? / 变质量导波延时与调制 | [workflow.example flowing_guide](docs/hybrid_flow.md) | tests/hybrid_flow.py |

@@ -186,3 +186,38 @@ def load(*, text, scale_nm=1.):
             labels.append(name)
     return validate(dict(vertices_nm=points, tetrahedra=cells,
                          regions=labels, boundaries=boundaries))
+
+
+def refine(*, mesh):
+    """Uniform red refinement. Return mesh and parent cell indices for field transfer."""
+    from itertools import combinations
+    mesh = validate(mesh)
+    nodes = mesh["vertices_nm"]
+    mids = {}
+
+    def midpoint(a,b):
+        key = tuple(sorted((a,b)))
+        if key not in mids:
+            mids[key] = len(nodes)
+            nodes.append([(x+y)/2 for x,y in zip(nodes[a],nodes[b])])
+        return mids[key]
+
+    children = []
+    for a,b,c,d in mesh["tetrahedra"]:
+        ab,ac,ad,bc,bd,cd = [midpoint(i,j) for i,j in combinations((a,b,c,d),2)]
+        children.extend([[a,ab,ac,ad],[b,ab,bc,bd],[c,ac,bc,cd],[d,ad,bd,cd]])
+        # Split the central octahedron on its shortest diagonal.
+        options = [(ab,cd,[ac,ad,bd,bc]),(ac,bd,[ab,ad,cd,bc]),(ad,bc,[ab,ac,cd,bd])]
+        u,v,ring = min(options,key=lambda pair: sum((x-y)**2 for x,y in
+                       zip(nodes[pair[0]],nodes[pair[1]])))
+        children.extend([u,v,i,j] for i,j in zip(ring,ring[1:]+ring[:1]))
+    boundaries = {}
+    for name, faces in mesh["boundaries"].items():
+        group = boundaries[name] = []
+        for a,b,c in faces:
+            x,y,z = midpoint(a,b),midpoint(b,c),midpoint(c,a)
+            group.extend([[a,x,z],[b,y,x],[c,z,y],[x,y,z]])
+    parents = [i//8 for i in range(len(children))]
+    refined = validate(dict(vertices_nm=nodes,tetrahedra=children,boundaries=boundaries,
+                            regions=[mesh["regions"][i] for i in parents]))
+    return dict(mesh=refined,parent=parents)
