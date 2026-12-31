@@ -136,17 +136,8 @@ def solve(*, pulses, pitch_nm, face, velocity_m_s, sensor_z_nm, gates_s=(), fiel
 
 
 def example():
-    """Synthetic overlapping optical pulses on a tilted, weakly absorbing film."""
-    x = np.arange(-8, 9)
-    field = _pairs(np.stack((np.exp(-(x/3)**2), np.zeros_like(x)), -1)[None])
-    pulses = [dict(time_s=[t, t+1e-12, t+2e-12], xy_sqrt_W=field,
-                   envelope=[[0, 0], peak, [0, 0]])
-              for t, peak in [(0., [1., 0.]), (5e-13, [-.5, .3])]]
-    face = dict(z_nm=80000., slope_xy=[.02, 0.], center_xy_nm=[0., 0.],
-                radius_nm=15000., thickness_nm=[100.],
-                table=[dict(wavelength_nm=600., nk=[[1.5, .02]], delay_sp_s=[1e-15]*2)])
-    return dict(pulses=pulses, face=face, sensor_z_nm=150000., pitch_nm=2000.,
-                velocity_m_s=3., gates_s=[[0., 1.4e-12], [1.4e-12, 4e-12]])
+    from .space_inputs import envelope_example
+    return envelope_example()
 
 
 if __name__ == "__main__":
