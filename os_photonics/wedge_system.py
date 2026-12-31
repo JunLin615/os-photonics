@@ -32,7 +32,7 @@ def solve(*, plate, coherence_range, channels, panels=128):
             or "coherence" in plate):
         raise ValueError("expected nonempty coherence interval, channels and 1..4096 panels")
     nodes = np.linspace(lo,hi,panels+1)
-    records = _records(**plate,coherence=None)
+    records, media = _records(**plate,coherence=None)
     passed = np.ones(panels,dtype=bool)
     rejected = np.zeros(panels,dtype=bool)
     feasible = np.ones(panels+1,dtype=bool)
@@ -82,7 +82,7 @@ def solve(*, plate, coherence_range, channels, panels=128):
                              unchecked=_runs(nodes,~resolved),violation=witness)
     states = {r["status"] for r in results.values()}
     status = next(s for s in ("fail","unknown","unresolved","pass") if s in states)
-    return dict(source=plate["source"],status=status,channels=results,
+    return dict(source=plate["source"],media_by_beam=media,status=status,channels=results,
                 coherence_range=coherence_range,panels=panels,
                 joint_pass=_runs(nodes,passed),joint_fail=_runs(nodes,rejected),
                 joint_undecided=_runs(nodes,~(passed|rejected)),

@@ -99,6 +99,21 @@ def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, *,
                      zip((reflected,transmitted),slits)])
 
 
+def _media(run, beams, **specs):
+    # Use the same dispersion laws, validity limits and provenance checks
+    # as the coating kernel, before any Snell or phase calculation.
+    waves = [beam["wavelength_nm"] for beam in beams]
+    rows = [dict(wavelength_nm=w) for w in waves]
+    for key, spec in specs.items():
+        data = run(dict(task="materials", material=spec, wavelengths_nm=waves))
+        for row, sample in zip(rows, data["result"]["samples"]):
+            n,k = sample["index"]
+            if k != 0:
+                raise ValueError(f"{key} must be transparent at {row['wavelength_nm']} nm")
+            row[key] = n
+    return rows
+
+
 def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
           layers=(), back_layers=(), samples=64, returns=6):
@@ -107,7 +122,7 @@ def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
     mu = np.asarray([0] if coherence is None else coherence,dtype=float)
     if (not isinstance(source,str) or not source.strip() or not beams
             or not all(isfinite(v) and v>0 for v in
-                       (incident_n,substrate_n,exit_n,substrate_thickness_nm,atol_W))
+                       (substrate_thickness_nm,atol_W))
             or not -90 < wedge_deg < 90 or mu.ndim != 1 or not len(mu)
             or not np.all((0<=mu)&(mu<=1))
             or not all(isfinite(a) and isfinite(b) and a<b for a,b in slits)
@@ -122,14 +137,15 @@ def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
         mu = None
     records = []
     with session() as run:
-        for beam in beams:
-            fine, coarse = [_beam(run,m,returns,incident_n,substrate_n,exit_n,layers,
+        media = _media(run, beams, incident_n=incident_n, substrate_n=substrate_n, exit_n=exit_n)
+        for beam, row in zip(beams, media):
+            fine, coarse = [_beam(run,m,returns,row["incident_n"],row["substrate_n"],row["exit_n"],layers,
                                   back_layers,substrate_thickness_nm,tilt,
                                   slits,mu,**beam) for m in (samples,samples//2)]
             records.append((fine[:,0],fine[:,0]-coarse[:,0],fine[:,0]-fine[:,1]))
     if not np.all(np.isfinite(records)):
         raise ValueError("nonfinite flux")
-    return np.asarray(records)
+    return np.asarray(records), media
 
 
 def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
@@ -140,7 +156,7 @@ def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
         return dict(status="missing_dependency",package="numpy")
     if coherence is None:
         raise ValueError("expected coherence list")
-    records = _records(source=source,substrate_n=substrate_n,
+    records, media = _records(source=source,substrate_n=substrate_n,
                        substrate_thickness_nm=substrate_thickness_nm,wedge_deg=wedge_deg,
                        beams=beams,slit_R_nm=slit_R_nm,slit_T_nm=slit_T_nm,coherence=coherence,
                        atol_W=atol_W,incident_n=incident_n,exit_n=exit_n,layers=layers,
@@ -156,7 +172,7 @@ def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
                   status="sampled" if max(grid[:,i]+tail[:,i])<=atol_W else "unresolved")
              for i,m in enumerate(mu)]
     return dict(source=source, incident_W=sum(b["power_W"] for b in beams),
-                cases=cases, samples=samples, returns=returns, atol_W=atol_W,
+                media_by_beam=media, cases=cases, samples=samples, returns=returns, atol_W=atol_W,
                 status="sampled" if all(c["status"]=="sampled" for c in cases) else "unresolved")
 
 
