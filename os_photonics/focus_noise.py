@@ -129,7 +129,8 @@ def add_rin(total,pieces,gates,local,detuning_Hz,arms,mixer,density):
 
 
 def spectral_rin(total,pieces,gates,local,detuning_Hz,arms,mixer,*,
-                 source,kind,frequency_Hz,psd_Hz_inv,minus_delay_s,nodes):
+                 source,kind,frequency_Hz,psd_Hz_inv,minus_delay_s,nodes,
+                 psd_error_Hz_inv=None,outside_variance_max=None):
     """One-sided piecewise-linear band PSD with an excess minus-arm RIN delay."""
     import numpy as np
     if (not isinstance(source,str) or not source.strip() or kind not in ("synthetic","measured","fitted")
@@ -139,6 +140,12 @@ def spectral_rin(total,pieces,gates,local,detuning_Hz,arms,mixer,*,
             or min(frequency_Hz)<0 or min(psd_Hz_inv)<0
             or any(a>=b for a,b in zip(frequency_Hz,frequency_Hz[1:]))):
         raise ValueError("require sourced increasing nonnegative Hz, one-sided PSD, finite delay and positive nodes")
+    if psd_error_Hz_inv is not None and (len(psd_error_Hz_inv)!=len(frequency_Hz)
+            or any(type(x) not in (int,float) or not 0<=x<float("inf") for x in psd_error_Hz_inv)):
+        raise ValueError("give one finite nonnegative absolute PSD error per frequency")
+    if outside_variance_max is not None and (type(outside_variance_max) not in (int,float)
+            or not 0<=outside_variance_max<float("inf")):
+        raise ValueError("supply a nonnegative integrated out-of-band fractional variance")
     if total["status"]!="computed":
         return total
     windows = [(g["start_s"],g["end_s"]) for g in gates]
@@ -167,9 +174,10 @@ def spectral_rin(total,pieces,gates,local,detuning_Hz,arms,mixer,*,
                                                for c,z in kernel for power,f in light if power)
             left = t
 
-    def integrate(order):
+    def integrate(order,errors=False):
         roots,weights = np.polynomial.legendre.leggauss(order)
         matrix = np.zeros((len(terms),len(terms)))
+        radius = np.zeros_like(matrix)
         for i,(a,b) in enumerate(zip(frequency_Hz,frequency_Hz[1:])):
             for root,weight in zip(roots,weights):
                 u = (1+float(root))/2
@@ -179,12 +187,35 @@ def spectral_rin(total,pieces,gates,local,detuning_Hz,arms,mixer,*,
                 for row in terms:
                     parts = [c*exp(omega*t)*_integral(z+omega,width) for c,z,t,width in row]
                     response.append(complex(fsum(x.real for x in parts),fsum(x.imag for x in parts)))
-                matrix += weight*(b-a)/2*density*np.outer(response,np.conj(response)).real
-        return matrix
+                kernel = weight*(b-a)/2*np.outer(response,np.conj(response)).real
+                matrix += density*kernel
+                if errors and psd_error_Hz_inv is not None:
+                    radius += abs(kernel)*((1-u)*psd_error_Hz_inv[i]+u*psd_error_Hz_inv[i+1])
+        return matrix,radius
 
-    coarse,fine = integrate(nodes),integrate(2*nodes)
+    coarse,_ = integrate(nodes)
+    fine,radius = integrate(2*nodes,True)
     covariance = total["covariance"]+fine
     if not np.isfinite(covariance).all() or not np.isfinite(coarse).all():
         return dict(status="noise_unresolved")
-    return dict(total,shared_rin=fine.tolist(),covariance=covariance.tolist(),
+    extra = {}
+    if psd_error_Hz_inv is not None or outside_variance_max is not None:
+        extra.update(rin_calibration_radius=radius.tolist(),rin_outside_radius=None)
+        if outside_variance_max is not None:
+            # Triangle inequality on each exponential impulse segment.
+            # Time shifts and imaginary frequencies have unit modulus.
+            magnitude = [fsum(abs(c)*_integral(z.real,width).real
+                              for c,z,_,width in row) for row in terms]
+            outside = outside_variance_max*np.outer(magnitude,magnitude)
+            extra.update(rin_outside_radius=outside.tolist())
+            upper = covariance+radius+outside
+            lower = covariance-radius-outside
+            diag = np.diag_indices_from(lower)
+            lower[diag] = np.maximum(np.asarray(total["covariance"])[diag],(covariance-radius)[diag])
+            if not np.isfinite(upper).all() or not np.isfinite(lower).all():
+                return dict(status="noise_unresolved")
+            extra.update(covariance_min=lower.tolist(),covariance_max=upper.tolist())
+        elif not np.isfinite(radius).all():
+            return dict(status="noise_unresolved")
+    return dict(total,**extra,shared_rin=fine.tolist(),covariance=covariance.tolist(),
                 rin_quadrature_change=(fine-coarse).tolist(),rin_band_Hz=[frequency_Hz[0],frequency_Hz[-1]])
