@@ -716,7 +716,7 @@ def focus_far(packet, wavelength_nm, jones, directions, power_W=None):
 
 
 def focus_near(packet, wavelength_nm, jones):
-    """Read normalized complex host electric fields at registered exterior probes."""
+    """Read normalized complex electric fields at registered exterior probes."""
     if packet.get("kind")!="focused_patch" or not _wavelength(wavelength_nm):
         raise ValueError("expected focused packet and wavelength")
     x,y=(complex(*z) for z in jones)
@@ -732,7 +732,9 @@ def focus_near(packet, wavelength_nm, jones):
     result=[]
     for a,b in zip(near[0]["rows"],near[1]["rows"]):
         row=dict(point_nm=a["point_nm"],nearest_nm=a["nearest_nm"])
-        for key in ("empty","direct","reflected","total"):
+        keys = (("incident","returning","ordinary","supercritical","evanescent","transmitted")
+                if a["point_nm"][2]<0 else ("direct","reflected"))
+        for key in ("empty","total",*keys):
             row[key]=[_pair(x*complex(*u)+y*complex(*v)) for u,v in zip(a[key],b[key])]
         result.append(row)
     return dict(status="computed",reference_W_m2=near[0]["reference_W_m2"],rows=result)

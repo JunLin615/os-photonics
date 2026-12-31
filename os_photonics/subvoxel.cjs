@@ -288,16 +288,69 @@ function jonesVector(p) {
   return p.map(z=>z.map(t=>t/n));
 }
 
+// Downward Weyl expansion in host longitudinal cosine w. Transmitting
+// into glass replaces the outgoing p vector by (v e_r + q e_z)/m,
+// leaving the source-side projection (w e_r + q e_z) unchanged.
+function glassProbe(point,moments,pupil,k,m,N) {
+  const rows={ordinary:array(3,zero),supercritical:array(3,zero),evanescent:array(3,zero)};
+  let nearest_nm=Infinity,change=0;
+  for(const {center_nm:[x,y,z],moment_nm3:p} of moments) {
+    const X=k*(point[0]-x),Y=k*(point[1]-y),r=Math.hypot(X,Y),H=k*z,D=-k*point[2];
+    if(!(H>=.005&&H+D<=24&&r<=6&&r/H<=4))
+      throw Error("glass probe outside supported height or lateral span");
+    nearest_nm=Math.min(nearest_nm,Math.hypot(r,H+D)/k);
+    const A=r?X/r:1,B=r?Y/r:0,U=Math.sqrt((m-1)*(m+1));
+    const radial=add(scale(p[0],A),scale(p[1],B)),tangent=sub(scale(p[1],A),scale(p[0],B));
+    function evaluate(n) {
+      const fields={ordinary:array(3,zero),supercritical:array(3,zero),evanescent:array(3,zero)};
+      function visit(w,v,q,W,kind,rs,rp) {
+        const row=fields[kind==="tail"?"evanescent":kind];
+        const [a,b,c]=angular(q*r);
+        const f=scale(phase(w[0]*H+v[0]*D+(kind==="ordinary"?pi/2:0)),
+          W*k**3*Math.exp(-w[1]*H-v[1]*D));
+        const s=mul(f,add([1,0],rs)),t=scale(mul(f,add([1,0],rp)),1/(m*m));
+        const vw=mul(mul(t,v),w),cross=mul(t,[0,q*c]);
+        const L=add(mul(radial,add(scale(s,a-b),scale(vw,b))),mul(p[2],mul(cross,v)));
+        const T=mul(tangent,add(scale(s,b),scale(vw,a-b)));
+        const Z=add(mul(radial,mul(cross,w)),mul(p[2],scale(t,q*q*a)));
+        row[0]=add(row[0],sub(scale(L,A),scale(T,B)));
+        row[1]=add(row[1],add(scale(L,B),scale(T,A)));
+        row[2]=add(row[2],Z);
+      }
+      const panels=n*(2+Math.ceil(r/H));
+      contour(m,n,visit,U?{end:Math.acosh(1+40/(U*H)),panels}:null);
+      // With equal indices the two branch points coalesce. Continue
+      // from w=0 to i infinity using u=sinh(t), w=v=i u.
+      if(!U) integrate(Math.asinh(40/(H+D)),panels,(t,W)=>{
+        const w=[0,Math.sinh(t)],q=Math.cosh(t);
+        visit(w,w,q,W*q,"tail",zero(),zero());
+      });
+      return fields;
+    }
+    const coarse=evaluate(N),fine=evaluate(2*N);
+    for(const key of Object.keys(rows)) {
+      const delta=norm(fine[key].map((v,i)=>sub(v,coarse[key][i])));
+      change=Math.max(change,delta/(1+norm(fine[key])));
+      rows[key]=rows[key].map((v,i)=>add(v,fine[key][i]));
+    }
+  }
+  const background=pupil.glass(point);
+  const transmitted=rows.ordinary.map((z,i)=>add(z,add(rows.supercritical[i],rows.evanescent[i])));
+  const total=background.empty.map((z,i)=>add(z,transmitted[i]));
+  return {point_nm:point,nearest_nm,...background,...rows,transmitted,total,green_change:change};
+}
+
 // External fields only. Keep probe quadrature diagnostics independent of
 // the source solve so that adding a readout cannot invalidate the heat map.
 function focusedNear(input,moments,active,k,m,jones,tol) {
   const points=input.near_nm;
   if(!input.glass_pupil||input.sphere||!Array.isArray(points)||!points.length||points.length>256)
-    throw Error("near_nm requires 1..256 host probes and a focused cube grid");
+    throw Error("near_nm requires 1..256 exterior probes and a focused cube grid");
   const pupil=require("./glasspupil.cjs").focus(input,jones,k,m);
   const rows=points.map(point=>{
-    if(!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite)||point[2]<0)
-      throw Error("provide finite [x,y,z] probes on the host side");
+    if(!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite))
+      throw Error("provide finite [x,y,z] probes");
+    if(point[2]<0) return glassProbe(point,moments,pupil,k,m,input.panels??3);
     const {blocks,change}=active.probe(point);
     const direct=array(3,zero),reflected=array(3,zero);
     let nearest_nm=Infinity;
