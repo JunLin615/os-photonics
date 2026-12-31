@@ -379,3 +379,50 @@ iterative、support 及参考相位不确定度。构建时只求有限片，保
 请求与配方。标准库单文件可离线读取 computed 响应。每行按概率、
 入射 p 和 s 复分量输入。独立留出只查同一离散下的偏振降阶，另验
 网格误差。波长、角度、接收面、辐照度或结构变化均需重建。
+
+## Portable glass-side spectrum / 便携基底光谱
+
+```python
+import json
+from os_photonics.cubepolar import build, read_spectrum
+case = dict(task="array_patch", source="synthetic doublet", pixel_nm=30, periods=[2,1],
+            indices=[["film"]], irradiance_W_m2=1000, angle_deg=17, azimuth_deg=26,
+            materials=dict(film=dict(source="synthetic", samples=[[500,1.5,.03],[600,1.4,.04]])),
+            support=dict(n=1.5, gap_nm=60, collection=dict(na=1.3, analyzer=[0,1,0],
+                receive=dict(source="synthetic", irradiance_W_m2=1000,
+                             reference_sqrt_W=[1e-8,2e-9], phase_rad=[0,1]))))
+packet = build(case, wavelengths_nm=[532,620,600])
+print(packet["valid_wavelengths_nm"])
+print(read_spectrum(packet, 532, 17, 26, [[1,[.6,0],[0,.8]]]))
+with open("glass.json","x") as out:
+    json.dump(packet, out, allow_nan=False)
+```
+
+```sh
+echo '{"wavelength_nm":532,"angle_deg":17,"azimuth_deg":26,"ensemble":[[1,[0.6,0],[0,0.8]]]}' | python -I -S os_photonics/cubepolar.py glass.json
+python -I tests/support_spectrum.py
+```
+
+For utility cubepolar supply request and wavelengths_nm as arguments.
+Omit fixed wavelength_nm, jones, operation and collection.stokes. Use
+support.collection.receive in the rotated frame above. Input p,s phases
+refer to the patch origin. Each wavelength has its own dispersive solve,
+four polarization probes and a fifth holdout. Check rows for failures,
+holdout errors and solver, aperture and port diagnostics. The valid domain
+is discrete. No interpolation or angular extrapolation. Rebuild for any
+change in geometry, reference, illumination power or materials.
+
+The synthetic model covers 532 and 600 nm with signal powers
+5.77811e-16 and 2.65687e-16 W. The 620 nm material error remains in the
+partial table. An unsampled 570 nm gives outside_domain. Only signal_W
+in the matched mode interferes with the reference in frames. The rest
+of selected_W is excluded from both ports. Each spectral query is a
+separate exposure. Grid and point-dipole bias remain unchecked.
+
+归档工具 cubepolar 的参数为 request 和 wavelengths_nm。省略固定波长、
+jones、operation 与 collection.stokes。接收端用上述旋转坐标，入射 p,s
+相位在片首原点定义。每个波长按色散独立求解，四个偏振探针加一个留出，
+rows 保留误差和源、收集、端口诊断。只在原角度及有效离散波长读取。
+改变结构、参考、辐照度或材料须重算。合成例 532 与 600 nm 可用，620 nm
+材料越界保留错误，570 nm 未采样返回域外。两端口只接收模式匹配部分，
+各波长独立曝光。未验证格距及点偶极近似误差。
