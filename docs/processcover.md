@@ -637,7 +637,7 @@ a known optical route. Supply any folding angles explicitly. Intermediate
 channels must be R or T. Products are evaluated on each common process
 box before summing mutually incoherent path powers. Missing rays leave
 the whole launch power of that path uncovered. Count each physical branch
-once. The reader does not trace geometry, model coherent loops, rotate
+once. The reader does not trace geometry, model coherent loops, infer
 polarization or validate branch completeness.
 
 同一个整机表内逐路径给出起始瓦数及有序通道、光线工况，固定波长并保持
@@ -646,3 +646,33 @@ polarization or validate branch completeness.
 防止重复计数。python -BI tests/process_path.py 复核共享厚度漂移下的反射
 再透射，201 个合成解析点均在范围内，上界 214.10 µW，拆开取最大值为
 276.67 µW。
+
+### Folded bases and balanced readout / 折转偏振与双端电流
+
+Each step can specify turn_deg, the rotation of the local incidence
+basis relative to the transported previous output before this interaction.
+Keep ray.polarization equal to the launch label throughout. Zero is the
+default. A 90° turn swaps s and p. General turns require both polarizations
+in that channel. For diagonal optical responses, rotate field magnitudes
+with the triangle and reverse triangle inequalities, retaining total power
+bounds through each rotation. Unknown relative phase can widen the result
+after multiple turns. Paths are mutually incoherent. Do not use for
+polarization-converting films, mutually interfering arms or coherent feedback.
+
+To evaluate linear photocurrent give limits_A instead of limits_W and
+set each path's port ("+" or "-") and nonnegative responsivity_A_W at
+its wavelength. Include separate rows for individual terminals if needed.
+The reader subtracts negative-port currents within each joint box.
+covered_A and uncovered_A are sums of absolute launch current capacities.
+A missing ray spans zero to its signed capacity. Optional extra uncovered_A
+is a symmetric uncertainty. Supply independent responsivity calibration.
+No saturation, dark offset or electronics model is implied.
+
+在每个 step 用 turn_deg 指定入射基相对上一步出射基的转角，整条路径的
+ray.polarization 保持发射标签。90° 交换 s、p，一般转角需要通道内双偏振。
+对角响应下由场幅三角不等式包络未知相位，换基保持总功率范围。多次折转
+可能较宽。不能用于偏振转换膜或相干合束。电流行改给 limits_A，逐路径给
+port 正负号和该波长 responsivity_A_W，在共同工艺盒内做差，额外
+uncovered_A 双向计入。各端可另列约束。python -BI tests/process_detectors.py
+用两束独立合成光分别转 30°、90°，差分 14.32–18.78 µA，核查 101 个
+厚度的 Airy 解析解及再转 60° 后 21 个相位的复场计算。无实测标定。
