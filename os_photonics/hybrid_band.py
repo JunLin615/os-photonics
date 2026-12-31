@@ -344,7 +344,7 @@ def register(*, report, reference, tolerance):
 
 
 def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, assignment_gap=None, retain=None, project_waves=None,
-          exterior_planes_nm=None, exterior_leads=None, save_traces=False):
+          exterior_planes_nm=None, exterior_leads=None, save_traces=False, windows=()):
     """Anchor labels at the highest frequency. No extrapolation over mode changes."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
@@ -387,6 +387,22 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
     if exterior_leads is not None:
         parameters,indices = _leads(parameters,exterior_planes_nm,exterior_leads)
         table.update(exterior_leads=exterior_leads,lead_material_indices={s:i+2 for s,i in indices.items()})
+    observations = []
+    if windows:
+        table["windows"] = windows
+        # Bare exterior guides are phase shifted for S. Propagate the entire
+        # field (including decay) across that same distance for each window.
+        planes = exterior_planes_nm or facets
+        if not isinstance(windows,list):
+            raise ValueError("supply a list of windows")
+        for w in windows:
+            if not isinstance(w,dict) or w.get("side") not in ("left","right") or not (
+                    type(w.get("distance_nm")) in (int,float) and w["distance_nm"]>=0):
+                raise ValueError("require a side and nonnegative window distance")
+            side = w["side"]
+            i = int(side=="right")
+            extra = 0 if side in indices else abs(planes[i]-facets[i])
+            observations.append(dict(w,distance_nm=w["distance_nm"]+extra))
     if assignment_gap is not None:
         table["assignment_gap"] = assignment_gap
     if retain is not None:
@@ -415,7 +431,7 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
             local = dict(local,layers=ordered)
         current = []
         try:
-            report = facet(**local, wavelength_nm=wave, _traces=current)
+            report = facet(**local, wavelength_nm=wave, _traces=current, windows=observations)
         except (ValueError, np.linalg.LinAlgError) as exc:
             if not str(exc).startswith("unresolved") and not isinstance(exc, np.linalg.LinAlgError):
                 raise
@@ -525,6 +541,11 @@ def solve(*, source, frequencies_Hz, parameters, min_overlap, reference_ohm=50, 
                    reference_planes_nm=table["reference_planes_nm"], S=_rotate(trial["S"], rotation),
                    radiation={k:_rotate(g,launch) for k,g in trial["radiation"].items()},
                    absorption=[_rotate(g,launch) for g in trial["absorption"]])
+        if windows:
+            row["windows"] = {
+                w["id"]:dict(spec=w,forms={k:_rotate(g,launch) for k,g in
+                                          trial["windows"][w["id"]]["forms"].items()})
+                for w in windows}
         def rotate_volume(volume):
             return dict(volume,absorption=[_rotate(g,launch) for g in volume["absorption"]],
                         outside=_rotate(volume["outside"],launch))
