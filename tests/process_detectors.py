@@ -52,3 +52,37 @@ gap["paths"][1]["steps"][-1]["ray"] = dict(ray,angle_deg=22)
 g = process_table.read(table=table,rows=[gap])["channels"][0]
 assert g["unmatched_indices"]==[1] and g["uncovered_A"]==.00035
 assert g["predicted_A"][0]<lo and g["predicted_A"][1]>hi
+
+cal = deepcopy(pair)
+cal["ports"] = {}
+cal["contrast_limits"] = [0,.2]
+for path in cal["paths"]:
+    nominal = path.pop("responsivity_A_W")
+    cal["ports"][path["port"]] = dict(source="synthetic",dark_A=[1e-6,2e-6],linear_max_A=.0002,
+        samples=[dict(wavelength_nm=400,responsivity_A_W=[nominal-.01,nominal+.01])])
+def check():
+    return process_table.read(table=table,rows=[cal])
+result = check()
+print(result)
+assert result["acceptance"]=="pass"
+ch = result["channels"][0]
+for i in range(101):
+    ts,tp = airy(cos(a),2*cos(b)),airy(1/cos(a),2/cos(b))
+    for gain in (.49,.51):
+        for other in (.34,.36):
+            for dark in (1e-6,2e-6):
+                for offset in (1e-6,2e-6):
+                    pos = .001*(1-ts)*gain*(.75*ts+.25*tp)+dark
+                    neg = .001*(1-ts)*other*tp+offset
+                    assert ch["predicted_A"][0]<=pos-neg<=ch["predicted_A"][1]
+                    assert ch["contrast"][0]<=(pos-neg)/(pos+neg)<=ch["contrast"][1]
+cal["ports"]["+"]["linear_max_A"] = 5e-5
+assert check()["acceptance"]=="fail"
+cal["ports"]["+"]["linear_max_A"] = .0002
+cal["contrast_limits"] = [-1,0]
+assert check()["acceptance"]=="fail"
+for port in cal["ports"].values():
+    port["dark_A"] = [0,0]
+for path in cal["paths"]:
+    path["power_W"] = 0
+assert check()["acceptance"]=="unresolved" and check()["channels"][0]["contrast_undefined_possible"]
