@@ -1,0 +1,54 @@
+"""Convert signed image-plane flux to registered pixel heat with explicit fractions."""
+import json
+from math import fsum
+
+from .finite_aperture import _number
+
+
+def convert(camera, *, source, kind, bands):
+    """Accept a trusted aperture_camera result and uniform fractions at exact wavelengths."""
+    if (not isinstance(source, str) or not source.strip() or kind not in ("measured", "synthetic", "fitted")
+            or not isinstance(bands, list)):
+        raise ValueError("declare conversion source, kind and spectral fractions")
+    lookup = {}
+    for band in bands:
+        if set(band) != {"wavelength_nm", "absorptance", "heat_fraction"}:
+            raise ValueError("expected wavelength_nm, absorptance and heat_fraction")
+        w = band["wavelength_nm"]
+        if (not _number(w) or w <= 0 or w in lookup or
+                any(not _number(band[k]) or not 0 <= band[k] <= 1 for k in ("absorptance","heat_fraction"))):
+            raise ValueError("expected distinct positive wavelengths and fractions in [0,1]")
+        lookup[w] = band
+    g = camera["geometry"]
+    frame = g["frame"]
+    u, v = frame["u"], frame["v"]
+    rows, cols = g["shape"]
+    points, absorbed, watts, excluded = [], [], [], []
+    missing = [m["id"] for m in camera["modes"] if m["wavelength_nm"] not in lookup]
+    for j in range(rows):
+        for i in range(cols):
+            x = g["center_nm"][0]+(i-(cols-1)/2)*g["pitch_nm"][0]
+            y = g["center_nm"][1]+(j-(rows-1)/2)*g["pitch_nm"][1]
+            points.append([(o+x*a+y*b)*1e-9 for o,a,b in zip(frame["origin_nm"],u,v)])
+            parts, local = [], []
+            for mode in camera["modes"]:
+                power = mode["path"]["steps"][-1]["detector"]["pixel_W"][j][i]
+                band = lookup.get(mode["wavelength_nm"])
+                if power < 0 or band is None:
+                    excluded.append(dict(row=j, column=i, mode=mode["id"], signed_W=power,
+                                         missing_band=band is None, backflow=power < 0))
+                    continue
+                parts.append(power*band["absorptance"])
+                local.append(parts[-1]*band["heat_fraction"])
+            absorbed.append(fsum(parts))
+            watts.append(fsum(local))
+    edges = [[s*length*1e-9 for s in axis] for axis,length in zip((u,v),g["active_nm"])]
+    transfer = dict(frame="bench", source=source, points_m=points, power_W=watts,
+                    total_W=fsum(watts), cell_edges_m=edges)
+    result = dict(source=source, kind=kind, bands=bands, optical_source=camera["source"],
+                  status="partial" if excluded else "covered", missing_modes=missing,
+                  excluded=excluded, covered_absorbed_W=fsum(absorbed),
+                  covered_pixel_absorbed_W=absorbed, covered_heat=transfer,
+                  heat=None if excluded else transfer)
+    json.dumps(result, allow_nan=False)
+    return result

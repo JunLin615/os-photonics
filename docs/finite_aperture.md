@@ -395,3 +395,34 @@ frame. See tests/camera_shared.py for a direct covariance comparison.
 跨帧共用。按上式消去各像元局部变量后求全局分数。报告标准化辐照度偏移，
 不改标定和预测。假定曝光噪声独立，暗平场均值独立，除共同辐照度标准外
 无跨像元耦合。无法识别改名复用同一帧。
+
+### Pixel heat exchange / 像元热源交换
+
+```python
+from os_photonics.camera_heat import convert
+from os_photonics.aperture_camera import solve
+from os_photonics.utilities import guide
+camera = solve(**guide("aperture_camera")["example"])
+bands = [dict(wavelength_nm=w, absorptance=a, heat_fraction=h)
+         for w,a,h in [(500,.8,.25), (600,.5,1)]]
+report = convert(camera, source="synthetic film", kind="synthetic", bands=bands)
+print(report["covered_absorbed_W"], report["heat"])
+```
+
+Use actual signed mode watts, independently of electrical gain or holdout
+agreement. Supply uniform spectral absorption and the local fraction of
+absorbed energy converted to heat. Missing exact wavelengths or backflow
+keep heat null and leave only a covered subtotal. Each active rectangle
+has uniform heat density, integrated W and bench center and edges in m.
+Rows precede columns. No optical feedback, lateral transport, inactive
+gap heating or subpixel structure is inferred.
+
+With OS Physics installed run `python -I examples/image_heat.py`. The
+synthetic tilted pixel absorbs 4.30445 pW and deposits 1.83593 pW.
+Removing one receiving triangle leaves half unmapped.
+
+按各模式实际有符号通量计算，与电响应标定和留出判定分开。逐波长给出
+统一的吸收率和吸收后局部转热比例。缺谱线或反向通量时仅保留覆盖小计，
+完整热源为空。各有效区假定均匀发热，逐行输出台架米制中心、边向量及积分瓦。
+不含光学反馈、横向输运、间隙吸热或像元内部结构。两仓联算示例中倾斜
+像元吸收 4.30445 pW、转热 1.83593 pW，去掉一个接收三角形后漏映射一半。
