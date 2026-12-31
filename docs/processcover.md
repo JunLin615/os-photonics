@@ -453,3 +453,32 @@ Run `python -BI tests/process_lots.py`. 合成两训练批保留 n=2，独立一
 透射预测约 0.639997–0.642529，与 Airy 样点核对。修改留出值只改变
 验证结论。两个计数可分别解释却无法共用同一暗场，改用独立仪器后有解。
 无真实批次或标定。
+
+### New designs from witness lots / 跨批材料用于新设计
+
+Use `process_lots.solve(..., systems=[...])` or the same installed
+JSON utility. See `python -I tests/process_system.py` for a film_seed
+design with quantization, two training lots, a separate validation
+lot, two fresh manufacturing windows and archive replay. Each system
+gives id, source, processcover stacks with unit and thickness axes,
+process settings and rows. Give each row id, device, quantity,
+limits_W and samples with positive power_W instead of weight.
+Optional uncovered_W contributes [0, uncovered_W] before testing.
+
+Every retained material alternative overrides matching material_id
+entries on both faces. Others keep their specified constants. Use
+the same material IDs only where physical transfer is justified.
+The new process variables are independent of those in the training
+lots. Test all channels on the same box. A blind pass needs every
+model and box inside all limits. A blind fail requires a violated
+channel on every box of every model. No confirmed training model
+leaves the decision unresolved. Check top-level transfer status
+separately. A rejected validation lot invalidates transfer even if
+the blind design prediction passes. No phase or unsampled beam
+conditions are inferred.
+
+按材料名迁移假设，新器件另给工艺范围。各通道使用实际光线瓦数，在同一
+参数盒上联合判断。合成双角双偏振 1 mW 例，四分之一波膜的泄漏为
+639.993–640.112 µW，信号透过 998.943–1000 µW，半波膜不通过。
+新增 50 µW 未覆盖激发使前者未决。留出批不参与选模或预测，必须另看
+顶层迁移状态。留出失败时不能凭设计盲算通过判定产品合格。
