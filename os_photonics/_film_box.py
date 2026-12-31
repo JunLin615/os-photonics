@@ -39,11 +39,14 @@ def _side(modes,layers,wave,steps=None):
     r,er = interface(len(layers))
     t,et = 1+r,er
     for i in reversed(range(len(layers))):
-        phase,dp = _mul(modes[i+1][0],layers[i])
+        phase,dp = _mul(modes[i+1][0],layers[i][:2])
         z = cmath.exp(2j*pi*phase/wave)
         # Both endpoint phases have nonnegative imaginary part, hence
         # |d exp(i*x) / dx| <= 1 everywhere on their straight segment.
         dz = min(2,2*pi*dp/wave)
+        if len(layers[i])==3:
+            # Additional passive matched path referenced to the two faces.
+            (z,dz) = _mul((z,dz),layers[i][2])
         b,eb = r*z*z, er+abs(r)*min(2,2*dz)
         f,ef = interface(i)
         g,eg = _mul((f,ef),(b,eb))

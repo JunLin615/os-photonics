@@ -12,7 +12,7 @@ def solve(*, device, source, stack, samples, distance_nm=(0,0)):
         return _solve(kernel,device,source,stack,samples,distance_nm)
     layers = stack.get("layers",[])+stack.get("back_layers",[])
     flat,_,info = _plate(stack,layers,[])
-    return dict(_solve(kernel,device,source,flat,samples,distance_nm),**info)
+    return dict(_solve(kernel,device,source,flat,samples,distance_nm,plate=info.get("matched")),**info)
 
 
 def _plate(stack,layers,widths,shift=0,radius=0):
@@ -21,18 +21,99 @@ def _plate(stack,layers,widths,shift=0,radius=0):
         return dict(stack,layers=layers),widths,{}
     allowed = {"incident_n","layers","substrate_n","substrate_thickness_nm",
                "back_layers","exit_n","coherence","alpha_power_m_inv"}
-    if (set(stack)-allowed or stack.get("coherence")!=1
-            or stack.get("alpha_power_m_inv",0)!=0):
-        raise ValueError("phase export requires a coherent plate without separate power attenuation")
+    if set(stack)-allowed or stack.get("coherence")!=1:
+        raise ValueError("phase export requires a coherent plate")
     at = len(stack.get("layers",[]))
     gap = dict(n=stack["substrate_n"],thickness_nm=stack["substrate_thickness_nm"]+shift)
     layers = layers[:at]+[gap]+layers[at:]
     widths = widths[:at]+[(radius,0)]+widths[at:]
     flat = dict(incident_n=stack.get("incident_n",1),layers=layers,substrate_n=stack.get("exit_n",1))
-    return flat,widths,dict(substrate_index=at)
+    alpha = pt._power(stack.get("alpha_power_m_inv",0))
+    info = dict(substrate_index=at)
+    if alpha:
+        info["matched"] = [at,alpha,0]
+    return flat,widths,info
 
 
-def _solve(run,device,source,stack,samples,distance_nm,widths=None,heat_basis=False):
+
+def _coating_loss(index,q,d,wave,h,a,b):
+    """Plane-wave dissipation integral with opposite entry references."""
+    from math import expm1, exp, sin
+    n,k = index
+    if not k or not d:
+        return 0
+    kd = 2*pi*d/wave
+    u,v = q.real*kd,q.imag*kd
+    direct = -expm1(-2*v)/(2*v) if v else 1
+    cross = exp(-v)*(sin(u)/u if u else 1)
+    axial = h*h/abs(q)**2
+    rem = direct-abs(cross)
+    if max(abs(u),v)<.1:
+        def series(x):
+            return x*(1/6+x*(1/120+x*(1/5040+x*(1/362880+x/39916800))))
+        rem = exp(-v)*(series(v*v)-series(-u*u))
+    z = b if cross>=0 else -b
+    intensity = (1+axial)*rem*(abs(a)**2+abs(b)**2)+abs(cross)*(abs(a+z)**2+axial*abs(a-z)**2)
+    return 2*n*k*kd*intensity
+
+
+def _matched(indices,h,wave,layers,widths,plate,p,incident=None):
+    """Scattering disks or bilateral loss forms with a matched attenuation segment."""
+    from ._film_box import _wave, _div, _mul, _side, _fields, _sum, _heat
+    from math import expm1
+    at,alpha,phase = plate
+    widths = widths or [(0,0)]*len(layers)
+    for (n,k),(_,dn) in zip(indices[1:-1],widths):
+        if n<=abs(dn.real) or k<abs(dn.imag):
+            raise ValueError("require passive indices in all plate layers")
+    n,k = indices[at+1]
+    dd,dn = widths[at]
+    if k or dn.imag or n-abs(dn)<=abs(h):
+        raise ValueError("matched plate requires real propagating substrate")
+    depth = [(v["thickness_nm"],w[0]) for v,w in zip(layers,widths)]
+    d = depth[at][0]
+    if d<=dd:
+        raise ValueError("require positive plate thickness")
+    errors = [0]+[abs(dn) for _,dn in widths]+[0]
+    modes = [_wave(idx,h,e,p) for idx,e in zip(indices,errors)]
+    q,y = modes[at+1]
+    length,dl = _mul((d,dd),_div((n,abs(dn)),q))
+    depth[at] = (d,dd,(exp(1j*phase-.5e-9*alpha*length),min(1,.5e-9*alpha*dl)))
+    if incident is None:
+        return _side(modes,depth,wave)+_side(modes[::-1],depth[::-1],wave)
+    x,b = (complex(*z) for z in incident)
+    front = _fields(modes,depth,wave,x)
+    rear = _fields(modes[::-1],depth[::-1],wave,b)[::-1]
+    values,ranges = [],[]
+    for j,(left,right) in enumerate(zip(front,rear)):
+        pair = _sum(left[0],right[1]),_sum(left[1],right[0])
+        if j==at:
+            def loss(sign):
+                factor = -expm1(-alpha*1e-9*max(0,length.real+sign*dl))
+                return factor*max(0,y[0].real+sign*y[1])*fsum(max(0,abs(z)+sign*e)**2 for z,e in pair)
+            center,lo,hi = loss(0),loss(-1),loss(1)
+        else:
+            qj = modes[j+1][0]
+            axial = h if p else 0
+            center = _coating_loss(indices[j+1],qj[0],depth[j][0],wave,axial,pair[0][0],pair[1][0])
+            lo,hi = _heat(indices[j+1],widths[j][1],depth[j],qj,wave,axial,pair,center)
+        values.append(center)
+        ranges.append([lo,min(1,hi)])
+    return dict(center=values,ranges=ranges)
+
+
+def _plate_result(media,wave,stack,widths,plate,p,incident=None):
+    args = (*media,wave,stack["layers"])
+    try:
+        return _matched(*args,widths,plate,p,incident)
+    except ArithmeticError:
+        center = _matched(*args,None,plate,p,incident)
+        if incident is None:
+            return [(z,2) for z,_ in center]
+        return dict(center,ranges=[[0,1] for _ in center["center"]])
+
+
+def _solve(run,device,source,stack,samples,distance_nm,widths=None,heat_basis=False,plate=None):
     if (not samples or len(distance_nm)!=2 or set(stack)-{"incident_n","substrate_n","layers"}
             or any(set(layer)-{"n","thickness_nm"} for layer in stack.get("layers",[]))):
         raise ValueError("give bare film parameters, two plane distances and front samples")
@@ -54,6 +135,16 @@ def _solve(run,device,source,stack,samples,distance_nm,widths=None,heat_basis=Fa
         film,s,p = (next(results)["result"] for _ in range(3))
         indices = film["indices"][0],film["indices"][-1]
         h = s["kx_over_k0"]
+        media.append((film["indices"],h))
+        if plate:
+            radii_pair = []
+            for pol,out in enumerate((s,p)):
+                ports = _plate_result(media[-1],sample["wavelength_nm"],stack,widths,plate,pol)
+                radii_pair.append([min(2,e) for _,e in ports])
+                for k,(z,_) in enumerate(ports):
+                    out["S"][(k//2)^(k%2)][k//2] = [z.real,z.imag]
+            if widths is not None:
+                errors.append(list(map(max,zip(*radii_pair))))
         for k,channel in enumerate(converters):
             i = k//2
             j = i if channel["quantity"]=="R" else 1-i
@@ -63,9 +154,8 @@ def _solve(run,device,source,stack,samples,distance_nm,widths=None,heat_basis=Fa
             angle = s["rear_angle_deg"] if i else sample["angle_deg"]
             channel["samples"].append(dict(wavelength_nm=sample["wavelength_nm"],angle_deg=angle,
                 reference=ref,matrix=[[s["S"][j][i],[0,0]],[[0,0],pp]]))
-        if widths is not None:
+        if widths is not None and not plate:
             from ._film_box import radii
-            media.append((film["indices"],h))
             errors.append(radii(film["indices"],h,sample["wavelength_nm"],stack["layers"],
                                 widths,[c["samples"][-1] for c in converters]))
         if "launch" in sample:
@@ -92,20 +182,29 @@ def _solve(run,device,source,stack,samples,distance_nm,widths=None,heat_basis=Fa
             jobs,weights = _illumination(stack,row["paths"][0],refs)
             calls.extend(jobs)
             batches.append((i,jobs,weights,row["paths"][0]["power_W"]))
-        results = iter(run(calls))
+        results = iter(run(calls)) if not plate else None
         for (i,jobs,weights,total),channel in zip(batches,bounds):
-            powers = [next(results)["result"]["layer_W_m"] for _ in weights]
+            if plate:
+                probes = [_plate_result(media[i],j["wavelength_nm"],stack,widths,plate,
+                                        j["polarization"]=="p",j["incident"]) for j in jobs]
+                powers = [b["center"] for b in probes]
+            else:
+                powers = [next(results)["result"]["layer_W_m"] for _ in weights]
             layers = [fsum(w*a for w,a in zip(weights,column)) for column in zip(*powers)]
             span = channel["predicted_W"]
             loads.append(dict(sample_index=i,layer_W=layers,absorbed_W=fsum(layers),offline_W=span,
                               balance_W=[x-fsum(layers) for x in span]))
-            if widths is not None:
+            if widths is not None and plate:
+                loads[-1]["layer_ranges_W"] = [
+                    [fsum(w*b["ranges"][k][t] for w,b in zip(weights,probes)) for t in (0,1)]
+                    for k in range(len(layers))]
+            elif widths is not None:
                 from ._film_box import heat
                 loads[-1]["layer_ranges_W"] = heat(*media[i],stack["layers"],widths,
                                                     jobs,weights,powers,total)
     export = {}
     if heat_basis:
-        export["heat_basis"] = _basis(run,stack,samples,converters,media,widths)
+        export["heat_basis"] = _basis(run,stack,samples,converters,media,widths,plate)
     return dict(status="computed",source=source,kind="simulated",stack=stack,samples=samples,
                 converters=converters,loads=loads,**export,**(dict(process_radii=errors) if errors else {}))
 
@@ -130,7 +229,7 @@ def _illumination(stack,path,refs):
     return jobs,weights
 
 
-def _basis(run,stack,samples,converters,media,widths):
+def _basis(run,stack,samples,converters,media,widths,plate):
     """Four probes per polarization determine each Hermitian layer form."""
     from ._film_box import heat
     result = []
@@ -146,6 +245,10 @@ def _basis(run,stack,samples,converters,media,widths):
                 path = dict(jones=vector(a),counter_jones=vector(b),power_W=1,
                             steps=[dict(ray=sample)])
                 jobs.append(_illumination(stack,path,refs)[0][p])
+        if plate:
+            result.append([_plate_result(media[i],j["wavelength_nm"],stack,widths,plate,
+                                        j["polarization"]=="p",j["incident"]) for j in jobs])
+            continue
         probes = []
         for job,out in zip(jobs,run(jobs)):
             values = out["result"]["layer_W_m"]
@@ -247,7 +350,7 @@ def bind(*,study,system_id,films,max_samples=4096,enclose=False,conditioning=Non
                     f = selected[name]
                     film = _solve(run,name,system["source"],stack,f["samples"],
                                   f.get("distance_nm",(0,0)),widths if enclose else None,
-                                  f.get("heat_basis",False))
+                                  f.get("heat_basis",False),info.get("matched"))
                     outputs.append(dict(film,**info))
                 data["cells"].append(dict(model=m["id"],index=i,point=point,films=outputs))
     return dict(data=data,sha256=pt._digest(data))
