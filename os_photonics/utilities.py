@@ -22,6 +22,7 @@ def _records():
             channels=[dict(id="pump",port="T",weights=[1,0],max_W=.00043),
                       dict(id="signal",port="T",weights=[0,1],min_W=.00043)])),
         "wedge": ("solve", "wedge", dict(_wedge(),coherence=[0,.5,1])),
+        "process_lots": ("solve","processcover",_process_lots()),
         "film_seed": ("solve","design",dict(source="synthetic high reflector",
             materials={k:dict(n=n,bounds_nm=[30,250]) for k,n in (("H",2.2),("L",1.4))},
             stack=dict(substrate_n=1.5),tick_nm=.1,
@@ -481,6 +482,7 @@ def guide(name=None):
     catalog["wedge_lot"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge_system"].update(requires_node=True, requires_python_packages=["numpy"])
     catalog["wedge"].update(requires_node=True, requires_python_packages=["numpy"])
+    catalog["process_lots"]["requires_node"] = True
     catalog["film_seed"]["requires_node"] = True
     catalog["optics_coating"]["requires_node"] = True
     catalog["camera_readout"]["requires_node"] = True
@@ -937,3 +939,17 @@ def _wedge_lot():
                                    bin_nm=[659,661],reading_W=.000222,atol_W=.000001)],
                 channels=[dict(id="pump",port="T",weights=[1,0],max_W=.000367),
                           dict(id="signal",port="T",weights=[0,1],min_W=.000368)])
+
+
+def _process_lots():
+    ray = dict(wavelength_nm=600,angle_deg=0,polarization="s",weight=1)
+    obs = dict(id="witness",device="coating",quantity="R",role="observe",samples=[ray])
+    target = dict(obs,id="system",quantity="T",role="target",limits=[.6,.7])
+    stack = dict(substrate_n=1,layers=[dict(material_id="H",thickness_nm=75,bounds_nm=[70,80])])
+    job = dict(task="processcover",kind="synthetic",source="synthetic single film",
+               layer_radius_nm=[5],resolution_nm=.25,min_pass=1,rows=[obs,target],
+               stacks=[dict(id="coating",unit="part",axes=[0],stack=stack)])
+    models = [dict(id=str(n),source="synthetic",indices={"H":n}) for n in (1.6,2)]
+    lots = [dict(id=i,source="synthetic "+i,role=role,readings={"witness":dict(value=v,abs_error=.002)})
+            for i,role,v in [("A","fit",.36),("B","fit",.358),("C","holdout",.359)]]
+    return dict(job=job,models=models,lots=lots)
