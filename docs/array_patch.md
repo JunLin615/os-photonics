@@ -199,3 +199,48 @@ compare 与 finite 可带 1 至 16 个 receivers 设置，共用有限求解、
 照明和相位原点。设备与辐照度由阵列提供。只收散射光，可另加本振。
 各接收面独立，重叠视场不能直接相加。另查每个接收面的 status。
 mode_goal 需单独调用 cubereceiver。
+
+## Larger finite patches / 较大阵列
+
+Select [voxeliter](voxeliter.md) explicitly with iterative. This changes
+the approximation to radiation-corrected point dipoles. No automatic
+fallback occurs. Supply interaction, max_cells, max_iterations, restart,
+rtol, balance_rtol, pair_cache_bytes, polar_nodes, azimuth_nodes and
+fields inside iterative as needed. Omit the cubewave controls and
+receivers. Use fields=true for angular far_field samples. Up to 8192 tiles
+are allowed. Occupied site budget defaults to 256 with maxima of 1024
+for pairs or 8192 for fft, subject to FFT workspace limits. build returns
+a voxeliter finite_model. The direct voxel_model is null above 64 sites.
+
+```python
+from os_photonics import solve
+case = dict(task="array_patch", source="synthetic", pixel_nm=15,
+            wavelength_nm=532, periods=[10,8], indices=[[[1.4,.02]]],
+            missing=[[3,2]], irradiance_W_m2=1000, export_models=True,
+            iterative=dict(interaction="fft"))
+p = solve(case)["result"]
+if p["status"] == "computed" and p["finite_model"]:
+    optical = dict(source=case["source"], irradiance_W_m2=case["irradiance_W_m2"],
+                   device=p["finite_model"], origin_m=[0,0,0],
+                   axes_bench=[[1,0,0],[0,1,0],[0,0,1]])
+    grid = dict(frame="bench", origin_m=[-75e-9,-60e-9,0],
+                spacing_m=[15e-9]*3, shape=[10,8,1])
+    out = solve(dict(task="volumegrid", optical=optical, grid=grid))["result"]
+    print(p["finite"]["absorption_W"], out["status"], out.get("mapped_W"))
+```
+
+Here [volumegrid](volumegrid.md) solves the exported model again and
+maps all absorption locally to heat. Verify coverage before using a grid.
+The synthetic 79-site pair and FFT operators agree on about 0.1664 pW.
+This checks implementation consistency. Inspect host_kd, max_internal_kd,
+power balance and refinement independently. A solver failure without
+moments returns finite_diagnostics and no finite power. A balance failure
+keeps estimates with unresolved status. The periodic calculation still
+uses the complete cell.
+
+显式提供 iterative 才启用点偶极近似。迭代和角度参数写在此对象内，
+不能合用完整立方体接收面。fields=true 可取远场。最多 8192 单元，
+散射点预算默认 256，点对法上限 1024，FFT 上限 8192 并受工作区限制。
+上述脚本导出后由 volumegrid 复算并按全部就地转热映射。79 点合成例
+两种算法均得约 0.1664 pW，需另查格距、能量和映射覆盖。迭代失败
+无场时只报诊断，功率未闭合时保留估计并标记 unresolved。
