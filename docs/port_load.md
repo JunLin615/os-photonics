@@ -32,3 +32,20 @@ reference_planes_nm。所有节点必须已在相同正交功率基底和参考�
 不自动追踪简并模、移动端面或急变相位，需另做中间温度留出校验。
 原生光路只提供由光源到观测面的复传输。发射和收集重叠须明确给出，
 回路在本仓闭合。未观测功率不能直接当成吸收。上述合成联算不代表实测。
+
+## Held loads / 负载留出
+
+Run `python -BI tests/port_validation.py` with NumPy. Pass
+`port_load.validate` the ordinary port_receiver.feedback device, drive and
+max_condition, replacing load and load_source with knots, a withheld
+temperature_K and two direct reports held and refined at that temperature.
+Use identical port registration and a fixed device. Keep sources and settings
+for both solves. Per frequency compare interpolated minus held, held minus
+refined and interpolated minus refined. Signed W differences add, norms
+generally do not. The test checks a geometric series for a spatial guide.
+These are discrete discrepancies, without a guarantee of convergence.
+
+温度留出点不能是表节点。保持器件、驱动和端口一致，分别回送插值、独立直算、
+加密直算的负载。逐频给出算子差、出射复场差、通道功率差和两侧净功率差。
+前两项有符号功率差相加得到总差，范数无此性质。缺线或近奇异则保留各路
+状态。调用方负责直算来源和加密设置，差异不代表连续界或实测误差。
