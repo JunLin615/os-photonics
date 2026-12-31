@@ -7,8 +7,8 @@ from .finite_aperture import _pair
 from ._visibility import _cross
 
 
-def reflect(path, spec, surface, areas, absorption, mesh):
-    if (set(spec) != {"source","r","screens","max_sweeps","tolerance_V_m"}
+def reflect(path, spec, surface, areas, absorption, mesh, blockers=(), blocker_absorption=0):
+    if (set(spec) - ({"blocker_r"} if blockers else set()) != {"source","r","screens","max_sweeps","tolerance_V_m"}
             or not _pair(spec["r"]) or not isinstance(spec["source"],str)
             or not spec["source"].strip()):
         raise ValueError("declare reflector source, complex r, screens and sweep controls")
@@ -32,8 +32,26 @@ def reflect(path, spec, surface, areas, absorption, mesh):
         screen = dict(frame=chart,shape=[1,1],dx_nm=width*1e9,dy_nm=size/width*1e9,
                       r=spec["r"],t=[0,0],subcells=steps[-1].get("subcells",1))
         facets.append(dict(screen=screen,detector=None))
+    if blockers:
+        r = spec.get("blocker_r",[0,0])
+        if not _pair(r) or abs(complex(*r))**2 + blocker_absorption > 1+1e-12:
+            raise ValueError("invalid blocker reflection or absorption")
+        for center,area in blockers:
+            size = hypot(*area)
+            normal = [x/size for x in area]
+            axis = min(([1,0,0],[0,1,0],[0,0,1]),key=lambda a:abs(sum(x*y for x,y in zip(normal,a))))
+            tangent = _cross(axis,normal)
+            u = [x/hypot(*tangent) for x in tangent]
+            chart = dict(origin_nm=center,u=u,v=_cross(normal,u))
+            pitch = size**.5*1e9
+            screen = dict(frame=chart,shape=[1,1],dx_nm=pitch,dy_nm=pitch,
+                          r=r,t=[0,0],subcells=steps[-1].get("subcells",1))
+            facets.append(dict(screen=screen,detector=None))
     report = solve(source=spec["source"],plane=plane,frame=frame,screens=spec["screens"],
                    probes=[],sensor=facets,sensor_mesh=mesh,max_sweeps=spec["max_sweeps"],
                    tolerance_V_m=spec["tolerance_V_m"])
+    if blockers:
+        report["blocker_incident"] = report["sensor_incident"][len(areas):]
+        report["sensor_incident"] = report["sensor_incident"][:len(areas)]
     report["specification"] = spec
     return report

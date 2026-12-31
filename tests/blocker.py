@@ -67,3 +67,30 @@ state = steady(case,conversion=inputs["conversion"],blocker=inputs["blocker"],as
 print(state["status"],state["history"])
 assert state["status"]=="converged"
 assert isclose(sum(state["equilibrium"]["sink_W"]),state["input_heat"]["total_W"],abs_tol=1e-18)
+
+# The same opaque lip now participates in the echo solve.
+screen = dict(frame=dict(path["frame"],origin_nm=[0,0,480]),dx_nm=180,dy_nm=180,
+              shape=[1,1],r=[.5,0],t=[0,.8])
+mirror = dict(source="synthetic echo",r=[.2,0],screens=[],max_sweeps=20,tolerance_V_m=1e-10)
+joint = dict(case=case,conversion=inputs["conversion"],assembly=assembly,
+             max_iterations=5,tolerance_W=1e-20,shadow_clearance_m=1e-12,
+             blocker=dict(inputs["blocker"],bands=[dict(wavelength_nm=500,absorptance=.6,heat_fraction=.5)]),
+             reflectors=dict(green=mirror))
+direct = steady(**joint)["initial"]
+for a,b in zip(direct["blocker"]["modes"][0]["signed_W"],state["initial"]["blocker"]["modes"][0]["signed_W"]):
+    assert isclose(a,b,rel_tol=1e-12)
+mirror.update(screens=[screen])
+black = steady(**joint)
+mirror.update(blocker_r=[.4,.1])
+bright = steady(**joint)
+assert black["status"]==bright["status"]=="converged"
+for key in ("material_conversion","blocker"):
+    x,y = [run["optical"][key]["heat"]["total_W"] for run in (black,bright)]
+    print(key,x,y)
+    assert not isclose(x,y,rel_tol=1e-6)
+result = bright["optical"]
+assert isclose(result["joint_heat"]["total_W"],
+               .2*result["modes"][0]["total_W"]+.3*result["blocker"]["modes"][0]["total_W"])
+assert isclose(sum(bright["equilibrium"]["sink_W"]),bright["input_heat"]["total_W"],abs_tol=1e-18)
+mirror.update(max_sweeps=1)
+assert steady(**joint)["reason"]=="reflection_limit"
