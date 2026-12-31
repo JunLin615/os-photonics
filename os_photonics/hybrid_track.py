@@ -219,13 +219,13 @@ def example():
     n = 16
     for layer in params["layers"][::2]:
         layer["continuous_orders"] = [12,n]
-    R = np.eye(2*n,dtype=complex)*(.25+.1j)
+    R = [[[.25,.1] if i==j else [0.,0.] for j in range(2*n)] for i in range(2*n)]
     for i in range(n):
         j = n+(i+1)%n
-        R[i,j] = R[j,i] = .2j
+        R[i][j],R[j][i] = [0.,.2],[0.,.2]
     case.update(trajectory_nm=[[[0,0],[55,0],[-32,0]],[[0,0],[85,0],[-32,0]]],
         edge_returns=[dict(angles_rad=[.3]*n,distance_nm=[250]*n+[175]*n,
-                           matrix=np.stack([R.real,R.imag],axis=-1).tolist()),None],
+                           matrix=R),None],
         mount=dict(branch=1,travel_nm=[[0,0],[3,0],[0,0]],cell=0,neutral_K=325,bias_per_K=.06),
         event_tol_s=1e-9,max_move_nm=16,max_halvings=7)
     return case
