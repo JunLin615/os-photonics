@@ -83,6 +83,16 @@ def count_queries(queries,windows,lots,rows,meters,mixture):
                 mixture.at(_number(q["time_s"]))
 
 
+def ticket_options(ticket):
+    from .process_table import _digest
+    data = ticket["data"]
+    if (ticket["sha256"]!=_digest(data) or not data["options"]
+            or any(type(o["cost"]) is not int or o["cost"]<=0 for o in data["options"])
+            or sum(o["cost"] for o in data["options"])>data["budget"]):
+        raise ValueError("invalid repeat ticket")
+    return data["options"]
+
+
 def round_budget(ledger):
     budget = ledger["budget"]
     if type(budget) is not int or budget<0 or not isinstance(ledger["rounds"],list) or not ledger["rounds"]:
@@ -90,12 +100,20 @@ def round_budget(ledger):
     names = set()
     remaining = budget
     for item in ledger["rounds"]:
-        if (not isinstance(item,dict) or set(item)!={"id","cost","queries","windows","source","kind"}
-                or not isinstance(item["id"],str) or not item["id"].strip() or item["id"] in names
-                or type(item["cost"]) is not int or item["cost"]<=0):
-            raise ValueError("give each round a distinct id and a positive integer cost")
+        if (not isinstance(item,dict) or not isinstance(item.get("id"),str)
+                or not item["id"].strip() or item["id"] in names):
+            raise ValueError("give each round a distinct id")
+        fields = set(item)-{"id","source","kind"}
+        if fields=={"ticket","counts"}:
+            cost = sum(o["cost"] for o in ticket_options(item["ticket"]))
+        elif fields=={"cost","queries","windows"}:
+            cost = item["cost"]
+        else:
+            raise ValueError("give windows and cost or a ticket and raw counts")
+        if type(cost) is not int or cost<=0:
+            raise ValueError("give each round a positive integer cost")
         names.add(item["id"])
-        remaining -= item["cost"]
+        remaining -= cost
     if remaining<0:
         raise ValueError("rounds exceed the repeat budget")
     return remaining
@@ -105,8 +123,34 @@ def add_recheck(request,lots,repeats,rows,meters,mixture):
     if isinstance(request,dict) and set(request)=={"budget","rounds"}:
         round_budget(request)
         for item in request["rounds"]:
-            add_recheck({k:v for k,v in item.items() if k not in ("id","cost")},
-                        lots,repeats,rows,meters,mixture)
+            if "ticket" not in item:
+                add_recheck({k:v for k,v in item.items() if k not in ("id","cost")},
+                            lots,repeats,rows,meters,mixture)
+                continue
+            from .process_protocol import queries
+            options = ticket_options(item["ticket"])
+            counts = item["counts"]
+            if (not isinstance(counts,dict) or set(counts)!={o["id"] for o in options}
+                    or item.get("kind") not in ("synthetic","measured")
+                    or not isinstance(item.get("source"),str) or not item["source"].strip()):
+                raise ValueError("source each ticket and supply all selected counts")
+            checks = queries(options,request["budget"],meters,lots,rows,post=True)
+            by_id = {lot["id"]:lot["readings"] for lot in lots}
+            instruments = {m["id"]:m for m in meters}
+            for opt,q in zip(options,checks,strict=True):
+                meter,t = q["instrument"],q["time_s"]
+                if not _valid(instruments[meter],q):
+                    raise ValueError("ticket outside valid_s")
+                if mixture:
+                    mixture.at(_number(t))
+                value = counts[opt["id"]]
+                _number(value)
+                sample = dict(instrument=meter,time_s=t,counts=value,error_counts=opt["error_counts"])
+                lot,row = q["lot"],q["row"]
+                if row in by_id[lot]:
+                    repeats.setdefault((lot,row),[]).append(sample)
+                else:
+                    by_id[lot][row] = sample
         return
     if (not isinstance(request,dict) or set(request)!={"source","kind","queries","windows"}
             or request["kind"] not in ("synthetic","measured")

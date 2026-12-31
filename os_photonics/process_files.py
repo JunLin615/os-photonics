@@ -21,6 +21,10 @@ def _prepare(name,descriptor,max_bytes,previous):
         if (prior.get("utility")!="process_lots" or args.get("plan_only") or not args.get("process_regions")
                 or "holdout" not in args["raw_csv"]):
             raise ValueError("append a round to a completed process_regions archive")
+        if "ticket" in data["round"]:
+            from .process_table import _digest
+            if data["round"]["ticket"]["data"]["study_sha256"]!=_digest(args):
+                raise ValueError("repeat ticket belongs to another study or round")
         if "recheck" not in args and set(data)=={"round","budget"}:
             ledger = dict(budget=data["budget"],rounds=[data["round"]])
         elif set(data)=={"round"} and "rounds" in args.get("recheck",{}):
@@ -287,6 +291,12 @@ def plan_counts(filename,name,receivers,options,budget,*,stage="joint",lp_limits
     cases = [dict(id=r["id"],option_counts=c["predictions"])
              for r,c in zip(regions,counts["regions"],strict=True)]
     plan = protocol.choose(options,budget,cases,pairs=pairs)
+    if plan["selected"] and (stage=="joint" and "recheck" not in args
+                             or stage=="recheck" and "rounds" in args.get("recheck",{})):
+        selected = [opt for opt in options if opt["id"] in plan["selected"]]
+        ticket = dict(study_sha256=digest,stage=stage,options=selected,budget=budget,
+                      decision_sha256=pt._digest(dict(receivers=reports,regions=regions,plan=plan)))
+        plan["ticket"] = dict(data=ticket,sha256=pt._digest(ticket))
     if account:
         plan["account"] = account
     return dict(plan=plan,regions=regions,receivers=reports,conditioning=view["conditioning"],
