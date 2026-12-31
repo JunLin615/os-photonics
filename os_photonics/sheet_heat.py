@@ -56,3 +56,89 @@ def solve(*, screens, plane, **path):
             record["loss_minus_absorbed_W"] = loss-fsum(watts)
         records.append(record)
     return dict(status=result["status"],optical=result,sheets=records)
+
+
+def angular(*, front, frame, sheet, back=None, tolerance_V_m, max_iterations):
+    """Self-consistent periodic surface current, peak tangential phasors on a shared grid."""
+    import numpy as np
+    from scipy.sparse.linalg import LinearOperator, gmres
+    from .aperture_path import _basis
+
+    u,v,_ = _basis(frame)
+    dx,dy,wave,n = (front["dx_nm"],front["dy_nm"],front["wavelength_nm"],front.get("n",1))
+    fraction = sheet["heat_fraction"]
+    if (not all(_number(x) and x>0 for x in (dx,dy,wave,n,tolerance_V_m))
+            or type(max_iterations)!=int or max_iterations<1
+            or not isinstance(sheet["source"],str) or not sheet["source"].strip()
+            or sheet["kind"] not in ("synthetic","measured","fitted")
+            or sheet["wavelength_nm"]!=wave or not _number(fraction) or not 0<=fraction<=1):
+        raise ValueError("require attributed sheet, heat fraction and positive solver settings")
+
+    def unpack(data):
+        a = np.asarray(data)
+        if a.dtype.kind not in "iuf" or a.shape[-1:]!=(2,) or not np.isfinite(a).all():
+            raise ValueError("expected real-imaginary pairs")
+        return a[...,0]+1j*a[...,1]
+
+    def field(p):
+        if ((p["dx_nm"],p["dy_nm"],p["wavelength_nm"],p.get("n",1))!=(dx,dy,wave,n)
+                or not _number(p["field_unit_v_m"]) or p["field_unit_v_m"]<=0):
+            raise ValueError("match both illumination grids and give positive field units")
+        return unpack([p["ex"],p["ey"]])*p["field_unit_v_m"]
+
+    f = field(front)
+    b = np.zeros_like(f) if back is None else field(back)
+    y = unpack(sheet["admittance_S"])
+    if (f.ndim!=3 or not f.size or b.shape!=f.shape
+            or y.shape not in ((),f.shape[1:]) or np.any(y.real<0)):
+        raise ValueError("require aligned vector fields and a passive scalar or grid admittance")
+    _,ny,nx = f.shape
+    k = np.array(np.meshgrid(np.fft.fftfreq(nx,dx)*wave/n,np.fft.fftfreq(ny,dy)*wave/n))
+    q = np.sqrt(1.-np.sum(k*k,axis=0)+0j)
+    if np.any(q==0):
+        raise ValueError("grazing Fourier bin, change cell period")
+    z = 376.730313/n
+
+    def propagate(a,inverse):
+        # Y maps E to (Hv,-Hu). TE/TM eigenvalues q/Z and 1/(Z q).
+        spectrum = np.fft.fft2(a)
+        longitudinal = k*np.sum(k*spectrum,axis=0)
+        result = z*(spectrum-longitudinal)/q if inverse else (q*spectrum+longitudinal/q)/z
+        return np.fft.ifft2(result)
+
+    def apply(flat):
+        e = flat.reshape(f.shape)
+        return (e+.5*propagate(y*e,True)).ravel()
+
+    drive = (f+b).ravel()
+    op = LinearOperator((f.size,f.size),matvec=apply,dtype=complex)
+    solution,info = gmres(op,drive,rtol=0,atol=tolerance_V_m,maxiter=max_iterations,
+                          callback=lambda _: None,callback_type="legacy")
+    residual = float(np.linalg.norm(apply(solution)-drive))
+    e = solution.reshape(f.shape)
+    j = y*e
+    area = dx*dy*1e-18
+    def work(current):
+        return .5*area*np.sum((e*current.conj()).real,axis=0)
+
+    absorbed = work(j)
+    # Forward = e-b, reverse = e-f. Include incident/outgoing cross terms.
+    flux = work(propagate(2*f-e,False))-work(propagate(e-2*b,False))
+    heat = None
+    if info==0 and residual<=tolerance_V_m:
+        points = [[(o+i*dx*a+l*dy*c)*1e-9 for o,a,c in zip(frame["origin_nm"],u,v)]
+                  for l in range(ny) for i in range(nx)]
+        edges = [[x*d*1e-9 for x in axis] for axis,d in ((u,dx),(v,dy))]
+        watts = (fraction*absorbed).ravel().tolist()
+        heat = dict(source=sheet["source"],frame="bench",points_m=points,cell_edges_m=edges,
+                    power_W=watts,total_W=fsum(watts))
+
+    def pairs(a):
+        return np.stack((a.real,a.imag),axis=-1).tolist()
+
+    return dict(status="converged" if heat is not None else "unresolved",sheet=sheet,frame=frame,
+                residual_V_m=residual,evanescent_bins=int(np.count_nonzero(q.imag)),
+                surface_E_V_m=pairs(e),current_A_m=pairs(j),forward_V_m=pairs(e-b),
+                reverse_V_m=pairs(e-f),absorbed_W=float(absorbed.sum()),
+                nonthermal_W=float((1-fraction)*absorbed.sum()),pixel_absorbed_W=absorbed.tolist(),
+                flux_drop_W=float(flux.sum()),pixel_flux_drop_W=flux.tolist(),heat=heat)
