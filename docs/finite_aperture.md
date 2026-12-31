@@ -458,3 +458,19 @@ against memory and random access. Run tests/aperture_tiles.py.
 局部首中心见 frame，全局首中心见 full_frame。独立探测器只随 0,0 块保存。
 源、各中间面、探测器、清单和单块仍需放入内存。重复计算与存储换取按需
 取场；先核对清单，损坏或缺块不能补零。
+
+Use aperture_tiles.stream(path=p, tile_shape=[8,8]) to yield windows
+in row-major order with one evaluation of intermediate stops.
+aperture_tiles.boundary(p) returns the equivalent one-step path with
+the final mask still unapplied. Keep the original input for provenance.
+For archive output write(..., reuse=True) saves intermediate steps as
+a separate upstream record when present and uses the prepared boundary
+for all windows. It evaluates the prefix twice (preparation and archive
+record) regardless of tile count. The boundary is still stored per tile.
+Each replay compares its own saved inputs. Recreate the full archive
+from the original path to propagate a changed upstream solver.
+
+stream 逐块输出，前序面仅算一次；boundary 返回末次屏前的单步输入。
+归档时 reuse=True 将前序步骤另存为 upstream，前序总计求解两次，各块
+独立保存续算边界。单块复算不会替换已存边界；要检验上游改动如何影响
+末面，请从原始输入另建完整归档。

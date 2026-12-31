@@ -66,12 +66,14 @@ def _screen(plane, step):
     return output
 
 
-def _path(*, source, plane, frame, steps, capture=None, window=None):
+def _path(*, source, plane, frame, steps, capture=None, window=None, stop_before_last=False):
     """Each intermediate grid becomes a new, truncated tangential boundary."""
     if not isinstance(steps, list) or not steps:
         raise ValueError("supply one or more observations")
     results = []
     for index, step in enumerate(steps):
+        if stop_before_last and index == len(steps)-1:
+            break
         keys = {"frame", "dx_nm", "dy_nm", "shape"}
         if not isinstance(step, dict) or not keys <= set(step) <= keys | {"subcells", "detector", "mask", "jones"}:
             raise ValueError("expected frame, pitches, shape and optional detector, screen and subcells")
@@ -101,6 +103,8 @@ def _path(*, source, plane, frame, steps, capture=None, window=None):
                    for i in (-.5, cols-.5) for j in (-.5, rows-.5)) <= 0:
                 raise ValueError("intermediate stop crosses its source plane")
         result.update(frame=frame, normal=target[2])
+        if stop_before_last:
+            results.clear()
         results.append(result)
     return dict(status="propagated", source=source, steps=results)
 
