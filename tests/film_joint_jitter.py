@@ -33,3 +33,20 @@ assert result["status"]=="computed" and result["study_status"]=="midpoint_mismat
 for row in result["nodes"]:
     for kind in ("shared_offset","independent"):
         assert row["minimum"]["probability"]-1e-12<=row[kind]<=row["maximum"]["probability"]+1e-12
+
+# Three Bernoulli events with all-success probability between sum(p)-2 and min(p).
+case = study([.3,.7],[.2,.8])
+c = study([.1,.9],[.1,.9])
+case["records"].append(dict(c["records"][0],id="c"))
+case["tables"]["c"] = c["tables"]["a"]
+multi = dict(gates=list("abc"),weights=[1,1,0],limits_C=[1.5e-17,2.5e-17],
+             additional=[dict(weights=[0,1,1],limits_C=[1.5e-17,2.5e-17])],max_pairs=8)
+row = film_lots.joint_jitter(report=case,**multi)["nodes"][0]
+np.testing.assert_allclose([row["minimum"]["probability"],row["independent"],
+                            row["maximum"]["probability"]],[.4,.504,.7])
+for key in ("minimum","maximum"):
+    law = row[key]["coupling"]
+    np.testing.assert_allclose([sum(r[-1]*r[i] for r in law) for i in range(3)],[.7,.8,.9])
+    assert row[key]["dual_gap"]<1e-12
+assert "shared_offset" not in row
+assert film_lots.joint_jitter(report=case,**dict(multi,max_pairs=7))["status"]=="unresolved_budget"

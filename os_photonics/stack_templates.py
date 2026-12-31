@@ -97,8 +97,44 @@ def _weights(ports, keys, wave):
     raise ValueError("cannot extrapolate spectral templates")
 
 
+def _clusters(ports, modes, tolerance):
+    """Union close training pairs and sampled order reversals, never held modes."""
+    from itertools import combinations
+    from .finite_aperture import _number
+    if not _number(tolerance) or tolerance<0:
+        raise ValueError("use a nonnegative effective-index tolerance")
+    values = {}
+    axis = None
+    for name,keys in modes.items():
+        ordered = sorted(keys,key=lambda k:ports[k]["wavelength_nm"])
+        waves = [ports[k]["wavelength_nm"] for k in ordered]
+        column = [ports[k].get("n_eff") for k in ordered]
+        if (len(set(waves))!=len(waves) or len(waves)<2 or
+                (axis is not None and waves!=axis) or not all(map(_number,column))):
+            raise ValueError("use real n_eff at distinct common training wavelengths")
+        axis = waves
+        values[name] = column
+    labels = {name:i for i,name in enumerate(modes)}
+    edges = []
+    for a,b in combinations(modes,2):
+        gaps = [x-y for x,y in zip(values[a],values[b])]
+        close = [w for w,d in zip(axis,gaps) if abs(d)<=tolerance]
+        reversals = [[w,v] for w,v,d,e in zip(axis,axis[1:],gaps,gaps[1:])
+                     if d<0<e or e<0<d]
+        if close or reversals:
+            edges.append(dict(pair=[a,b],close_nm=close,reversals_nm=reversals))
+            left,right = labels[a],labels[b]
+            for k in labels:
+                if labels[k]==right:
+                    labels[k] = left
+    groups = {}
+    for name,label in labels.items():
+        groups.setdefault(label,[]).append(name)
+    return list(groups.values()), edges
+
+
 def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cells=512, rtol=1e-10, holdouts=(),
-             min_overlap=None, exposure=None, subspaces=None):
+             min_overlap=None, exposure=None, subspaces=None, neff_gap=None):
     """Verify every source once, then project one line at a time on local common refinements."""
     from .stack_store import _open, _check, _pair, _numbers, stream, _compress
     _,job,key = _open(directory)
@@ -142,6 +178,11 @@ def spectrum(directory, *, files, ports, lines, plane, mixture, modes, strip_cel
             if f.tell()!=64*m*n or digest.hexdigest()!=p["sha256"]:
                 raise ValueError(f"template size or digest mismatch for {name}")
         output = dict(ports=ports,modes=modes)
+        if neff_gap is not None:
+            if subspaces is not None:
+                raise ValueError("choose explicit groups or neff_gap")
+            subspaces,edges = _clusters(ports,modes,neff_gap)
+            output.update(neff_gap=neff_gap,group_edges=edges)
         if subspaces is not None:
             maps, trace = _subspaces(opened,{k:ports[k] for k in training},modes,
                 job["planes"][plane],job["pitch_nm"],strip_cells,min_overlap,subspaces,rtol)

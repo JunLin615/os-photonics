@@ -623,6 +623,18 @@ def example(operation):
         from .film_grid import recipe_example, route_example
         return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=route_example() if operation=="routes" else recipe_example())],
                     outputs={"$result":["case"]})
+    if operation == "multi_jitter":
+        job = example("joint_jitter")
+        rows = job["steps"][-2]["arguments"]["records"]
+        from copy import deepcopy
+        third = deepcopy(rows[0])
+        third.update(id="middle",gate_s=[5e-13,9e-13])
+        third["detector"]["contacts"]["minus"]["gate_s"] = [5.4e-13,9.4e-13]
+        rows.append(third)
+        job["steps"][-1]["arguments"].update(gates=["assembled","late","middle"],
+            weights=[1.,-1.,0.],max_pairs=27,
+            additional=[dict(weights=[1.,0.,-1.],limits_C=[7e-18,12e-18])])
+        return job
     if operation == "joint_jitter":
         job = example("jitter")
         job["steps"].append(dict(id="paired",call="film_lots.joint_jitter",
