@@ -67,7 +67,7 @@ def _basis(box, axes, face, points, uv, spots, wave):
 
 
 def solve(*, left, right, left_axes, right_axes, keep, pitch_nm, shape,
-          left_spots=(), right_spots=(), returns=None, incident=None):
+          left_spots=(), right_spots=(), returns=None, incident=None, network=None):
     """Reduce a miter to a reciprocal S block and resolve matched or loaded side ports."""
     wave = float(sg._real(left["wavelength_nm"], ()))
     pitch = float(sg._real(pitch_nm, ()))
@@ -99,17 +99,37 @@ def solve(*, left, right, left_axes, right_axes, keep, pitch_nm, shape,
     aux = [i for i in range(len(full)) if i not in retained]
     s = full[np.ix_(retained+aux, retained+aux)]
     m, k = len(aux), 2*keep
-    load = np.zeros(m,complex) if returns is None else sg._complex(returns,(m,))
-    if np.any(abs(load) > 1):
-        raise ValueError("active return")
-    loop = np.eye(m)-s[k:,k:]*load
+    evidence = {}
+    if network is None:
+        gains = np.zeros(m,complex) if returns is None else sg._complex(returns,(m,))
+        if np.any(abs(gains) > 1):
+            raise ValueError("active return")
+        load = np.diag(gains)
+    else:
+        from . import port_load
+        from .port_receiver import _frequency
+        if returns is not None or not m or network["channels"] != names:
+            raise ValueError("register native load in auxiliary order instead of scalar returns")
+        tolerance = float(sg._real(network["tolerance_nm"], ()))
+        link = network["link"]
+        delta = float(299792458000000000/_frequency(link["frequency_Hz"])) - wave
+        if tolerance < 0 or abs(delta) > tolerance:
+            raise ValueError("register the load frequency at the modal wavelength")
+        registration = dict(channels=names, reference_planes_nm=[0]*m, tolerance_nm=tolerance)
+        model = port_load.optics(networks=[link], **registration)
+        if model["uncovered"]:
+            return dict(status="unresolved_return", auxiliary=names, gaps=model["uncovered"])
+        row = model["samples"][0]
+        load = sg._complex(row["S"], (m,m))
+        evidence = dict(load=row, frequency_delta_nm=delta)
+    loop = np.eye(m)-s[k:,k:]@load
     try:
         receive = np.linalg.solve(loop, s[k:,:k])
     except np.linalg.LinAlgError:
         return dict(status="unresolved_return", auxiliary=names)
-    send = load[:,None]*receive
+    send = load@receive
     block = s[:k,:k]+s[:k,k:]@send
-    result = dict(status="solved", joint=dict(S=sg._pairs(block)), auxiliary=names,
+    result = dict(status="solved", **evidence, joint=dict(S=sg._pairs(block)), auxiliary=names,
                   face_axes=face.tolist(), trace_basis_change=[dl, dr],
                   return_condition=float(np.linalg.cond(loop)) if m else 1.,
                   receive=sg._pairs(receive), send=sg._pairs(send),
@@ -118,6 +138,9 @@ def solve(*, left, right, left_axes, right_axes, keep, pitch_nm, shape,
         drive = sg._complex(incident,(k,))
         out = block@drive
         received, sent = receive@drive, send@drive
+        if network is not None:
+            result["native"] = port_load.trace(network=link, outgoing=sg._pairs(received),
+                                                **registration)
         net = abs(received)**2-abs(sent)**2
         result.update(outgoing=sg._pairs(out), received=sg._pairs(received),
                       returned=sg._pairs(sent), net_W=net.tolist(),

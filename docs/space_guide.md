@@ -180,3 +180,27 @@ uses OS Physics 8555286 to check a synthetic elbow.
 时只在覆盖且归属的部分求均温。须另给导热率和边界，不指定混合规则。独立
 叠加热源用 project。密集重叠切割较慢，近共面需另核。合成转角测试接入
 OS Physics 8555286。
+
+### Native auxiliary coupling / 旁路交叉回送
+
+Use space_bend.solve or one space_bend.path corner with network containing
+channels (the exact auxiliary list from an unloaded solve), tolerance_nm and
+link (one [port_load.optics](port_load.md) network). Omit returns.
+The reference planes are the miter, all offsets zero. Supply launch and
+collect for these ordered orthonormalized traces. Include propagation to
+the physical ports in those maps or the native document. The frequency must
+match the modal wavelength and the native document within tolerance.
+
+For retained drive a, solve b = S_aux,ret a + S_aux,aux L b for the complex
+received vector with L = collect T launch. Native trace powers refer to this
+self-consistent b. Individual net_W and even a subtotal can be negative
+when channels exchange light. Check their sum against unlaunched, network
+deficit and uncollected watts. Only the corner closure is modeled. This
+does not derive physical launch efficiencies or inter-corner radiation.
+
+先空载求 auxiliary 顺序，每个弯头可用 network 代替 returns。channels 严格按
+该顺序，tolerance_nm 检查波长，link 给一个原生光路和发射、收集复重叠。
+参考面在角平分面，实际端面偏移相位须计入映射或光路。联立回扰后由
+native 分列未发射、光路缺额及未收集功率。通道间交换可使单路甚至一类
+净功率为负。跨弯头辐射与实际耦合效率需另建模。tests/bend_network.py
+用 OS Optics edf7a9e、解析自由程相位与逐次回返核对合成光斑和导模交换。
