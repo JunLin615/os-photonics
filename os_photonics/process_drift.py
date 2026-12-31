@@ -353,14 +353,17 @@ def _coupled(data):
     return False
 
 
-def assess(meters, records, limit, repeats=None, standards=(), calibration_ranges=False, *, lp=None, mixture=None):
+def assess(meters, records, limit, repeats=None, standards=(), calibration_ranges=False, *, lp=None, mixture=None, regions=False):
     """Search the Cartesian product by pruning entire groups of lot boxes."""
     def report(status, witness=None, budget=False):
         out = dict(status=status, visited=visited, budget=budget, witness=witness)
+        if regions:
+            out["regions"] = retained
         if calibration_ranges and status!="excluded":
             out.update(project(all_groups,False,ranges=True))
         return out
 
+    retained = []
     repeats = repeats or {}
     visited = 0
     if type(limit) is not int or limit <= 0:
@@ -417,26 +420,60 @@ def assess(meters, records, limit, repeats=None, standards=(), calibration_range
         return dict(calibration=projections) if all(projections) else None
 
     all_groups = groups
+    def summarize(groups):
+        lots = {}
+        for (lot,r),group in zip(records,groups):
+            boxes = [b for b,_ in group]
+            lots[lot["id"]] = dict(boxes=[b["box"] for b in boxes],
+                fractions={name:[min(b["ranges"][i][0] for b in boxes),
+                                 max(b["ranges"][i][1] for b in boxes)]
+                           for i,name in enumerate(r["row_ids"])})
+            if mixture:
+                lots[lot["id"]]["profile_fractions"] = {
+                    name:mix_ranges(boxes,i) for i,name in enumerate(r["row_ids"])}
+        return lots
+
     pending = [groups]
+    witness = None
+    coarse = False
     possible = False
     while pending and visited < limit:
         groups = pending.pop()
         visited += 1
         if not project(groups, False):
             continue
+        k = max(range(len(groups)), key=lambda i: len(groups[i]))
+        mid = len(groups[k])//2
+        # Reserve one visit per pending branch so every surviving region
+        # can carry valid outer projections even when the budget runs out.
+        split = mid and (not regions or visited+len(pending)+2<=limit)
+        if split and regions:
+            for half in (groups[k][mid:], groups[k][:mid]):
+                pending.append(groups[:k]+[half]+groups[k+1:])
+            continue
+        local = None
         chosen = [[b for b in group if b[1]][:1] for group in groups]
         if all(chosen):
             calibration = project(chosen, True)
             if calibration:
                 boxes = {lot["id"]: group[0][0]["box"] for group,(lot,_) in zip(chosen,records)}
-                return report("feasible", dict(calibration, boxes=boxes))
-        k = max(range(len(groups)), key=lambda i: len(groups[i]))
-        mid = len(groups[k])//2
+                local = dict(calibration,boxes=boxes)
+                if not regions:
+                    return report("feasible",local)
+                witness = witness or local
+        if regions:
+            coarse |= bool(mid)
+            retained.append(dict(lots=summarize(groups),coarse=bool(mid),
+                                 status="feasible" if local else "possible",
+                                 witness=local,**project(groups,False,ranges=True)))
+            continue
         if not mid:
             possible = True
             continue
         for half in (groups[k][mid:], groups[k][:mid]):
             pending.append(groups[:k]+[half]+groups[k+1:])
+    if regions:
+        return report("feasible" if witness else "possible" if retained else "excluded",witness,coarse)
     return report("possible" if pending or possible else "excluded", budget=bool(pending))
 
 
