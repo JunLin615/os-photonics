@@ -624,3 +624,36 @@ Use on separated surfaces where geometric screening is appropriate.
 路径计数不等于功率比例。用 Physics 2ff79c8 运行 examples/camera_shadow.py，
 合成挡边移入后遮挡 16/32 条路径，接收从 311.063 降至 133.488 pW，
 与直接关掉对应光源逐子格相符。此小尺度算例只核对算法。
+
+## Independent window reader / 独立读窗
+
+Use the new.zip created above, or a trusted archive/2 written with
+share_paths=True. Copy only the ZIP and examples/read_tiles.py to a
+machine with standard Python. No solver installation is needed.
+
+```sh
+python -I -S examples/read_tiles.py new.zip --first 1 2 --shape 3 3
+```
+
+The arguments are zero-based row and column, then height and width in
+samples. The JSON frame starts at the requested first center in bench nm.
+From that center add column times dx_nm along u and row times dy_nm along v.
+The local x,y,z components follow u,v,normal. Complex pairs are real then
+imaginary in exp(−iωt). ex,ey,ez_V_m are peak V/m, hx_A_m,hy_A_m,hz_A_m
+are peak A/m and flux_z_W_m2 is signed. Scalar field retains its input units.
+This exports field grids only. Keep detector data and project records
+in the original archive.
+
+The script reads the manifest, requested window, intersecting records and
+their common input path, including a shared boundary if used. These must
+fit memory, with tile records processed one by one. It checks digests,
+registration and exact single coverage of the requested window. Upstream
+records and other tiles are not audited. The manifest is trusted. Digests
+do not authenticate a file. Run tests/read_tiles.py from the checkout
+after installation to generate both formats and exercise damaged records.
+
+只需标准库及可信归档。起点为零基行列，大小为行数列数。frame 从窗口首中心
+开始，列沿 u、行沿 v，长度用 nm。切向及法向峰值复场按实虚排列，电场 V/m、
+磁场 A/m，有符号法向通量 W/m²，标量沿用输入单位。读取时逐块核对摘要、
+共同输入和坐标，窗口内漏块或重叠报错。清单、共同输入、单块及所选窗口需
+放入内存。未核验上游或窗外块，摘要不证明文件来源。探测器与项目记录保留在原档。
