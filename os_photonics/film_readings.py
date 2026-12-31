@@ -37,7 +37,7 @@ def ingest(plan, csv_text, *, source, permission, kind):
     result = []
     for item in plan:
         reading = readings.pop(item["id"], None)
-        if (not reading or item["split"] not in ("standard", "hot", "blind")
+        if (not reading or item["split"] not in ("standard", "anchor", "hot", "blind")
                 or item["receiver"] != reading["receiver"]
                 or set(item).intersection(reading) != {"receiver"}):
             raise ValueError("need one matching reading per unfilled observation")

@@ -499,3 +499,80 @@ evidence is included. See tests/film_readings.py.
 读取时保留换行符。注明来源、使用许可和合成或实测性质。校验摘要与编号
 不能证明授权或识别同次采集的别名。跨文件、仪器与留出记录须独立编号。
 受限资料只在本地使用。本次无新增实测。
+
+### Spatial lots and repeat measurements / 空间工艺与多次补测
+
+Use film_campaign.example() and film_campaign.solve(**job) with NumPy
+and SciPy. The installed CLI reads the same JSON.
+
+~~~sh
+python -BI -m os_photonics.film_campaign --example > campaign.json
+python -BI -m os_photonics.film_campaign < campaign.json > replay.json
+~~~
+
+In film_array.solve, patch_groups maps patch → layer group → replacement
+process group. Omitted mappings retain the common batch. A replacement
+selects the whole process entry, so include the mean and the spatial
+deviation in its affine terms. Each patch now uses its local film for
+the optical calculation, axial Green function and slice heat capacity.
+For an edge use the harmonic mean of the two local slice thicknesses,
+equal half distances and the shared layer conductivity. Match slices by
+layer and fractional depth. Assumes small thickness gradients, fixed
+thermal geometry at the reference temperature and independent local
+plane waves. Abrupt steps, sloped interfaces and lateral optical mixing
+need separate models.
+
+film_array.solve 的 patch_groups 按小区、膜层组指定替代的整组工艺参数。
+未列小区沿用批次，替代组须同时包含平均和空间偏差。光学、纵向热阻和
+热容均取当地膜层。以同层相对深度配对，横向两半程等长，取厚度调和平均。
+限小梯度、参考温度热几何、局部平面波，未解台阶、斜界面和横向光耦合。
+
+In film_lots.solve, set reference.transfer to a calibration.references
+key. At the row clock, interpolate the dimensionless field multiplier
+from (re0, im0) to (re1, im1) over clock_s. Apply to both nominal s,p
+components before coherent addition. No extrapolation or drift within
+a gate. Use a separate key where transfer depends on spectrum or path.
+The calibration axes shift Cartesian endpoints jointly, with normalized
+knots as for lots. A label such as ["reference", "drift"] denotes one
+coordinate shared by all lots and receivers. Each lot mesh includes
+all calibration axes, increasing max_cells requirements factorially.
+Use split anchor for a known optical signal and matched reference at
+one plane instead of an exposure. Assign one lot to tabulate each such
+reading once. The signal has the same ray format as the reference and
+its plane must agree. Anchors constrain the shared transfer and receiver
+drifts together with electrical standards. film_readings.ingest accepts
+anchor plans. Include all standard uncertainties in the declared budgets.
+The example's single drift axis describes a known correlation between
+real and imaginary changes. Independent unknowns need independent axes
+and sufficient quadrature observations.
+
+复参考 transfer 是 calibration.references 中的名称。按采集时钟在两端
+实虚部间线性插值，同乘标称 s,p 场后再相干叠加，不外推，门内恒定。
+不同谱线和光路可分别命名。标定轴同时移动多个端点，同名坐标在所有批次、
+接收机间共享，每批网格均增加这些轴。anchor 行以已知同面同模式信号
+替代热膜，选一批制表一次，与电流标准共同约束仪器和复参考漂移。CSV
+可按此角色登记。误差预算须计入标准不确定度。例中实虚漂移相关，若未知
+则增加独立轴和正交观测。单纯形重心检查仍无法证明全域误差。
+
+Pass a film_lots study with probes to film_campaign. Use integer budget
+and positive costs in the same named unit. Start with rounds empty.
+history[-1].recommended maximizes positive pair separation per affordable
+cost, with ties. report.followup retains the unconstrained comparison.
+This greedy score omits the value of future decisions. Each round
+records a chosen probe id and a log with film_readings.ingest arguments
+including one CSV row, excluding plan. The acquisition may differ from
+the recommendation. Schedule after initial training on a common clock,
+using distinct probe and acquisition IDs. The receiver and time must
+match. The actual interval replaces the assumed width. Other probes at
+or before that time expire. Preserve an active nonblind record per lot.
+Node currents are reused only within one replay of the fixed study.
+Keep blind data sealed until final evaluation. Give blind exposures
+separate keys and never use their values to choose rounds or weights.
+
+用同一单位的整数预算与正整数单项成本，初始 rounds 为空。history 末项按
+预算内假设对分离分数除成本排序，保留并列正分项，不预估未来决策价值。
+report.followup 为无成本限制对照。逐次添加实际选择的候选编号及单行
+CSV 日志，允许与推荐不同。共用时钟，训练后按时采集，读数区间取实录，
+同刻及更早候选过期。每批保留非盲固定记录，独立编号与曝光，盲测只在
+最后评估。合成示例先选 i1 再选 r2，用完三单位预算。热态 Airy 输入和
+独立热网见 tests/film_campaign.py。未使用真实标定、成本或成品数据。
