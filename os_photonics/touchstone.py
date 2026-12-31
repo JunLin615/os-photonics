@@ -11,6 +11,7 @@ import sys
 
 from . import solve as kernel
 from .slab_path import solve as slab_path
+from .vector_path import solve as vector_path
 
 _UNITS = {"HZ": 1, "KHZ": 10**3, "MHZ": 10**6, "GHZ": 10**9}
 _NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
@@ -341,12 +342,15 @@ def solve(*, components, links=None, incident=None, frequencies_Hz=None):
         raise ValueError("provide connections or omit links for import only")
     if len({t["reference_ohm"] for t in tables}) != 1:
         raise Unsupported("different reference resistances require explicit renormalization")
-    if any(set(link) not in ({"channels", "through", "source"}, {"channels", "slab", "source"})
+    if any(set(link) not in ({"channels", "through", "source"}, {"channels", "slab", "source"},
+                              {"channels", "vector", "source"})
            for link in links):
-        raise Unsupported("supply channels, source and either through or slab per connection")
+        raise Unsupported("supply channels, source and through, slab or vector per connection")
     unit = tables[0]["power_unit"]
     if any(t["power_unit"] != unit for t in tables) or (unit == "W" and any("slab" in link for link in links)):
         raise Unsupported("use one common power unit and W/m for slab links")
+    if unit != "W" and any("vector" in link for link in links):
+        raise Unsupported("vector paths require a unit-watt basis")
     by_hz = [{r["frequency_Hz"]: r for r in t["samples"]} for t in tables]
     requests, missing, frequencies = [], [], []
     grid = set().union(*by_hz)
@@ -385,9 +389,10 @@ def solve(*, components, links=None, incident=None, frequencies_Hz=None):
     paths = []
     missing_modes = [[] for req in requests]
     for j, link in enumerate(links):
-        if "slab" not in link or not requests:
+        if "through" in link or not requests:
             continue
-        path = slab_path(wavelengths_nm=[req["wavelength_nm"] for req in requests], **link["slab"])
+        key, solver = ("slab", slab_path) if "slab" in link else ("vector", vector_path)
+        path = solver(wavelengths_nm=[req["wavelength_nm"] for req in requests], **link[key])
         paths.append(dict(link_index=j, source=link["source"], channels=link["channels"], **path))
         for i, row in enumerate(path["samples"]):
             if row["through"] is None:
