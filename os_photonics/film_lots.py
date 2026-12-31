@@ -18,16 +18,51 @@ def _interval(bounds):
     return a, b
 
 
+def _trajectory(exposure, scenario):
+    if "feedback" not in exposure:
+        return film_array.solve(**exposure, **scenario)
+    from . import space_feedback
+    if set(exposure)!={"feedback","film"} or "transient" not in exposure["film"]:
+        raise ValueError("use film and feedback with a transient schedule")
+    options = exposure["feedback"]
+    bench = options["bench"]
+    if any(bench.get(k) is not None for k in ("network","returns")):
+        raise ValueError("receiver modes require an unloaded external bench")
+    answer = space_feedback.solve(film=dict(**exposure["film"], **scenario), **options)
+    if answer["status"]!="converged":
+        raise ValueError("unresolved feedback: "+answer["status"])
+    history = [dict(time_s=h["time_s"], received=h["bench"]["received"],
+                    residual=h["residuals_sqrt_W"][-1])
+               for h in answer["history"]]
+    return dict(status="converged",history=history,
+                windows=[j for j,w in enumerate(bench["windows"]) for _ in w.get("modes",[])],
+                wavelength_nm=bench["wavelength_nm"],
+                linked={i for port in options["ports"] for i in port["modes"]})
+
+
 def _gate(result, model, row):
     """Integrate right-endpoint currents, clipping both partial bins."""
     if result["status"] != "converged":
         raise ValueError("unresolved thermal trajectory")
     start, stop = _interval(row["gate_s"])
-    footprint = row["footprint"]
-    if (not footprint or len(set(footprint)) != len(footprint)
-            or not set(footprint) <= result["patches"].keys()
-            or not 0 <= start < stop <= result["history"][-1]["time_s"]):
-        raise ValueError("check footprint and exposure gate")
+    if "linked" in result:
+        if "footprint" in row or "detector" not in row or not 0 <= start < stop <= result["history"][-1]["time_s"]:
+            raise ValueError("specify detector modes and an in-range shutter")
+        detector = row["detector"]
+        modes = detector["sp_modes"]
+        if (len(modes)!=2 or modes[0]==modes[1] or any(type(i) is not int or
+                not 0<=i<len(result["history"][0]["received"]) or i in result["linked"] for i in modes)):
+            raise ValueError("need two distinct free receiver modes in s,p order")
+        if result["windows"][modes[0]]!=result["windows"][modes[1]]:
+            raise ValueError("s,p must refer to the same receiver window")
+    elif "detector" in row:
+        raise ValueError("detector needs a feedback exposure")
+    else:
+        footprint = row["footprint"]
+        if (not footprint or len(set(footprint)) != len(footprint)
+                or not set(footprint) <= result["patches"].keys()
+                or not 0 <= start < stop <= result["history"][-1]["time_s"]):
+            raise ValueError("check footprint and exposure gate")
     charge = previous = 0.
     port = {"reflection": 0, "transmission": 2}[model["port"]]
     for step in result["history"]:
@@ -36,9 +71,13 @@ def _gate(result, model, row):
         previous = end
         if overlap <= 0:
             continue
-        rays = [dict(wavelength_nm=f["wavelength_nm"], angle_deg=f["angle_deg"],
-                     sp_sqrt_W=f["outgoing"][port:port+2])
-                for p in footprint for f in step["patches"][p]["fields"]]
+        if "linked" in result:
+            rays = [dict(wavelength_nm=result["wavelength_nm"],angle_deg=detector["angle_deg"],
+                         sp_sqrt_W=[step["received"][m] for m in modes])]
+        else:
+            rays = [dict(wavelength_nm=f["wavelength_nm"], angle_deg=f["angle_deg"],
+                         sp_sqrt_W=f["outgoing"][port:port+2])
+                    for p in footprint for f in step["patches"][p]["fields"]]
         readout = film_instrument.read(model, rays)
         if readout["status"] != "covered":
             raise ValueError("receiver outside domain")
@@ -54,13 +93,16 @@ def _table(lot, rows, models, exposures):
     if any(term[0] not in ("bath_shift_K", "process") for term in lot["axis"]):
         raise ValueError("only process and bath vary by batch")
     samples = {r["id"]: [] for r in rows}
+    residuals = {}
     for x in sorted([*knots, *((knots[1:]+knots[:-1])/2)]):
         scenario = film_array._affine(lot["center"], {"axis": lot["axis"]}, [x])
         cache = {}
         for row in rows:
             e = row["exposure"]
             if e not in cache:
-                cache[e] = film_array.solve(**exposures[e], **scenario)
+                cache[e] = _trajectory(exposures[e],scenario)
+                if "linked" in cache[e]:
+                    residuals.setdefault(e,[]).append(max(h["residual"] for h in cache[e]["history"]))
             samples[row["id"]].append(_gate(cache[e], models[row["receiver"]], row))
     tables = {}
     for row in rows:
@@ -69,6 +111,8 @@ def _table(lot, rows, models, exposures):
         mismatch = values[1::2]-(endpoints[1:]+endpoints[:-1])/2
         tables[row["id"]] = dict(current_A=endpoints.tolist(), midpoint_delta_A=mismatch.tolist(),
                                  within_allowance=bool(np.all(abs(mismatch) <= row["error_A"])))
+        if row["exposure"] in residuals:
+            tables[row["id"]]["max_feedback_residual_sqrt_W"] = max(residuals[row["exposure"]])
     return tables
 
 
@@ -252,6 +296,22 @@ def example():
                                 kind="target" if split == "system" else "synthetic",
                                 source="synthetic illustration", error_A=1e-6))
     return dict(models=models, meters=meters, lots=lots, exposures=exposures, records=records, max_cells=4)
+
+
+def bench_example():
+    """Both lots share a two-patch return path and a free detector-mode pair."""
+    from . import space_feedback
+    job = example()
+    options = space_feedback.example()
+    del options["film"]
+    from copy import deepcopy
+    job["exposures"]["bench"] = dict(film=deepcopy(job["exposures"]["part"]), feedback=options)
+    for row in job["records"]:
+        if row["split"]=="system":
+            del row["footprint"]
+            row.update(exposure="bench",detector=dict(sp_modes=[4,5],angle_deg=0),
+                       interval_A=[0.,1e-5],error_A=1e-8)
+    return job
 
 
 if __name__ == "__main__":

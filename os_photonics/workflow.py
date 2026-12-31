@@ -11,6 +11,7 @@ _OPERATIONS = {
     "film_feedback": ("solve", "screen", "conduction"),
     "space_field": ("solve", "register"),
     "film_array": ("design", "solve", "screen", "fit"),
+    "space_feedback": ("solve",),
     "film_lots": ("solve",),
     "yee_stack": ("solve", "freeze", "illuminate", "project"),
     "yee_remote": ("solve", "receive"),
@@ -427,6 +428,10 @@ def example(operation):
             dict(id="read", call="yee_current.solve", arguments=job)],
             outputs=outputs,
             select_spool=True, spool_bytes=1000000)
+    if operation == "bench":
+        from . import film_lots
+        return dict(steps=[dict(id="lots",call="film_lots.solve",arguments=film_lots.bench_example())],
+                    outputs={"$result":["lots"]})
     if operation == "stratified":
         from . import yee_stack
         case = yee_stack.example()
