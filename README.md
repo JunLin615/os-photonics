@@ -48,6 +48,13 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can a second device share process constraints? / 多成品同批联合复测 | [process_files.plan_counts and write](docs/processcover.md) | tests/process_cohort.py and tests/process_decision_counts.py |
+| Does retardance survive fabrication? / 连续谱角相位误差 | [film_accept.check](docs/design.md) | tests/film_phase_box.py |
+| Can measured ports drive a hot model? / 复端口回耦与层内温变 | [process_table.trace](docs/process_cells.md) | tests/process_ports.py and tests/process_strata.py (synthetic) |
+| Can a finite array reuse phase frames? / 有限束相移复用 | [order_process.photocurrent](docs/order_bank.md) | tests/order_frames.py and tests/order_focus.py |
+| Where is spacer heat deposited? / 间隔体热与导模 | [sheet_edges.solve](docs/finite_aperture.md) | tests/sheet_volume.py and tests/sheet_modes.py |
+| How does mode mixing change exposure? / 连续混模误差 | [port_receiver.gates](docs/touchstone.md) | tests/port_mix.py and tests/port_signed_track.py |
+| Do correlated gates pass together? / 跨窗噪声与网格误差 | [focus_volume.assess_joint](docs/focus_loss.md) | tests/focus_joint_limits.py |
 | Which measurement distinguishes hot instruments? / 同批复测与热态分歧 | [process_files.plan_counts and process_lots.posterior](docs/processcover.md) | tests/process_decision_counts.py and tests/process_recheck.py |
 | Do internal returns change heat? / 腔回耦和横向热扩散 | [process_table.trace and process_feedback.solve](docs/process_cells.md) | tests/process_cavity.py and tests/process_lateral.py |
 | Do finite-array contrasts survive holdout? / 有限片差分留出 | [order_process.photocurrent](docs/order_bank.md) | tests/order_holdouts.py |
