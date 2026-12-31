@@ -28,14 +28,16 @@ def controls(fields, interval):
 def project(state,row):
     if not isinstance(state,dict):
         return state
-    t = row["time_s"]/state["duration_s"]
+    from .film_tensor_map import blend
+    t = blend(state,row)
     values = [(1-t)*x+t*y for x,y in state["vertices"]]
     return [min(values),max(values)]
 
 
 def constrain(state,row,limits):
     """Clip the joint endpoint polygon by both sides of the observation strip."""
-    t = row["time_s"]/state["duration_s"]
+    from .film_tensor_map import blend
+    t = blend(state,row)
     points = state["vertices"]
     for bound,sign in zip(limits,(1,-1)):
         clipped = []
