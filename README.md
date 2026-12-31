@@ -42,6 +42,11 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Which changes explain a shift against held spectra? / 留出误差分项 | [plate_residual.solve](docs/backside.md) | tests/plate_residual.py |
+| Do both coated faces meet continuous limits? / 有限基板连续验收 | [film_accept.check](docs/design.md) | tests/film_plate.py |
+| How do calibration ranges change current acceptance? / 双侧照明标定误差 | [process_table.read](docs/processcover.md) | tests/process_jones.py |
+| Does each fabricated array pass current holdouts? / 制造场景电流留出 | [order_process.arrays](docs/order_bank.md) | tests/order_arrays.py |
+| Can measured field bases carry power? / 原始端面场通量 | [port_metric.from_fields](docs/touchstone.md) | tests/port_flux.py (synthetic) |
 | Does the etched design pass held readings and receiver limits? / 刻蚀后整机复核 | [order_meter.instrument](docs/order_bank.md) | tests/order_instrument.py |
 | How does each detector contact collect current? / 双侧光栅电流 | [order_near.detect](docs/order_bank.md) | tests/order_bilateral.py |
 | Can equal heat give different peaks? / 等热量峰温 | [yee3d.train](docs/yee3d.md) | tests/yee_sources.py and tests/yee_poles.py |
