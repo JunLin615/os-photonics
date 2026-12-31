@@ -162,7 +162,7 @@ def solve(*, plan, positions_mm, hypotheses, observations, source, kind, permiss
         predictions[key] = dict(thickness_nm=maps,blind=blind,bounds_violations=violations,
                                 training_resolved=all(v["status"]=="pass" for v in fits[key].values()))
     return dict(status="evaluated" if retained else "inconsistent_training",source=source,
-                permission=permission,kind=kind,positions_mm=positions_mm,hypotheses=hypotheses,
+                permission=permission,kind=kind,plan=plan,positions_mm=positions_mm,hypotheses=hypotheses,
                 observations=observations,training=fits,predictions=predictions)
 
 
@@ -191,3 +191,44 @@ def example():
              receiver="signal",limits=[.000462,.000466])]
     return dict(positions_mm=positions,hypotheses=hypotheses,observations=observations,
                 source="synthetic coating carousel",permission="public example",kind="synthetic")
+
+
+def forecast(*, audit, plate, channels, source):
+    """Re-illuminate each retained map with joint position/spectrum/Jones bins."""
+    if audit["status"]!="evaluated":
+        return dict(status=audit["status"],predictions={})
+    plan = audit["plan"]
+    if (not channels or not source.strip() or plate not in plan["plates"]
+            or plate in plan["witnesses"]):
+        raise ValueError("identify product, beam source and channels")
+    predictions = {}
+    for key,item in audit["predictions"].items():
+        sites = item["thickness_nm"][plate]
+        results = predictions[key] = {}
+        for name,channel in channels.items():
+            if not name.strip() or set(channel)!={"bins","limits_A"} or not channel["bins"]:
+                raise ValueError("supply named channels with bins and limits")
+            bins = {}
+            missing = []
+            for entry in channel["bins"]:
+                row = dict(entry)
+                site = row.pop("site")
+                power = row["incident_W"]
+                low,high = row["responsivity_A_W"]
+                if (not row["id"].strip() or row["id"] in bins or not site.strip()
+                        or not all(map(_number,(power,low,high))) or power<=0 or not 0<=low<=high
+                        or row["quantity"] not in ("r_analyzed","t_analyzed")):
+                    raise ValueError("use distinct analyzed bins with physical power and responsivity")
+                if site in sites:
+                    stack = _stack(plan,plate,sites[site])
+                    result = readout(stack,source=source,bins=[row],limits_A=[0,power*high])
+                    v = result["bins"][0]
+                    bounds = v["current_A"]
+                    state = v["fraction"]["status"]
+                else:
+                    missing.append(power)
+                    bounds,state = [0.,power*high],"unmapped"
+                bins[row["id"]] = dict(site=site,current_A=bounds,status=state)
+            total = [fsum(b["current_A"][i] for b in bins.values()) for i in (0,1)]
+            results[name] = dict(_score(total,channel["limits_A"]),bins=bins,unmapped_W=fsum(missing))
+    return dict(status="evaluated",source=source,plate=plate,channels=channels,predictions=predictions)
