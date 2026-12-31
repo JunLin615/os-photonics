@@ -9,7 +9,8 @@ from contextlib import nullcontext
 _OPERATIONS = {
     "tetra_clock": ("simulate",),
     "tetra_transport": ("step",),
-    "tetra_vector": ("modes", "synthesize", "project"),
+    "tetra_vector": ("modes", "synthesize", "project", "step", "junction", "trace"),
+    "space_registration": ("map_heat",),
     "space_spectrum": ("solve", "response"),
     "tetra_mesh": ("load", "box", "validate", "refine"),
     "tetra_wave": ("solve",),
@@ -95,7 +96,7 @@ _OPERATIONS = {
     "film_tensor": ("solve", "transfer", "current_range"),
     "film_instrument": ("propagate", "read", "calibrate", "compare"),
     "film_screen": ("records", "screen"),
-    "supplier_phase": ("records", "register", "receive"),
+    "supplier_phase": ("records", "register", "receive", "joint"),
     "patch_table": ("reduce", "read", "receive", "expose"),
     "space_guide": ("frames", "heat", "solve"),
     "space_bend": ("solve", "path"),

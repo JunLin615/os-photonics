@@ -1261,3 +1261,10 @@ python -BI -m os_photonics.workflow --example beat | python -BI -m os_photonics.
 示例名见各链接。用上面的命令替换 beat 即可。保存生成的 JSON 和各依赖版本。
 拍频相机的门限判定可未决，有限体改驱须用 Python 场档，惯性滑台缺频须查
 覆盖账，全片补采须保留缺面与缺件。工作流 completed 仅指调用完成。
+
+The installed workflow also accepts `tetra_vector.step`, `tetra_vector.junction`
+and `tetra_vector.trace` for [PEC junctions](tetra_vector.md),
+`space_registration.map_heat` for [layer heat transfer](space_coated.md),
+`tetra_transport.step` for [charge transport](tetra_clock.md) and
+`supplier_phase.joint` for [coherent passivity](supplier_phase.md).
+以上操作可直接使用各 Python 接口的同名 JSON 参数，物理限制与单独调用一致。

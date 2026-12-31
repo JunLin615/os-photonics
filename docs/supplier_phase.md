@@ -42,3 +42,39 @@ These are single-channel projections, without a joint Jones passivity test.
 逐次曝光独立相加，功率按合束器系数折算，输入相位取零，参考振幅单位 √W。
 缺相位取整圆，缺功率取无源全域。总范围未利用跨曝光相关性，未计舍入，
 未验证整体 Jones 无源性。解析消光、缺测和转换见 tests/supplier_phase.py。
+
+## Coherent input / 相干双偏振输入
+
+For resolved outputs call the installed workflow operation
+`supplier_phase.joint` or use the Python interface below. Use a registered
+table for one incident side, power-normalized orthogonal ports, a common
+phase origin and a coherent, nondepolarizing device.
+
+```python
+from os_photonics import supplier_phase
+result = supplier_phase.joint(table=table, wavelength_nm=532, angle_deg=45,
+                              incident_sqrt_W={"s":[1,0], "p":[0,1]})
+```
+
+Stack reflected and transmitted s,p amplitudes in two input columns u,v.
+A passive response requires both squared norms ≤ 1 and
+|u†v|² ≤ (1−‖u‖²)(1−‖v‖²). For exact powers with fixed or freely rotating
+relative phases the free products sum to an annulus by the polygon inequality.
+Compare its distance from the negative fixed sum with the passive radius.
+Compatible means some assignment exists. It does not identify the phases.
+Incompatible withholds output. Near tangency can remain unresolved.
+Missing power uses [0,1], absent phase a full circle. Missing labels use
+quantity_output_input. For uncertain observations, relax arc widths and
+magnitudes for exclusion and bound the coherent cross term by projection of
+each arc and the passive disk minus the other outputs. Reflected, transmitted
+and total W are separate outer bounds conditional on feasibility. No certified
+rounding, correlations between calibration errors, or joint realizability across
+wavelengths. See tests/supplier_joint.py for synthetic matrices.
+
+仅用于已配准、同侧同相位原点、正交单位功率基、非退偏的分偏振数据。给入射
+s、p 复振幅实虚对，单位 √W。反透共四行，两列内积模平方不能超过两列剩余
+功率的乘积。功率精确且各相对相位固定或独立自由时，用多边形不等式计算可达
+圆环。compatible 表示存在一种取值，不能据此恢复相位。incompatible 不给读数。
+缺功率取 [0,1]，缺相位取整圆，标识依次为反透、输出和输入。区间观测和近相切
+可返回 unresolved，按相位弧投影与无源圆盘给出条件外界，各端点未必同时可达。
+未计浮点舍入、共同标定相关性和跨波长可实现性。

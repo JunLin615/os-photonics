@@ -159,6 +159,116 @@ def receive(*, table, rays):
                 fringe_W=[math.fsum(v) for v in zip(*(s["fringe_W"] for s in samples))])
 
 
+def _cross(a,b):
+    """Polar sector enclosing conj(a)*b in flux coordinates."""
+    lo,hi = (math.sqrt(x*y) for x,y in zip(a["fraction"],b["fraction"]))
+    if not a["phase"] or not b["phase"]:
+        return lo,hi,0.,math.pi
+    centre = b["phase"]["phase_rad"]-a["phase"]["phase_rad"]
+    width = min(math.pi, a["phase"]["error_rad"]+b["phase"]["error_rad"])
+    return lo,hi,centre,width
+
+
+def _projection(sector, direction):
+    lo,hi,angle,width = sector
+    delta = abs(math.remainder(angle+direction, math.tau))
+    lower = math.cos(min(math.pi,delta+width))
+    upper = math.cos(max(0.,delta-width))
+    return min(lo*lower,hi*lower),max(lo*upper,hi*upper)
+
+
+def _overlap(sectors):
+    # Fixed phasors sum to a point. Independent free circles sum to an
+    # annulus by the polygon inequality. Relax uncertain sectors outwards.
+    fixed = 0j
+    free = []
+    exact = True
+    for lo,hi,angle,width in sectors:
+        if hi==0:
+            continue
+        if width==0 and lo==hi:
+            fixed += cmath.rect(lo,angle)
+        else:
+            free.append((lo,hi))
+            exact &= width==math.pi and lo==hi
+    outer = math.fsum(hi for lo,hi in free)
+    inner = max([0.]+[lo-(outer-hi) for lo,hi in free])
+    return max(0.,abs(fixed)-outer,inner-abs(fixed)),abs(fixed)+outer,exact
+
+
+def joint(*, table, wavelength_nm, angle_deg, incident_sqrt_W):
+    """Check contractivity and bound coherent R and T for one resolved observation."""
+    if table["spectrum"].get("resolved_outputs") is not True:
+        raise ValueError("joint test requires power-resolved s,p output rows")
+    if _number(wavelength_nm)<=0 or abs(_number(angle_deg))>=90 or set(incident_sqrt_W)!={"s","p"}:
+        raise ValueError("require positive wavelength, signed incidence and s,p waves")
+    def wave(pair):
+        re,im = map(_number,pair)
+        return complex(re,im)
+    x,y = [wave(incident_sqrt_W[p]) for p in "sp"]
+    power = abs(x)**2+abs(y)**2
+    if not math.isfinite(power) or power<=0:
+        raise ValueError("require positive finite incident power")
+    index = {_key(r):r for r in table["channels"]}
+    missing,unknown = [],[]
+    rows = []
+    for q in ("R","T"):
+        for out in "sp":
+            row = []
+            for p in "sp":
+                key = wavelength_nm,angle_deg,p,out,q
+                label = q+"_"+out+"_"+p
+                if key not in index:
+                    missing.append(label)
+                a = index.get(key,dict(fraction=[0.,1.],phase=None))
+                if a["fraction"][1]>0 and not a["phase"]:
+                    unknown.append(label)
+                row.append(a)
+            rows.append(row)
+    norms = [[math.fsum(row[j]["fraction"][k] for row in rows) for k in range(2)]
+             for j in range(2)]
+    sectors = [_cross(a,b) for a,b in rows]
+    lower,upper,exact = _overlap(sectors)
+    limit = math.sqrt(max(0.,1-norms[0][0])*max(0.,1-norms[1][0]))
+    # Necessary outer bounds on Re(conj(x)*y*overlap) via passive disk.
+    direction = cmath.phase(x.conjugate()*y)
+    projections = [_projection(s,direction) for s in sectors]
+    lower = max(lower,math.fsum(a for a,b in projections),-math.fsum(b for a,b in projections))
+    eps = 64*math.ulp(1.)
+    status = "unresolved"
+    if lower>limit+eps:
+        status = "incompatible"
+    elif all(lo==hi for lo,hi in norms) and exact:
+        if lower<limit-eps or lower==limit==0:
+            status = "compatible"
+    result = dict(status=status, no_power=missing, no_phase=unknown, incident_W=power,
+                  overlap_abs=[lower,upper], passive_limit=limit)
+    if status=="incompatible":
+        return result
+
+    def bounds(ids):
+        rest = set(range(4))-set(ids)
+        lo = max(math.fsum(projections[i][0] for i in ids),
+                 -limit-math.fsum(projections[i][1] for i in rest))
+        hi = min(math.fsum(projections[i][1] for i in ids),
+                 limit-math.fsum(projections[i][0] for i in rest))
+        def watts(k,v):
+            base = math.fsum(abs(z)**2*rows[i][j]["fraction"][k]
+                             for i in ids for j,z in enumerate((x,y)))
+            return max(0.,min(power,base+2*abs(x)*abs(y)*v))
+        return watts(0,lo),watts(1,hi)
+
+    r,t,total = bounds([0,1]),bounds([2,3]),bounds(range(4))
+    if max(r[0]+t[0]-total[1],total[0]-r[1]-t[1])>eps*power:
+        return dict(result,status="incompatible")
+    def interval(a,b):
+        return [min(a,b),max(a,b)]
+    result.update(reflected_W=interval(max(r[0],total[0]-t[1]),min(r[1],total[1]-t[0])),
+                  transmitted_W=interval(max(t[0],total[0]-r[1]),min(t[1],total[1]-r[0])),
+                  outgoing_W=interval(max(total[0],r[0]+t[0]),min(total[1],r[1]+t[1])))
+    return result
+
+
 def example():
     base = dict(specimen="plate", side="front", basis="tangential sp", planes="faces", kind="synthetic")
     return dict(power=dict(base, instrument="meter", source="synthetic power",
