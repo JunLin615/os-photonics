@@ -5,6 +5,7 @@ from math import fsum, isfinite
 import sys
 
 from . import solve as kernel
+from .process_drift import assess
 
 
 def _named(value):
@@ -15,7 +16,7 @@ def _status(parts):
     return "excluded" if "excluded" in parts else "possible" if "possible" in parts else "feasible"
 
 
-def solve(*, job, models, lots, systems=None):
+def solve(*, job, models, lots, systems=None, shared_instruments=None, max_groups=1024):
     """Fit fixed material alternatives on whole lots, then check joint held readings."""
     if job.get("task")!="processcover" or "instruments" in job:
         raise ValueError("supply a processcover template with instruments on individual lots")
@@ -23,7 +24,7 @@ def solve(*, job, models, lots, systems=None):
     for row in job["rows"]:
         if row["role"]=="target":
             continue
-        if row["role"]!="observe" or row.keys() & {"value","abs_error","counts","error_counts","instrument"}:
+        if row["role"]!="observe" or row.keys() & {"value","abs_error","counts","error_counts","instrument","time_s"}:
             raise ValueError("use observation templates without readings")
         readings.add(row["id"])
     if not readings or not models or not lots:
@@ -41,6 +42,11 @@ def solve(*, job, models, lots, systems=None):
     keys = set(models[0]["indices"])
     if not keys or not keys<=labels or not all(map(_named,keys)):
         raise ValueError("name materials present in the stacks")
+    shared = {m["id"] for m in shared_instruments or []}
+    if shared & {m["id"] for lot in lots for m in lot.get("instruments",[])}:
+        raise ValueError("use distinct shared and local instrument ids")
+    if shared != {r["instrument"] for lot in lots for r in lot["readings"].values() if "time_s" in r}:
+        raise ValueError("match every timed reading to a shared meter")
     cases = []
     for model in models:
         if set(model["indices"])!=keys:
@@ -59,6 +65,9 @@ def solve(*, job, models, lots, systems=None):
                     rows.append(row)
                     continue
                 reading = lot["readings"][row["id"]]
+                if set(reading)=={"time_s","instrument","counts","error_counts"}:
+                    # Leave this optical fraction unconstrained until joint projection.
+                    reading = dict(value=.5,abs_error=.5)
                 if set(reading) not in ({"value","abs_error"},{"instrument","counts","error_counts"}):
                     raise ValueError("give a power fraction or raw meter reading")
                 # Verify the entire lot on the same boxes without fitting it.
@@ -67,9 +76,10 @@ def solve(*, job, models, lots, systems=None):
     results = iter(kernel(cases))
     reports = []
     for model in models:
-        training, held = [], []
+        training, held, records = [], [], []
         for lot in lots:
             r = next(results)["result"]
+            records.append((lot,r))
             entry = dict(id=lot["id"],source=lot["source"],budget=r["budget"])
             if lot["role"]=="fit":
                 training.append(dict(entry,fit=r["initial"]))
@@ -81,11 +91,19 @@ def solve(*, job, models, lots, systems=None):
                      for i,name in enumerate(r["row_ids"])}
             held.append(dict(entry,blind_fractions=blind,blind=r["initial"],joint=r["conditioned"]))
         status = _status([item["fit"]["status"] for item in training])
-        reports.append(dict(id=model["id"],source=model["source"],training=training,status=status,
+        extra = {}
+        if shared_instruments is not None:
+            fit = assess(shared_instruments, [r for r in records if r[0]["role"]=="fit"], max_groups)
+            status = fit["status"]
+            extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if status=="excluded" else
+                         assess(shared_instruments, records, max_groups))
+        reports.append(dict(id=model["id"],source=model["source"],training=training,status=status,**extra,
                             holdouts=held if status!="excluded" else []))
     retained = [m for m in reports if m["status"]!="excluded"]
     # A single material alternative must transfer across *all* reserve lots.
     joint = [_status([m["status"]]+[h["joint"]["status"] for h in m["holdouts"]]) for m in retained]
+    if shared_instruments is not None:
+        joint = [m["shared_joint"]["status"] for m in retained]
     transfer = ("no_training_model" if not joint else "feasible" if "feasible" in joint
                 else "possible" if "possible" in joint else "excluded")
     result = dict(source=job["source"],kind=job["kind"],models=reports,
