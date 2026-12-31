@@ -288,7 +288,7 @@ A missing coefficient leaves the corresponding outgoing watts unknown
 to the detector. Add uncovered_W in full to obtain detector.missing_W.
 For an upper current endpoint provide a common missing_max_A_per_W
 bound, otherwise a positive missing amount gives null. Zero response
-explicitly means insensitive. Dark offsets, noise, saturation and
+explicitly means insensitive. Noise and
 calibration uncertainty are external. Inspect each product's band for
 current_A and power_status. Aggregate ranges still describe optical
 fractions only.
@@ -298,7 +298,7 @@ fractions only.
 均达到 80%，H150 仅 0.32 A，H300 为 0.50 A，只有后者满足 0.45 A。
 改为 1200 nm 后 H150 功率比例为 64%，也未达标。缺响应的出射功率与
 未覆盖入射功率相加，若非零且无响应上界则电流上界为 null。显式零才表示
-无响应。暗偏、噪声、饱和和标定误差需另计。总范围仍只针对光功率比例。
+无响应。噪声和标定误差需另计。总范围仍只针对光功率比例。
 
 ## Replay with embedded spectra / 内嵌光谱复算
 
@@ -331,3 +331,51 @@ receiver bands. The 450 nm option exceeds the process limit.
 配方及标定设置，敏感资料仅留本地。复算无需原文件。evaluated 仅说明
 已执行判定。150 nm 通过留出但未过设计目标，300 nm 相反，均未同时通过
 两个接收波段。450 nm 超出工艺上限。
+
+## Spectral response and saturation / 光谱响应与饱和
+
+```python
+from os_photonics import solve
+
+job = solve(dict(task="examples"))["coating_batch"]
+table = dict(kind="synthetic", rows=[
+    dict(wavelength_nm=400, angle_deg=0, polarization=p, responsivity_A_per_W=q)
+    for p,q in [("s",1), ("p",.5)]])
+meter = dict(source="synthetic", response_table=table, dark_A=.05,
+             min_A=.45, saturation_A=.7)
+job["bands"] = [dict(id="signal",quantity="T",detector=meter,
+    rays=[dict(wavelength_nm=400, angle_deg=0, polarization="unpolarized", power_W=1)])]
+for product in solve(job)["result"]["products"]:
+    print(product["id"], product["bands"][0]["detector"])
+```
+
+H150 gives 0.48 A net and 0.53 A including dark. H300 gives 0.75 A net
+and fails saturation at 0.80 A raw. Each band represents a separate
+exposure. Use one band for simultaneous lines. Enter the chain response
+for the selected outgoing channel indexed by **incident** vacuum nm,
+signed angle in degrees and local s or p. The keys must match exactly.
+Split equal incident powers before computing separate film transmissions.
+Record the source and kind (measured, fitted, simulated or synthetic).
+Do not mix per-ray coefficients with a table. Duplicate keys are errors.
+Each sample gives zero-based ray and row indices. A missing row gives
+null current and adds its outgoing watts to unmatched_W. Omitting p
+here leaves H150 with 0.32 A known and no finite upper bound.
+
+The existing current limits apply to net signal. Add nonnegative dark_A
+(default zero) once to predict raw_A before clipping. An optional positive
+saturation_A requires raw current strictly below that level. Possible
+saturation leaves a passing prediction unresolved. Certain saturation
+fails even without signal limits. No noise, nonlinear transfer, interpolation
+or phase is inferred. The same detector fields work in coating_files
+and in the receiver embedded by coating_record.
+
+合成例中 H150 净电流 0.48 A，含暗底 0.53 A。H300 净电流 0.75 A，
+含暗底 0.80 A，饱和失败。每波段单独曝光，同时入射的谱线放同一波段。
+按入射真空波长、带符号角度、局部 s/p 精确索引所选出射通道的响应。
+未偏振先等分入射功率，分别算薄膜和探测响应。注明来源和数据种类。
+禁止与逐光线系数混用或重复键。光线和表行从零编号，缺行给 null，出射
+瓦数计入 unmatched_W。删去 p 行后 H150 已知 0.32 A，上限未知。
+
+电流限值比较净信号，非负暗电流默认零，只加一次。raw_A 为裁剪前预测。
+指定正饱和阈值时必须严格低于该值，可能饱和使原通过项未决，确定饱和即
+失败。无噪声、非线性、插值或相位推断。文件工作流及归档同样适用。

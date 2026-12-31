@@ -18,6 +18,11 @@ def _records():
         "slit_force_example.json").read_text(encoding="utf8"))
     return {
         "coating_record": ("solve", "coating_batch", _coating_record()),
+        "field_relay": ("solve", "field_relay", dict(
+            plane=dict(wavelength_nm=500, dx_nm=300, dy_nm=200, field_unit_v_m=1,
+                       ex=[[[1,0],[0,1],[-1,0],[0,-1]]], ey=[[[0,0]]*4]),
+            origin_nm=[0,0], magnification=2, shape=[2,8], dx_nm=300, dy_nm=200,
+            target_origin_nm=[-150,-100], steps=[dict(gap_nm=125)])),
         "field_csv": ("solve", "screens", dict(
             source="synthetic forward plane", kind="synthetic", phase="exp(+iwt)",
             shape=[1,1], dx_nm=200, dy_nm=200, steps=[dict(gap_nm=125)],
@@ -354,7 +359,7 @@ def guide(name=None):
     """List entry points or read one bundled guide and a synthetic input."""
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
-                        requires_node=key in ("coating_record","cubepolar","field_csv","screen_power","touchstone","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+                        requires_node=key in ("coating_record","cubepolar","field_csv","field_relay","screen_power","touchstone","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]

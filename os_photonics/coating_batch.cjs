@@ -3,6 +3,7 @@
 const calibrate = require("./calibrate.cjs");
 const film = require("./film.cjs");
 const backside = require("./backside.cjs");
+const response = require("./coating_detector.cjs");
 const named = value => typeof value === "string" && value.trim();
 function check(ok, message) {
   if (!ok) throw new RangeError(message);
@@ -21,7 +22,7 @@ function checkBand({id, rays, uncovered_W=0, quantity, min, max, detector}) {
       "invalid detector calibration or current limits in "+id);
   }
   check(["R","T"].includes(quantity) && (min !== undefined || max !== undefined ||
-    detector?.min_A!==undefined || detector?.max_A!==undefined) &&
+    detector?.min_A!==undefined || detector?.max_A!==undefined || detector?.saturation_A!==undefined) &&
     [min,max].every(x => x === undefined || (Number.isFinite(x) && x >= 0 && x <= 1)) &&
     !(min > max), "expected power fraction or detector limits for "+id);
   check(Number.isFinite(uncovered_W) && uncovered_W >= 0 && Array.isArray(rays) &&
@@ -42,10 +43,10 @@ function grade(lo,hi,min=0,max=Infinity) {
   return "unresolved";
 }
 
-function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}) {
-  let known_A=0, missing_W=uncovered_W;
+function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}, index) {
+  const meter=detector && response.accumulate(detector,index);
   let incident_W = uncovered_W, reflected_W = 0, transmitted_W = 0;
-  for (const ray of rays) {
+  for (const [i,ray] of rays.entries()) {
     const stack=sites.get(ray.site);
     const finite = stack.substrate_thickness_nm !== undefined;
     check(finite || ["back_layers","coherence","alpha_power_m_inv","exit_n"]
@@ -62,8 +63,7 @@ function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}
         result.R >= 0 && result.T >= 0 && result.R <= 1+1e-12 && result.T <= 1+1e-12, "unresolved power balance in "+id);
       if (detector) {
         const output=Math.min(result[quantity],1)*power_W/states.length;
-        if (ray.responsivity_A_per_W===undefined) missing_W+=output;
-        else known_A+=output*ray.responsivity_A_per_W;
+        meter.add(ray,i,polarization,output);
       }
       reflected_W += Math.min(result.R,1)*power_W/states.length;
       transmitted_W += Math.min(result.T,1)*power_W/states.length;
@@ -75,16 +75,11 @@ function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}
   const power_status=min===undefined && max===undefined ? "ungraded" : grade(lower,upper,min,max);
   let status=power_status==="ungraded" ? "pass" : power_status, readout;
   if (detector) {
-    const {min_A,max_A,missing_max_A_per_W:cap}=detector;
-    const hi=missing_W===0 ? known_A : cap===undefined ? null : known_A+missing_W*cap;
-    check(Number.isFinite(known_A) && (hi===null || Number.isFinite(hi)),
-      "current overflow in "+id);
-    const current_status=min_A===undefined && max_A===undefined ? "ungraded" :
-      grade(known_A,hi,min_A,max_A);
+    const result=meter.report(uncovered_W,grade);
+    const current_status=result.status;
     if (current_status==="fail" || (current_status==="unresolved" && status==="pass"))
       status=current_status;
-    readout={power_status,detector:{source:detector.source,current_A:[known_A,hi],
-      missing_W,status:current_status}};
+    readout={power_status,detector:result};
   }
   return {...readout,id, incident_W, uncovered_W, known_R_W:reflected_W, known_T_W:transmitted_W,
     quantity, power_W:[watts, watts+uncovered_W], fraction:[lower,upper], status};
@@ -96,6 +91,7 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
   unique(candidates, "candidate");
   unique(bands, "band");
   bands.forEach(checkBand);
+  const tables=bands.map(response.prepare);
   check(calibration && calibration.candidates === undefined &&
     (calibration.task === undefined || calibration.task === "calibrate"),
     "supply calibration settings and top-level named candidates");
@@ -135,7 +131,7 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
     const {id,stack} = candidates[index];
     const score = scores.get(index);
     const sites=registered[index];
-    const limits = bands.map(b => evaluate(sites,b));
+    const limits = bands.map((b,j) => evaluate(sites,b,tables[j]));
     const failed = limits.filter(b => b.status === "fail").map(b => b.id);
     const unknown = limits.filter(b => b.status === "unresolved").map(b => b.id);
     const status = failed.length ? "fail" : unknown.length ? "unresolved" : "pass";
