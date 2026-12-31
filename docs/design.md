@@ -374,3 +374,47 @@ ps 指切向电场基下 p 减 s。联合细分波长、角度、共用厚度倍
 加性误差，圆周绝对偏差按弧度验收。振幅圆盘含零时未必存在相位，
 预算耗尽仍未决。有限基板限全相干且无额外匹配衰减。合成对照见
 tests/film_phase_box.py，0.42 fs 目标失败，0.50 fs 通过同一门限。
+
+## Grouped deposition grid / 分组沉积网格
+
+```sh
+python -BI -m os_photonics.workflow --example film_grid.solve | python -BI -m os_photonics.workflow
+```
+
+Use film_grid.example() and film_grid.solve(**job) with just standard
+Python. Fix the layer order, materials and substrate. Give bounds_nm
+per layer and omit thickness_nm. In front then back order assign each
+layer a group. Choose one nominal thickness from ticks_nm per group.
+Each assignment counts once regardless of the number of tied layers.
+Every film_accept.check band must pass for all specified angles,
+wavelengths, common scale and independent additive thickness errors.
+Use R, T or A. The film process must remain inside manufacturing bounds
+throughout each requested range. Include nominal conditions explicitly.
+
+The search encloses each group interval with independent layer spans
+including process errors. A passing enclosure admits every tick in the
+box. Optical rejection requires a disjoint enclosure or a counterexample
+for a singleton at actual process settings. A failed center of the larger
+box alone never eliminates a candidate. Bounds inherit the numerical
+assumptions of film_accept. The queue splits the largest thickness span
+and can grow to the full product. max_boxes budgets visited boxes.
+max_intervals applies separately to each band evaluation. A leaf with
+reason budget has not been evaluated. Keep all unresolved leaves.
+
+feasible_count bounds the number passing. minimum_total_nm bounds the
+least total nominal film thickness if feasible. Its upper endpoint and
+best are null without a passing stack. Both endpoints are null if all
+candidates fail. leaves use inclusive zero-based choice indices.
+Save the request with results to recover every candidate. No inference
+about production yield follows. In tests/film_grid.py the synthetic
+two-polarization 0–5 degree case classifies 15 of 74 as passing and
+55 as failing. Four remain unresolved. The separate normal-incidence
+Airy check finds 19 feasible with a 104 nm minimum.
+
+固定层序和材料，按正面后背面的顺序指定组名，每组独立选择一个标称厚度，
+同组跨层共用。逐带要求全谱角、共同倍率及各层独立加性误差下均满足功率和
+制造范围。需要标称工况时显式包含。用放宽的独立厚度盒判整组通过，只有
+包络完全错开或单候选有实际反例才按光学失败剔除。沿用 film_accept 的
+数值假设。全局计数和最小总膜厚均给上下界，遇到预算不足保留未决叶，
+索引从零开始含两端。无已通过设计时上界为空，全部排除时两端都为空。
+示例为合成输入，不能据此估计良率。按上述命令或 tests/film_grid.py 复算。

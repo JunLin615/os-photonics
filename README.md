@@ -48,6 +48,7 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How many manufacturable stacks pass? / 共享膜厚组全局计数 | [workflow.example film_grid.solve](docs/design.md#grouped-deposition-grid--分组沉积网格) | tests/film_grid.py, standard library |
 | What reaches a finite polarized grating detector? / 锥形级次与分材吸收 | [workflow.example conical](docs/rcwa.md) | tests/rcwa_conical.py and tests/rcwa_receiver.py, check truncation |
 | How does delayed recirculation affect the charge? / 分深度遮挡与延迟再注入 | [workflow.example echo_meter](docs/space_guide.md) | tests/space_depth.py and tests/space_echoes.py with OS Optics |
 | How does a hot twisted fiber move? / 椭圆弯纤芯包层受约束热回馈 | [workflow.example hot_fiber](docs/hybrid_facet.md) | tests/hybrid_fiber_heat.py with OS Physics |
