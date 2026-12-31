@@ -48,6 +48,9 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Where does finite illumination heat a lossy support? / 有限照明与局部温变 | [workflow.example finite_beam and hot_beam](docs/rcwa.md) | tests/patch_beam.py, 16.06 nW outside thermal window / 热窗外未映射 |
+| Do bonded spacers transmit thermal force? / 多间隙共用固体 | [workflow.example bonded](docs/hybrid_facet.md) | tests/hybrid_shared.py |
+| What remains in flight after a path moves? / 光路移动与在途能量 | [workflow.example motion](docs/space_guide.md) | tests/space_motion.py |
 | How do paired timing observations constrain charge? / 部分相关约束 | [workflow.example paired_clocks](docs/workflow.md) | tests/film_joint_jitter.py |
 | Can parts and witnesses share drifting runs? / 多片共批与速率漂移 | [workflow.example batch_coating](docs/design.md) | tests/film_batch.py |
 | Can a plate be deposited within a flip limit? / 受限翻面路径 | [workflow.example routes](docs/design.md) | tests/film_routes.py |
