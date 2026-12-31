@@ -1,0 +1,39 @@
+"""Collocate opaque scalar reflectors at registered, oriented material samples."""
+from math import hypot
+
+from .aperture_path import _path, _screen
+from .aperture_patches import solve
+from .finite_aperture import _pair
+from ._visibility import _cross
+
+
+def reflect(path, spec, surface, areas, absorption):
+    if (set(spec) != {"source","r","screens","max_sweeps","tolerance_V_m"}
+            or not _pair(spec["r"]) or not isinstance(spec["source"],str)
+            or not spec["source"].strip()):
+        raise ValueError("declare reflector source, complex r, screens and sweep controls")
+    if abs(complex(*spec["r"]))**2 + absorption > 1+1e-12:
+        raise ValueError("reflection plus independent absorption exceeds unity")
+    steps = path["steps"]
+    plane, frame = path["plane"],path["frame"]
+    if len(steps)>1:
+        stop = _path(**path,stop_before_last=True)["steps"][-1]
+        plane,frame = stop["plane"],stop["frame"]
+    plane = _screen(plane,steps[-1])
+    facets = []
+    for i,area in enumerate(areas):
+        center,a,b,c,d = surface["deformed_m"][5*i:5*i+5]
+        tangent = [(q-p+r-s)/2 for p,q,r,s in zip(a,b,c,d)]
+        width = hypot(*tangent)
+        size = hypot(*area)
+        u = [x/width for x in tangent]
+        v = _cross([x/size for x in area],u)
+        chart = dict(origin_nm=[x*1e9 for x in center],u=u,v=v)
+        screen = dict(frame=chart,shape=[1,1],dx_nm=width*1e9,dy_nm=size/width*1e9,
+                      r=spec["r"],t=[0,0],subcells=steps[-1].get("subcells",1))
+        facets.append(dict(screen=screen,detector=None))
+    report = solve(source=spec["source"],plane=plane,frame=frame,screens=spec["screens"],
+                   probes=[],sensor=facets,max_sweeps=spec["max_sweeps"],
+                   tolerance_V_m=spec["tolerance_V_m"])
+    report["specification"] = spec
+    return report

@@ -732,3 +732,24 @@ active_J sums pixel_J. No responsivity or electronic bandwidth is implied.
 平移，行延迟默认零。只保留光学周期平均后的差频项。曝光应跨多个光学周期。
 各像元返回有符号平均瓦数和焦耳数，滚动曝光各行对应不同时段。
 运行 `python -I tests/aperture_beat.py` 核验同频极限、逐行时间积分和整拍消干涉。
+
+### Reflecting material cells / 随动反射片
+
+With OS Physics (tested at 1f1a78f), run `python -I tests/surface_return.py`.
+Pass `reflectors` keyed by mode id to camera_heat.return_surface or steady.
+Each entry gives source, complex electric r as [real,imag], screens in
+aperture_patches order, max_sweeps and tolerance_V_m. The final emitting
+stop after any mask is prescribed. Insert open screens between this stop
+and the detector. Earlier stops receive no feedback. Each active subpixel
+becomes one opaque patch at the displaced midpoint with the mean first
+edge direction and integrated vector area. Shear and curvature inside
+the patch are lost. detector=None reads midpoint flux times area.
+Compare successive subdivisions. The unmodified reference is one-way.
+Inspect returns for each echo residual before using material_conversion.
+Supply absorption independently in conversion, including the heat fraction.
+Any remaining power is unassigned. No inference from DN or mirror phase.
+
+每个模式独立指定复反射与上游回返屏，用形变中心、平均横边和有向面积
+构造等面积矩形。给定最后发射面，前级不参与回返。仅对有效区分片，
+不解析片内剪切或弯曲。逐片中心通量乘面积，按独立吸收率和热化率回填
+原材料坐标。未分配功率不计热。检查反射迭代及子格加密，合成算例不是实测标定。

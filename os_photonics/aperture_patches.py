@@ -106,6 +106,13 @@ def solve(*,source,plane,frame,screens,probes,max_sweeps,tolerance_V_m,rear=None
         emitters = [primary]+plus[:count]
         readings = []
         for geometry,facet in zip(geometries[count:],sensor):
+            if facet["detector"] is None:
+                if geometry["shape"] != [1,1]:
+                    raise ValueError("midpoint readout requires a single cell")
+                obs = _observe(source,emitters,geometry)
+                obs["midpoint_W"] = obs["flux_W_m2"][0][0]*geometry["dx_nm"]*geometry["dy_nm"]*1e-18
+                readings.append(obs)
+                continue
             obs = _observe(source,emitters,dict(geometry,detector=facet["detector"]))
             d = obs["detector"]
             rows,cols = d["shape"]
