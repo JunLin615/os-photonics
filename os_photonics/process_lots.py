@@ -115,7 +115,7 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
     if lp and not shared_instruments:
         raise ValueError("lp_limits requires shared instruments")
     repeats = {}
-    spectra = acquired = variants = None
+    spectra = acquired = variants = mixture = None
     if type(plan_only)!=bool or (plan_only and (raw_csv is None or "holdout" in raw_csv)):
         raise ValueError("plan_only requires raw training data without a holdout file")
     if plan_only or protocol_sha256 is not None:
@@ -139,6 +139,14 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
         follow = raw_csv.pop("followup",None)
         if follow is not None and (plan_only or protocol_sha256 is None):
             raise ValueError("followup requires the blind protocol_sha256")
+        if "profile_mix" in raw_csv:
+            if ({"profile_set","profiles"} & raw_csv.keys() or
+                    any("profile" in r and r["role"]=="target" for r in job["rows"])):
+                raise ValueError("use profile_mix alone on measurement rows")
+            mixture = raw_csv["profile_set"] = raw_csv.pop("profile_mix")
+            if not isinstance(mixture,dict) or len(mixture)<2:
+                raise ValueError("mix at least two line profiles")
+            mixture = tuple(mixture)
         if "profile_set" in raw_csv:
             from .process_protocol import profiles
             files = raw_csv.pop("profile_set")
@@ -235,6 +243,11 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
                 rows.append(dict(row,role="fit" if lot["role"]=="fit" else "verify",**reading))
             cases.append(dict(job,stacks=stacks,rows=rows,instruments=lot.get("instruments",[])))
     results = iter(kernel(cases))
+    if mixture:
+        from .process_protocol import blend
+        results = blend(results,mixture,len(lots))
+        scenarios = [(model,None,job) for model in models]
+        evidence["profile_mix"] = {k:meta for k,(_,meta) in variants.items()}
     reports = []
     for model,profile_id,case in scenarios:
         training, held, records = [], [], []
@@ -250,32 +263,36 @@ def solve(*, job, models, lots, systems=None, shared_instruments=None, max_group
             blind = {name:[min(b["ranges"][i][0] for b in boxes),
                            max(b["ranges"][i][1] for b in boxes)] if boxes else None
                      for i,name in enumerate(r["row_ids"])}
+            if mixture:
+                from .process_drift import mix_ranges
+                entry["profile_fractions"] = {name:mix_ranges(boxes,i) if boxes else None
+                                               for i,name in enumerate(r["row_ids"])}
             held.append(dict(entry,blind_fractions=blind,blind=r["initial"],joint=None if plan_only else r["conditioned"]))
         status = _status([item["fit"]["status"] for item in training])
         extra = {}
         if shared_instruments is not None:
             fit_records = [r for r in records if r[0]["role"]=="fit"]
-            fit = assess(shared_instruments, fit_records, max_groups, repeats, transfer_standards, calibration_ranges,lp=lp)
+            fit = assess(shared_instruments, fit_records, max_groups, repeats, transfer_standards, calibration_ranges,lp=lp,mixture=mixture)
             status = fit["status"]
             extra = dict(lot_scope="before_shared_readings", shared_training=fit, shared_joint=None if plan_only or status=="excluded" else
-                         assess(shared_instruments, records, max_groups, repeats, transfer_standards, calibration_ranges,lp=lp))
+                         assess(shared_instruments, records, max_groups, repeats, transfer_standards, calibration_ranges,lp=lp,mixture=mixture))
             if calibration_ranges and acquired and status!="excluded":
                 prior = [(lot,r) for lot,(_,r) in zip(prior_lots,records)]
                 extra["shared_before_followup"] = assess(shared_instruments,prior,max_groups,
-                                                        prior_repeats,transfer_standards,True,lp=lp)
+                                                        prior_repeats,transfer_standards,True,lp=lp,mixture=mixture)
             if count_options is not None and status!="excluded":
                 from .process_drift import forecast
                 extra["option_counts"] = forecast(shared_instruments,fit_records,repeats,
-                    held,requested,forecast_steps,transfer_standards,lp=lp)
+                    held,requested,forecast_steps,transfer_standards,lp=lp,mixture=mixture)
             if forecast_counts is not None and status!="excluded":
                 from .process_drift import forecast
                 extra["blind_counts"] = forecast(shared_instruments,fit_records,repeats,
-                    held,forecast_counts,forecast_steps,transfer_standards,lp=lp)
-        if variants:
+                    held,forecast_counts,forecast_steps,transfer_standards,lp=lp,mixture=mixture)
+        if variants and not mixture:
             extra["profile_id"] = profile_id
         reports.append(dict(id=model["id"],source=model["source"],training=training,status=status,**extra,
                             holdouts=held if status!="excluded" else []))
-    if variants:
+    if variants and not mixture:
         from .process_protocol import merge_profiles
         reports = merge_profiles(reports,models,plan_only)
         evidence["profile_set"] = {k:meta for k,(_,meta) in variants.items()}
@@ -362,6 +379,8 @@ def posterior(result, *, stage="joint"):
             info[field+"_sha256"] = result["raw_csv"][field]["sha256"]
     if "sha256" in result["raw_csv"]:
         info["raw_sha256"] = result["raw_csv"]["sha256"]
+    if "profile_mix" in result["raw_csv"]:
+        info["profile_mix_sha256"] = {k:v["sha256"] for k,v in result["raw_csv"]["profile_mix"].items()}
     if "profile_set" in result["raw_csv"]:
         info["profile_set_sha256"] = {k:v["sha256"] for k,v in result["raw_csv"]["profile_set"].items()}
     systems = []

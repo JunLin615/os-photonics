@@ -243,10 +243,18 @@ def _ranges(n,constraints,meters,names,origins,lp):
     return result
 
 
-def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None):
+def mix_ranges(boxes,i):
+    return {k:[min(b["profiles"][k][i][0] for b in boxes),
+               max(b["profiles"][k][i][1] for b in boxes)] for k in boxes[0]["profiles"]}
+
+
+def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None,mixture=None):
     """Normalize all count inequalities by positive gains, retaining one
     unknown power per common sample. Scale dark coefficients from minima."""
     constraints = []
+    weights = {k:4*len(meters)+i for i,k in enumerate(mixture or ())}
+    if weights:
+        constraints.extend([({u:sign for u in weights.values()},sign) for sign in (-1,1)])
     powers = {}
     origins = {}
     names = ("dark_counts","drift_counts_s","quadratic_counts_s2")
@@ -263,7 +271,9 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None):
         origins[key] = base
 
         def observe(strip,common=None):
-            low,high,t,(left,right) = strip
+            low,high,t,span = strip
+            mixed = isinstance(span,dict)
+            left,right = (0,0) if mixed else span
             d,r,q = base
             offset = d+t*r+t*t*q
             # lower <= power <= upper after dark subtraction and scaling
@@ -271,11 +281,20 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None):
             upper = {start:offset-high,start+1:1,start+2:t,start+3:t*t}
             if common is not None:
                 if common not in powers:
-                    u = powers[common] = 4*len(meters)+len(powers)
-                    constraints.extend([({u:1},right),({u:-1},-left)])
+                    u = powers[common] = 4*len(meters)+len(weights)+len(powers)
+                    top,bottom = {u:1},{u:-1}
+                    if mixed:
+                        for k,v in weights.items():
+                            top[v],bottom[v] = -span[k][1],span[k][0]
+                    constraints.extend([(top,right),(bottom,-left)])
                 u = powers[common]
                 lower[u],upper[u] = -1,1
                 left = right = 0
+            elif mixed:
+                # Inner witness accepts all optical values at one common
+                # mixture. Outer query needs only one allowed value.
+                for k,v in weights.items():
+                    lower[v],upper[v] = -span[k][0 if inner else 1],span[k][1 if inner else 0]
             constraints.extend([(lower,left if inner else right),(upper,-right if inner else -left)])
 
         for ref in meter["references"]:
@@ -289,9 +308,19 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None):
                 observe(strip,None if inner else sample)
         if query and query[0]==key:
             observe(query[1])
-    n = 4*len(meters)+len(powers)
+    n = 4*len(meters)+len(weights)+len(powers)
     if ranges:
-        return _ranges(n,constraints,meters,names,origins,lp)
+        from math import nextafter, inf
+        out = dict(outer_calibration=_ranges(n,constraints,meters,names,origins,lp))
+        if weights:
+            bands = out["outer_profile_weights"] = {}
+            for name,col in weights.items():
+                bands[name] = []
+                for sign in (-1,1):
+                    opt = _feasible(n,constraints,{col:sign},lp=lp)[col]
+                    x = float(opt)
+                    bands[name].append(nextafter(x,sign*inf) if sign*x<sign*opt else x)
+        return out
     point = _feasible(n,constraints,lp=lp)
     if point is None:
         return None
@@ -305,7 +334,14 @@ def _joint(meters,data,inner,standards,query=None,ranges=False,lp=None):
                 result[name] = float(origins[key][k-1]+gain*point[4*j+k])
         calibration.append(result)
     return dict(calibration=calibration,
+                **(dict(profile_weights={k:float(point[v]) for k,v in weights.items()}) if weights else {}),
                 standard_fractions={s["id"]:float(point[powers[s["id"]]]) for s in standards})
+
+
+def _measurement(row,span):
+    if isinstance(span,dict):
+        return (*_strip(row,(0,1))[:3],{k:_pair(v) for k,v in span.items()})
+    return _strip(row,span)
 
 
 def _coupled(data):
@@ -317,12 +353,12 @@ def _coupled(data):
     return False
 
 
-def assess(meters, records, limit, repeats=None, standards=(), calibration_ranges=False, *, lp=None):
+def assess(meters, records, limit, repeats=None, standards=(), calibration_ranges=False, *, lp=None, mixture=None):
     """Search the Cartesian product by pruning entire groups of lot boxes."""
     def report(status, witness=None, budget=False):
         out = dict(status=status, visited=visited, budget=budget, witness=witness)
         if calibration_ranges and status!="excluded":
-            out["outer_calibration"] = project(all_groups,False,ranges=True)
+            out.update(project(all_groups,False,ranges=True))
         return out
 
     repeats = repeats or {}
@@ -335,7 +371,7 @@ def assess(meters, records, limit, repeats=None, standards=(), calibration_range
     for m in meters:
         if not all(isinstance(m[k],str) and m[k].strip() for k in ("id","source")) or (not m["references"] and m["id"] not in certified):
             raise ValueError("name and source each shared meter with timed references")
-        if lp:
+        if lp or mixture:
             if _pair(m["gain_counts"])[0]<=0:
                 raise ValueError("shared gain must be positive")
             _pair(m["drift_counts_s"])
@@ -366,11 +402,13 @@ def assess(meters, records, limit, repeats=None, standards=(), calibration_range
                     i = result["row_ids"].index(k)
                     span = (min(b["ranges"][i][0] for b,_ in group),
                             max(b["ranges"][i][1] for b,_ in group))
+                    if mixture:
+                        span = mix_ranges([b for b,_ in group],i)
                     key = lot["id"],k
                     for obs in [v]+repeats.get(key,[]):
-                        data[obs["instrument"]].setdefault(key,[]).append(_strip(obs,span))
-        if lp or standards or ranges or _coupled(data):
-            return _joint(meters,data,inner,standards,ranges=ranges,lp=lp)
+                        data[obs["instrument"]].setdefault(key,[]).append(_measurement(obs,span))
+        if lp or mixture or standards or ranges or _coupled(data):
+            return _joint(meters,data,inner,standards,ranges=ranges,lp=lp,mixture=mixture)
         projections = []
         for m in meters:
             rows = data[m["id"]].values()
@@ -402,7 +440,7 @@ def assess(meters, records, limit, repeats=None, standards=(), calibration_range
     return report("possible" if pending or possible else "excluded", budget=bool(pending))
 
 
-def forecast(meters, training, repeats, held, queries, steps, standards=(), *, lp=None):
+def forecast(meters, training, repeats, held, queries, steps, standards=(), *, lp=None, mixture=None):
     """Outer count ranges under training constraints, independent of held observations."""
     from math import inf, nextafter
     if not queries or type(steps)!=int or steps<1:
@@ -419,9 +457,11 @@ def forecast(meters, training, repeats, held, queries, steps, standards=(), *, l
             i = result["row_ids"].index(name)
             ranges = [box["ranges"][i] for box in result["boxes"]]
             span = min(a for a,b in ranges),max(b for a,b in ranges)
+            if mixture:
+                span = mix_ranges(result["boxes"],i)
             key = lot["id"],name
             for item in [reading]+repeats.get(key,[]):
-                groups[item["instrument"]].setdefault(key,[]).append(_strip(item,span))
+                groups[item["instrument"]].setdefault(key,[]).append(_measurement(item,span))
 
     def outward(x,direction):
         y = float(x)
@@ -454,9 +494,13 @@ def forecast(meters, training, repeats, held, queries, steps, standards=(), *, l
         strips = [v for group in rows for v in group]
         repeated = [group for group in rows if len(group)>1]
 
+        if mixture:
+            end = next(h for h in held if h["id"]==query["lot"])["profile_fractions"][query["row"]]
+            x = {k:_pair(v) for k,v in end.items()}
+
         def possible(a,b):
-            if lp or standards or _coupled(groups):
-                return _joint(meters,groups,False,standards,(meter["id"],(a,b,t,x)),lp=lp) is not None
+            if lp or mixture or standards or _coupled(groups):
+                return _joint(meters,groups,False,standards,(meter["id"],(a,b,t,x)),lp=lp,mixture=mixture) is not None
             return _project(meter,strips+[(a,b,t,x)],False,repeated) is not None
 
         lo,left,right,hi = low,high,low,high
