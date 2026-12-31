@@ -61,7 +61,7 @@ def _advance(net, T, power, ambient, dt):
                          imbalance_J=energy-stored-out)
 
 
-def _freeze(mesh, job, segment, T):
+def _freeze(mesh, job, segment, T, *, external=None, thermal_start=None):
     from os_physics import solve as physics
     body,cold,tets,ids = mesh
     laws,case = job["laws"],job["case"]
@@ -78,7 +78,7 @@ def _freeze(mesh, job, segment, T):
     local = (basis*T[tets[tet]]).sum(1)
     lines,results = [],[]
     optical = [dict(p,box=p["optical_index"]) for p in parts]
-    for l in case["lines"]:
+    for j_line,l in enumerate(case["lines"]):
         if (set(l) not in ({"indices","drives","wavelength_nm"},{"indices","external","wavelength_nm"})
                 or len(l["indices"])!=len(laws)):
             raise ValueError("one reference index per material in vacuum")
@@ -94,7 +94,8 @@ def _freeze(mesh, job, segment, T):
         lines.append(line)
         if "external" in line:
             from . import patch_return
-            results.append(patch_return._line(line,h,parts,keys,edges,nodes,rtol))
+            args = line,h,parts,keys,edges,nodes,rtol
+            results.append(patch_return._line(*args) if external is None else external(j_line,*args))
             continue
         results.append(patch_beam._line(line,h,cells,optical,keys,edges,len(parts),
                        None,None,0,nodes,rtol,finite_body=True))
@@ -126,7 +127,7 @@ def _freeze(mesh, job, segment, T):
     data = dict(cells=cells,parts=parts,edges=keys,lines=lines,part_K=local.tolist())
     net = _thermal(cold,moved,tets,ids,laws,interval["bath"])
     def evolve(dt):
-        end,q = _advance(net,T,power,interval["bath"]["temperature_K"],dt)
+        end,q = _advance(net,T if thermal_start is None else thermal_start,power,interval["bath"]["temperature_K"],dt)
         return end,dict(step,duration_s=dt,end_K=end.tolist(),ledger=dict(ledger,**q))
     return step,evolve,(data,results)
 
