@@ -248,16 +248,9 @@ def _identity(record):
     return hashlib.sha256(raw).hexdigest()
 
 
-def junction(*, left, right):
-    """Match nested PEC apertures. Inputs are modes records, left is at negative z."""
+def _matching(data):
+    """Return L,R in L outgoing = R incoming, including both reactive inputs."""
     import numpy as np
-    if left["frequency_Hz"] != right["frequency_Hz"]:
-        raise ValueError("different frequencies")
-    sides = [left,right]
-    size = [len(s["neff"]) for s in sides]
-    if not sum(size):
-        raise ValueError("need at least one propagating input")
-    data = [_self(s) for s in sides]
     small = int(data[0][1] > data[1][1] and
                 not math.isclose(data[0][1],data[1][1],rel_tol=1.e-10))
     src,area,d,_ = data[small]
@@ -271,18 +264,33 @@ def junction(*, left, right):
         raise ValueError("expected nested apertures")
     # Test H continuity against narrow E and E continuity (zero outside
     # aperture) against broad H. Reverse port order for a narrowing step.
-    a,b = np.split(np.eye(sum(size)),[size[0]])
-    if small:
-        a,b = b,a
-    a = np.pad(a,((0,len(d)-len(a)),(0,0)))
-    b = np.pad(b,((0,len(g)-len(b)),(0,0)))
     lhs = np.block([[np.diag(d),coupling],[-coupling.T,np.diag(g)]])
-    rhs = np.vstack((d[:,None]*a+coupling@b,coupling.T@a-g[:,None]*b))
-    x = np.linalg.solve(lhs,rhs)
-    out = np.split(x,[len(d)])
-    jump_e,jump_h = _jumps(src,dst,a,b,*out)
+    rhs = np.block([[np.diag(d),coupling],[coupling.T,-np.diag(g)]])
     if small:
-        out.reverse()
+        order = np.r_[len(d):len(lhs),:len(d)]
+        lhs,rhs = lhs[:,order],rhs[:,order]
+    return lhs,rhs,common,small
+
+
+def junction(*, left, right):
+    """Match nested PEC apertures. Inputs are modes records, left is at negative z."""
+    import numpy as np
+    if left["frequency_Hz"] != right["frequency_Hz"]:
+        raise ValueError("different frequencies")
+    sides = [left,right]
+    size = [len(s["neff"]) for s in sides]
+    if not sum(size):
+        raise ValueError("need at least one propagating input")
+    data = [_self(s) for s in sides]
+    lhs,r,common,small = _matching(data)
+    a,b = np.split(np.eye(sum(size)),[size[0]])
+    width = [len(t[2]) for t in data]
+    a = np.pad(a,((0,width[0]-len(a)),(0,0)))
+    b = np.pad(b,((0,width[1]-len(b)),(0,0)))
+    rhs = r @ np.vstack((a,b))
+    x = np.linalg.solve(lhs,rhs)
+    out = np.split(x,[width[0]])
+    jump_e,jump_h = _jumps(data[0][0],data[1][0],a,b,*out)
     scattering = np.vstack([o[:n] for o,n in zip(out,size)])
     return dict(frequency_Hz=left["frequency_Hz"], common_nm2=common,
                 area_nm2=[t[1] for t in data], narrow_side=["left","right"][small],
@@ -316,13 +324,89 @@ def trace(*, basis, side, scattering, incident_sqrt_W, distance_nm=0.):
     u = np.r_[phase.conj()*(drive[:nl] if sign == -1 else drive[nl:]),
               np.zeros(len(alpha))]
     v = (guide._complex(scattering["outgoing_"+side],(len(u),nl+nr))@drive)*np.r_[phase,decay]
+    return _field(basis,basis["z_nm"]+sign*distance,u+v,sign*(v-u))
+
+
+def _field(basis,z,plus,minus):
     E,H = _traces(basis).transpose(2,0,1,3,4)
-    plus,minus = u+v,sign*(v-u)
     e,h = E@plus,H@minus
     e[:,:,2],h[:,:,2] = E[:,:,2]@minus,H[:,:,2]@plus
     return dict(vertices_nm=basis["vertices_nm"], triangles=basis["triangles"],
-                frequency_Hz=basis["frequency_Hz"], z_nm=basis["z_nm"]+sign*distance,
+                frequency_Hz=basis["frequency_Hz"], z_nm=z,
                 E_V_m=guide._pack(e), H_A_m=guide._pack(h))
+
+
+def cascade(*, sections, lengths_nm, incident_sqrt_W=None):
+    """Solve a finite chain of nested PEC steps with uniform interior segments."""
+    import numpy as np
+    if len(sections) < 2 or len(lengths_nm) != len(sections)-2:
+        raise ValueError("need two leads and one length per interior section")
+    lengths = [guide._real(v) for v in lengths_nm]
+    if any(v < 0 for v in lengths):
+        raise ValueError("negative section length")
+    bases = [modes(**q) for q in sections]
+    frequency = bases[0]["frequency_Hz"]
+    if any(s["frequency_Hz"] != frequency for s in bases):
+        raise ValueError("different frequencies")
+    nl,nr = [len(s["neff"]) for s in (bases[0],bases[-1])]
+    if not nl+nr:
+        raise ValueError("need at least one propagating input")
+    drive = None if incident_sqrt_W is None else guide._complex(incident_sqrt_W,(nl+nr,))
+    data = [_self(s) for s in bases]
+    # Each seam has two outward waves. An outgoing wave reaches the opposite
+    # seam as an incoming wave after a non-growing one-way phase advance.
+    offsets = [0]
+    sides = []
+    for a,b in zip(data,data[1:]):
+        lo = offsets[-1]
+        mid = lo+len(a[2])
+        hi = mid+len(b[2])
+        offsets.append(hi)
+        sides.append((slice(lo,mid),slice(mid,hi)))
+    size = offsets[-1]
+    source = np.zeros((size,nl+nr),complex)
+    source[:nl] = np.eye(nl+nr)[:nl]
+    start = sides[-1][1].start
+    source[start:start+nr] = np.eye(nl+nr)[nl:]
+    link = np.zeros((size,size),complex)
+    for i,(basis,length) in enumerate(zip(bases[1:-1],lengths)):
+        wave = np.r_[1j*np.asarray(basis["beta_rad_nm"]),-np.asarray(_alpha(basis))]
+        phase = np.diag(np.exp(length*wave))
+        p,q = sides[i][1],sides[i+1][0]
+        link[p,q] = link[q,p] = phase
+    # Assemble the weak equations directly, without inverting local steps.
+    matrix,rhs = np.zeros_like(link),np.zeros_like(source)
+    seams = []
+    for i,(left,right) in enumerate(sides):
+        lhs,r,area,small = _matching(data[i:i+2])
+        rows = slice(left.start,right.stop)
+        matrix[rows] = -r @ link[rows]
+        matrix[rows,rows] += lhs
+        rhs[rows] = r @ source[rows]
+        seams.append(dict(z_nm=math.fsum(lengths[:i]), common_nm2=area,
+                          narrow_side=["left","right"][small]))
+    out = np.linalg.solve(matrix,rhs)
+    inc = source + link @ out
+    s = np.vstack((out[:nl],out[start:start+nr]))
+    for i,(left,right) in enumerate(sides):
+        a,b,x,y = inc[left],inc[right],out[left],out[right]
+        je,jh = _jumps(data[i][0],data[i+1][0],a,b,x,y)
+        seam = seams[i]
+        seam.update(common_E_jump_L2_V=je,common_H_jump_L2_A=jh)
+        for key,basis,fwd,rev in (("left",bases[i],a,x),("right",bases[i+1],y,b)):
+            port = dict(forward=guide._pack(fwd),backward=guide._pack(rev))
+            if drive is not None:
+                u,v = fwd @ drive,rev @ drive
+                port["field"] = _field(basis,seam["z_nm"],u+v,u-v)
+            seam[key] = port
+    return dict(frequency_Hz=frequency, channel_counts=[nl,nr],
+                basis_sha256=[_identity(b) for b in bases],
+                mode_counts=[[len(b["neff"]),len(_alpha(b))] for b in bases],
+                flux_gram_error=[t[3] for t in data], seams=seams, S=guide._pack(s),
+                condition=float(np.linalg.cond(matrix)),
+                match_error=float(np.max(abs(matrix@out-rhs))),
+                reciprocity_error=float(np.max(abs(s-s.T))),
+                unitarity_error=float(np.max(abs(s.conj().T@s-np.eye(nl+nr)))))
 
 
 def step(*, left, right):
@@ -336,7 +420,9 @@ def example():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--junction"]:
+    if sys.argv[1:] == ["--cascade"]:
+        result = cascade(**json.load(sys.stdin))
+    elif sys.argv[1:] == ["--junction"]:
         result = step(**json.load(sys.stdin))
     else:
         result = example() if sys.argv[1:] == ["--example"] else modes(**json.load(sys.stdin))
