@@ -79,7 +79,8 @@ def _freeze(mesh, job, segment, T):
     lines,results = [],[]
     optical = [dict(p,box=p["optical_index"]) for p in parts]
     for l in case["lines"]:
-        if set(l)!={"indices","drives","wavelength_nm"} or len(l["indices"])!=len(laws):
+        if (set(l) not in ({"indices","drives","wavelength_nm"},{"indices","external","wavelength_nm"})
+                or len(l["indices"])!=len(laws)):
             raise ValueError("one reference index per material in vacuum")
         base = list(map(_index,l["indices"]))
         indices = []
@@ -91,6 +92,10 @@ def _freeze(mesh, job, segment, T):
             indices.append([float(n.real),float(n.imag)])
         line = dict(l,indices=indices)
         lines.append(line)
+        if "external" in line:
+            from . import patch_return
+            results.append(patch_return._line(line,h,parts,keys,edges,nodes,rtol))
+            continue
         results.append(patch_beam._line(line,h,cells,optical,keys,edges,len(parts),
                        None,None,0,nodes,rtol,finite_body=True))
     factors = interval["power_scales"]
