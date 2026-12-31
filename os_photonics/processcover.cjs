@@ -34,7 +34,7 @@ function plan(boxes,probes) {
 }
 
 module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_range=[1,1],
-                                        layer_radius_nm,resolution_nm,max_boxes=1023}){
+                                        layer_radius_nm,resolution_nm,max_boxes=1023,instruments=[]}){
   check(named(source)&&['synthetic','measured'].includes(kind)&&Array.isArray(stacks)&&stacks.length&&
     Array.isArray(rows)&&rows.length&&pair(scale_range)&&scale_range[0]>0&&
     Number.isFinite(resolution_nm)&&resolution_nm>0&&Number.isInteger(max_boxes)&&max_boxes>0&&
@@ -65,6 +65,9 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
   }
   check(Number.isInteger(min_pass)&&min_pass>0&&min_pass<=units.size,'Check required lot count')
   const ids=new Set(),probes=[],fit=[],verify=[],held=[]
+  const meters=require('./process_meter.cjs')(instruments,rows,max_boxes)
+  const calibrated=instruments.length>0
+  const hasVerify=rows.some(r=>r.role==='verify')
   let work=0
   const evaluate=rows.map(({id,device,quantity,samples,role,value,abs_error:e,cost,limits,layer_span:span},index)=>{
     check(named(id)&&!ids.has(id)&&devices.has(device)&&
@@ -78,6 +81,8 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     if(role==='target'){
       check(unit!==undefined&&pair(limits)&&inside(limits,[0,1]),'Give product power limits')
       units.get(unit).push({index,limits})
+    }else if(rows[index].instrument!==undefined){
+      if(role==='holdout')held.push(meters.observations.find(r=>r.index===index))
     }else{
       check(Number.isFinite(e)&&e>=0,'Supply absolute power error')
       if(role==='probe'){
@@ -135,6 +140,8 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
     const possible=({index,limits})=>overlap(ranges[index],limits)
     const certain=({index,limits})=>inside(ranges[index],limits)
     if(!fit.every(possible))continue
+    const calibration=meters.evaluate(ranges,false)
+    if(!calibration)continue
     const widths=box.map(([a,b],i)=>(b-a)*size[i])
     const k=widths.indexOf(Math.max(...widths)),[l,h]=box[k],m=mid(box[k])
     if(widths[k]>resolution_nm){
@@ -154,18 +161,23 @@ module.exports=function processcover({source,kind,stacks,rows,min_pass,scale_ran
       if(targets.every(possible))high++
     }
     const grade=low>=min_pass?'pass':high<min_pass?'fail':'unresolved'
-    boxes.push({box,ranges,grade,pass_count:[low,high],inside:fit.every(certain),
-      verification:!verify.every(possible)?'excluded':verify.every(certain)?'inside':'possible'})
+    const joint=hasVerify?meters.evaluate(ranges,true):calibration
+    const fullyInside=fit.every(certain)&&calibration.every(c=>c.witness)
+    const verification=!verify.every(possible)||!joint?'excluded':
+      verify.every(certain)&&joint.every(c=>c.witness)?'inside':'possible'
+    boxes.push({box,ranges,grade,pass_count:[low,high],inside:fullyInside,verification,
+      ...(calibrated?{calibration,...(hasVerify?{joint_calibration:joint}:{})}:{})})
   }
   function summary(active,condition){
     const count=active.filter(v=>v.inside&&(!condition||v.verification==='inside')).length
     const status=!active.length?'excluded':count?'feasible':'possible'
     const low=Math.min(...active.map(v=>v.pass_count[0])),high=Math.max(...active.map(v=>v.pass_count[1]))
     const decision=!count?'unresolved':low>=min_pass?'pass':high<min_pass?'fail':'unresolved'
-    const holdouts=held.map(({id,index,limits})=>({id,overlap:active.some(v=>overlap(v.ranges[index],limits))}))
+    const holdouts=held.map(row=>({id:row.id,overlap:active.some(v=>row.instrument===undefined?
+      overlap(v.ranges[row.index],row.limits):meters.overlaps(v.ranges,condition,row))}))
     return {status,decision,inside:count,retained:active.length,pass_count:active.length?[low,high]:null,
       holdouts,plan:plan(active,probes)}
   }
   return {source,kind,visited,budget,row_ids:[...ids],boxes,initial:summary(boxes,false),
-    ...(verify.length?{conditioned:summary(boxes.filter(v=>v.verification!=='excluded'),true)}:{})}
+    ...(hasVerify?{conditioned:summary(boxes.filter(v=>v.verification!=='excluded'),true)}:{})}
 }

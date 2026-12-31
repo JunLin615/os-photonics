@@ -33,3 +33,27 @@ for (const bad of [{fill:0.3},{angle_deg:5},{courant:0.75},{substrate_n:1.5},
   try { yee({...request,polarization:'s',...bad}) } catch(e) { rejected=e instanceof RangeError }
   check(rejected)
 }
+
+// A fictitious boundary in the same conducting material must not alter
+// the response. Mixed binary and segmented descriptions share the grid.
+for (const polarization of ['s','p']) {
+  const {ridge,groove}=request
+  const first={ridge,groove,fill:0.5,thickness_nm:40,shift_nm:-80}
+  const second={segments:[[160,ridge],[160,groove]],thickness_nm:40}
+  const common={period_nm:320,wavelength_nm:480,spacing_nm:40,polarization,cycles:14}
+  const split=yee({...common,layers:[first,second],harmonic_check:true})
+  const single=yee({...common,...first,thickness_nm:80})
+  for (const g of ['fine','coarse']) {
+    check(single[g].A===split[g].A)
+    check(diff(single[g].orders[0].t,split[g].orders[0].t)===0)
+  }
+  const transparent=yee({...common,layers:[first,{...second,segments:[[320,groove]]}]})
+  check(transparent.fine.layer_absorption[1]===0)
+  for (const bad of [{layers:[]},{layers:[first],fill:1},{layers:[{...first,...second}]},
+    {layers:[{...second,shift_nm:10}]},{layers:[{...first,thickness_nm:20}]},
+    {layers:[{...second,segments:[[280,ridge]]}]}]) {
+    let rejected=false
+    try { yee({...common,...bad}) } catch(e) { rejected=e instanceof RangeError }
+    check(rejected)
+  }
+}

@@ -20,21 +20,18 @@ function changes(a,b) {
     return {m:o.m,r:delta(o.r,p.r),t:delta(o.t,p.t),R:Math.abs(o.R-p.R),T:Math.abs(o.T-p.T)}
   })
   const R=Math.abs(a.R-b.R), T=Math.abs(a.T-b.T), A=Math.abs(a.A-b.A)
-  return {R,T,A,orders,max_change:Math.max(R,T,A,...orders.flatMap(p=>[p.r,p.t,p.R,p.T]))}
+  const result={R,T,A,orders,max_change:Math.max(R,T,A,...orders.flatMap(p=>[p.r,p.t,p.R,p.T]))}
+  if (a.layer_absorption && b.layer_absorption) {
+    result.layer_absorption=a.layer_absorption.map((v,i)=>Math.abs(v-b.layer_absorption[i]))
+    for (const delta of result.layer_absorption) result.max_change=Math.max(result.max_change,delta)
+  }
+  return result
 }
 
 function grid(model,h) {
-  const {wavelength_nm:w,period_nm:P,thickness_nm:d,fill,shift_nm,
-    ridge,groove,polarization,cycles,courant:S,extra_pad}=model
+  const {wavelength_nm:w,period_nm:P,thickness_nm:d,profiles,layered,polarization,cycles,courant:S,extra_pad}=model
   const tm = polarization==='p'
-  const integer = x=>{
-    const i=Math.round(x)
-    check(Number.isSafeInteger(i) && Math.abs(i-x)<1e-9,
-      'Align period, depth and ridge edges to the grid')
-    return i
-  }
-  const N=integer(P/h), D=integer(d/h), width=integer(fill*N)
-  const start=width===0 || width===N ? 0 : integer((N-width)/2+shift_nm/h)
+  const N=Math.round(P/h), D=Math.round(d/h)
   const dt=S*h/w, steps=Math.ceil(cycles/dt), cut=Math.floor(0.8*steps)
   const pad=Math.ceil(steps/2)+2+extra_pad
   const src=pad, left=src+4, first=left+5, right=first+D+4, end=right+pad
@@ -49,12 +46,20 @@ function grid(model,h) {
   for (let x=0;x<N;x++) {
     xplus[x]=x===N-1 ? 1-N : 1
     xminus[x]=x===0 ? N-1 : -1
-    const material=((x-start)%N+N)%N<width ? ridge : groove
-    for (let z=first;z<first+D;z++) {
-      const i=z*N+x
-      eps[i]=material.n**2
-      sigma[i]=Z0*material.sigma_S_m*h*1e-9
+  }
+  const layer=[]
+  let z0=first
+  for (const [l,profile] of profiles.entries()) {
+    const z1=z0+Math.round(profile.thickness_nm/h)
+    for (let z=z0;z<z1;z++) {
+      layer[z-first]=l
+      for (let x=0;x<N;x++) {
+        const material=profile.at(x,N), i=z*N+x
+        eps[i]=material.n**2
+        sigma[i]=Z0*material.sigma_S_m*h*1e-9
+      }
     }
+    z0=z1
   }
   // Average tangential electric material values on a shared face.
   const off=(first-1)*N, cells=(D+1)*N
@@ -66,7 +71,7 @@ function grid(model,h) {
       const b=S*g/2
       update[i]=S/(e+b)
       damp[i]=(e-b)/(e+b)
-      if (g) loss.push({i,g,re:0,im:0})
+      if (g) loss.push({i,j,g,re:0,im:0})
     }
     return {update,damp,loss}
   }
@@ -104,13 +109,21 @@ function grid(model,h) {
       discrete_out+=Math.sin(kz)/Math.sin(k0)*(abs2(u)+abs2(v))
       orders.push({m,kx_over_k0:sx,q,r,t,R:reflected,T:transmitted})
     }
+    const layers=profiles.map(()=>0)
     let loss=0
     for (const e of tm ? [ev,ew] : [eu])
-      for (const p of e.loss) loss+=p.g*(p.re*p.re+p.im*p.im)
+      for (const p of e.loss) {
+        const norm=p.re*p.re+p.im*p.im
+        loss+=p.g*norm
+        // Each adjacent cell supplies its own half of the face conductance.
+        for (const i of [p.i,p.j])
+          if (sigma[i]) layers[layer[Math.floor(i/N)-first]]+=sigma[i]*norm/2
+      }
     const A=loss/(N*abs2(incident))
     const discrete_A=A*Math.cos(pi*dt)/Math.cos(k0/2)
     check([A,R,T,discrete_out].every(Number.isFinite),'Unresolved spectrum')
-    return {orders,R,T,A,balance_error:1-R-T-A,discrete_A,
+    const detail=layered ? {layer_absorption:layers.map(x=>x/(N*abs2(incident)))} : {}
+    return {...detail,orders,R,T,A,balance_error:1-R-T-A,discrete_A,
       discrete_balance_error:1-discrete_out-discrete_A}
   }
   let short,peak=0,tail=0
@@ -178,15 +191,14 @@ function grid(model,h) {
     z_monitors_nm:[-4.5*h,d+4.5*h],window_change:changes(full,short),tail_relative:tail/peak}
 }
 
-module.exports = function yee2d({wavelength_nm,period_nm,thickness_nm,spacing_nm,
-  fill,shift_nm=0,ridge,groove,polarization,cycles=16,courant=0.68,
-  harmonic_check=false,extra_pad=0,tolerance=0.01,angle_deg=0,incident_n=1,substrate_n=1}) {
-  check([wavelength_nm,period_nm,thickness_nm,spacing_nm,tolerance,courant]
+module.exports = function yee2d(request) {
+  const {wavelength_nm,period_nm,spacing_nm,layers,polarization,cycles=16,courant=0.68,
+  harmonic_check=false,extra_pad=0,tolerance=0.01,angle_deg=0,incident_n=1,substrate_n=1}=request
+  check([wavelength_nm,period_nm,spacing_nm,tolerance,courant]
     .every(v=>Number.isFinite(v) && v>0),'Require positive finite dimensions and controls')
   check(['s','p'].includes(polarization) && angle_deg===0 && incident_n===1 && substrate_n===1,
     'Normal incidence between vacuum ports only')
-  check(Number.isFinite(fill) && fill>=0 && fill<=1 && Number.isFinite(shift_nm) &&
-    Number.isInteger(extra_pad) && extra_pad>=0 && Number.isFinite(cycles) && cycles>=12 &&
+  check(Number.isInteger(extra_pad) && extra_pad>=0 && Number.isFinite(cycles) && cycles>=12 &&
     cycles<=128 && courant<=1/Math.SQRT2,'Invalid geometry, time window or 2D Courant number')
   function material({n,sigma_S_m=0}) {
     check(Number.isFinite(n) && n>=1 && Number.isFinite(sigma_S_m) && sigma_S_m>=0,
@@ -197,12 +209,59 @@ module.exports = function yee2d({wavelength_nm,period_nm,thickness_nm,spacing_nm
     check(wavelength_nm>=8*spacing_nm*Math.hypot(...index),'Resolve shortest wavelength')
     return {n,sigma_S_m,index}
   }
-  const model={wavelength_nm,period_nm,thickness_nm,fill,shift_nm,
-    ridge:material(ridge),groove:material(groove),polarization,cycles,courant,extra_pad}
+  const layered=layers!==undefined
+  check(!layered || (Array.isArray(layers) && layers.length &&
+    ['thickness_nm','shift_nm','fill','ridge','groove','segments'].every(k=>request[k]===undefined)),
+    'Choose either layers or one flat profile')
+  const cells=x=>{
+    const i=Math.round(x/spacing_nm)
+    check(Number.isSafeInteger(i) && Math.abs(i-x/spacing_nm)<1e-9,'Align geometry to the grid')
+    return i
+  }
+  const count=cells(period_nm)
+  check(count>=4,'Require at least four cells per period')
+  let depth=0, transit_cycles=0
+  const profiles=(layers??[request]).map(({thickness_nm:t,shift_nm=0,segments,fill,ridge,groove})=>{
+    check(Number.isFinite(t) && cells(t)>0 && Number.isFinite(shift_nm),'Invalid layer geometry')
+    depth+=cells(t)
+    let at,index,slow
+    if (segments!==undefined) {
+      check(layered && Array.isArray(segments) && segments.length &&
+        [fill,ridge,groove].every(x=>x===undefined),'Use either segments or binary geometry per layer')
+      const shift=cells(shift_nm)%count
+      let end=0
+      slow=0
+      const intervals=segments.map(pair=>{
+        check(Array.isArray(pair) && pair.length===2 && Number.isFinite(pair[0]) &&
+          cells(pair[0])>0,'Expected positive segment width and material')
+        end+=cells(pair[0])
+        const m=material(pair[1])
+        slow=Math.max(slow,m.n)
+        return {end,m}
+      })
+      check(end===count,'Segments must span one period')
+      at=(x,N)=>{
+        const u=(x/(N/count)-shift+count)%count
+        return intervals.find(v=>u<v.end).m
+      }
+      index={segments:segments.map(([w],i)=>[w,intervals[i].m.index])}
+    } else {
+      check(Number.isFinite(fill) && fill>=0 && fill<=1,'Invalid fill')
+      const a=material(ridge), b=material(groove)
+      const width=cells(fill*period_nm)
+      const start=width===0 || width===count ? 0 : cells((count-width)*spacing_nm/2+shift_nm)%count
+      at=(x,N)=>(x/(N/count)-start+count)%count<width ? a : b
+      slow=Math.max(a.n,b.n)
+      index={fill,ridge_n:a.index,groove_n:b.index}
+    }
+    transit_cycles+=t*slow/wavelength_nm
+    return {thickness_nm:t,at,index:{thickness_nm:t,shift_nm,...index}}
+  })
+  const thickness_nm=depth*spacing_nm
+  const model={wavelength_nm,period_nm,thickness_nm,profiles,layered,polarization,cycles,courant,extra_pad}
   check(typeof harmonic_check==='boolean','Expected boolean harmonic_check')
   const coarse=grid(model,spacing_nm), fine=grid(model,spacing_nm/2)
   const grid_change=changes(fine,coarse), reasons=[]
-  const transit_cycles=thickness_nm*Math.max(model.ridge.n,model.groove.n)/wavelength_nm
   if (5+transit_cycles+3>0.8*cycles) reasons.push('short_transit_window')
   if (grid_change.max_change>tolerance) reasons.push('grid')
   for (const [name,g] of [['coarse',coarse],['fine',fine]]) {
@@ -228,8 +287,8 @@ module.exports = function yee2d({wavelength_nm,period_nm,thickness_nm,spacing_nm
       reasons.push('harmonic_balance')
     harmonic={lattice,continuous_time,spatial_coarse,...diagnostics}
   }
-  const equivalent_device={wavelength_nm,period_nm,thickness_nm,fill,shift_nm,
-    ridge_n:model.ridge.index,groove_n:model.groove.index}
+  const equivalent_device={wavelength_nm,period_nm,
+    ...(layered ? {layers:profiles.map(p=>p.index)} : profiles[0].index)}
   return {harmonic,polarization,transit_cycles,equivalent_device,coarse,fine,grid_change,reasons,tolerance,
     status:reasons.length ? 'unresolved' : 'within_limits'}
 }

@@ -74,6 +74,12 @@ def _records():
             glass_pupil=dict(na=1.4,inner_na=.2,power_W=.001,radial=16),
             support_layers=[dict(n=[1.24,.12],n_z=[1.29,.03],thickness_nm=110),
                             dict(n=1.42,thickness_nm=30)])),
+        "phase_design": ("solve", "phase_design", dict(source="synthetic delay plate",
+            stack=dict(substrate_n=1,layers=[dict(n=1,thickness_nm=80)]),
+            bounds_nm=[[40,180]],tick_nm=2, targets=[
+                dict(wavelength_nm=w, polarization="s",targets={"t.phase_rad":[6.283185307179586*120/w,.01],
+                    "t.gd_fs":[120/299.792458,.01],"t.gdd_fs2":[0,.01],"T":[1,.001]})
+                for w in (500,600)])),
         "film_phase": ("solve", "delay", dict(wavelength_nm=600, polarization="s",
             substrate_n=1, layers=[dict(n=2,thickness_nm=37.5)])),
         "delay_alias": ("solve", "delay", dict(
