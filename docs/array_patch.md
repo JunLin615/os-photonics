@@ -606,3 +606,39 @@ across objectives. See tests/patch_bank.py for a mixed-validity example.
 传入 rays。channels 按原顺序保存可独立读取的模型。联合求解遇到参数越界
 时在该波长分开重算，保留有效接收机。逐项检查状态与覆盖。各端口的物理
 总功率账对应同一器件，不能跨端口累加。
+
+## Focus through the substrate / 从基底聚焦入射
+
+```python
+from os_photonics import solve
+pupil = dict(source="synthetic", power_W=.001, na=1.4, inner_na=.8, origin_xy_nm=[9,15])
+port = dict(source="synthetic", reference_sqrt_W=[1e-4,0], phase_rad=[0,1])
+objective = dict(na=1.4, inner_na=.8, analyzer=[1,0,0], receive=port)
+device = dict(task="array_patch", source="synthetic", operation="finite",
+              wavelength_nm=532, periods=[2,1], indices=[[[1.4,.04]]], pixel_nm=30,
+              support=dict(n=1.5,gap_nm=0,feedback_rtol=1e-11,glass_pupil=pupil,
+                           polarization="y",collection=objective))
+r = solve(device)["result"]
+if r["status"] == "computed":
+    print(r["finite"]["absorption_W"],r["finite"]["beam"]["receive"])
+```
+
+Use an occupied finite patch. Omit plane-wave angles, jones and
+irradiance. The [focused illumination](subvoxel.md) travels from
+glass toward decreasing patch z. The pupil origin and polarization
+use x′=x and y′=−y at the interface. Default polarization is x′.
+The incident reference scale P/(λvac/n_glass)² converts normalized
+areas to watts. No projected plane-wave footprint or periodic
+comparison exists. Inspect finite.beam for coherent total powers,
+including the interface background, and finite.collection for
+scattered light. Check port status separately. Multiple objectives
+use support.collections. Pass device directly to voxelheat to export
+absorption in the original patch coordinates. Keep cubepolar for
+plane-wave probes.
+
+有限片必须非空。省略平面波角度、jones 与辐照度。光从玻璃沿原片
+负 z 方向入射。焦点与偏振用界面坐标 x′=x、y′=−y，默认偏振 x′。
+面积按上述参考尺度换算为瓦，无平面波投影面积及周期比较。
+finite.beam 含背景相干总功率，finite.collection 仅给散射，端口
+状态另查。多路接收用 support.collections。直接把 device 交给
+voxelheat 可按原片坐标导出吸收。cubepolar 仍用于平面波。

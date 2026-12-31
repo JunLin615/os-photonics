@@ -517,3 +517,7 @@ receiver maps 1.7683260071983473e−14 W with full coverage and misses
 optical.layer_W 仍为原吸收功率，conversion.fractions 按体素顺序展开，
 total_other_W 记录未在当地转热的功率，不预设其去向。上例与前述
 Physics 接收面联算，全覆盖及半幅遗漏结果见上。
+
+For [focused patch illumination](array_patch.md#focus-through-the-substrate--从基底聚焦入射)
+omit irradiance_W_m2 everywhere. The glass pupil supplies the scale.
+基底聚焦照明时所有层级均省略辐照度，由入射孔径功率确定归一化。

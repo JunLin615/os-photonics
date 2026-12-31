@@ -11,7 +11,7 @@ const add = ([x,y],[u,v]) => [x+u,y+v]
 
 module.exports = function patch({
   task, source, wavelength_nm, pixel_nm, indices, depth_pixels, layers, periods, missing=[], overrides=[],
-  background_n=1, angle_deg=0, azimuth_deg=0, jones=[[1,0],[0,0]],
+  background_n=1, angle_deg, azimuth_deg, jones,
   irradiance_W_m2, harmonics=1, subdivision=1, nodes, polar_nodes, rtol, iterative, support,
   export_models=false, operation="compare", materials={}, receivers, ...unknown
 }) {
@@ -32,9 +32,18 @@ module.exports = function patch({
     'Expected a transparent background')
   background_n=Array.isArray(host)?host[0]:host
   const supported=support!==undefined
+  const focused=support?.glass_pupil!==undefined
+  if (focused) {
+    check(operation==='finite' && [angle_deg,azimuth_deg,jones,irradiance_W_m2].every(v=>v===undefined),
+      'Use finite operation for glass pupil, without plane-wave angles, Jones pair or irradiance')
+  }
+  if (angle_deg===undefined) angle_deg=0
+  if (azimuth_deg===undefined) azimuth_deg=0
+  if (jones===undefined) jones=[[1,0],[0,0]]
   if (supported) {
     const keys=['n','gap_nm','panels','azimuth_nodes','feedback_steps','feedback_rtol',
       'quadrature_rtol','rtol','max_iterations','restart','collection','collections']
+    if (focused) keys.push('glass_pupil','polarization')
     check(support && typeof support==='object' && Object.keys(support).every(k=>keys.includes(k)) &&
       (support.gap_nm===0 || positive(support.gap_nm)) && [nodes,polar_nodes,rtol,receivers,iterative].every(v=>v===undefined),
       'Use a nonnegative gap_nm and subvoxel settings under support alone')
@@ -50,6 +59,10 @@ module.exports = function patch({
     check(!support.collection?.receive || support.collection.receive.irradiance_W_m2===irradiance_W_m2,
       'Use the same irradiance for support collection and patch')
     support={...support,n}
+    if (focused) {
+      const prepared=require('./glasspupil.cjs').prepare({...support,substrate_n:n,wavelength_nm})
+      irradiance_W_m2=prepared.heat.irradiance_W_m2
+    }
   }
   const useDipoles=iterative!==undefined
   let maxCells=64
@@ -179,6 +192,13 @@ module.exports = function patch({
   const result={source,operation,period_nm,period_y_nm,front_nm:0,back_nm:depth*pixel_nm,missing,
     cell_W,footprint_W:cell_W*count,cubes,pitch_nm,incident,
     warnings:['cube_refinement_required','finite_cross_sections_only']}
+  if (focused) {
+    delete result.cell_W
+    delete result.footprint_W
+    result.incident={side:'substrate',glass_pupil:support.glass_pupil,
+      polarization:support.polarization??'x',reference_W_m2:irradiance_W_m2}
+    result.warnings=['cube_refinement_required','glass_pupil_reference_scale']
+  }
   if (support?.gap_nm===0) result.warnings.push('contact_site_sampling_requires_mesh_check')
   if (supported) result.interface_z_nm=result.back_nm+support.gap_nm
   result.finite_solver=supported?'subvoxel':useDipoles?'voxeliter':'cubewave'
@@ -196,7 +216,7 @@ module.exports = function patch({
       absorption_W:A*cell_W*count,warnings:periodic.warnings}
     result.warnings.unshift('harmonic_refinement_required')
   }
-  if (export_models || operation==='build') result.periodic_model=unit
+  if (!focused && (export_models || operation==='build')) result.periodic_model=unit
   if (missing.length && (periodic || result.periodic_model))
     result.warnings.push('periodic_reference_ignores_missing_tiles')
   if (overrides.length && (periodic || result.periodic_model))
@@ -238,6 +258,12 @@ module.exports = function patch({
     useDipoles?{task:'voxeliter',...lattice,...iterative}:
     {task:'cubewave',...lattice,nodes:nodes===undefined?5:nodes,
       polar_nodes:polar_nodes===undefined?8:polar_nodes,rtol:rtol===undefined?1e-5:rtol}
+  if (focused) {
+    check(cubes>0,'Focused illumination requires an occupied patch')
+    delete finite.angle_deg
+    delete finite.incident_azimuth_deg
+    finite.polarization=support.polarization??'x'
+  }
   if (export_models || operation==='build') result.finite_model=cubes?finite:null
   if (operation==='build') {
     const voxel_model=!supported && cubes && cubes<=64?{task:'voxel',...lattice}:null
@@ -253,7 +279,7 @@ module.exports = function patch({
         finite_diagnostics:solved}
     return {...result,status:'unresolved',finite_diagnostics:solved}
   }
-  const status=supported?(solved.status==='computed'?'computed':'unresolved'):
+  const status=supported?(solved.status==='computed' && (!focused || solved.beam.status==='computed')?'computed':'unresolved'):
     useDipoles && cubes?(solved.status==='converged'?'computed':'unresolved'):solved.status
   const scale=irradiance_W_m2*1e-18
   const tiles=Array.from({length:count},(_,k)=>{

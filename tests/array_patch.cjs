@@ -279,3 +279,28 @@ assert(off.diffracted_W>0)
   assert.throws(()=>patch({...spec,support:{...support,collections:[{...collections[2],
     receive:{...receive,irradiance_W_m2:2}}]}}))
 }
+
+// Focus through glass. Use subvoxel x',y' axes directly, without the
+// free-space incident phase of the plane-wave comparison.
+{
+  const glass_pupil={source:'synthetic',power_W:.001,na:1.4,inner_na:.8,origin_xy_nm:[9,15]}
+  const receive={source:'synthetic',reference_sqrt_W:[1e-4,0],phase_rad:[0,1]}
+  const collection={na:1.4,inner_na:.8,analyzer:[1,0,0],receive}
+  const support={n:1.5,gap_nm:0,feedback_rtol:1e-11,glass_pupil,polarization:'y',collection}
+  const device={task:'array_patch',source:'synthetic',wavelength_nm:532,periods:[2,1],
+    indices:[[[1.4,.04]]],pixel_nm:30,operation:'finite',support,export_models:true}
+  const r=patch(device)
+  assert.equal(r.status,'computed')
+  assert(!('periodic_model' in r || 'footprint_W' in r || 'cell_W' in r))
+  const direct=require('../os_photonics/subvoxel.cjs')({wavelength_nm:532,substrate_n:1.5,
+    glass_pupil,collection,polarization:'y',feedback_rtol:1e-11,pitch_nm:30,
+    origin_nm:[-15,0,15],cells:[0,1].map(x=>({ijk:[x,0,0],n:[1.4,.04]}))})
+  assert.deepEqual(r.finite.beam,direct.beam)
+  close(r.finite.absorption_W,direct.heat.power_W,1e-20)
+  const heat=require('../os_photonics/voxelheat.cjs')({device,source:'synthetic',
+    origin_m:[0,0,0],axes_bench:[[1,0,0],[0,1,0],[0,0,1]],sheet_z_m:30e-9})
+  assert.equal(heat.status,'projected')
+  close(heat.heat.total_W,direct.beam.absorbed_W,1e-20)
+  for (const extra of [{angle_deg:0},{operation:'compare'},{irradiance_W_m2:1},{missing:[[0,0],[1,0]]}])
+    assert.throws(()=>patch({...device,...extra}))
+}
