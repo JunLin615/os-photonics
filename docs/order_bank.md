@@ -943,3 +943,40 @@ tests/order_substrate.py 合成两片缺一，30° TE，玻璃折射率 1.5。
 7.5、22.5 nm 采样，实算 2.15721 和 2.17273 × 10⁻¹⁷ W。
 10 pW 入射时变化超过 10⁻¹⁹ W，维持未决。1 pW 在同一绝对容差下
 通过。过大横向跨度单独标记 interface_span。未验证强界面耦合收敛。
+
+### Finite dark-field detector archive / 有限阵列暗场探测归档
+
+Pass 1–16 named objectives to patch. These select the contact solver
+even for equal indices. Use [subvoxel](subvoxel.md) apertures with side
+(upper or default substrate), na, optional inner_na, azimuth_deg,
+span_deg and analyzer in the rotated frame (x,−y,D−z). Only scattered
+power is included. Block the specular background independently. Treat
+overlapping objectives as separate configurations. Inspect selected_W
+by line and by pitch in original then refined order. A failed aperture
+quadrature leaves the line unresolved.
+
+~~~python
+from os_photonics import order_process as op
+# Frozen crossed report on glass, one 600 nm illumination in settings.
+archive = op.patch(report, **settings, objectives={
+    "front": dict(side="upper", na=1),
+    "high": dict(inner_na=1, na=1.5)})
+out = op.photocurrent(archive, source="illustration", kind="synthetic",
+    channels={"high": dict(dark_A=1e-27, window_A=[0, 1e-25],
+        tolerance_A=1e-27, response=[dict(wavelength_nm=600, A_per_W=.5)])})
+~~~
+
+The photocurrent CLI takes the saved patch JSON path and a calibration
+request on stdin. Give one response per mutually incoherent line in
+order. Each selected channel sums line signals plus one dark offset.
+Check the sum of absolute per-line changes against tolerance_A before
+testing both pitches against window_A. Retain separate decisions by
+design and scenario. This postprocessing assumes exact gains and
+dark current, with no saturation model or continuous process bound.
+
+有限片启用 objectives 可归档上下两侧孔径，仅收集散射。需独立遮挡
+镜面背景，不合计重叠孔径。photocurrent 可无 Node 更换各线响应，
+先逐线取格距变化绝对值求和，再核两档总电流。tests/order_objectives.py
+在 1 和 2 pW 合成照明下核上下半空间功率闭合，以及普通加超临界通道
+等于正交检偏器之和。超临界电流含一次暗偏置，两档 6.72290 和
+6.63179 × 10⁻²⁶ A。零变化限未决。未计暗电流和响应误差，非实测。
