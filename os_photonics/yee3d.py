@@ -105,7 +105,7 @@ def _material_table(law,cell,reference,low,high,real):
 
 def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
           pulses, integrator="backward_euler", substrate=None,
-          feedback=False, sample_s=(), source_steps=()):
+          feedback=False, sample_s=(), source_steps=(), peak_limit=None):
     """Rebuild the optical material at each isolated pulse's initial temperature."""
     try:
         import numpy as np
@@ -133,6 +133,35 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
             or state.shape!=(math.prod(shape),) or not np.all((state>=low)&(state<=high))
             or len(slopes)!=len(cells) or not pulses):
         raise ValueError("require valid kelvin range, initial grid, slopes and pulse schedule")
+    if peak_limit is not None:
+        if (set(peak_limit)!={"source","sample_error_K","max_K"}
+                or not isinstance(peak_limit["source"],str) or not peak_limit["source"].strip()
+                or not real(peak_limit["max_K"]) or peak_limit["max_K"]<=0
+                or not real(peak_limit["sample_error_K"]) or peak_limit["sample_error_K"]<0
+                or isinstance(thermal["k_W_mK"],dict)):
+            raise ValueError("supply sourced sample error and peak limit on a fixed conductive network")
+        bath = 0.
+        for face in thermal.get("faces",{}).values():
+            if not face:
+                continue
+            if set(face) not in ({"temperature_K"},{"h_W_m2K","ambient_K"}) or not all(map(real,face.values())):
+                raise ValueError("peak bounds require insulated faces or constant temperature or convection")
+            bath = max(bath,face.get("temperature_K",face.get("ambient_K")))
+        capacity = np.asarray(thermal["capacity_J_m3K"],float)
+        error = peak_limit["sample_error_K"]
+
+    def enclose(history,times,sources=None):
+        # At a hottest node above all baths, conductive inflow is nonpositive.
+        if peak_limit is None:
+            return
+        for i,(a,b) in enumerate(zip(times,times[1:])):
+            rate = 0. if sources is None else max(0.,float(np.max(np.asarray(sources[i])/capacity)))
+            start = max(bath,float(history[i].max())+error)
+            upper = start+(b-a)*rate
+            if not math.isfinite(upper):
+                raise ValueError("nonfinite peak enclosure")
+            run["peak_upper_K"] = max(run["peak_upper_K"],upper)
+
     tables = {}
     for i,(row,cell) in enumerate(zip(slopes,cells)):
         if "table" in row:
@@ -191,6 +220,8 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
         run = dict(pulse,initial_K=state.tolist(),material_K=material.tolist())
         if tables:
             run["initial_cells"] = hot
+        if peak_limit is not None:
+            run["peak_upper_K"] = float(state.max())+error
         runs.append(run)
 
         def refresh(native,a,b,density):
@@ -206,6 +237,7 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
                                     times_s=relative,integrator=integrator,
                                     generation_history=dict(optical=log)))
             history = np.asarray(response["history_K"])
+            enclose(history,relative,log["generation_W_m3"])
             state = history[-1]
             result["sampled_peak_K"] = max(result["sampled_peak_K"],float(history.max()))
             result["temperature_K"] = state.tolist()
@@ -246,11 +278,20 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
                                     generation_history=log if name=="heating" else None))
             run[name] = response
             history = np.asarray(response["history_K"])
+            enclose(history,times,log["optical"]["generation_W_m3"] if name=="heating" else None)
             state = history[-1]
             result["sampled_peak_K"] = max(result["sampled_peak_K"],float(history.max()))
             result["temperature_K"] = state.tolist()
             if not np.all((history>=low)&(history<=high)):
                 return dict(result,status="temperature_out_of_range",failed_stage=name)
+    if peak_limit is not None:
+        lower = result["sampled_peak_K"]-error
+        upper = max(r["peak_upper_K"] for r in runs)
+        if lower>upper:
+            raise ValueError("sampled peak inconsistent with assumed error")
+        limit = peak_limit["max_K"]
+        result["conditional_peak"] = dict(**peak_limit,range_K=[lower,upper],
+            status="fail" if lower>limit else "pass" if upper<=limit else "unresolved")
     return result
 
 
