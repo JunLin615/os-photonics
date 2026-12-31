@@ -137,7 +137,7 @@ def network(*,grid,k_W_mK,stops,local_stops,faces):
     return dict(links=links,convection=exchanges,contacts=contacts)
 
 
-def solve(*,physics_source,initial_K,capacity_J_K,intervals,**case):
+def solve(*,physics_source,initial_K,capacity_J_K,intervals,_adaptive=None,_reference=None,**case):
     """Use interval-start optics and exact linear heat evolution on each interval."""
     try:
         from os_physics import solve as evolve
@@ -159,9 +159,15 @@ def solve(*,physics_source,initial_K,capacity_J_K,intervals,**case):
     if set(cfg)-{"follow_exit","thermal","lead_mechanics","materials","target","heat_fraction",
                  "lead_materials","max_steps","tolerance_K"}:
         raise ValueError("unsupported transient settings")
-    cold = hybrid_band.solve(**project["band"])
+    anchor = None
+    if _reference is not None:
+        original = hybrid_local.partition(**dict(case,band=_reference))
+        anchor = hybrid_band.solve(**original["band"])
+    cold = hybrid_band.solve(**project["band"],_cold=anchor)
     out = dict(status="incomplete",physics_source=physics_source,
                bench_offset_nm=project["bench_offset_nm"],steps=[])
+    if anchor is not None:
+        out.update(before_shift=anchor,after_shift=cold)
     report = cold
     T = initial_K
     t = 0.
@@ -174,7 +180,9 @@ def solve(*,physics_source,initial_K,capacity_J_K,intervals,**case):
     drive,mapping = sample()
     if mapping["status"]!="mapped":
         return dict(out,report=cold,mapping=mapping)
-    for interval in [*intervals,None]:
+    pending = [(s,0) for s in reversed(intervals)]
+    while True:
+        interval,depth = pending.pop() if pending else (None,0)
         update = hybrid_heat.return_band(cold=cold,current=report,mapping=mapping,temperature_K=T,
                      materials=cfg["materials"],lead_materials=cfg["lead_materials"],
                      lead_mechanics=cfg["lead_mechanics"])
@@ -183,9 +191,9 @@ def solve(*,physics_source,initial_K,capacity_J_K,intervals,**case):
         step = dict(time_s=t,temperature_K=T,returned=update,mapping=mapping)
         solid = update["shared_solid"]
         nodes = [v for stop in solid["stops"] for v in stop["nodes"]]
-        step.update(max_slip_m=max(math.hypot(*v["slip_m"]) for v in nodes),
-                    max_contact_work_error_J=max(abs(v["compression_N"]*v["residual_gap_m"])
-                                                 for v in nodes),
+        step.update(max_slip_m=max((math.hypot(*v["slip_m"]) for v in nodes if "slip_m" in v),default=None),
+                    max_contact_work_error_J=max((abs(v["compression_N"]*v["residual_gap_m"])
+                                                 for v in nodes),default=0.),
                     net_contact_N=math.fsum(solid["contact_loads_z_N"]))
         out["steps"].append(step)
         step["drive"] = drive
@@ -203,6 +211,22 @@ def solve(*,physics_source,initial_K,capacity_J_K,intervals,**case):
         thermal = evolve(dict(kind="thermal",integrator="exponential",initial_K=T,
                               times_s=[0,dt],power_W=mapping["covered_heat_W"],
                               capacity_J_K=capacity_J_K,links=links["links"],convection=links["convection"]))
+        if _adaptive:
+            rejected = []
+            while True:
+                change = max(abs(a-b) for a,b in zip(T,thermal["temperature_K"]))
+                if change<=_adaptive[0]:
+                    break
+                rejected.append(dict(duration_s=dt,change_K=change))
+                if depth>=_adaptive[1]:
+                    return dict(out,status="unresolved_step",rejected=rejected)
+                depth += 1
+                dt /= 2
+                pending.append((dict(interval,duration_s=dt),depth))
+                thermal = evolve(dict(kind="thermal",integrator="exponential",initial_K=T,
+                                 times_s=[0,dt],power_W=mapping["covered_heat_W"],
+                                 capacity_J_K=capacity_J_K,links=links["links"],convection=links["convection"]))
+            step.update(duration_s=dt,change_K=change,rejected=rejected)
         step.update(network=links,thermal=thermal)
         t += dt
         T = thermal["temperature_K"]

@@ -2258,3 +2258,62 @@ and about 178.24, 168.93, 162.46, 148.64 nW mapped at 0, 0.2, 0.7,
 the final peak temperature is 303.74 K. Subnanometre gaps test coupling
 only. 合成冷却末时峰温 303.74 K，热浴 300 K。亚纳米空隙只用于联算测试，
 未验证接近接触时的材料模型。
+
+### Post-slide contact and edge returns / 滑移后接触与楔隙回扰
+
+Run from a matching checkout after installation with OS Physics, SciPy,
+NumPy and Shapely. Use one BLAS thread for these small matrices.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -BI tests/hybrid_slide.py
+python -BI -c 'import json,os_photonics.hybrid_slide as m; print(json.dumps(m.example()))' |
+  python -BI -m os_photonics.hybrid_slide
+```
+
+Use hybrid_slide.solve(**hybrid_slide.example()) for a synthetic 194 THz,
+9 µW launch. Start with hybrid_wedge inputs and clamp every transverse
+degree of freedom. Each disconnected solid from left to right takes one
+bench [x,y] translation in offsets_nm. The offsets remain fixed during
+cooling. The thermal window must cover all moved vertices. before_shift
+and after_shift use the same cold H anchor at each frequency. Inspect
+native_port_counts, native_order, min_cosines and other_guided before
+using the retained S. An ambiguous or absent retained group, unstable
+trial count or missing frequency cannot supply the drive. Check incomplete
+and the uncovered incident power.
+
+Overlay the two P1 triangle meshes separately at each stop. A linear
+gap on each intersection attains its minimum at a vertex. The signed
+barycentric row there is both the gap derivative and the load transfer.
+The dual compliance may be singular. Check the original gaps after a
+positive-eigenspace solve. A rigid penetration or unsupported equilibrium
+returns unresolved_contact. Forces at redundant vertices need not be
+unique. Closed means compression or separation within tolerance_m.
+The common-footprint average sets the optical spacer length and its
+barycentric dual tiles set local thickness and contact conductance.
+A fully closed footprint removes the optical spacer. Overhang uses
+the background thermal resistance. This small-slope approximation omits
+lateral elastic freedom, friction, impact, stability of the moving mount
+and exact edge currents.
+
+In stop order give null or {amplitude:[real,imag],distance_nm:d} in
+edge_returns. The reciprocal scalar load acts on the grazing radiation
+of an open gap. With exp(-iωt), ρ = amplitude exp(2ik n d) for vacuum
+k in rad/nm. The pole impedance factor is (1−ρ)/(1+ρ), and gap_ports
+include the escaping factor sqrt(1−|ρ|²)/(1+ρ) referred to the gap.
+This models a partial reflector with equal returns for opposite angles.
+No returned energy is counted again as escape. A closed gap has no
+radiation port. The time controller halves a proposed interval if any
+endpoint temperature changes by more than max_step_K. Inspect rejected
+and unresolved_step at max_halvings. This is a step-size heuristic.
+It cannot certify event times or catch an interior excursion.
+
+合成算例沿 +z 依次横移 0、82、−32 nm，两处交叠宽 168 和 136 nm。
+各段固定横向自由度，滑移完成后再求法向接触和冷却。逐面求三角形交集，
+用交集顶点的重心权重同时分配法向力、验算间隙。重复约束的反力分解
+可能不唯一。以交叠域均隙和局部对偶片近似光学楔隙及热阻，域外用开路
+背景热阻。未解摩擦、冲击、支座动态失稳或严格边缘电流。
+按顺序给回扰的复磁场反射系数与单程距离，端口只计逸出功率。
+用滑移前冷态各频磁场配准滑移后端口，另查未保留导模、缺频和截断。
+按步内起止温差二分，超过次数或接触方程无可用平衡时返回未决。
+步首冻结光热参数，无法保证捕捉步内所有开闭。

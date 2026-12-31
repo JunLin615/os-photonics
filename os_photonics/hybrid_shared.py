@@ -55,7 +55,7 @@ def constrained(request,cold,grid,temperatures,shared):
     if (set(leads)!={"left","right"} or params["polarization"]!="both"
             or not request["save_traces"] or not request["retain"] or not request["subspaces"]):
         raise ValueError("require two mapped leads, both sectors, save_traces, retain and subspaces")
-    if (not isinstance(shared,dict) or set(shared)-{"zero_shear_below","stops","wedge"}!=
+    if (not isinstance(shared,dict) or set(shared)-{"zero_shear_below","stops","wedge","slide"}!=
             {"solid","stress_free_K","groups","laws","tolerance_m","strain_kind","follow_port"}
             or type(shared["follow_port"]) is not bool):
         raise ValueError("supply one shared solid, section groups, laws and boolean follow_port")
@@ -64,6 +64,9 @@ def constrained(request,cold,grid,temperatures,shared):
     if type(wedge) is not bool or (wedge and not all(
             s.get("nodal") for s in shared.get("stops") or [{}])):
         raise ValueError("wedge requires paired nodal stops")
+    slide = options.pop("slide",None)
+    if slide is not None and (not wedge or len(slide)!=len(shared["stops"])):
+        raise ValueError("slide requires wedge returns")
     follow = options.pop("follow_port")
     solid = options.pop("solid")
     tol = options["tolerance_m"]
@@ -92,7 +95,7 @@ def constrained(request,cold,grid,temperatures,shared):
         body,result,nodal,_ = _thermal_solid(grid,temperatures,solid,reference,None,tol)
     else:
         from .hybrid_contact import contact
-        body,result,nodal,evidence = contact(grid,temperatures,solid,reference,tol,stack,groups,start,stops)
+        body,result,nodal,evidence = contact(grid,temperatures,solid,reference,tol,stack,groups,start,stops,slide is not None)
         closed = [s["layer"] for s in evidence["stops"] if s["closed"]]
     fit = dict(fields=[],sections=[],**options)
     planes = [start]
@@ -132,6 +135,20 @@ def constrained(request,cold,grid,temperatures,shared):
             layer["photoelastic"] = section["photoelastic"]
     cuts = _cuts(body,result,groups)
     hot = np.asarray(planes)+np.array(shifts)*1e9
+    if slide is not None:
+        for stop in evidence["stops"]:
+            i = stop["layer"]
+            area = math.fsum(v["area_m2"] for v in stop["nodes"])
+            stop["overlap_m2"] = area
+            if area:
+                # Use common-footprint mean instead of averaging unsupported overhang.
+                width = math.fsum(v["area_m2"]*max(0.,v["residual_gap_m"])
+                                  for v in stop["nodes"])/area
+                center = hot[i+1:i+3].mean()
+                hot[i+1:i+3] = [center-5e8*width,center+5e8*width]
+            elif hot[i+2]<=hot[i+1]:
+                from .hybrid_slide import Unresolved
+                raise Unresolved("detached projections cross in z")
     for i in closed:
         hot[i+1:i+3] = hot[i+1:i+3].mean()
     if any(d<=0 and i-1 not in closed for i,d in enumerate(np.diff(hot))):
@@ -151,10 +168,19 @@ def constrained(request,cold,grid,temperatures,shared):
             raise ValueError("keep at least one finite guided layer between leads")
     if wedge:
         from .hybrid_wedge import openings
-        for stop in evidence["stops"]:
-            relief = openings(stop, result["deformed_m"])
+        for j,stop in enumerate(evidence["stops"]):
+            if slide is None:
+                relief = openings(stop, result["deformed_m"])
+            else:
+                relief = [dict(vertices_nm=(np.asarray(poly)*1e9).tolist(),
+                               gap_nm=max(0.,v["residual_gap_m"]*1e9))
+                          for v in stop["nodes"] for poly in v["polygons_m"]]
             if not stop["closed"]:
-                layers[stop["layer"]]["opening"] = relief
+                layer = layers[stop["layer"]]
+                if relief:
+                    layer["opening"] = relief
+                if slide is not None and slide[j] is not None:
+                    layer["edge_return"] = slide[j]
     report = solve(**request,_cold=cold)
     if stops is not None:
         if stops[0].get("nodal"):

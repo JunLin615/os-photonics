@@ -80,7 +80,7 @@ def _weights(body, ids, h, tol):
     return weights/weights.sum()
 
 
-def contact(grid, temperatures, solid, reference, tol, stack, groups, start, stops):
+def contact(grid, temperatures, solid, reference, tol, stack, groups, start, stops,slide=False):
     """Condense independent linear solid solves to a unilateral compliance problem."""
     from os_physics import solve
     from scipy.optimize import nnls
@@ -108,12 +108,19 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
         def footprint(k):
             guide = stack[k]["guide"]
             return guide["core_nm"],guide.get("center_nm",[0,0]),guide.get("angle_rad",0.)
-        if footprint(j-1)!=footprint(j+1):
+        if not slide and footprint(j-1)!=footprint(j+1):
             raise ValueError("require coincident cold rectangular contact footprints")
         # Keep nodal thermal interpolation on the proper side of each jump.
         left,right = nodes[:,2]<=a+tol,nodes[:,2]>=b-tol
         sample[left,2] = np.minimum(sample[left,2],h-dz/2)
         sample[right,2] = np.maximum(sample[right,2],h+dz/2)
+        if slide:
+            from .hybrid_slide import overlay
+            points,weights,cells = overlay(solid,groups[j-1],groups[j+1],a,b,tol)
+            blocks.append((len(rows),points,cells))
+            rows.extend(weights)
+            gaps.extend([b-a]*len(weights))
+            continue
         if local:
             from .hybrid_local import pairs
             match,triangles = pairs(solid,groups[j-1],groups[j+1],a,b,tol)
@@ -127,7 +134,7 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
         rows.append(_weights(solid,groups[j+1],b,tol)-_weights(solid,groups[j-1],a,tol))
         gaps.append(stack[j]["length_nm"]*1e-9)
     body,free,nodal,_ = _thermal_solid(grid,temperatures,solid,reference,sample.tolist(),tol)
-    B = np.array(rows)
+    B = np.array(rows).reshape(-1,len(nodes))
     initial = np.asarray(body.get("loads_N",np.zeros_like(nodes)))
     def loaded(force):
         f = initial.copy().astype(float)
@@ -141,12 +148,16 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
     # Unit responses, scaled to avoid enormous auxiliary deflections.
     scale = 1e-6
     C = np.column_stack([B@(axial(loaded(force)[1])-u)/scale
-                         for force in np.eye(len(rows))*scale])
-    if not np.allclose(C,C.T,rtol=1e-9,atol=1e-12*np.max(abs(C))):
+                         for force in np.eye(len(rows))*scale]) if rows else np.zeros((0,0))
+    if rows and not np.allclose(C,C.T,rtol=1e-9,atol=1e-12*np.max(abs(C))):
         raise ValueError("nonreciprocal contact compliance")
-    L = np.linalg.cholesky((C+C.T)/2)
-    force,_ = nnls(L.T,-np.linalg.solve(L,g)/scale)
-    force *= scale
+    if slide:
+        from .hybrid_slide import reaction
+        force = reaction(C,g,tol)
+    else:
+        L = np.linalg.cholesky((C+C.T)/2)
+        force,_ = nnls(L.T,-np.linalg.solve(L,g)/scale)
+        force *= scale
     body,result = loaded(force)
     final = gaps+B@axial(result)
     evidence = []
@@ -154,16 +165,20 @@ def contact(grid, temperatures, solid, reference, tol, stack, groups, start, sto
         if y < -tol or (f>0 and abs(y)>tol):
             raise ValueError("contact complementarity outside tolerance_m")
         evidence.append(dict(free_gap_m=float(x),residual_gap_m=float(y),
-                             compression_N=float(f),closed=bool(f>0 or y<=0)))
+                             compression_N=float(f),closed=bool(f>0 or y<=(tol if slide else 0))))
     if local:
         from .hybrid_local import dual
         facets = []
         for stop,(k,match,triangles) in zip(stops,blocks):
             states = evidence[k:k+len(match)]
-            dual(match,triangles,result["deformed_m"],states)
+            if slide:
+                from .hybrid_slide import dual as refined
+                refined(match,rows[k:k+len(match)],triangles,states,result["deformed_m"])
+            else:
+                dual(match,triangles,result["deformed_m"],states)
             facets.append(dict(layer=stop["layer"],nodes=states,triangles=triangles,
                                compression_N=math.fsum(v["compression_N"] for v in states),
-                               closed=all(v["closed"] for v in states)))
+                               closed=bool(states) and all(v["closed"] for v in states)))
         evidence = facets
     else:
         for s,v in zip(stops,evidence):
