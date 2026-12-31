@@ -157,7 +157,7 @@ def _single(*, shared_gain=None, references=None, **arguments):
     return dict(result, acquisitions=raw)
 
 
-def solve(*, response_shapes=None, **arguments):
+def _shapes(*, response_shapes=None, **arguments):
     """Keep each alternative meter curve fixed across the entire lot."""
     baseline = _single(**arguments)
     if response_shapes is None:
@@ -178,6 +178,11 @@ def solve(*, response_shapes=None, **arguments):
                 raise ValueError("only vary the detector curve, retaining meter and thresholds")
         updated = dict(protocol, detector_files=variant)
         results[name] = _single(**dict(arguments, protocol=updated))
+    return _combined("shapes", results)
+
+
+def _combined(field, results):
+    baseline = results["baseline"]
     low = min(r["pass_count"][0] for r in results.values())
     high = max(r["pass_count"][1] for r in results.values())
     minimum = baseline["min_pass"]
@@ -188,8 +193,29 @@ def solve(*, response_shapes=None, **arguments):
         units.append(dict(id=group[0]["id"], status=group[0]["status"] if len(grades) == 1
                           else "unresolved"))
     return dict(source=baseline["source"], kind=baseline["kind"], min_pass=minimum,
-                status=status, pass_count=[low, high], units=units, shapes=results,
+                status=status, pass_count=[low, high], units=units, **{field: results},
                 acquisitions=baseline["acquisitions"])
+
+
+def solve(*, material_tables=None, **arguments):
+    """Apply one deposited n,k table to all parts and all receiver alternatives."""
+    baseline = _shapes(**arguments)
+    if material_tables is None:
+        return baseline
+    deposition = arguments.get("deposition")
+    if (not deposition or not isinstance(material_tables, dict) or not material_tables or
+            "baseline" in material_tables):
+        raise ValueError("name alternatives to the baseline deposition constants")
+    results = {"baseline": baseline}
+    for name, table in material_tables.items():
+        if (not isinstance(name, str) or not name.strip() or not isinstance(table, dict)
+                or set(table) != {"source", "constants"} or not isinstance(table["source"], str)
+                or not table["source"].strip() or not isinstance(table["constants"], str)):
+            raise ValueError("name each material source and embed its constants")
+        spec = dict(deposition["spec"], source=table["source"])
+        alternative = dict(deposition, spec=spec, constants=table["constants"])
+        results[name] = _shapes(**dict(arguments, deposition=alternative))
+    return _combined("materials", results)
 
 
 def supplement(saved, *, spectra=None, exposure_files=None, thickness=None):
@@ -208,7 +234,7 @@ def supplement(saved, *, spectra=None, exposure_files=None, thickness=None):
         job["spectra"].update(spectra)
     if exposure_files is not None:
         job["exposure_files"] = (job.get("exposure_files") or []) + exposure_files
-    prepare(**{k: v for k, v in job.items() if k not in ("shared_gain", "references", "response_shapes")})
+    prepare(**{k: v for k, v in job.items() if k not in ("shared_gain", "references", "response_shapes", "material_tables")})
     return request
 
 

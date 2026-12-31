@@ -13,6 +13,15 @@ def rows(saved, *, view="units"):
             view not in ("units", "currents")):
         raise ValueError("expected a coating_manifest study and units or currents")
     args, result = saved["input"]["arguments"], saved["result"]
+    if "materials" in result:
+        grades = {u["id"]: u["status"] for u in result["units"]}
+        for material, report in result["materials"].items():
+            digest = report["acquisitions"]["deposition"]["constants_sha256"]
+            for row in rows(dict(saved, result=report), view=view):
+                yield dict(material=material, constants_sha256=digest, overall_lot_status=result["status"],
+                           overall_low=result["pass_count"][0], overall_high=result["pass_count"][1],
+                           overall_status=grades[row["unit"]], **row)
+        return
     if "shapes" in result:
         grades = {u["id"]: u["status"] for u in result["units"]}
         for shape, report in result["shapes"].items():

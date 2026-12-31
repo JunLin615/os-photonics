@@ -304,3 +304,28 @@ is separate from the study solver. See tests/lot_files.py.
 路径相对于清单 JSON 所在目录且限其内部。补测用 extra.json 仅给增补参数，
 按同一档案编号另存。文件只在导入时读取。写入成功还需检查验收结论。
 失败条目不含原始输入，务必另保留原始材料，私有数据只放本地。
+
+## Common material uncertainty / 共用材料误差
+
+Add `material_tables={"low": dict(source="synthetic low index", constants=text)}`
+to a deposition job. Keep the original baseline and provide complete
+alternative optical constant CSVs of the same provenance kind. All
+units keep their original thicknesses. Each table drives the same
+design, witness, product and receiver calculations for the entire lot.
+With response_shapes the solver runs every table and curve combination,
+so budget memory and time for the full product. This assumes all such
+combinations are possible. No interpolation between hypotheses and no
+inference of a production distribution.
+
+Read materials by name and inspect each acquisitions.deposition digest.
+The top-level acquisition metadata describes the baseline. CSV exports
+mark each table and expose overall_lot_status and overall_status across
+both kinds of alternatives. In tests/lot_deposition.py two synthetic
+index tables coincide at the witness wavelength but disagree at the
+pump. The baseline lower count of one drops to zero across the tables.
+
+在 deposition 任务中提供 material_tables，各项含来源和同类完整光学常数
+CSV。保留原始基准和逐件厚度，同一方案整批共用，重算设计、见证、成品与接收。
+若同时指定接收机谱形，枚举全组合，开销随组合数增加。不推断方案间连续值或
+批次概率。顶层采集摘要对应基准，另查 materials 下逐表摘要。CSV 的 overall
+列汇总所有组合。合成两表在见证波长相同，泵浦波长不同，合格下限从一降到零。
