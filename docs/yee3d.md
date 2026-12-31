@@ -596,3 +596,45 @@ Green functions nor power normalized transfer coefficients.
 分窗不重置时钟。按从零编号的左闭右开样本区间读出，单位 V s/m。
 未计脉冲之间的相位关系。tests/yee_readout.py 核对解析正余弦和热态双探针
 两条谱线，分窗复数相加与整段逆 FFT 比较。稳态格林对照仍限固定介质。
+
+### In-memory hot planes / 热态整面接收
+
+~~~python
+from os_photonics import yee3d
+# case has at least 12 steps and a z extent of at least 4 cells
+options = dict(planes=[dict(axis="z",index=3)], wavelengths_nm=[450.,600.],
+               gates=[[0,12],[0,2],[2,12]])
+request = dict(case,plane_readout=options)
+maps = yee3d.solve(**request)["plane_spectrum"]["gates"][0]
+# Only in a uniform vacuum receiver region
+split = yee3d.directions(maps,index=1.)
+# With thermal options as above
+hot = yee3d.train(request=request,feedback=True,**thermal_options)
+maps = hot["pulses"][0]["optical"]["plane_spectrum"]["gates"][0]
+~~~
+
+Pass plane_readout in the solve JSON or the train optical request. Keep
+the original inputs with the result. Each complete pulse reports a project
+map per gate with just source and geometry in request. Use the same plane
+positions, units, signs and array axes as the offline projection. Each
+half-open gate contains midpoint samples (j+½)dt relative to pulse start.
+Omit gates for the entire pulse. Average E within each step using its own
+material, ending before any switch and starting the next step after it.
+Complex integrals add over disjoint partitions. Spectral flux generally
+does not, due to interference. Signed time-integrated flux does add.
+A material jump can mix frequencies. Use directions only on stationary,
+homogeneous lossless receiver regions. No incident subtraction is implied.
+
+Budget four complex arrays per plane, gate and line plus output conversion.
+There is no time stack or checkpoint for these accumulators. Use record
+without plane_readout for restartable fixed-material archives.
+
+在 solve 或 train 的光学输入中给 plane_readout。保存原始输入，返回的
+request 仅保留来源与几何、步数。每个完整脉冲按半开区间分窗，不给则取
+整段。沿用离线截面位置、单位与符号。以脉冲起点为相位零点，取半步磁场
+及同一步两端电场均值。切换步末取跳变前值，下一步初取跳变后值。分段
+复场及有符号时域能量可相加，谱通量含干涉项。仅在定常均匀无损区做方向
+分解，未扣入射。每截面每窗每谱线需四张复数图及输出转换内存，不支持
+断点。tests/yee_plane_hot.py 联用 OS Physics e719253b，三轴冷态与外存一致。
+合成两脉冲以四边探针和电位移连续独立核对切换前后两条谱线，z 截面
+有符号能量分别为 4.489 和 2.196 fJ。此为离散插值诊断，非实测。
