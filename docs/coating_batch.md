@@ -534,3 +534,44 @@ conditions and are excluded from this prospective setting calculation.
 仅外界非空则未决。检查上端是否开放及收紧边界的产品和波段。原始判定
 仍对应原功率，拟合与留出数据（含接收曝光）不随倍率改变，也不作新设置
 的约束。
+
+## Registered site heating / 配准测点热源
+
+Use the site map example above with top-level heat_frame. In the file
+and record workflows put this field on receiver.
+
+```python
+job["heat_frame"] = dict(source="synthetic site illumination",
+    origin_m=[0,0,0],axes_bench=[[1,0,0],[0,1,0],[0,0,1]])
+for product in solve(job)["result"]["products"]:
+    for exposure in product["bands"]:
+        print(product["id"], exposure["id"], exposure["heat"])
+```
+
+Map site x_mm and y_mm onto the first two right-handed orthonormal
+bench axes from origin_m. Positive local z points into the plate.
+Use each band separately at the input watts. Never sum bands representing
+alternative exposures or different observations of the same rays.
+Within one exposure, repeated rays at a site add incoherently. Inspect
+columns in first-appearance order for front_W, substrate_W and back_W.
+Each layer vector follows input deposition order. A semi-infinite
+substrate has null substrate_W since transmitted power leaves the model.
+
+Pass heat to the [bench point exchange](https://github.com/JunLin615/os-photonics/issues/7).
+Assume local conversion of all modeled absorption to heat with negligible
+lateral walkoff and depth collapsed to the entrance. Use only where this
+approximation is justified. balance_error_W covers sampled illumination.
+Positive uncovered_W returns null heat and a separate known_heat for
+sampled rays only. No projection across a gap or thermal solve is included.
+Run `python -I tests/coating_heat.py` after installation. Equal indices,
+a 1 mm plate and attenuation 1000 ln(2) per metre dissipate half the input.
+The two synthetic spots deliver 0.25 and 0.75 W at 0 and 1 mm respectively.
+
+用前述测点例加 heat_frame。测点毫米坐标由原点和右手正交单位轴变到
+台架米坐标，局部正 z 指向板内。按单个波段的原始功率输出，切勿叠加
+互为备选的曝光或重复观测。各点同位置光线非相干求和，按首次出现顺序
+查看前膜、基底、后膜瓦数，层顺序沿用输入。半无限基底不计透射后耗散。
+假设所算吸收均转为热，忽略横移并压缩到前表面。未覆盖非零时 heat 为
+null，另列已采样 known_heat 与对应功率闭合差。不涉及间隙投影或热求解。
+合成匹配板厚 1 mm，功率衰减系数每米 1000 ln(2)，吸收一半，两点复现
+原交换例 0.25 和 0.75 W。

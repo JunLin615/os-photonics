@@ -5,6 +5,7 @@ const film = require("./film.cjs");
 const backside = require("./backside.cjs");
 const response = require("./coating_detector.cjs");
 const scale = require("./receiver_scale.cjs");
+const register = require("./coating_heat.cjs");
 const named = value => typeof value === "string" && value.trim();
 function check(ok, message) {
   if (!ok) throw new RangeError(message);
@@ -45,7 +46,7 @@ function grade(lo,hi,min=0,max=Infinity) {
   return "unresolved";
 }
 
-function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}, index) {
+function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}, index, heating) {
   const meter=detector && response.accumulate(detector,index);
   let incident_W = uncovered_W, reflected_W = 0, transmitted_W = 0;
   for (const [i,ray] of rays.entries()) {
@@ -60,9 +61,11 @@ function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}
     incident_W += power_W;
     check(Number.isFinite(incident_W), "incident power overflow in "+id);
     for (const polarization of states) {
-      const result = run({...stack,wavelength_nm,angle_deg,coherence,polarization});
+      const result = run({...stack,wavelength_nm,angle_deg,coherence,polarization,
+        ...(finite && heating ? {layer_absorption:true} : {})});
       check(Math.abs(result.balance_error) < 1e-9 && result.A >= -1e-12 &&
         result.R >= 0 && result.T >= 0 && result.R <= 1+1e-12 && result.T <= 1+1e-12, "unresolved power balance in "+id);
+      heating?.add(ray.site,result,power_W/states.length);
       if (detector) {
         const output=Math.min(result[quantity],1)*power_W/states.length;
         meter.add(ray,i,polarization,output);
@@ -83,12 +86,13 @@ function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}
       status=current_status;
     readout={power_status,detector:result};
   }
-  return {...readout,id, incident_W, uncovered_W, known_R_W:reflected_W, known_T_W:transmitted_W,
+  const thermal=heating?.report(reflected_W,transmitted_W,uncovered_W);
+  return {...readout,...thermal,id, incident_W, uncovered_W, known_R_W:reflected_W, known_T_W:transmitted_W,
     quantity, power_W:[watts, watts+uncovered_W], fraction:[lower,upper], status};
 }
 
 module.exports = function coatingBatch({source, candidates, calibration, bands,
-                                       max_fit_chi2, max_holdout_chi2, source_scale}) {
+                                       max_fit_chi2, max_holdout_chi2, source_scale, heat_frame}) {
   scale.validate(source_scale);
   check(named(source), "require coating and illumination source");
   unique(candidates, "candidate");
@@ -118,6 +122,7 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
         "candidate site ids and surface coordinates must agree");
     }
   }
+  const exposure=register(heat_frame, individual ? candidates[0].site_map : calibration.site_map);
   const fitted = calibrate({...calibration, candidates:candidates.map(c => c.stack)},registered);
   const candidate_ids=candidates.map(x=>x.id);
   const retained=new Set(fitted.retained);
@@ -134,7 +139,7 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
     const {id,stack} = candidates[index];
     const score = scores.get(index);
     const sites=registered[index];
-    const limits = bands.map((b,j) => evaluate(sites,b,tables[j]));
+    const limits = bands.map((b,j) => evaluate(sites,b,tables[j],exposure?.(id,b.id)));
     const failed = limits.filter(b => b.status === "fail").map(b => b.id);
     const unknown = limits.filter(b => b.status === "unresolved").map(b => b.id);
     const status = failed.length ? "fail" : unknown.length ? "unresolved" : "pass";
