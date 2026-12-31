@@ -1044,3 +1044,30 @@ cannot bound the edge singularity or residual spectral tail.
 max_unknowns 限制未知量。合成双条带独立极角积分核对电流，吸收
 7.214×10⁻¹⁷ W。错位三膜加密网格后逐格吸收绝对变化和为
 2.077×10⁻¹⁷ W，零容差未决，不能由功率平衡推断边缘已收敛。
+
+### Transparent backgrounds and collection / 透明异质背景与收集孔径
+
+For the example above call sheet_edges.solve with media_n=[1,1.25,1.5]
+and collection_na=dict(front=.6,back=1). Each patch lies on an infinite
+dielectric interface. Give one positive transparent index per region,
+starting with n. No internal index may exceed both exterior indices
+(guided poles omitted). k_uv gives direction cosines in the incident
+exterior medium. E_uv_V_m is the tangential incident field extrapolated
+to the frame origin in that medium. Avoid exact grazing in any medium.
+
+The layered path matches tangential fields for TE and TM at each
+interface, with a magnetic jump from each surface current. It integrates
+transverse NA separately between all light lines and collection rims,
+up to max(media_n) times sqrt(1+evanescent_limit²). radial_nodes applies
+per interval. outgoing_W and collected_W count current radiation only,
+excluding the bare stack field. extracted_W uses the background drive.
+refine includes each requested circular pupil in its change tests.
+Run python -BI tests/sheet_background.py for a Fresnel angular integral,
+reversed stack and uniform limit.
+
+每个膜片放在无限透明介质交界面，首项为 n，内部折射率不能超过两侧最大值，
+不含导模极点。入射方向余弦按各自外介质给定，切向电场在该介质外推到原点。
+避免任一层恰好掠入射。各光线截止与圆孔径边界分段，每段独立径向求积。
+截断横向数值孔径为最大折射率乘 sqrt(1+evanescent_limit²)。
+仅统计膜电流辐射，背景反射透射另计。合成双条带吸收 5.6745e−17 W，
+前后收集 5.9509e−19 和 7.4174e−18 W。仍需核对网格与谱尾。
