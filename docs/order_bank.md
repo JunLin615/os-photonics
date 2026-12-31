@@ -1005,3 +1005,22 @@ Use the original CSV for the cheaper exact-power path.
 合成功率区间 [1,3] × 10⁻¹⁹ W 等分收集，权重范围 [7/15,1]，加
 [0.5,2] 倍率后为 [7/30,1]。两端扣暗后不等即矛盾。不同分流的前后
 两格得到 [0.3,0.6]，未通过原等分留出。以上均非实测。
+
+### Time-invariant anchor choices / 跨时固定锚
+
+For discrete correlated map errors, pass masks an optional
+fixed_choices={"nominal":[0,0],"other":[0,1]} for two families.
+Each name selects a complete instrument. Index zero selects the base
+anchor, one its first alternative, and so on. Use the same choices in
+all exposures and at readout. The family weights can still drift.
+Store choice beside weights and trajectories, and excluded for choices
+inconsistent with the data. Replay checks the union of feasible vertices.
+max_systems is shared. A budget stop or possible overload suppresses
+the whole batch. Only the listed joint realizations are considered.
+There is no interpolation between choices.
+
+逐组按索引选定一个锚，整套选择跨时间共用。各族之间仍可按 drift
+变权。tests/order_frozen.py 以合成首末净电流 (6,0)、(3,3) × 10⁻²⁰ A
+核对，同一族内部允许时变可解释，固定全正或平分均不可行。另验两族
+权重漂移，半增益被排除，全增益读出权重 0.5。只检查列出的组合，
+未覆盖连续固定偏差或实测漂移。
