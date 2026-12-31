@@ -901,6 +901,34 @@ tests/order_phase.py 合成全圆差分 ±26.8101 nA，求和恒为 41.1392 nA
 （同档内）。限制 ±0.1 rad 后差分约 [−6.797,−1.509] nA。另核相反
 两谱线共享相位及独立增益区间。不含色散延迟与独立抖动。
 
+### Shared reference delay and dispersion / 共用参考臂延迟与色散
+
+For the same raw standards and frame channels, add for example
+
+~~~python
+reference_delay = dict(reference_nm=600, delay_fs=[-.6,.8],
+                       gdd_fs2=[-.3,.5], steps=[16,16])
+~~~
+
+In photocurrent this adds τ Δω + D Δω²/2 to each reference phase,
+where Δω = 2π × 299.792458 × (1/λ − 1/reference_nm) in rad/fs for
+vacuum wavelengths in nm. Positive delay uses exp(−iωt). Supply any
+constant carrier phase in the frame or bound its common offset with
+phase_halfwidth_rad. Give equal endpoints for a known τ or D.
+Use one pair across all channels, lines and pitches for each reading.
+At grid nodes optimize the common phase as above. For any fixed gains
+and phase, tensor linear interpolation misses each sinusoid by at most
+its amplitude times the sum of squared phase steps divided by eight.
+Enlarge both bounds by these errors at maximum gain per dark knot.
+This covers continuous τ and D under the quadratic model, with ordinary
+floating point arithmetic. Optical lines remain discrete.
+
+tests/order_delay.py 使用 450、900 nm 人工复场和 600 nm 参考，
+上例延迟、色散区间及 ±0.1 rad 共用相位。差分为两个余弦之积乘
+20 nA。二分外包未决，十六分 [12.4438,20.0212] nA 通过 [9,21] nA，
+另核单谱线附加 π/2 相移符号。两轴分别按线性插值二阶余项外扩，
+含网格差的同参数抵消。未计更高阶色散、独立抖动或实测数据。
+
 ### Detector voxel refinement / 探测器体元细化
 
 Pass optional mesh to arrays and estimate, with max_unknowns (positive

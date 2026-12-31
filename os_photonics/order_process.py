@@ -608,6 +608,9 @@ def _finite_holdouts(designs,channels,contrasts,holdouts_csv):
 
 def _phase_range(terms,gains,half):
     """Extrema of sum g_j (a_j + b_j cos(t) + c_j sin(t)) on a common arc."""
+    if half==0:
+        return [math.fsum((a+b)*g[end if a+b>=0 else 1-end]
+                          for (a,b,_),g in zip(terms,gains)) for end in (0,1)]
     cuts = {-half,half}
     for a,b,c in terms:
         size = math.hypot(b,c)
@@ -633,7 +636,47 @@ def _phase_range(terms,gains,half):
     return [min(out),max(out)]
 
 
-def _phase_read(row,waves,half,fit,coefficients,*,window_A,tolerance_A,limit_A=None,standards_csv=None):
+def _reference_delay(waves,*,reference_nm,delay_fs,gdd_fs2,steps):
+    """Return reference phase slopes and a common rectangular sampling grid."""
+    reference = _real(reference_nm)
+    if len(steps)!=2 or any(type(n)!=int or n<1 for n in steps):
+        raise ValueError("give positive integer subdivisions for delay and dispersion")
+    axes = []
+    for values,n in zip((delay_fs,gdd_fs2),steps):
+        lo,hi = (_real(v,False) for v in values)
+        if hi<lo:
+            raise ValueError("order reference delay and dispersion intervals")
+        axes.append((lo,(hi-lo)/n,n if hi>lo else 0))
+    slopes = {}
+    for wave in waves:
+        dw = math.tau*299.792458*(1/_real(wave)-1/reference)
+        slopes[wave] = (dw,dw**2/2)
+    return slopes,axes
+
+
+def _delay_range(terms,gains,half,waves,delay):
+    """Enclose all phases by interpolating at fixed gains and common offset."""
+    if delay is None:
+        return _phase_range(terms,gains,half)
+    slopes,((a,h,n),(b,k,m)) = delay
+    rates = [slopes[w] for w in waves]
+    # Tensor linear interpolation error, using |d²/dt² cos(rt)| <= r².
+    pad = math.fsum(g[1]*math.hypot(x,y)*((h*r)**2+(k*s)**2)/8
+                    for (_,x,y),g,(r,s) in zip(terms,gains,rates))
+    low,high = math.inf,-math.inf
+    for i in range(n+1):
+        for j in range(m+1):
+            shifted = []
+            for (offset,x,y),(r,s) in zip(terms,rates):
+                phase = (a+i*h)*r+(b+j*k)*s
+                u,v = math.cos(phase),math.sin(phase)
+                shifted.append([offset,x*u+y*v,y*u-x*v])
+            lo,hi = _phase_range(shifted,gains,half)
+            low,high = min(low,lo),max(high,hi)
+    return [low-pad,high+pad]
+
+
+def _phase_read(row,waves,half,fit,coefficients,*,delay=None,window_A,tolerance_A,limit_A=None,standards_csv=None):
     """Use the same unknown oscillator phase across lines, frames and meshes."""
     lo,hi = (_real(v,False) for v in window_A)
     if lo>hi or _real(tolerance_A,False)<0 or any(_real(c,False)==0 for c in coefficients.values()):
@@ -655,9 +698,11 @@ def _phase_read(row,waves,half,fit,coefficients,*,window_A,tolerance_A,limit_A=N
     changes = []
     for point in fit["points"]:
         gains = point["gain_ranges_A_per_W"]
+        def bounds_at(terms):
+            return _delay_range(terms,gains,half,fit["wavelengths_nm"],delay)
         for acc,terms in zip(ranges,pitch):
-            acc.extend(dark*point["dark_A"]+v for v in _phase_range(terms,gains,half))
-        changes.extend(map(abs,_phase_range(diff,gains,half)))
+            acc.extend(dark*point["dark_A"]+v for v in bounds_at(terms))
+        changes.extend(map(abs,bounds_at(diff)))
     bounds = [[min(r),max(r)] for r in ranges]
     low,high = min(map(min,bounds)),max(map(max,bounds))
     result = dict(status="unresolved",current_ranges_A=bounds,mesh_bound_A=max(changes))
@@ -715,7 +760,7 @@ def _reference_ports(job,frames,channels):
     return extend
 
 
-def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,envelopes=None,holdouts_csv=None,frames=None,phase_halfwidth_rad=None):
+def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,envelopes=None,holdouts_csv=None,frames=None,phase_halfwidth_rad=None,reference_delay=None):
     """Read independent objective currents from a two-pitch finite patch archive."""
     if (report["status"]!="computed" or not channels or not source.strip()
             or kind not in ("synthetic","measured","fitted")):
@@ -736,6 +781,13 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
     half = phase_halfwidth_rad
     if half is not None and (not 0<_real(half,False)<=math.pi or set(frames)!=set(channels) or set(fits)!=set(frames)):
         raise ValueError("use raw standards for all frame channels and a phase halfwidth in (0,pi]")
+    delay = None
+    if reference_delay is not None:
+        if set(frames)!=set(channels) or set(fits)!=set(frames):
+            raise ValueError("reference delay requires raw standards and frame channels")
+        delay = _reference_delay(waves,**reference_delay)
+        if half is None:
+            half = 0
     contrasts = {} if contrasts is None else contrasts
     for spec in contrasts.values():
         keys = spec["coefficients"]
@@ -780,14 +832,14 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
             if extend:
                 row = extend(row)
             if half is not None:
-                values = {k:_phase_read(row,waves,half,fits[k],{k:1},**spec) for k,spec in channels.items()}
+                values = {k:_phase_read(row,waves,half,fits[k],{k:1},delay=delay,**spec) for k,spec in channels.items()}
                 signed = {}
                 for k,spec in contrasts.items():
                     keys = spec["coefficients"]
                     if any("reason" in values[key] for key in keys):
                         signed[k] = dict(status="unresolved",reason="channel")
                     else:
-                        signed[k] = _phase_read(row,waves,half,fits[next(iter(keys))],**spec)
+                        signed[k] = _phase_read(row,waves,half,fits[next(iter(keys))],delay=delay,**spec)
             else:
                 values = {k:(_dark_read(fits[k],row,k,waves,background.get(k),**c) if k in fits else read(row,k,**c))
                           for k,c in channels.items()}
@@ -828,7 +880,7 @@ def photocurrent(report,*,channels,source,kind,background=None,contrasts=None,en
                 accepted_with_holdouts=[k for k in accepted if validation.get(k,{}).get("status")=="pass"],
                 objectives=job["objectives"],lines=job["lines"],fits=fits,background=background,
                 contrasts=contrasts,process=process,envelopes=envelopes,accepted=accepted,frames=frames,
-                phase_halfwidth_rad=half)
+                phase_halfwidth_rad=phase_halfwidth_rad,reference_delay=reference_delay)
 
 
 def _decision(states):
