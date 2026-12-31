@@ -41,8 +41,18 @@ def _index(spec, cuts):
     return lambda w:spec
 
 
+def _depths(ds,box):
+    """Layer endpoints with independent additive errors after common scaling."""
+    thin,thick = box[2]
+    yield 0.,0.
+    for i,d in enumerate(ds[1:-1]):
+        lo,hi = box[i+3] if len(box)>3 else (0.,0.)
+        yield d*thin+lo,d*thick+hi
+    yield 0.,0.
+
+
 def _panel(indices,ds,pol,box):
-    (a,b),(left,right),(thin,thick) = box
+    (a,b),(left,right),_ = box[:3]
     n0 = indices[0](a)
     def transverse(theta):
         return n0*abs(sin(radians(theta)))
@@ -50,11 +60,10 @@ def _panel(indices,ds,pol,box):
     xl,xh = sorted((transverse(left),transverse(right)))
     if left<=0<=right:
         xl = 0.
-    scale = (thin+thick)/2
     mid = (a+b)/2
     # log admittance and phase at the center, with independent radii.
     waves = []
-    for index,d in zip(indices,ds):
+    for index,(thin,thick) in zip(indices,_depths(ds,box)):
         low,high = sorted((index(a),index(b)))
         def q(n,t):
             return sqrt((n-t)*(n+t))
@@ -69,8 +78,8 @@ def _panel(indices,ds,pol,box):
                 extrema.append(y(critical,t))
         n = index(mid)
         u = y(n,x)
-        phase = 2*pi*d*scale*q(n,x)/mid
-        spread = max(phase-2*pi*d*thin*q(low,xh)/b,2*pi*d*thick*q(high,xl)/a-phase)
+        phase = pi*(thin+thick)*q(n,x)/mid
+        spread = max(phase-2*pi*thin*q(low,xh)/b,2*pi*thick*q(high,xl)/a-phase)
         waves.append((u,max(abs(v-u) for v in extrema),phase,spread))
 
     # Traverse from a unit exit wave. Each interface has singular values
@@ -98,7 +107,7 @@ def _panel(indices,ds,pol,box):
 
 def _passive(indices,ds,pol,box,quantity):
     """Flux-normalized transfer with complex internal wave admittances."""
-    (a,b),(left,right),(thin,thick) = box
+    (a,b),(left,right),_ = box[:3]
     n0 = indices[0](a)
     def x2(angle):
         return (n0*sin(radians(angle)))**2
@@ -108,11 +117,11 @@ def _passive(indices,ds,pol,box,quantity):
         ul = 0.
     du = max(u-ul,uh-u)
     mid = (a+b)/2
-    h = (thin+thick)/(2*mid)
-    dh = max(h-thin/b,thick/a-h)
     waves = []
-    for index,d in zip(indices,ds):
+    for index,(thin,thick) in zip(indices,_depths(ds,box)):
         n = index(mid)
+        h = (thin+thick)/(2*mid)
+        dh = max(h-thin/b,thick/a-h)
         ends = index(a),index(b)
         dn = max(abs(v-n) for v in ends)
         low = min(v.real for v in ends)
@@ -128,8 +137,8 @@ def _passive(indices,ds,pol,box,quantity):
         if pol=="p":
             y = 2*cmath.log(n)-y
             dy += 2*dn/low
-        phase = 2*pi*d*h*q
-        dp = 2*pi*d*(dh*abs(q)+thick/a*dq)
+        phase = 2*pi*h*q
+        dp = 2*pi*(dh*abs(q)+thick/a*dq)
         waves.append((y,dy,phase,dp))
 
     f,r = 1,0
@@ -160,7 +169,7 @@ def _passive(indices,ds,pol,box,quantity):
 
 
 def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max_intervals=1024,
-          angle_range_deg=None, scale_range=(1.,1.)):
+          angle_range_deg=None, scale_range=(1.,1.), layer_errors_nm=None):
     """Check inclusive pointwise limits on a wavelength, angle and thickness box."""
     if (not isinstance(id,str) or not id.strip() or quantity not in ("R","T","A")
             or not _number(angle_deg) or abs(angle_deg)>=90 or polarization not in ("s","p")
@@ -180,11 +189,17 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
     if (len(angles)!=2 or not all(map(_number,angles)) or not -90<angles[0]<=angle_deg<=angles[1]<90
             or len(scale_range)!=2 or not all(map(_number,scale_range)) or not 0<scale_range[0]<=scale_range[1]):
         raise ValueError("supply an angle range containing incidence and a positive thickness scale range")
-    for layer in stack["layers"]:
-        if "bounds_nm" in layer:
-            l,h = layer["bounds_nm"]
-            if not l<=layer["thickness_nm"]*scale_range[0]<=layer["thickness_nm"]*scale_range[1]<=h:
-                raise ValueError("scaled process must remain inside manufacturing limits")
+    errors = ()
+    if layer_errors_nm is not None:
+        errors = tuple(tuple(pair) for pair in layer_errors_nm)
+        if len(errors)!=len(ds)-2 or any(len(pair)!=2 or not all(map(_number,pair))
+                                       or pair[0]>pair[1] for pair in errors):
+            raise ValueError("supply one ordered additive error interval per layer")
+    domain = (None,tuple(angles),tuple(scale_range),*errors)
+    for layer,(low,high) in zip(stack["layers"],list(_depths(ds,domain))[1:-1]):
+        l,h = layer.get("bounds_nm",(0,float("inf")))
+        if not max(0,l)<=low<=high<=h or not isfinite(high):
+            raise ValueError("scaled process must remain inside manufacturing limits")
     if any(index(w).imag for index in (indices[0],indices[-1]) for w in cuts):
         raise ValueError("transparent exterior media required")
     if isinstance(indices[-1](range_nm[0]),complex):
@@ -205,7 +220,7 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
         if quantity=="A":
             return [0.,0.],[0.,0.],0.
         return _panel(indices,ds,polarization,box)
-    todo = deque(((a,b),tuple(angles),tuple(scale_range)) for a,b in zip(knots,knots[1:]))
+    todo = deque(((a,b),*domain[1:]) for a,b in zip(knots,knots[1:]))
     if len(todo)>max_intervals:
         raise ValueError("budget must cover all material segments")
     unresolved = []
@@ -220,7 +235,8 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
             value = None if value is None else 1-value
         if point[0]>limits[1] or point[1]<limits[0]:
             return dict(id=id,status="fail",wavelength_nm=center[0],angle_deg=center[1],
-                        scale=center[2],value=value,point_range=point)
+                        scale=center[2],value=value,point_range=point,
+                        **(dict(layer_errors_nm=center[3:]) if errors else {}))
         if outer[0]<limits[0] or outer[1]>limits[1]:
             choices = [i for i,(a,b) in enumerate(box) if a<center[i]<b]
             if count+len(todo)+2<=max_intervals and choices:
@@ -235,7 +251,8 @@ def check(stack, *, id, range_nm, angle_deg, polarization, quantity, limits, max
                     todo.append(box[:i]+(half,)+box[i+1:])
                 continue
             unresolved.append(dict(range_nm=list(box[0]),angle_range_deg=list(box[1]),
-                                   scale_range=list(box[2])))
+                                   scale_range=list(box[2]),
+                                   **(dict(layer_errors_nm=list(map(list,box[3:]))) if errors else {})))
         count += 1
         lo,hi = min(lo,outer[0]),max(hi,outer[1])
     return dict(id=id,status="unresolved" if unresolved else "pass",intervals=count,
