@@ -23,7 +23,10 @@ def solve(*, band, receiver, settings, physics_source, axial_slices=None):
         raise ValueError("fitted mechanics needs explicit vertices, finite_clad and pre-sliced layers")
     if explicit and "mechanics" in settings and not fitted:
         raise ValueError("use fitted mechanics for explicit transverse vertices")
-    if axial_slices is not None:
+    if axial_slices is not None and "shared" in (settings.get("lead_mechanics") or {}):
+        from .hybrid_contact import partition
+        band,settings = partition(band,settings,axial_slices)
+    elif axial_slices is not None:
         from .hybrid_solid import slices
         split = slices(band=band,mechanics=settings["mechanics"],materials=settings["materials"],
                        counts=axial_slices,finite_clad=settings.get("finite_clad"),

@@ -55,7 +55,7 @@ def constrained(request,cold,grid,temperatures,shared):
     if (set(leads)!={"left","right"} or params["polarization"]!="both"
             or not request["save_traces"] or not request["retain"] or not request["subspaces"]):
         raise ValueError("require two mapped leads, both sectors, save_traces, retain and subspaces")
-    if (not isinstance(shared,dict) or set(shared)-{"zero_shear_below"}!=
+    if (not isinstance(shared,dict) or set(shared)-{"zero_shear_below","stops"}!=
             {"solid","stress_free_K","groups","laws","tolerance_m","strain_kind","follow_port"}
             or type(shared["follow_port"]) is not bool):
         raise ValueError("supply one shared solid, section groups, laws and boolean follow_port")
@@ -63,7 +63,7 @@ def constrained(request,cold,grid,temperatures,shared):
     follow = options.pop("follow_port")
     solid = options.pop("solid")
     tol = options["tolerance_m"]
-    body,result,nodal,_ = _thermal_solid(grid,temperatures,solid,options.pop("stress_free_K"),None,tol)
+    reference = options.pop("stress_free_K")
     start,end = request["exterior_planes_nm"]
     layers = params["layers"]
     device = math.fsum(t["length_nm"] for t in layers)
@@ -81,6 +81,15 @@ def constrained(request,cold,grid,temperatures,shared):
     groups = options.pop("groups")
     if len(groups)!=len(stack):
         raise ValueError("give a tetrahedron group for every bonded section")
+    stops = options.pop("stops",None)
+    closed = []
+    evidence = {}
+    if stops is None:
+        body,result,nodal,_ = _thermal_solid(grid,temperatures,solid,reference,None,tol)
+    else:
+        from .hybrid_contact import contact
+        body,result,nodal,evidence = contact(grid,temperatures,solid,reference,tol,stack,groups,start,stops)
+        closed = [s["layer"] for s in evidence["stops"] if s["closed"]]
     fit = dict(fields=[],sections=[],**options)
     planes = [start]
     shifts = [None]*(len(stack)+1)
@@ -119,7 +128,9 @@ def constrained(request,cold,grid,temperatures,shared):
             layer["photoelastic"] = section["photoelastic"]
     cuts = _cuts(body,result,groups)
     hot = np.asarray(planes)+np.array(shifts)*1e9
-    if np.any(np.diff(hot)<=0):
+    for i in closed:
+        hot[i+1:i+3] = hot[i+1:i+3].mean()
+    if any(d<=0 and i-1 not in closed for i,d in enumerate(np.diff(hot))):
         raise ValueError("shared solid closes or reverses a section")
     for layer,length in zip(stack,np.diff(hot)):
         layer["length_nm"] = float(length)
@@ -130,7 +141,14 @@ def constrained(request,cold,grid,temperatures,shared):
             params[side] = dict(layer["guide"])
     origin = float(hot[1])
     request["exterior_planes_nm"] = [float(hot[0]-origin),float(hot[-1]-origin)]
+    if stops is not None:
+        params["layers"] = [v for i,v in enumerate(layers) if i not in closed]
+        if not params["layers"]:
+            raise ValueError("keep at least one finite guided layer between leads")
     report = solve(**request,_cold=cold)
+    if stops is not None:
+        report["closed_layers"] = closed
+        report["tables"][0]["cold_layer_indices"] = [i for i in range(len(layers)) if i not in closed]
     # S and drive planes are local to the hot entrance. Volumes use bench z.
     report["tables"][0]["bench_origin_nm"] = origin
     for row in report["samples"]:
@@ -138,7 +156,7 @@ def constrained(request,cold,grid,temperatures,shared):
             v["origin_nm"][2] += origin
     return dict(report=report,shared_solid=dict(solid=body,mechanical=result,nodal_K=nodal.tolist(),
                 projection=fit,groups=groups,cuts=cuts,cold_planes_nm=planes,bench_planes_nm=hot.tolist(),
-                follow_port=follow))
+                follow_port=follow,**evidence))
 
 
 def example():
