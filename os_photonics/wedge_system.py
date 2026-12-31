@@ -23,6 +23,52 @@ def _runs(nodes, mask):
     return [[float(nodes[i]),float(nodes[j+1])] for i,j in zip(start,stop)]
 
 
+def bin_weights(*, wavelengths_nm, bin_nm, source, offsets_nm, rows):
+    """Integrate a calibrated W/W/nm line response into one detector bin."""
+    from bisect import bisect_left
+    from math import fsum
+
+    low, high = bin_nm
+    def increasing(axis):
+        return all(map(isfinite,axis)) and all(a<b for a,b in zip(axis,axis[1:]))
+    if (not isinstance(source,str) or not source.strip() or not 0<low<high
+            or not isfinite(high) or len(offsets_nm)<2 or not increasing(offsets_nm)
+            or not rows or not wavelengths_nm):
+        raise ValueError("expected calibration source, positive bin and ordered offset knots")
+    nodes = [r["wavelength_nm"] for r in rows]
+    if not increasing(nodes) or nodes[0]<=0:
+        raise ValueError("expected increasing positive calibration wavelengths")
+
+    def area(density, left, right):
+        parts = []
+        for a,b,u,v in zip(offsets_nm,offsets_nm[1:],density,density[1:]):
+            l,h = max(a,left),min(b,right)
+            if h>l:
+                t = ((l-a)+(h-a))/(2*(b-a))
+                parts.append((h-l)*((1-t)*u+t*v))
+        return fsum(parts)
+
+    densities = [r["response_per_nm"] for r in rows]
+    for y in densities:
+        if (len(y)!=len(offsets_nm) or not all(isfinite(d) and d>=0 for d in y)
+                or area(y,offsets_nm[0],offsets_nm[-1])>1):
+            raise ValueError("expected passive absolute line response on all offsets")
+    weights = []
+    for wave in wavelengths_nm:
+        if not isfinite(wave) or wave<=0:
+            raise ValueError("expected positive true wavelength")
+        if wave<nodes[0] or wave>nodes[-1]:
+            weights.append(None)
+            continue
+        j = bisect_left(nodes,wave)
+        density = densities[j]
+        if wave!=nodes[j]:
+            t = (wave-nodes[j-1])/(nodes[j]-nodes[j-1])
+            density = [(1-t)*u+t*v for u,v in zip(densities[j-1],density)]
+        weights.append(area(density,low-wave,high-wave))
+    return weights
+
+
 def solve(*, plate, coherence_range, channels, panels=128):
     """Check every coherence and retain intervals of joint feasibility."""
     if np is None:
@@ -38,7 +84,14 @@ def solve(*, plate, coherence_range, channels, panels=128):
     feasible = np.ones(panels+1,dtype=bool)
     results = {}
     for channel in channels:
-        name, port, weights = (channel[k] for k in ("id","port","weights"))
+        name, port = channel["id"], channel["port"]
+        if "response" in channel or "bin_nm" in channel:
+            if "weights" in channel or "response" not in channel or "bin_nm" not in channel:
+                raise ValueError("provide either weights or response and bin_nm")
+            weights = bin_weights(wavelengths_nm=[m["wavelength_nm"] for m in media],
+                                  bin_nm=channel["bin_nm"], **channel["response"])
+        else:
+            weights = channel["weights"]
         limits = [channel[k] for k in ("min_W","max_W") if k in channel]
         low, high = channel.get("min_W",-np.inf),channel.get("max_W",np.inf)
         if (not isinstance(name,str) or not name.strip() or name in results
@@ -49,7 +102,7 @@ def solve(*, plate, coherence_range, channels, panels=128):
         missing = [j for j,v in enumerate(weights) if v is None]
         if missing:
             passed[:] = feasible[:] = False
-            results[name] = dict(status="unknown",missing_beams=missing)
+            results[name] = dict(status="unknown",missing_beams=missing,weights=weights)
             continue
         data = records[:,:,int(port=="T"),:]
         coeff = np.array(weights) @ data[:,0]
@@ -76,7 +129,7 @@ def solve(*, plate, coherence_range, channels, panels=128):
             i = failures[0]
             witness = dict(coherence=float(nodes[i]),power_W=float(values[i]))
         results[name] = dict(status="fail" if witness else "pass" if good.all() else "unresolved",
-                             coefficients_W=coeff.tolist(),range_W=[float(lower.min()),float(upper.max())],
+                             weights=weights,coefficients_W=coeff.tolist(),range_W=[float(lower.min()),float(upper.max())],
                              grid_change_cap_W=float(changes[0].max()),
                              order_change_cap_W=float(changes[1].max()),
                              unchecked=_runs(nodes,~resolved),violation=witness)
