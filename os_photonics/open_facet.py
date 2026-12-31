@@ -3,7 +3,12 @@ import json
 import math
 import sys
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError as exc:
+    if exc.name != "numpy":
+        raise
+    np = None
 
 
 def _positive(value):
@@ -92,6 +97,8 @@ def _match(sides, scale, k, count):
 
 
 def solve(*, left, right, wavelength_nm, scale_nm, terms):
+    if np is None:
+        return dict(status="missing_dependency", package="numpy")
     if not (_positive(wavelength_nm) and _pair(scale_nm) and type(terms) is int and 4 <= terms <= 18):
         raise ValueError("positive vacuum wavelength and scales, 4 to 18 even functions per axis")
     k = math.tau/wavelength_nm

@@ -24,6 +24,7 @@ def _records():
             source="synthetic square aperture", origin_nm=[0,0], target_origin_nm=[-400,0],
             plane=dict(field=[[[1,0]]], dx_nm=500, dy_nm=500, wavelength_nm=500),
             shape=[1,3], dx_nm=400, dy_nm=400, gap_nm=1500, subcells=16)),
+        "aperture_camera": ("solve", "finite_aperture", _aperture_camera()),
         "aperture_path": ("solve", "finite_aperture", _aperture()),
         "aperture_sampling": ("solve", "finite_aperture", dict(_aperture(), stop_index=0)),
         "field_coupler": ("solve", "field_relay", dict(
@@ -398,9 +399,11 @@ def guide(name=None):
     records = _records()
     catalog = {key:dict(module="os_photonics."+key,function=fn,guide=file+".md",
                         requires_node=key in ("coating_record","coating_lot","cubepolar","field_csv","field_coupler","field_relay","screen_power","touchstone","fiber_lines","fiber_trace","path_ports","open_path","fiber_path","vector_path","slab_path","graded_increment","standing","slit_replay","slit_fit","slit_family","slit_pairs","slit_force","slit_direction","slit_counts","slit_monitor","slit_counter","slit_pair_force","slit_visible")) for key,(fn,file,_) in records.items()}
+    catalog["aperture_camera"]["requires_node"] = True
     catalog["coating_manifest"]["requires_node"] = True
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
+    catalog["open_facet"]["requires_python_packages"] = ["numpy"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
     catalog["jones_table"]["requires_python_packages"] = ["numpy"]
     catalog["drift_read"]["requires_python_packages"] = ["numpy", "scipy"]
@@ -644,6 +647,25 @@ def _color_example():
                 colors=colors, risk=.01, power_W=.001, reference_scale=[.995, 1.005],
                 independent=True, stationary=True, linear_poisson=True, unsaturated=True,
                 shared_ratio=True, matched_samples=True, shared_gain=True, panels=32)
+
+
+def _aperture_camera():
+    def mode(name, wavelength):
+        path = _aperture()
+        path["plane"].update(wavelength_nm=wavelength, field_unit_v_m=20000)
+        path["steps"][1]["frame"].update(u=[.8,0,-.6])
+        return dict(id=name, path=path)
+
+    calibration = dict(source="synthetic maps", kind="synthetic", instrument="camera",
+                       exposure_s=.01, wavelength_nm=500, dark_id="dark", flat_id="flat",
+                       dark_DN=[[10]], dark_sigma_DN=[[1]], flat_DN=[[110]], flat_sigma_DN=[[2]],
+                       flat_W_m2=200, flat_sigma_W_m2=3, read_sigma_DN=[[1]],
+                       electrons_per_DN=[[2]], saturation_DN=[[255]])
+    return dict(source="synthetic tilted camera", modes=[mode("green",500),mode("red",600)],
+                calibration=calibration, response=dict(instrument="camera", source="synthetic",
+                                                       kind="synthetic", relative_DN_per_W=[[600,.5]]),
+                observations=[dict(id="blind", source="generated", kind="synthetic",
+                                   split="holdout", raw_DN=[[80]])])
 
 
 def _aperture():

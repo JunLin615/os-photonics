@@ -112,18 +112,7 @@ def compare(result, *, step, calibration, observations, response=None):
         raise ValueError("invalid step")
     if "pixel_W" not in result["planes"][step]:
         raise ValueError("step needs a detector")
-    reference = calibration["wavelength_nm"]
-    gain = {reference: 1.}
-    if response is not None:
-        if (not isinstance(response.get("source"), str) or not response["source"].strip()
-                or response.get("kind") not in ("synthetic", "measured", "fitted")
-                or response.get("instrument") != calibration["instrument"]):
-            raise ValueError("supply matching response provenance")
-        for wavelength, factor in response["relative_DN_per_W"]:
-            if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (wavelength, factor))
-                    or wavelength <= 0 or factor < 0 or wavelength in gain):
-                raise ValueError("expected distinct non-reference wavelengths and nonnegative gains")
-            gain[wavelength] = factor
+    gain = _response(calibration, response)
     plane = result["planes"][step]
     missing, factors = [], []
     for mode in result["modes"]:
@@ -151,6 +140,22 @@ def compare(result, *, step, calibration, observations, response=None):
                              calibration=calibration, observations=observations))["result"]
     return dict(step=step, z_nm=plane["z_nm"], missing_modes=missing, response=response,
                 equivalent_pixel_W=pixels, comparison=comparison)
+
+
+def _response(calibration, response):
+    reference = calibration["wavelength_nm"]
+    gain = {reference: 1.}
+    if response is not None:
+        if (not isinstance(response.get("source"), str) or not response["source"].strip()
+                or response.get("kind") not in ("synthetic", "measured", "fitted")
+                or response.get("instrument") != calibration["instrument"]):
+            raise ValueError("supply matching response provenance")
+        for wavelength, factor in response["relative_DN_per_W"]:
+            if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (wavelength, factor))
+                    or wavelength <= 0 or factor < 0 or wavelength in gain):
+                raise ValueError("expected distinct non-reference wavelengths and nonnegative gains")
+            gain[wavelength] = factor
+    return gain
 
 
 if __name__ == "__main__":
