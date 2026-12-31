@@ -275,3 +275,31 @@ the finite series does not resolve a pointwise discontinuity.
 电场复数对给出。坐标第三项从相应界面向外量取，反射侧不加原入射场，
 通量仍取正 z 方向。用电磁场各自的绝对变化和传播级原判据联合判断。
 倏逝分量不能直接当作功率级次，截断差不保证收敛。降阶插值仍只对传播级。
+
+### Exterior grids and coherent windows / 外域复表和相干接收
+
+With exterior_fields=True, call order_near.reduce_grid with the same
+knots and tolerances as order_spectrum.reduce_grid plus tolerance_xy.
+It checks cutoffs through the finer truncation. Each tested interior
+point must also match both orders of the complex tangential E transfer
+matrix (largest element difference per unit incident p or s field).
+read_grid accepts the same point request as order_near.read. Interpolate
+the two sets of face coefficients, reconstruct transverse wavevectors and
+outgoing square roots at the requested illumination, then propagate.
+Errors at held points do not bound other points or local fields.
+
+Run python -I tests/near_grid.py. For order_near.receive supply a common
+wavelength and side, beams with angle_deg, azimuth_deg and ps_V_m referred
+to the same input origin, and parallel pixels with center_nm=[x,y,outward
+distance] and size_nm=[width,height]. Sum complex fields before computing
+signed outward watts. Compare n=samples_per_axis to 2n per axis and both
+harmonic levels at 2n against tolerance_W, also checking each beam's
+pointwise E,H change. A rejected beam withholds the entire coherent sum.
+Outgoing fields only. No receiver perturbation, responsivity or independent
+absorption model. Inspect the evidence even when within_tolerance.
+
+启用外域导出，沿用谱角网格参数并增加 tolerance_xy。留出点分别检验两级
+谐波的切向电场复矩阵最大元素差。按实际入射重建波矢与衰减，留出误差
+不能保证其他点。共用入射原点的多束峰值电场相干相加后，逐平行像元
+积分向外有符号功率。反射侧外距也取正。检查谐波、空间加倍与逐束场差，
+缺束不补零。只含出射场，不含接收材料反馈或吸收。
