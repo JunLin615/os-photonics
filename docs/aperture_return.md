@@ -72,3 +72,29 @@ for the synthetic matched phase and absorbing pair.
 匹配膜不重复计相位。限单一代表角且横向走离可忽略。films 中吸收
 只对应前侧单位平面波。receivers 可分别接反射与透射路径，末面探测器
 给有符号功率，须先核对整体收敛，接收机无回馈。
+
+## Angular film response / 非局域膜响应
+
+Replace coating with `angular_coating={"source":"synthetic","layers":[{"n":2,"thickness_nm":100}],"fft_shape":[8,8]}`.
+Requires NumPy. fft_shape gives rows and columns at least as large as
+the screen. Each sweep zero extends both incident grids to that size,
+applies the two-sided film in their local Fourier chart and crops back
+to the screen. Tangential p follows the transverse frequency, s is its
+positive quarter-turn, with u,v at DC. Each propagating radius uses
+filmports and the same midpoint shift as above. This spatially uniform
+film can move energy between samples. Even Nyquist indices use the
+negative branch. Inspect films for angles, omitted bins and the last
+discarded L2 fraction per applied block, using the complex tangential
+field norm before filtering. This is not a power fraction. Grazing and
+evanescent bins are removed, including for a matched layer. Vary pitch,
+window, padding and propagation quadrature separately. Periodic images,
+aliasing, cropping and absent edge currents can dominate. No total
+power closure or near-field coating response is claimed.
+
+用 angular_coating 指定均匀膜、来源和补零行列数。逐面按局部切向频率
+分解 p、s，双向施加各角度的膜响应，再变换回有限面并裁切。限传播级次，
+匹配膜也去掉掠射及倏逝分量。films 记录删除的频点数及各块末次入射
+切向复场的被删范数比，不能解释为功率。分别加密网格、扩窗、补零及检查
+传播积分。周期副本、混叠和边缘误差仍需核实。运行 tests/angular_sheet.py，
+合成倾斜双面迭代四次达限，但截掉约 65% 场范数。另用斜向平面波核对单层
+Airy 复振幅。
