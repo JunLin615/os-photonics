@@ -1089,3 +1089,19 @@ cutoff and edge resolution separately.
 逐次重算以节约内存。restart 限子空间，cycles 限重启周期，rtol
 仅核线性残差。运行 python -BI tests/sheet_iterative.py 核对错位双膜
 双向照明的稠密解与迭代解，26 步相对残差 6.15e−11，单周期未决。
+
+### Absorbing spacers / 有损间隔
+
+For sheet_edges.solve or refine, use media_n=[1,2,1.5], gap_k=[0.2]
+for a spacer of index 2+0.2i. Give positive extinction in every interior
+gap and transparent exteriors. Higher internal indices are allowed with
+loss. gap_scattered_loss_W integrates the normal flux difference of the
+**scattered field alone** at each pair of faces, including evanescent
+components up to the cutoff. balance_W subtracts these watts too.
+The infinite incident beam, background absorption and interference with
+that beam are excluded from these gap powers. Use only the sheet heat
+maps for local thermal transfer. Refine narrow resonances independently.
+
+逐间隔给正消光系数，外部透明。间隔功率只计散射场两端净通量差，
+含同一横波数内的反向干涉。不能作总热源。片上发热仍按总电流计算。
+运行 python -BI tests/sheet_loss.py 核对独立 Airy 场及反向双间隔。

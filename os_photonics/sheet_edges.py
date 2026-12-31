@@ -64,7 +64,7 @@ def _environment(np,media,positions,k0,rho,tm):
         system[i+1,left] = system[i,right] = -2*adm[i+1]
         system[left,i] = system[right,i+1] = -phase
         system[left,right] = system[right,left] = phase
-    return np.linalg.solve(system,np.eye(len(system),m))[:m],adm,q
+    return np.linalg.solve(system,np.eye(len(system),m)),adm,q
 
 
 def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights,
@@ -72,7 +72,7 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
     drive = np.zeros(len(layer),complex)
     for wave in waves:
         side = 0 if wave["side"]=="front" else -1
-        p = media[side]*np.asarray(wave["k_uv"])
+        p = media[side].real*np.asarray(wave["k_uv"])
         rho = np.linalg.norm(p)
         u = p/rho if rho else np.array([1.,0.])
         field = np.array([complex(*a) for a in wave["E_uv_V_m"]])
@@ -85,10 +85,11 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
 
     # Split at each light line and pupil rim. Sine map cancels both
     # square-root endpoint singularities of the radial spectrum.
-    cuts = sorted({0.,*media,*apertures.values(),media.max()*np.hypot(1,limit)})
+    lossy = np.any(media.imag)
+    cuts = sorted({0.,*media.real,*apertures.values(),media.real.max()*np.hypot(1,limit)})
     def samples(near):
         for lo,hi in zip(cuts,cuts[1:]):
-            if lo>=media.max() and not near:
+            if lo>=media.real.max() and not near:
                 break
             for t,w in zip(roots,weights):
                 angle = pi*(1+t)/4
@@ -118,7 +119,7 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
                 out[ids] += block@vector[ids]
             for _,w,f,response,_ in samples(True):
                 sources = np.stack([f[:,ids]@vector[ids] for ids in rows],axis=1)
-                field = sources@response.T
+                field = sources@response[:len(rows)].T
                 for i,ids in enumerate(rows):
                     out[ids] += f[:,ids].conj().T@(w*field[:,i])
             return out
@@ -135,18 +136,30 @@ def _layered(np,media,positions,k0,layer,axis,basis,waves,operator,roots,weights
             return dict(status="unresolved",reason="gmres",unknowns=size,**diagnostics)
     radiation = dict(front=0.,back=0.)
     collected = dict.fromkeys(apertures,0.)
-    for rho,w,f,response,adm in samples(False):
+    m = len(rows)
+    gap_loss = np.zeros(m-1)
+    for rho,w,f,response,adm in samples(lossy):
         sources = np.stack([f[:,ids]@current[ids] for ids in rows],axis=1)
+        if lossy:
+            # Signed normal fluxes include counterpropagating interference.
+            fields = sources@response.T
+            electric = fields[:,:m]
+            left_h = (electric[:,:-1]-2*fields[:,2*m-1:])*adm[1:-1]
+            right_h = (2*fields[:,m:2*m-1]-electric[:,1:])*adm[1:-1]
+            gap_loss += .5e-18*w*np.sum((electric[:,:-1].conj()*left_h
+                                        -electric[:,1:].conj()*right_h).real,axis=0)
         for side,i in (("front",0),("back",-1)):
-            power = float(.5e-18*w*adm[i].real*np.sum(abs(sources@response[i])**2))
+            power = float(.5e-18*w*adm[i].real*np.sum(abs(sources@response[:m][i])**2))
             radiation[side] += power
             if side in apertures and rho<apertures[side]:
                 collected[side] += power
+    if lossy:
+        diagnostics["gap_scattered_loss_W"] = gap_loss.tolist()
     return drive,current,radiation,collected,residual,diagnostics
 
 
 def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanescent_limit,
-          max_unknowns=None,media_n=None,collection_na=None,iteration=None):
+          max_unknowns=None,media_n=None,collection_na=None,iteration=None, gap_k=None):
     """Compute edge currents, radiation into each half space and registered heat."""
     try:
         import numpy as np
@@ -176,15 +189,20 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
             or any(type(iteration[k])!=int or iteration[k]<1 for k in ("restart","cycles"))
             or not _number(iteration["rtol"]) or not 0<iteration["rtol"]<1):
         raise ValueError("give positive restart and cycles with relative tolerance in (0,1)")
-    layered = iteration is not None or media_n is not None or collection_na is not None
+    layered = gap_k is not None or iteration is not None or media_n is not None or collection_na is not None
     media = np.asarray([n]*(len(sheets)+1) if media_n is None else media_n)
     if (len(media)!=len(sheets)+1 or not all(_number(v) and v>0 for v in
             ([n] if media_n is None else media_n)) or media[0]!=n
-            or max(media)>max(media[0],media[-1])):
+            or (gap_k is None and max(media)>max(media[0],media[-1]))):
         raise ValueError("require positive indices starting at n, no higher-index guiding layer")
+    indices = media.tolist()
+    if gap_k is not None:
+        if len(gap_k)!=len(sheets)-1 or not all(_number(v) and v>0 for v in gap_k):
+            raise ValueError("give positive extinction coefficients in all gaps")
+        media = media+1j*np.array([0,*gap_k,0])
     pupils = {} if collection_na is None else collection_na
     if (not isinstance(pupils,dict) or set(pupils)-{"front","back"}
-            or any(not _number(v) or not 0<=v<=media[0 if side=="front" else -1]
+            or any(not _number(v) or not 0<=v<=indices[0 if side=="front" else -1]
                    for side,v in pupils.items())):
         raise ValueError("require front/back numerical aperture inside exterior light cone")
     drive = np.zeros(count,complex)
@@ -219,7 +237,9 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
         if isinstance(answer,dict):
             return answer
         drive,current,radiation,collected,residual,diagnostics = answer
-        extra = dict(**diagnostics,media_n=media.tolist(),collection_na=pupils,collected_W=collected)
+        extra = dict(**diagnostics,media_n=indices,collection_na=pupils,collected_W=collected)
+        if gap_k is not None:
+            extra["gap_k"] = list(gap_k)
     else:
         scale = (376.730313/n)/2*(k/(2*pi))**2*(2*pi/azimuth_nodes)
         groups = [np.flatnonzero(axis==a) for a in range(2)]
@@ -278,7 +298,7 @@ def solve(*,frame,wavelength_nm,n,sheets,waves,radial_nodes,azimuth_nodes,evanes
     extracted = float(.5e-18*np.vdot(current,drive).real)
     return dict(status="computed",**extra,unknowns=count,frame=frame,n=n,wavelength_nm=wavelength_nm,
                 sheets=results,absorbed_W=absorbed,scattered_W=scattered,outgoing_W=radiation,
-                extracted_W=extracted,balance_W=extracted-absorbed-scattered,
+                extracted_W=extracted,balance_W=extracted-absorbed-scattered-sum(extra.get("gap_scattered_loss_W",[])),
                 residual_V_m=float(np.linalg.norm(residual/(dx*dy))))
 
 
@@ -317,6 +337,9 @@ def refine(*,request,factor,quadrature,tolerance_W):
                                  extracted_W=result["extracted_W"]-previous["extracted_W"],
                                  **{side+"_W":p-previous["outgoing_W"][side]
                                     for side,p in result["outgoing_W"].items()})
+            if "gap_scattered_loss_W" in result:
+                changes[name]["gap_l1_W"] = sum(abs(a-b) for a,b in zip(
+                    result["gap_scattered_loss_W"],previous["gap_scattered_loss_W"]))
             for side,p in result.get("collected_W",{}).items():
                 changes[name]["collected_"+side+"_W"] = p-previous["collected_W"][side]
         previous = result
