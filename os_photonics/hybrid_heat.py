@@ -410,9 +410,9 @@ def _update_index(layer,key,loss,law,weights,temperature_K,t):
     layer[loss] = layer.get(loss,0)+delta*law["dk_dK"]
 
 
-def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None, transverse=False, lead_materials=None, lead_transverse=False, finite_clad=None, lead_expansion_per_K=None, lead_mechanics=None):
+def return_band(*, cold, mapping, temperature_K, materials, expansion_per_K=None, mechanics=None, transverse=False, lead_materials=None, lead_transverse=False, finite_clad=None, lead_expansion_per_K=None, lead_mechanics=None, current=None):
     """Compute a fresh band from temperatures on the original geometry."""
-    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold,mechanics,transverse,lead_materials,lead_transverse,finite_clad,lead_expansion_per_K,lead_mechanics)
+    return _return(cold,mapping,temperature_K,materials,expansion_per_K,cold if current is None else current,mechanics,transverse,lead_materials,lead_transverse,finite_clad,lead_expansion_per_K,lead_mechanics)
 
 
 def _columns(layer,section,law,temperature_K,host=None):
@@ -443,6 +443,16 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
     table = cold["tables"][0]
     params = deepcopy(table["parameters"])
     layers = params["layers"]
+    if current.get("closed_layers"):
+        # Recover cold ordering only for the material update. Closed gaps have
+        # zero volume. Use the fixed transparent index even on reopening.
+        sections = iter(mapping["sections"])
+        indices = current["tables"][0]["cold_layer_indices"]
+        if len(indices)!=len(mapping["sections"]) or indices!=[
+                i for i in range(len(layers)) if i not in current["closed_layers"]]:
+            raise ValueError("inconsistent compact section indices")
+        mapping = dict(mapping,sections=[dict(index=i,closed=True) if i not in indices
+                                        else dict(next(sections),index=i) for i in range(len(layers))])
     if (mapping.get("reference_layers")!=current["tables"][0]["parameters"]["layers"] or mapping["status"]!="mapped" or len(mapping["sections"])!=len(layers)
             or not isinstance(temperature_K,list) or len(temperature_K)!=math.prod(mapping["grid"]["shape"])
             or any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in temperature_K)
@@ -466,6 +476,11 @@ def _return(cold,mapping,temperature_K,materials,expansion_per_K,current,mechani
                 raise ValueError("cold columns must match the prescribed finite cladding")
         if "column_index" in layer:
             raise ValueError("thermal feedback requires cold core and clad indices without column_index")
+        if section.get("closed"):
+            if "continuous_orders" not in layer or law.get("dn_dK")!=0 or law.get("dk_dK")!=0:
+                raise ValueError("closable gaps require fixed transparent indices")
+            means.append(None)  # inactive slot, no hot volume
+            continue
         if not section.get("core_weights"):
             raise ValueError("assemble with keep_weights=True")
         t = math.fsum(temperature_K[i]*w for i,w in section["core_weights"])
@@ -945,6 +960,15 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         raise ValueError("reaction_triangles require mechanics")
     if lead_mechanics is not None and modal_return is not None:
         raise ValueError("moving port bases need separately registered external loads")
+    stops = (lead_mechanics or {}).get("shared",{}).get("stops")
+    if stops is not None:
+        from .hybrid_contact import links
+        if transverse or section_k_W_mK is not None or "contacts" in thermal:
+            raise ValueError("shared stops use fixed thermal properties and layer means")
+        links(target,stops,[])
+        for s in stops:
+            if s["layer"]>=len(materials) or any(materials[s["layer"]].get(k)!=0 for k in ("dn_dK","dk_dK")):
+                raise ValueError("closable gaps require fixed transparent indices")
     report = cold
     history = []
     previous_grid = previous_columns = previous_lead_columns = None
@@ -981,6 +1005,9 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         if mapping["status"]!="mapped":
             return dict(status="incomplete",history=history,mapping=mapping,report=report)
         properties = thermal
+        if stops is not None:
+            properties = dict(thermal,contacts=links(target,stops,report.get("closed_layers",[])))
+            mapping["contacts"] = properties["contacts"]
         if section_k_W_mK is not None:
             mix = conductivities(mapping,report.get("relief"),thermal["k_W_mK"],section_k_W_mK,lead_k_W_mK)
             mapping["thermal_mix"] = mix
@@ -1012,7 +1039,7 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
             mapping["thermal_mix"]["reactions"] = applied
         update = _return(cold,mapping,result["temperature_K"],materials,expansion_per_K,report,active,transverse,lead_materials,lead_transverse,finite_clad,lead_expansion_per_K,lead_mechanics)
         means = update["mean_K"]
-        residual = max(abs(x-y) for x,y in zip(means,temperatures))
+        residual = max((abs(x-y) for x,y in zip(means,temperatures) if x is not None and y is not None),default=0.)
         if use_clad:
             residual = max(residual,max(abs(x-y) for x,y in zip(clad,update["clad_mean_K"]) if x is not None))
         if check_grid:
@@ -1055,6 +1082,12 @@ def steady(*, cold, target, materials, thermal, heat_fraction, tolerance_K, max_
         if check_grid:
             history[-1]["grid_delta_K"] = grid_delta
         motion_settled = True
+        if stops is not None:
+            closed = report.get("closed_layers",[])
+            future = update["report"]["closed_layers"]
+            motion_settled = closed==future
+            history[-1].update(closed_layers=closed,next_closed_layers=future,
+                               stops=update["shared_solid"]["stops"])
         if mechanics is not None:
             history[-1].update(mechanical_residual_N=update["mechanical"]["residual_N"])
             if moving_faces:

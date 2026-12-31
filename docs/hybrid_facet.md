@@ -2059,3 +2059,72 @@ returned.shared_solid 保留固体、位移应力、面位置与接头力。cuts
 体热源已经计入平移。上例为合成数据，热态轴向压缩力约 91.27 nN，
 两间隔约 79.99857 和 120.00143 nm。另核对 330 K 串联杆解、无承力
 间隙、热态互易和功率守恒、异模数及缺频。未使用实测数据。
+
+### Axial gradients and closing gaps / 轴向温差与间隙开合
+
+```python
+from os_photonics import hybrid_contact, hybrid_loop
+case = hybrid_contact.example()
+out = hybrid_loop.solve(**case)
+for step in out["history"]:
+    print(step["returned_K"], step["next_closed_layers"], step["stops"])
+```
+
+With shared mechanics, `axial_slices` accepts a count or
+`{"cuts_nm":[...]}` per internal section, measured from that section's
+entrance. Use 1 for transparent gaps. Provide conforming P1 tetrahedra
+at cuts. `hybrid_contact.partition(band,settings,counts)` returns expanded
+band and settings with separate thermal and photoelastic averages and
+a new complex propagation segment for each slice. Each exterior lead
+remains a single segment.
+
+For isolated empty gaps add `settings.lead_mechanics.shared.stops`, e.g.
+`[{"layer":0,"face":3,"open_m2K_W":5e-7,"closed_m2K_W":1e-7}]`.
+Use increasing zero-based unsplit internal indices. Face 3 lies between
+axial thermal cells 2 and 3 and must fall inside the cold gap. Resistance
+is additional to both half cells across the whole fixed grid face.
+Choose effective bulk conductivities and area accordingly. At a temperature
+jump, clamp nodal interpolation to the nearest cell center on its own side.
+No transverse conductivity mixing, moving thermal mesh or pressure law.
+Use a constant transparent gap index (zero slopes), matching cold rectangular
+footprints and at least one finite guided device section. Mechanically
+constrain every disconnected piece independently, including when open.
+
+With B the area-weighted right minus left axial displacement operator,
+solve OS Physics on the free assembly and under opposing face load pairs
+to obtain compliance C. Nonnegative least squares using a Cholesky factor
+solves for compression F with g = free gap + C F ≥ 0 and F·g = 0.
+Require positive definite compliance and check the loaded residual against
+tolerance_m. Inspect returned.shared_solid.stops, compliance_m_N and
+contact_loads_z_N. This constrains face means only. It allows local
+penetration, ignores friction and assumes small motion. On closure the
+spacer disappears from S and volume grids. tables[0].cold_layer_indices
+maps surviving layers to **split** cold indices. A previously closed
+volume has null sampled temperature. Each step solves again from the
+unloaded contact state, so cooling can restore a gap. For a prescribed
+temperature field pass current=out["report"] and mapping=out["mapping"]
+to hybrid_heat.return_band alongside the split cold report and laws.
+Require both a settled contact set and temperature residual for convergence.
+A cycling iteration remains unresolved. No dynamic impact or hysteresis.
+
+Run `python -BI tests/hybrid_contact.py` with OS Physics 1d6bcf4.
+The 9 µW synthetic example uses deliberately tiny gaps to exercise the
+topology change. Neither continuum contact nor the open spacer impedance
+is validated at atomic scales. At uniform 330 K the constrained rod
+formula above gives compression (L b − gap) C A/L per pair, L = 499.6 nm.
+Cooling to 324 K retains only the first contact, 300 K restores the cold S.
+The test separately integrates thermal currents and checks S symmetry,
+power closure and missing photoelastic coverage.
+
+共固体的 axial_slices 按内部段给段数或相对入口的 cuts_nm，透明间隔填 1。
+网格切面需已有共节点四面体面，左右引线各保留一段。可给 shared.stops，
+按未分段的内部层序号及热网轴向面号递增，两者从 0 起。热面在冷间隙内，
+给开、合两种全热面附加面热阻，固体节点在热跳变两侧分别取温。固定热网，
+不混合横向导热系数。间隔均匀透明、折射率恒定，两端冷矩形重合，保留
+至少一段导波器件。各块独立约束，以 OS Physics 求自由形变及面力柔度，
+非负最小二乘求互补压力合力。仅限小位移、面平均、无摩擦，局部仍可能穿透。
+每步从无接触力状态重算，闭合撤掉光学间隔，复开恢复，按分段后的冷序号
+记录。检查温差和闭合集合，振荡保留未决。无冲击和滞回。合成例热平衡
+约 179.109 nW，两导波段均温 330.809 和 331.046 K，另用均温解析杆解、
+热流积分、复端口互易及功率、光弹缺频核对。亚纳米间隙仅测试拓扑切换，
+无原子尺度精度或实测依据。
