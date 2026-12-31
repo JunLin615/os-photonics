@@ -50,7 +50,14 @@ def audit(run,settings):
         changes.extend(abs(x-y) for a,b in zip(previous_columns,columns) for x,y in zip(a,b))
         if columns!=state["column_K"]:
             raise ValueError("inconsistent transverse temperatures")
-    if "mechanics" in settings or settings.get("transverse"):
+    if settings.get("lead_transverse"):
+        for side,section in mapping["leads"].items():
+            old = last["input_lead_column_K"][side]
+            new = [math.fsum(temperature[i]*w for i,w in weights) for weights in section["column_weights"]]
+            if new!=state["lead_column_K"][side] or len(old)!=len(new):
+                raise ValueError("inconsistent lead columns")
+            changes.extend(abs(x-y) for x,y in zip(old,new))
+    if "mechanics" in settings or settings.get("transverse") or settings.get("lead_transverse"):
         previous = state.get("previous_grid_K")
         if previous is None or len(previous)!=cells:
             raise ValueError("need save_previous_grid for grid audit")

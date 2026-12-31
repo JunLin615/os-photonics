@@ -256,9 +256,9 @@ def _leads(parameters,planes,leads):
         if side not in leads:
             continue
         spec = leads[side]
-        if (not isinstance(spec,dict) or set(spec)-{"guide","k_core","k_clad","shape","nodes","padding"}
+        if (not isinstance(spec,dict) or set(spec)-{"guide","k_core","k_clad","shape","nodes","padding","column_index"}
                 or lengths[side]<=0):
-            raise ValueError("finite lead requires positive distance and optional guide, k_core, k_clad, shape, nodes, padding")
+            raise ValueError("finite lead requires positive distance and optional guide, k_core, k_clad, shape, nodes, padding, column_index")
         indices[side] = len(layers)
         layers.append(dict({"guide":parameters[side]},**spec,length_nm=lengths[side]))
     return dict(parameters,layers=layers),indices
