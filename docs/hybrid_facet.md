@@ -1330,3 +1330,31 @@ of the centre and axial approximations separately.
 横温热光更新。柱心近似和轴向离散仍需单独检查。
 Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_clad.py`
 with OS Physics 51155b9 for synthetic volume, tensor and heat checks.
+
+### Register two solved bases / 两份波导解之间换基
+
+Set save_traces=True in hybrid_band.solve for both runs. Each solved
+row stores aligned_H, one signed transverse H Hermite coefficient
+vector per power channel as [real,imaginary] pairs. These vectors
+describe the basis at the port plane. Propagation phase remains in S.
+Use hybrid_band.register(report=device, reference=instrument,
+tolerance=limit). The two reports need identical exterior guide
+descriptions, Hermite scales, terms and polarization. For each solved
+device frequency and end, fit the unitary U minimizing ‖H_device U −
+H_instrument‖F. Both wave directions in this solver use the same U.
+The tolerance bounds that residual divided by ‖H_instrument‖F at each
+end. It does not bound the scattering or receiver error. Missing
+references, changed planes or channel counts, deficient overlap rank
+and excessive residuals withhold gauges. On success pass gauges to
+[port_receiver](touchstone.md) together with the device report and
+instrument channel order. Retain both input reports and fit checks.
+
+两次 hybrid_band.solve 均开 save_traces。aligned_H 按每功率通道记录
+参考面有符号横向磁场的 Hermite 系数，传播相位留在 S。外导波结构、
+基尺度、项数和偏振须相同。hybrid_band.register 在各频率、各端独立
+拟合器件基到仪器基的酉变换，返回矩阵将仪器波幅转为器件坐标。
+以目标矩阵 Frobenius 范数归一的残差只衡量换基，不能当成散射误差。
+缺频、面或端口数不符、重叠秩不足、超限均不给整套 gauges。保留两份
+输入和检查记录，成功后配器件报告和仪器通道顺序调用接收器。
+Run `python -BI tests/guide_register.py` for a displaced synthetic
+absorbing section with complex left analyzers and swapped right modes.
