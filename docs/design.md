@@ -458,3 +458,35 @@ regardless of path multiplicity. See tests/film_routes.py.
 替代费用，null 禁止该步。按两面进度、末面和翻面数保留最低成本。
 返回正背拼接光学列表的零起点索引。无路径时仍保留光学及厚度判定，
 总计按设计计一次。未考虑中断对膜质的影响、工时和实际机台数据。
+
+### Shared chamber / 多片共批
+
+Run the installed example with
+`python -BI -m os_photonics.workflow --example batch_coating | python -BI -m os_photonics.workflow`.
+Use `film_batch.solve(**film_batch.example())` for the same synthetic job.
+Supply fixed [material, nominal nm] pairs in optical order on each face,
+a bare substrate and film_grid bands for each plate. Reverse the front
+chain for growth. Each run chooses at most capacity distinct plates with
+identical next material and nominal thickness, masking all others. First
+orientation is free. Serial flips and directed material changes precede
+deposition. A transition overrides cost and time_s, null forbids it.
+Default same-material change is free. No intentional idle or split layers.
+Deadlines apply to each plate's last shot. Rates in nm/s follow
+rate_nm_s × (1 + drift_per_s × chamber seconds) from time zero.
+The controller times each shot at nominal rate, actual thickness integrates
+the drifting rate. Reject nonpositive rates. Apply band process ranges
+to these actual centers. Setup once per material, per_layer and nominal
+per_nm once per run, per_s over all elapsed time. No yield or quote inference.
+
+Count complete physically schedulable paths, including distinct masks.
+Keep cheapest passing, failing and unresolved paths. max_states counts the
+root and attempted extensions including rejected ones. Search is exponential.
+Unfinished prefixes contribute nonnegative cost lower bounds. A null upper
+bound means no verified pass yet. See tests/film_batch.py.
+
+各片给定正背面光学顺序的材料与名义厚度、基底、截止秒数和验收波段。
+正面倒序生长，可遮蔽其他片，同材同厚共批。初始面任选，换料和逐片翻面
+串行，不插空等待或分层。按名义速率计时，积分从零时刻起线性漂移的速率，
+按实际中心厚度复验。每材一次准备费，每炉一次层费和名义厚度费，另计
+总工时。合成例最低 20.55，单片 27.95，非实机报价。按完整排程计数，
+预算含根及被拒尝试。未搜完保留下界，上界为空表示尚无确认合格路径。

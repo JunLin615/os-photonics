@@ -37,6 +37,7 @@ _OPERATIONS = {
     "space_feedback": ("solve",),
     "film_lots": ("solve","joint_jitter"),
     "film_grid": ("solve","recipes"),
+    "film_batch": ("solve",),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
     "yee_remote": ("solve", "receive"),
     "receiver_store": ("write", "detect", "project"),
@@ -630,6 +631,10 @@ def example(operation):
             spec["contrasts"][key] = {key:1.,key+"_direct":-1.}
         job["outputs"]["direct"] = {"$result":["direct","comb"]}
         return job
+    if operation == "batch_coating":
+        from .film_batch import example as batch_example
+        return dict(steps=[dict(id="case",call="film_batch.solve",arguments=batch_example())],
+                    outputs={"$result":["case"]})
     if operation in ("recipes","routes"):
         from .film_grid import recipe_example, route_example
         return dict(steps=[dict(id="case",call="film_grid.recipes",arguments=route_example() if operation=="routes" else recipe_example())],
