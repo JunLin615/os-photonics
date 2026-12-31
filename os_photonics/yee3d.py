@@ -56,7 +56,8 @@ def _overlaps(request, xyz, substrate):
 
 
 def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
-          pulses, integrator="backward_euler", substrate=None):
+          pulses, integrator="backward_euler", substrate=None,
+          feedback=False, sample_s=()):
     """Rebuild the optical material at each isolated pulse's initial temperature."""
     try:
         import numpy as np
@@ -95,32 +96,81 @@ def train(*, request, reference_K, valid_K, slopes, thermal, initial_K,
                 or any(a>=b for a,b in zip(times,times[1:]))):
             raise ValueError("cooling_s must increase from zero after the optical record")
 
-    runs = []
-    result = dict(source=request["source"],status="computed",pulses=runs,
-                  sampled_peak_K=float(state.max()),heat_J=0.)
-    for pulse in pulses:
+    if type(feedback)!=bool or (not feedback and len(sample_s)):
+        raise ValueError("extra thermal samples require within-pulse feedback")
+    if feedback:
+        if request.get("wavelengths_nm") is not None:
+            raise ValueError("stationary Green comparison unavailable for varying media")
+        duration = request["steps"]*(request["courant"]*(request["pitch_nm"]*1e-9)/C)
+        if (not all(real(t) and 0<t<duration for t in sample_s)
+                or any(a>=b for a,b in zip(sample_s,sample_s[1:]))):
+            raise ValueError("sample_s must increase strictly inside the pulse")
+
+    def properties(material):
         hot = []
-        material = state[sites] if substrate is None else weights @ state
         for cell,temperature,law in zip(cells,material,slopes):
             rise = float(temperature)-reference_K
             hot.append(dict(cell,epsilon_r=cell["epsilon_r"]+rise*law["epsilon_r_K_inv"],
                             sigma_S_m=cell["sigma_S_m"]+rise*law["sigma_S_m_K"]))
+        return hot
+
+    runs = []
+    result = dict(source=request["source"],status="computed",pulses=runs,
+                  sampled_peak_K=float(state.max()),heat_J=0.)
+    for pulse in pulses:
+        material = state[sites] if substrate is None else weights @ state
+        hot = properties(material)
         drives = [dict(d,J_A_m2=[j*pulse["current_scale"] for j in d["J_A_m2"]])
                   for d in request["drives"]]
-        optical = solve(**dict(request,cells=hot,drives=drives))
+        run = dict(pulse,initial_K=state.tolist(),material_K=material.tolist())
+        runs.append(run)
+
+        def refresh(native,a,b,density):
+            nonlocal state
+            grid = dict(native if substrate is None else substrate,**thermal)
+            if substrate is not None:
+                density = (weights.T @ density[sites])*ratio
+            times = [a]+[t for t in sample_s if a<t<b]+[b]
+            relative = [t-a for t in times]
+            log = dict(source=request["source"],frame="bench",times_s=relative,law="hold",
+                       generation_W_m3=[density.tolist()]*(len(times)-1))
+            response = physics(dict(kind="thermal",grid=grid,initial_K=state.tolist(),
+                                    times_s=relative,integrator=integrator,
+                                    generation_history=dict(optical=log)))
+            history = np.asarray(response["history_K"])
+            state = history[-1]
+            result["sampled_peak_K"] = max(result["sampled_peak_K"],float(history.max()))
+            result["temperature_K"] = state.tolist()
+            temp = state[sites] if substrate is None else weights @ state
+            run["updates"].append(dict(times_s=times,thermal=response,end_material_K=temp.tolist()))
+            if not np.all((history>=low)&(history<=high)):
+                return None
+            return properties(temp)
+
+        case = dict(request,cells=hot,drives=drives)
+        if feedback:
+            run["updates"] = []
+            optical = _solve(**case,refresh=refresh)
+            if optical["status"]=="temperature_out_of_range":
+                run["partial"] = optical
+                result["heat_J"] += optical["heat_J"]
+                return dict(result,status="temperature_out_of_range",failed_stage="heating")
+        else:
+            optical = solve(**case)
+        run["optical"] = optical
         transfer = optical["heat"]
         log = transfer["generation_history"]
-        grid = dict(transfer["grid"],**thermal)
-        if substrate is not None:
-            grid = dict(substrate,**thermal)
+        grid = dict(transfer["grid"] if substrate is None else substrate,**thermal)
+        if substrate is not None and not feedback:
             optical_log = log["optical"]
             densities = np.asarray(optical_log["generation_W_m3"])[:,sites]
             mapped = (weights.T @ densities.T).T*ratio
             log = dict(optical=dict(optical_log,generation_W_m3=mapped.tolist()))
-        run = dict(pulse,initial_K=state.tolist(),material_K=material.tolist(),optical=optical)
-        runs.append(run)
         result["heat_J"] += transfer["heat_J"]
-        for name,times in (("heating",log["optical"]["times_s"]),("cooling",pulse["cooling_s"])):
+        phases = [("cooling",pulse["cooling_s"])]
+        if not feedback:
+            phases.insert(0,("heating",log["optical"]["times_s"]))
+        for name,times in phases:
             if len(times)==1:
                 continue
             response = physics(dict(kind="thermal",grid=grid,initial_K=state.tolist(),
@@ -315,7 +365,7 @@ def _checkpoint(request,resume,stop_step,output):
 
 def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, save_fields=False,
            vacuum_padding=None, absorber=None, wavelengths_nm=None, nodes=24, heat=None, block_x=None,
-           disk=False, checkpoint=None, observe=None):
+           disk=False, checkpoint=None, observe=None, refresh=None):
     try:
         import numpy as np
     except ModuleNotFoundError as exc:
@@ -661,6 +711,41 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
 
     if observe is not None:
         observe(first,e,None,pad,dt)
+    changes = []
+    def switch(updated):
+        # At the jump D and oscillator state are continuous. Include the
+        # staggered magnetic cross term in the external modulation work.
+        for cell in updated:
+            r,s = cell["epsilon_r"],cell["sigma_S_m"]
+            if not real(r) or not real(s) or r<1 or s<0:
+                raise ValueError("temperature law left passive material domain")
+            key = location(cell["ijk"])
+            er[key],sigma[key] = r,s
+        change = 0.
+        for i in axes:
+            for slab in slabs(len(h[i])):
+                change += dt*np.sum(h[i][slab]*curl(e,i,slab))
+        for i in axes:
+            for slab in slabs(len(eps[i])):
+                region_slice = slice(slab.start,slab.stop+(i!=0))
+                new = EPS*average(er[region_slice],i)
+                field = e[i][inside[i]][slab]
+                displacement = field*eps[i][slab]
+                before = field.copy()
+                field *= eps[i][slab]/new
+                change += np.sum(displacement*(field-before))
+                eps[i][slab] = new
+                conductance[i][slab] = average(sigma[region_slice],i)
+                if graded:
+                    conductance[i][slab] += rates_e[i][slab]
+            if i in oscillators:
+                keys,_,_,_,_,_,coupling,_,_ = oscillators[i]
+                np.add.at(conductance[i],keys,coupling/4)
+        for i in axes:
+            for slab in slabs(len(h[i])):
+                change -= dt*np.sum(h[i][slab]*curl(e,i,slab))
+        return float(change*dx**3/2)
+
     sampled = np.zeros(len(drives))
     for step in range(first,stop):
         for i in axes:
@@ -713,17 +798,29 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                     sampled[index] = mid[key]
                 old += delta
             for slab in slabs(len(loss)):
-                loss[slab] += average(field[slab.start:slab.stop+(i!=0)]**2,i)
+                squared = average(field[slab.start:slab.stop+(i!=0)]**2,i)
+                if refresh is not None:
+                    squared *= sigma[slab]
+                loss[slab] += squared
             del field,mid,delta,rhs
         if observe is not None:
             observe(step,e,h,pad,dt)
         if heat is not None and step+1==ends[len(generation)]:
-            cumulative = loss[sites]*sigma[sites]*dt*dx**3+damping
+            cumulative = loss[sites]*(sigma[sites] if refresh is None else 1.)*dt*dx**3+damping
             duration = times[len(generation)+1]-times[len(generation)]
             density = np.zeros(int(extent.prod()))
             density[ids_heat] = (cumulative-previous)*heat["fractions"]/(duration*dx**3)
             generation.append(density.tolist())
             previous[:] = cumulative
+            if refresh is not None:
+                j = len(generation)
+                updated = refresh(thermal,times[j-1],times[j],density)
+                if updated is None:
+                    return dict(status="temperature_out_of_range",completed_steps=step+1,
+                                heat_J=float(previous@heat["fractions"]),changes=changes)
+                if step+1<steps:
+                    energy = switch(updated)
+                    changes.append(dict(step=step+1,modulation_J=energy,cells=updated))
         work -= sum(row["J_A_m2"][step]*value for value,row in zip(sampled,drives))*dt*dx**3
         for trace,(i,key) in zip(history,monitors):
             trace.append(float(e[i][key]))
@@ -739,7 +836,7 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                     request_sha256=digest)
 
     for slab in slabs(len(loss)):
-        loss[slab] *= sigma[slab]*dt*dx**3
+        loss[slab] *= (sigma[slab] if refresh is None else 1.)*dt*dx**3
     # Discrete magnetic square minus the leapfrog cross term. The
     # second factor is a loss-free prediction even inside the absorber.
     electric = sum(np.sum(eps[i][s]*e[i][inside[i]][s]**2)
@@ -760,6 +857,9 @@ def _solve(*, source, shape, pitch_nm, courant, steps, cells, drives, probes, sa
                   cells=records,oscillator_J=material,
                   work_J=float(work),dissipated_J=total,stored_J=float(electric+magnetic+material),
                   balance_J=float(work-total-electric-magnetic-material))
+    if refresh is not None:
+        energy = sum(change["modulation_J"] for change in changes)
+        result.update(changes=changes,modulation_J=energy,balance_J=result["balance_J"]+energy)
     if pad:
         window = tuple(slice(pad,pad+n) for n in region)
         inside_energy = 0.
