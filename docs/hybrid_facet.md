@@ -278,3 +278,19 @@ tests/hybrid_assemble.py 核对两段错位体积、裁切及缺频。联装 Phy
 examples/bend_heat.py。合成双频 S 弯映入同一 4×4×6 网格，转热 19.377 nW。
 给定统一导热率，出口平均温升 0.05408 K，与接收网格功率深度矩相符。
 只对网格内分片常量作交叠积分，未补光学窗外吸收。不同材料混合律需自行给定。
+
+## Planar normal width / 平面曲线法向等宽
+
+In hybrid_bend.solve replace offset_nm and length_nm by axis="x" or "y"
+and knots such as [[0,0,0],[450,40,0],[900,0,0]]. Each row gives
+[z_nm,transverse_nm,dtransverse_dz] with parallel end leads.
+hybrid_bend.normal_sections uses cubic Hermite interpolation. For signed
+normal distance d and slope m, the edge at centre parameter t has
+z=t−dm/√(1+m²) and transverse position x(t)+d/√(1+m²).
+Invert each edge separately at slice midpoints by bisection. A sufficient
+monotonicity check requires half width times max absolute second derivative
+below one. This may reject paths that are actually regular.
+
+沿 xz 或 yz 平面的曲线保持法向等宽，另一轴固定。两边分别求交，禁止可能折返
+的偏移，步进仍用台架横截面。tests/hybrid_normal.py 用斜直段解析投影宽度、
+折返拒绝和镜面对称复反射矩阵核对。暂不支持三维扭转和旋转截面。
