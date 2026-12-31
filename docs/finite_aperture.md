@@ -496,6 +496,31 @@ a separately segmented 4 by 4 detector.
 局部反向通量单独列出，即使像元总功率为正也不给出完整热源。
 每小格内部均匀，材料比例仍全片统一。用加密检查热源矩。
 
+## Returning motion / 探测器位移回读
+
+With OS Physics (tested at 2ff79c803dbc003b2695ce916a96ad1ed01ae2b4)
+run `python -I examples/camera_pose.py`. Pass camera_heat.return_pose
+the original aperture_camera arguments as a dictionary, conversion
+options and a single reference surface with nodal displacement in bench
+metres. Physics interpolates the field at the requested footprint centers
+and fits a common rigid motion. Check tolerance_m for projection and
+max_residual_m for the peak sampled departure from rigid motion.
+Insufficient span, missing samples and excessive distortion leave motion
+unresolved. The routine applies the absolute pose once to the final
+sensor only. It retains all earlier optics, response and calibration.
+Supply separate moved observations and optionally a new criterion.
+Use observations=None for prediction alone with comparison=None and
+no criterion. The propagated status describes geometry only. Inspect
+converted and camera coverage separately. A heat subtotal cannot
+establish a complete mechanical load.
+
+示例为规定的合成位移，未求解热弹性。调取 Physics 在有效区采样中心插值，
+拟合统一刚体运动。指定投影容差和最大允许位移残差，缺测、跨度不足或
+残差超限保持未决。只移动末面，重新计算光场与热源，响应与标定固定。
+新观测单独传入，纯预测可指定 observations=None。合成台架绕 z 轴转
+90° 后沿 z 平移 100 nm，通量由 6.14038 pW 变为 4.81644 pW。
+此处不能处理自由曲面翘曲，仍须核对采样、热功率和响应覆盖。
+
 To deduplicate paths use aperture_tiles.write(..., reuse=True, share_paths=True).
 This opts into archive/2. Each aperture_tiles record replaces input.arguments.path
 with {"sha256":digest} matching the manifest entry path_sha256. Read the JSON

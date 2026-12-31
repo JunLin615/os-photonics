@@ -90,9 +90,14 @@ def solve(*, source, modes, calibration, observations, response=None, criterion=
     metric = {k+"_m": [x/1e9 for x in geometry[k+"_nm"]] for k in ("center", "pitch", "active")}
     prediction = dict(source=source, status=status, shape=[ny, nx], pixel_W=equivalent,
                       pixel_coverage=[[1]*nx for _ in range(ny)], **metric)
-    calibration, observations, files = attach(calibration, observations, [ny, nx])
-    check = kernel(dict(task="pixelcal", prediction=prediction, calibration=calibration,
-                        observations=observations))["result"]
+    if observations is None:
+        if criterion is not None:
+            raise ValueError("acceptance requires observations")
+        check, files = None, None
+    else:
+        calibration, observations, files = attach(calibration, observations, [ny, nx])
+        check = kernel(dict(task="pixelcal", prediction=prediction, calibration=calibration,
+                            observations=observations))["result"]
     result = dict(source=source, status=status, geometry=geometry, modes=records,
                   response=response, missing_modes=missing, backflow=negative,
                   signed_pixel_W=signed, signed_active_W=fsum(map(fsum, signed)),

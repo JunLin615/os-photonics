@@ -67,3 +67,45 @@ def convert(camera, *, source, kind, bands, subpixels=False):
         result["footprint_shape"] = [rows, cols, n, n]
     json.dumps(result, allow_nan=False)
     return result
+
+
+def return_pose(case, *, conversion, nodes_m, triangles, displacement_m, mesh_frame,
+                source, tolerance_m, max_residual_m, observations, criterion=None):
+    """Fit a sampled rigid pose via OS Physics, then repeat propagation in that pose."""
+    from copy import deepcopy
+    from math import hypot
+    from os_physics import solve as physics
+    from .aperture_camera import solve
+
+    if not _number(max_residual_m) or max_residual_m < 0:
+        raise ValueError("declare the maximum accepted displacement residual in metres")
+    cold = solve(**case)
+    load = convert(cold, **conversion)
+    points = load["covered_heat"]["points_m"]
+    surface = physics(dict(kind="transfer", operation="surface", mesh_frame=mesh_frame,
+                           nodes_m=nodes_m, triangles=triangles, displacement_m=displacement_m,
+                           frame="bench", source=source, points_m=points, tolerance_m=tolerance_m))
+    result = dict(status="unresolved", surface=surface, max_residual_m=max_residual_m,
+                  reference=cold, reference_heat=load)
+    if surface["uncovered_indices"]:
+        return dict(result, reason="missing_displacement")
+    if "pose" not in surface:
+        return dict(result, reason="insufficient_span")
+    pose = surface["pose"]
+    result["peak_residual_m"] = max(hypot(*r) for r in pose["residual_m"])
+    if result["peak_residual_m"] > max_residual_m:
+        return dict(result, reason="nonrigid")
+
+    def rotate(v):
+        return [fsum(a*b for a,b in zip(row,v)) for row in pose["rotation"]]
+
+    frame = cold["geometry"]["frame"]
+    origin = [x+1e9*d for x,d in zip(rotate(frame["origin_nm"]), pose["translation_m"])]
+    moved = dict(origin_nm=origin, u=rotate(frame["u"]), v=rotate(frame["v"]))
+    request = deepcopy(case)
+    for mode in request["modes"]:
+        mode["path"]["steps"][-1]["frame"] = moved
+    request.update(observations=observations, criterion=criterion)
+    camera = solve(**request)
+    return dict(result, status="propagated", moved_case=request, camera=camera,
+                converted=convert(camera, **conversion))
