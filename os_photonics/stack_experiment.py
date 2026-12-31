@@ -1,0 +1,64 @@
+"""A registered layered study with separate optical, electronic and thermal clocks."""
+import json
+from pathlib import Path
+import sys
+
+from . import stack_store as store, workflow
+
+
+def network(*, heat, links, fixed_K):
+    """Pass only mapped power to the steady OS Physics network."""
+    from os_physics import solve
+    if heat["status"]!="computed":
+        return dict(status="uncovered",gaps=heat["gaps"])
+    powers = heat["power_W"]
+    if any(p<0 for p in powers):
+        return dict(status="unresolved",reason="negative_heat")
+    result = solve(dict(kind="thermal",power_W=powers,links=links,fixed_K=fixed_K))
+    return dict(status="computed",frame=heat["frame"],nodes_m=heat["nodes_m"],
+                unmapped_W=heat["unmapped_W"],thermal=result)
+
+
+def example():
+    spec = store.example()
+    spec["wavelengths_nm"] = [550,600]
+    layers = [dict(epsilon_r=[3,.3],cells=3),dict(epsilon_r=[1.8,.2],cells=2),dict(epsilon_r=[2,.3])]
+    spec["case"].update(support="absorbing",depths_cells=[3,8],layers=layers)
+    planes = [dict(index=14,first=[0,0],shape=[3,3]),dict(index=15,first=[1,0],shape=[3,3])]
+    mapping = dict(mixtures=[dict(p=dict(x=[1,0],y=[0,a])) for a in (1,-1)],planes=planes,tile_shape=[2,2])
+    paths = [dict(plane=i,mixture="p",field="signal",amplitude=[[.5,0]]*2,
+                  opl_nm=[550*i,450*i]) for i in (0,1)]
+    contact = dict(paths=paths,direction=1,tau_s=3e-15,A_W=.48,dark_A=1e-13,
+                   initial=dict(time_s=0,A=0))
+    monitor = dict(contact,paths=[dict(paths[0],field="reference")],weight=-1)
+    weights = [1e13,2e13]
+    gates = dict(weights_Hz=weights,gates_s=[[1e-15,7e-15],[8e-15,21e-15]],
+                 contacts=dict(pair=contact,monitor=monitor))
+    thermal = dict(mixture="p",weights_Hz=weights,repetition_Hz=1e8,frame="bench",
+                   nodes_m=[[0,0,2e-7],[0,0,3.75e-7],[0,0,5e-7],[0,0,1e-6]],
+                   fractions={"voxel":[1,0,0,0],"layer.0":[0,1,0,0],"layer.1":[0,0,1,0],
+                              "depth.0":[0,0,1,0],"depth.1":[0,0,.5,.5],"tail":[0,0,0,1]})
+    return dict(spec=spec,mapping=mapping,analysis=dict(steps=[
+        dict(id="readout",call="stack_store.detect",receiver="camera",arguments=gates),
+        dict(id="loss",call="stack_store.heat",receiver="camera",arguments=thermal),
+        dict(id="support",call="stack_experiment.network",arguments=dict(
+            heat={"$result":["loss"]},links=[[0,1,1e-9],[1,2,2e-9],[2,3,3e-9]],fixed_K={"3":300}))]))
+
+
+def run(directory, *, spec, mapping, analysis, workers=1):
+    """Produce a new trusted archive and evaluate its read-only workflow."""
+    root = Path(directory)
+    root.mkdir(mode=0o700)
+    bank, camera = root/"bank",root/"camera"
+    with (root/"request.json").open("x",encoding="utf8") as handle:
+        json.dump(dict(spec=spec,mapping=mapping,analysis=analysis,workers=workers),handle,allow_nan=False)
+    solved = store.write(bank,workers=workers,**spec)
+    store.register(bank,destination=camera,**mapping)
+    rendered = store.render(bank,destination=camera,workers=workers)
+    result = workflow.bound({"camera":camera},**analysis)
+    return dict(solved=solved,rendered=rendered,analysis=result)
+
+
+if __name__=="__main__":
+    json.dump(example() if sys.argv[1:]==["--example"] else run(sys.argv[1],**json.load(sys.stdin)),
+              sys.stdout,allow_nan=False)

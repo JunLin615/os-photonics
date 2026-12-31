@@ -528,3 +528,84 @@ echo '{"steps":[{"id":"gate","call":"stack_store.expose","receiver":"camera","ar
 
 只读分层谱窗由调用方绑定别名，工作流数据不指定文件路径。最小环境可读摘要和曝光，
 联合端口投影另需 NumPy。见 tests/stack_migrate.py。
+
+## Layered camera and thermal network / 分层多窗与热网
+
+After installation use NumPy and OS Physics for the full synthetic study.
+Choose a new private directory on a filesystem supporting hard links.
+
+~~~sh
+python -BI -m os_photonics.stack_experiment --example > camera.json
+python -BI -m os_photonics.stack_experiment trial < camera.json
+echo '{"destination":"trial/camera","lines":[0],"blocks":[1,3]}' |
+  python -BI -m os_photonics.stack_store replay trial/bank
+~~~
+
+In Python call stack_experiment.run("trial", **stack_experiment.example()).
+The writer retains request.json, bank and camera. Save stdout separately.
+For a changed detector use workflow.bound({"camera":"trial/camera"},
+**request["analysis"]) or the workflow CLI with --receivers. Only the last
+network step needs Physics. The first two steps also run separately with
+standard Python via stack_reader.py detect or heat and the camera directory
+plus the corresponding arguments object on stdin. Check step status and
+unmapped power. Interrupted archives use the stack_store resume and render
+operations above. Keep original inputs, calibration, revision and private data local.
+
+安装后用新目录运行，保存标准输出。按需更换电子参数后用只读别名复用 camera，
+独立读出仅用标准库，末步热网才需要 Physics。中断后可按前节分步接续。
+合成双频输入在两个基底面取同尺寸窗口，第二窗错开一个横向格。
+以共同脉冲起点为零，参考场只含相同分层环境中的直接激励。额外光程按频率给出，
+已算传播段不可重复计入。输入和各步结果要另查缺谱、漏映功率和数值残差。
+
+* stack_store.detect takes contacts with paths aligned at each image's first
+  cell and identical x,y orientation. Use an ideal unit-magnification relay.
+  Add both tangential E and H coherently within each contact, multiplying each
+  by its complex amplitude times exp(+2πi opl_nm/λ) per line for exp(−iωt).
+  Use the same medium and propagation sense within a contact. Specify all
+  gains including losses. There is no check of optical realizability, no
+  automatic phase recovery or diffraction along the extra path.
+  Multiply signed +z flux by direction (±1) and a flat A_W. Solve
+  τ dI/dt + I = R P + dark_A. Each difference frequency Δf has factor
+  1/(1−2πi Δf τ). Omit initial for periodic/quasiperiodic steady response
+  or specify total initial.A at initial.time_s for positive tau_s. Gates
+  share one history. Report raw signed energy, DC, beats, dark, transient,
+  total charge and a weighted sum across contacts. This linear flux proxy
+  may be negative. Check collection and sampling before interpreting charge.
+* stack_store.external accepts the project arguments with ports mapping
+  names to explicit E_V_s_m and H_A_s_m arrays [2,nx,ny,2] in x,y and
+  real,imaginary order. Require source, index, wavelength_nm, basis ["x","y"],
+  phase "exp(-iwt)", additive phase_rad, lower_nm (xy corner) and two
+  pitch_nm values. Cell [0,0] starts at (0,0) on the archive lattice for
+  this edge convention. Templates must span the window. The joint QR
+  uses exact rectangle intersections of piecewise constants and the same
+  signed metric as project. Only the common window contributes. Budget for
+  all templates, one field tile and common subdivision strips. This preserves
+  discontinuities but cannot infer subcell variation or edge currents.
+* stack_store.heat integrates full-pulse J/Hz times weights_Hz and repetition_Hz
+  for independent pulses. Assign each voxel aggregate, finite layer.j,
+  depth.j and remaining tail to fractions of thermal nodes in the given
+  frame. Missing fractions stay unmapped. Check the per-band source balance
+  separately. Treat node order, positions in metres, links in W/K and
+  fixed temperatures in K as caller-supplied registration. Depth edges
+  count pitches into the substrate. Do not add the transmitted interface
+  flux a second time. No lateral heat density, optical feedback, short-gate
+  thermalization, or inference of contact resistance is implied.
+* replay accepts optional zero-based blocks in plane then first-axis then
+  second-axis order, identical selection for all requested computed lines.
+  It still solves the entire selected line. Unselected tiles are unchecked.
+  Compare scope, matches, changed_tiles and diagnostics for the first differing
+  path and per-channel maxima in stored units, or a missing/damaged tile.
+  Broken line records stop the audit. No automatic repair or tolerance.
+  Solver and map runtime differences include peer versions, compiler, ABI,
+  libc and thread settings. Native build flags and hardware equivalence
+  require independent checks.
+
+每个触点内先对齐首格同向 x,y 再相干叠加 E,H，采用同介质同向理想等倍中继。
+逐频复增益与额外光程由用户给定，未求额外路径衍射或检验被动性。带符号通量乘
+方向和恒定响应度。一阶电路可给定初始总电流或用稳态，多门共用同一历程，
+触点间按电荷加权，允许负值。外部模板以格边为准，窗口须完全覆盖，按实际交叠
+面积做共同投影，未推断格内变化。热源按整脉冲独立重复，体素总计、逐层、
+深度各段与尾部独立分配，遗漏单列。坐标、节点和热导需自行配准，未解横向热源或
+温变光学回馈。复算选块按面、第一轴、第二轴从零编号，未选块未经核查，
+分列环境变化、缺块和逐分量差。见 tests/stack_experiment.py 的独立时间卷积、
+10 nm 公共细格、串联热阻与损坏块测试。

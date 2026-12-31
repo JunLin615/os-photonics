@@ -13,7 +13,8 @@ _OPERATIONS = {
     "film_array": ("design", "solve", "screen", "fit"),
     "space_relay": ("register", "solve", "bench"),
     "film_readings": ("ingest",),
-    "stack_store": ("expose", "project", "summary"),
+    "stack_store": ("expose", "project", "summary", "detect", "external", "heat"),
+    "stack_experiment": ("network",),
     "space_feedback": ("solve",),
     "film_lots": ("solve",),
     "yee_stack": ("solve", "freeze", "illuminate", "project", "leads"),
@@ -122,7 +123,7 @@ def _run(steps, outputs, spool_bytes, select_spool, receivers):
             if spool_bytes is None:
                 raise ValueError("receiver maps require spool_bytes")
             store_last[name] = i
-        elif step["call"] in ("stack_store.expose", "stack_store.project", "stack_store.summary"):
+        elif step["call"].startswith("stack_store."):
             if step.get("receiver") not in receivers:
                 raise ValueError("bind a read-only layered map alias")
             store_last[step["receiver"]] = i
