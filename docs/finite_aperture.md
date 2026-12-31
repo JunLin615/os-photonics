@@ -760,7 +760,7 @@ upstream screens. The clearance excludes segment endpoints and gates
 both centre heights for mutually front-facing cells. These cells exchange
 reflected fields by midpoint propagation inside each sweep. sensor_links
 indexes geometric candidates from zero before masking, visibility counts
-include repeats. No edge currents, back illumination, blocker heating
+include repeats. No edge currents, back illumination
 or near-contact singular correction. Use aperture_patches.solve with
 sensor_mesh (nodes_m, triangles, displacement_m, clearance_m in bench
 coordinates) directly for opaque scalar midpoint cells without probes.
@@ -768,11 +768,29 @@ See `python -I tests/sensor_links.py`.
 
 另给正的 shadow_clearance_m 可启用随动三角网格遮挡。所有传播段扣除
 端部余量，双方中心均超出该法向余量的相向分片按中心点传播反射场。
-sensor_links 是遮挡前的候选，计数含多轮。仅限不透明面，不联算挡体
-发热、边缘电流或近接奇异修正。直接调用需在台架坐标给出完整遮挡网格。
+sensor_links 是遮挡前的候选，计数含多轮。仅限不透明面，不含
+边缘电流或近接奇异修正。直接调用需在台架坐标给出完整遮挡网格。
 
 Optional source plane.active_nm = [width,height] activates only the
 central rectangle of each emitting pixel. The phase and amplitude are
 constant inside, zero elsewhere. Retain the original pitches. Check with
 `python -I tests/emitter_rectangles.py` against an explicitly gapped grid.
 源面可给 active_nm，按原节距排布、仅对中心矩形积分。子格在矩形内均分。
+
+### Joint echo and deposition / 联合回返与沉积
+
+Supply both blocker and reflectors with positive shadow_clearance_m.
+Each reflector may declare blocker_r (complex pair, default zero). Use
+distinct active and blocker regions. All blocker samples must face the
+source and sit downstream of all screens. Each moved subtriangle becomes
+an equal-area square at its centroid. For links the blocker indices follow
+active cells. Read blocker_incident separately in returns. Reflectance plus
+declared absorptance must not exceed one on either surface. A missing band,
+backflow or unresolved sweep prevents joint heat transfer. Compare subdivisions,
+especially for oblique incidence. Pair tests scale quadratically in facet count.
+Run python -I tests/blocker.py with Physics for two synthetic clamped pads.
+
+同时传入两项与正端点间隙，每个模式另给挡体复反射 blocker_r，默认零。
+挡体迎光面在全部屏幕后方，与有效像元分离。子三角用重心等面积方片，
+编号接在像元后。独立检查两面的反射和吸收，缺谱、负流或未收敛不返联合
+热源。逐片配对成本随片数平方增长，需核对细分。测试为合成双支座联算。

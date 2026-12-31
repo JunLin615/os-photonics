@@ -169,12 +169,17 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
         bands = _bands(blocker["source"],blocker["kind"],blocker["bands"])
         grid_faces = list(samples(blocker,nodes_m,triangles,displacement_m,frame))
         blocker_modes = []
+    facets = []
     if reflectors is not None:
-        if (blocker is not None or
-                set(reflectors) != {m["id"] for m in cold["modes"]}):
-            raise ValueError("supply one reflector per mode without blocker heat")
+        if set(reflectors) != {m["id"] for m in cold["modes"]}:
+            raise ValueError("supply one reflector per mode")
+        if blocker is not None:
+            # Convert the final chart back to bench coordinates for mutual propagation.
+            for _,_,point,vector in grid_faces:
+                center = [o+_dot(point,col) for o,col in zip(frame["origin_nm"],zip(*basis))]
+                facets.append((center,[_dot(vector,col) for col in zip(*basis)]))
         from ._sensor_surface import reflect
-        bands = _bands(conversion["source"],conversion["kind"],conversion["bands"])
+        sensor_bands = _bands(conversion["source"],conversion["kind"],conversion["bands"])
         result["returns"] = {}
         mesh = None if shadow_clearance_m is None else dict(
             nodes_m=nodes_m,triangles=triangles,displacement_m=displacement_m,
@@ -184,13 +189,18 @@ def return_surface(case, *, conversion, nodes_m, triangles, displacement_m, mesh
     for drive,record in zip(case["modes"],moved["modes"]):
         extra = {}
         if reflectors is not None:
-            band = bands.get(record["wavelength_nm"],{})
+            band = sensor_bands.get(record["wavelength_nm"],{})
+            lip = bands.get(record["wavelength_nm"],{}) if facets else {}
             response = reflect(drive["path"],reflectors[record["id"]],surface,areas,
-                               band.get("absorptance",0),mesh)
+                               band.get("absorptance",0),mesh,facets,lip.get("absorptance",0))
             result["returns"][record["id"]] = response
             if response["status"] != "converged":
                 return dict(result,reason="reflection_limit")
             contributions = [obs["midpoint_W"] for obs in response["sensor_incident"]]
+            if facets:
+                powers = [obs["midpoint_W"] for obs in response["blocker_incident"]]
+                blocker_modes.append(dict(id=record["id"],wavelength_nm=record["wavelength_nm"],
+                                          signed_W=powers,total_W=fsum(powers)))
         else:
             capture = []
             _path(**drive["path"],capture=capture.append)
