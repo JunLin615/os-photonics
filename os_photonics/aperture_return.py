@@ -2,7 +2,7 @@
 import json
 import sys
 
-from .aperture_path import solve as propagate, _basis, _dot
+from .aperture_path import solve as propagate, _basis, _dot, _screen
 from .finite_aperture import _number, _pair
 
 
@@ -19,6 +19,15 @@ def _mix(plane, alpha, other=None, beta=0):
                 data[-1].append([value.real, value.imag])
         result[name] = data
     return result
+
+
+def _scatter(front, back, direct, reverse):
+    if isinstance(direct, list):
+        a = _screen(front, dict(jones=direct))
+        # Validate the reverse map even for a dark second input.
+        b = _screen(back if back is not None else _mix(front,0), dict(jones=reverse))
+        return _mix(a,1,b,1)
+    return _mix(front,direct,back,reverse)
 
 
 def _reverse(plane, frame):
@@ -38,11 +47,23 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m):
         raise ValueError("supply a vector drive, screens, positive sweeps and absolute field tolerance")
     geometries, coeff = [], []
     for screen in screens:
-        keys = {"frame","shape","dx_nm","dy_nm","r","t"}
-        if not keys <= set(screen) <= keys | {"subcells"} or not all(_pair(screen[k]) for k in ("r","t")):
-            raise ValueError("expected screen geometry and complex r,t")
-        geometries.append({k:v for k,v in screen.items() if k not in ("r","t")})
-        coeff.append((complex(*screen["r"]), complex(*screen["t"])))
+        keys = {"frame","shape","dx_nm","dy_nm"}
+        if not keys <= set(screen):
+            raise ValueError("expected screen geometry")
+        optional = set(screen)-keys-{"subcells"}
+        if optional == {"r","t"} and all(_pair(screen[k]) for k in optional):
+            r,t = complex(*screen["r"]),complex(*screen["t"])
+            coeff.append((t,r,r,t))
+        elif optional == {"jones"}:
+            blocks = screen["jones"]
+            names = ("t_front","r_back","r_front","t_back")
+            if (not isinstance(blocks,dict) or set(blocks) != set(names)
+                    or not all(isinstance(blocks[k],list) for k in names)):
+                raise ValueError("supply t_front, r_back, r_front, t_back Jones grids")
+            coeff.append(tuple(blocks[k] for k in names))
+        else:
+            raise ValueError("expected complex r,t or four Jones grids")
+        geometries.append({k:v for k,v in screen.items() if k not in optional})
 
     def hop(emitter, target):
         result = propagate(source=source, **emitter, steps=[target])["steps"][0]
@@ -64,14 +85,14 @@ def solve(*, source, plane, frame, screens, max_sweeps, tolerance_V_m):
     history = []
     for _ in range(max_sweeps):
         incoming = [first]
-        for i,(r,t) in enumerate(coeff):
-            forward = dict(plane=_mix(incoming[i],t,back[i],r), frame=screens[i]["frame"])
+        for i,(t,r,_,_) in enumerate(coeff):
+            forward = dict(plane=_scatter(incoming[i],back[i],t,r), frame=screens[i]["frame"])
             if i+1 < len(screens):
                 incoming.append(hop(forward,geometries[i+1]))
         residual = 0.
         for i in reversed(range(len(screens))):
-            r,t = coeff[i]
-            reflected = _reverse(_mix(incoming[i],r,back[i],t),screens[i]["frame"])
+            _,_,r,t = coeff[i]
+            reflected = _reverse(_scatter(incoming[i],back[i],r,t),screens[i]["frame"])
             if i:
                 update = hop(reflected,geometries[i-1])
                 delta = _mix(update,1,back[i-1],-1)

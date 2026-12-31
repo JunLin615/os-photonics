@@ -30,3 +30,23 @@ for name,scale in (("ex",2),("ey",2j)):
     assert abs(complex(*out["transmitted"]["plane"][name][0][0])-transmitted)<1e-12
     sign = -1 if name == "ey" else 1
     assert abs(sign*complex(*out["reflected"]["plane"][name][0][0])-reflected)<1e-12
+
+# Front transmission rotates x to y. Reverse transmission swaps it back.
+# Opposite-side reflection alone controls the geometric series.
+zero,one,half = [0,0],[1,0],[.5,0]
+def block(x,y):
+    return [[[[x,zero],[zero,y]]]]
+
+swap = [[[[zero,one],[one,zero]]]]
+case["plane"]["ey"] = [[[0,0]]]
+s = case["screens"][0]
+del s["r"], s["t"]
+s["jones"] = dict(t_front=swap, t_back=swap, r_front=block(zero,zero),
+                  r_back=block(zero,half))
+out = solve(**case)
+expected = 2*g*t*g/(1-.5*r*g*g)
+assert out["status"] == "converged"
+assert abs(complex(*out["transmitted"]["plane"]["ey"][0][0])-expected)<1e-12
+assert abs(complex(*out["reflected"]["plane"]["ex"][0][0])-expected*r*g/t)<1e-12
+assert out["transmitted"]["plane"]["ex"] == [[[0,0]]]
+assert out["reflected"]["plane"]["ey"] == [[[0,0]]]
