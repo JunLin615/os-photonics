@@ -549,3 +549,30 @@ loose. See tests/yee_peak.py with OS Physics.
 最大值加误差和最热浴温中较高者为基准，另加段长乘最大非负体热源与体热容
 之比。冷却段热源取零。全程上界不超门限才通过，采样峰值减误差超限则失败，
 其余未决。未完成序列不给总判定。未证明采样误差、源分段或空间离散误差。
+
+### Spatial source uncertainty / 空间热源误差
+
+With peak_limit, pass train a spatial_error dictionary containing a
+nonempty source and two arrays, each with one row per pulse. Give
+absolute generation density error limits in W/m³ throughout that
+pulse. voxel_W_m3 follows request.cells order after thermalization.
+grid_W_m3 is an additional error on the thermal grid, x fastest.
+Use zeros for absent terms. The first array is transferred with the
+same positive overlap fractions and volume ratio as optical heating.
+The second can include independently estimated registration residuals.
+
+For the same passive thermal network, initial state and baths, the
+absolute temperature difference at a worst node grows no faster than
+the largest combined density error divided locally by volumetric
+capacity. Integrate this bound for each pulse, retaining it on cooling.
+The cumulative_K budget widens both endpoints of nominal_range_K before
+the decision. Individual peak_upper_K values still describe nominal
+forcing. The bounds must already cover changes to generation from hot
+optical feedback. This does not estimate that change or cover errors
+in conductance, capacity or bath temperature.
+
+每脉冲给出全时段有效的逐光学体素和逐热格附加体热源绝对误差，
+包含热态重算导致的源变化。按实际交叠转移后，逐格除体热容取最大值，
+乘脉宽累加，冷却不扣减。仅总判定扩展上下界，各脉冲原峰温上界仍按
+标称源。tests/yee_spatial.py 用错位格和两次脉冲核对 3 K 与累计 5 K
+的假设预算，不能据此推断实机误差。
