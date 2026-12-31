@@ -2,6 +2,7 @@
 import json
 import sys
 from math import isfinite, pi
+from .finite_aperture import _number, _pair
 
 try:
     import numpy as np
@@ -38,9 +39,13 @@ def _flux(paths, slit, mu):
     gram = np.empty((len(paths), len(paths)))
     for i,(k,e,y) in enumerate(rows):
         for j,(p,f,z) in enumerate(rows[:i+1]):
-            kernel = np.sinc((k[:,None]-p)*width/(2*pi))
-            eh = (e[:,None]*f.conj()).real*(y[:,None]+z)/2
-            gram[i,j] = gram[j,i] = np.sum(kernel*eh)*width/(2*pi)
+            total = 0.
+            for start in range(0,len(k),512):
+                part = slice(start,start+512)
+                kernel = np.sinc((k[part,None]-p)*width/(2*pi))
+                eh = (e[part,None]*f.conj()).real*(y[part,None]+z)/2
+                total += np.sum(kernel*eh)
+            gram[i,j] = gram[j,i] = total*width/(2*pi)
     if mu is None:
         # Lag coefficients of the full and last-order-deleted powers.
         def coefficients(matrix):
@@ -65,7 +70,34 @@ def _profile(spec, x, front, rear):
     return np.stack([np.interp(x,nodes,col) for col in values.T],axis=1)
 
 
-def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, profile, *,
+def _exit(path,screen,k,n,pol):
+    """Prescribed Fourier mask on transmitted unit-flux waves in rear coordinates."""
+    if screen is None:
+        return path
+    if (set(screen)!={"source","terms","distance_nm"} or not isinstance(screen["source"],str)
+            or not screen["source"].strip() or not _number(screen["distance_nm"])
+            or screen["distance_nm"]<0 or not screen["terms"]):
+        raise ValueError("give sourced exit harmonics and a nonnegative normal distance")
+    p,a,_ = path
+    waves,amps = [],[]
+    total = 0.
+    for term in screen["terms"]:
+        if (set(term)!={"gradient_rad_nm","coefficient"} or not _number(term["gradient_rad_nm"])
+                or not _pair(term["coefficient"])):
+            raise ValueError("give a phase gradient and complex coefficient per harmonic")
+        value = complex(*term["coefficient"])
+        total += abs(value)
+        h = p+term["gradient_rad_nm"]
+        if total>1 or np.any(abs(h)>=k*n):
+            raise ValueError("require contractive exit mask and propagating orders")
+        kz = np.sqrt((k*n-h)*(k*n+h))
+        waves.append(h)
+        amps.append(a*value*np.exp(1j*screen["distance_nm"]*kz))
+    h = np.concatenate(waves)
+    return h,np.concatenate(amps),_y(n,h/k,pol)
+
+
+def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, profile, exit_mask, *,
           wavelength_nm, angle_deg, polarization, waist_nm, power_W, x_nm=0):
     if (polarization not in ("s","p") or not -90 < angle_deg < 90
             or not all(isfinite(v) and v>0 for v in (wavelength_nm, waist_nm, power_W))
@@ -145,7 +177,8 @@ def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, prof
             depth = (d+centres*slope)/(1-slope*np.tan(ray))
             centres = centres+depth*np.tan(ray)
         r, t = coat(glass,out,rear,p,back=True)
-        transmitted.append((k*p,combine(a*t)*np.sqrt(np.cos(v)/np.cos(b0)),_y(out,p,pol)))
+        path = k*p,combine(a*t)*np.sqrt(np.cos(v)/np.cos(b0)),_y(out,p,pol)
+        transmitted.append(_exit(path,exit_mask,k,out,pol))
         if j == count:
             break
         a *= r*np.exp(1j*k*d*glass*np.cos(c))
@@ -176,7 +209,7 @@ def _media(run, beams, **specs):
 
 def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
-          layers=(), back_layers=(), samples=64, returns=6, profile=None):
+          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None):
     """coherence=None requests polynomial coefficients for continuous studies."""
     slits = (slit_R_nm,slit_T_nm)
     mu = np.asarray([0] if coherence is None else coherence,dtype=float)
@@ -201,19 +234,22 @@ def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
         for beam, row in zip(beams, media):
             fine, coarse = [_beam(run,m,returns,row["incident_n"],row["substrate_n"],row["exit_n"],layers,
                                   back_layers,substrate_thickness_nm,tilt,
-                                  slits,mu,profile,**beam) for m in (samples,samples//2)]
+                                  slits,mu,profile,exit_mask,**beam) for m in (samples,samples//2)]
             records.append((fine[:,0],fine[:,0]-coarse[:,0],fine[:,0]-fine[:,1]))
     if not np.all(np.isfinite(records)):
         raise ValueError("nonfinite flux")
     if profile is not None:
         for row in media:
             row["profile"] = profile
+    if exit_mask is not None:
+        for row in media:
+            row["exit_mask"] = exit_mask
     return np.asarray(records), media
 
 
 def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
-          layers=(), back_layers=(), samples=64, returns=6, profile=None):
+          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None):
     """Sum mutually incoherent beam watts at each round-trip coherence."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -223,7 +259,7 @@ def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
                        substrate_thickness_nm=substrate_thickness_nm,wedge_deg=wedge_deg,
                        beams=beams,slit_R_nm=slit_R_nm,slit_T_nm=slit_T_nm,coherence=coherence,
                        atol_W=atol_W,incident_n=incident_n,exit_n=exit_n,layers=layers,
-                       back_layers=back_layers,samples=samples,returns=returns,profile=profile)
+                       back_layers=back_layers,samples=samples,returns=returns,profile=profile,exit_mask=exit_mask)
     records[:,1:] = abs(records[:,1:])
     mu = np.asarray(coherence,dtype=float)
     powers, grid, tail = np.sum(records,axis=0)

@@ -246,3 +246,26 @@ profile 按台架横坐标给出前后膜依次排列的绝对厚度。用较窄
 以当前测点为局部原点。辅助点不参与验收。仅适用子束内变化缓慢的膜，
 忽略子束内部梯度、膜相位对后续中心轨迹的偏转及边缘衍射。需另核均匀
 极限、子束数和宽度，原网格与尾项判据不覆盖这些误差。
+
+### Rear phase and diffraction / 背面相位转向与衍射
+
+Supply exit_mask to wedge.solve or in the wedge_system plate. For example
+
+    dict(source="synthetic",distance_nm=45000,terms=[
+        dict(gradient_rad_nm=.001,coefficient=[.5,0]),
+        dict(gradient_rad_nm=-.001,coefficient=[0,.5])])
+
+After the rear film apply a prescribed thin transmission mask to the
+unit-flux spectrum. Each term multiplies by its complex coefficient and
+shifts tangential wave number by the stated gradient, referenced to
+(0,d). Coefficients must sum to at most one in absolute magnitudes.
+Propagate along the rear outward normal to a parallel slit at distance_nm.
+All harmonics of one pass interfere even at zero round-trip coherence.
+This assumes a common mask across lines and polarizations. Supply only
+propagating orders. Quadratic slit work grows with harmonic count.
+No return from the mask, inferred phase from deposition or apex scattering.
+See tests/wedge_exit.py for direct E,H integration on the shifted plane.
+
+背膜出射后对通量归一角谱施加给定薄屏，正梯度沿背面正切向增加波数，
+再沿外法向传播至平行狭缝。各谐波在同一程内相干，振幅模之和不超过一。
+所有谱线与偏振共用，仅允许传播级次。不从厚度反演相位，不含屏幕回返与楔尖散射。
