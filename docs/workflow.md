@@ -850,3 +850,30 @@ cause of a numerical change.
 工程清单在指定依赖包时记录安装源码和部分数据摘要，缺失记空。旧清单沿用旧检查。
 按路径指定容差可分列跨引擎中间量和最终读数的有符号变化，仍核对其余结果。
 同机复算不能替代异机验证或实测。示例测试中重复的 a 仅为提交号占位。
+
+### Spectral reuse of external modes / 异格外模跨频复用
+
+In a bound workflow replace stack_templates.project with
+stack_templates.spectrum. Use the same binary metadata and aliases, one
+per sample. Replace line with lines (ordered distinct indices) and add
+modes such as {"x":["a550","a650"],"y":["b500","b620"]}. For every
+line, register each sample with its phase_rad then interpolate complex
+tangential E and H linearly in optical frequency on the local common
+spatial subdivision. The solver never extrapolates. Exact samples are
+used alone. The caller supplies consistent mode identity, normalization,
+phase and plane across the band. An unregistered phase flip can cancel
+a port. Inspect rank and signed metric status separately at every line.
+
+Optional holdouts such as [{"line":1,"samples":{"x":"testX","y":"testY"}}]
+supply separate direct templates at the exact frequency for all modes.
+The signed projected_delta_J_Hz is prediction minus direct projection on
+the same camera, only if both solve. Separate IDs are enforced. Independent
+acquisition, permission and physical registration remain caller checks.
+Every file is opened and hashed once per call, including unused frequencies.
+Budget one open descriptor per sample. Each held line rereads camera tiles.
+
+在已绑定的工程中按模名列出不同频率的文件别名，在交叠子格上先配相再按光频率
+线性组合复电磁场。各模可用不同谱点和网格，禁止外推。固定模身份、归一和
+相位参考由调用方提供。逐频检查秩、通量度量与带符号能量。独立留出必须另给
+同频的全部模式，不进入插值。预测减直接投影的差不代表带内误差界。
+运行 tests/stack_spectral.py 核对合成双频与独立 10 nm 网格及整项复算。
