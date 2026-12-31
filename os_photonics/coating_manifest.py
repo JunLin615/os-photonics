@@ -92,7 +92,7 @@ def prepare(*, source, kind, manifest, spectra, protocol, min_pass,
     return lot, raw
 
 
-def solve(*, shared_gain=None, references=None, **arguments):
+def _single(*, shared_gain=None, references=None, **arguments):
     lot, raw = prepare(**arguments)
     units = screen(**lot)["units"]
     by_id = {u["id"]: u for u in units}
@@ -124,6 +124,41 @@ def solve(*, shared_gain=None, references=None, **arguments):
     return dict(result, acquisitions=raw)
 
 
+def solve(*, response_shapes=None, **arguments):
+    """Keep each alternative meter curve fixed across the entire lot."""
+    baseline = _single(**arguments)
+    if response_shapes is None:
+        return baseline
+    protocol = arguments["protocol"]
+    files = protocol.get("detector_files", {})
+    if (not files or not isinstance(response_shapes, dict) or not response_shapes
+            or "baseline" in response_shapes):
+        raise ValueError("expected named alternatives to baseline detector_files")
+    results = {"baseline": baseline}
+    for name, variant in response_shapes.items():
+        if (not isinstance(name, str) or not name.strip() or not isinstance(variant, dict)
+                or variant.keys() != files.keys()):
+            raise ValueError("each named shape must cover the same detector file bands")
+        for band, original in files.items():
+            item = variant[band]
+            if any(item[k] != original[k] for k in ("instrument", "kind", "dark_A", "saturation_A")):
+                raise ValueError("only vary the detector curve, retaining meter and thresholds")
+        updated = dict(protocol, detector_files=variant)
+        results[name] = _single(**dict(arguments, protocol=updated))
+    low = min(r["pass_count"][0] for r in results.values())
+    high = max(r["pass_count"][1] for r in results.values())
+    minimum = baseline["min_pass"]
+    status = "pass" if low >= minimum else "fail" if high < minimum else "unresolved"
+    units = []
+    for group in zip(*(r["units"] for r in results.values())):
+        grades = {row["status"] for row in group}
+        units.append(dict(id=group[0]["id"], status=group[0]["status"] if len(grades) == 1
+                          else "unresolved"))
+    return dict(source=baseline["source"], kind=baseline["kind"], min_pass=minimum,
+                status=status, pass_count=[low, high], units=units, shapes=results,
+                acquisitions=baseline["acquisitions"])
+
+
 def supplement(saved, *, spectra=None, exposure_files=None):
     """Return a new study request. Never overwrite an acquisition or the old study."""
     request = deepcopy(saved["input"])
@@ -136,7 +171,7 @@ def supplement(saved, *, spectra=None, exposure_files=None):
         job["spectra"].update(spectra)
     if exposure_files is not None:
         job["exposure_files"] = (job.get("exposure_files") or []) + exposure_files
-    prepare(**{k: v for k, v in job.items() if k not in ("shared_gain", "references")})
+    prepare(**{k: v for k, v in job.items() if k not in ("shared_gain", "references", "response_shapes")})
     return request
 
 

@@ -220,3 +220,30 @@ synthetic two-condition gain of 0.995 to 1.005 and conflicting readings.
 线性漂移假设对所有波段适用。参考点缺失、饱和、标称零值、无正下界或交集
 矛盾时整批未决，保留标称结果，导出预测留空。成品留出不参与标定。双条件
 合成例倍率为 0.995 到 1.005。
+
+## Alternative response curves / 多套共同谱形
+
+For a finite set of detector calibration hypotheses, add
+`response_shapes={"tilt": alternative_files}` to coating_manifest.solve.
+Give each alternative a complete mapping like protocol.detector_files
+with identical band keys, instruments, kind, dark and saturation. Keep
+the baseline in protocol. Supply the original CSV text and source per
+band. For each alternative, any shared_gain or reference transfer
+applies to that entire lot. A failed transfer leaves that case unresolved.
+No exposure holdout selects the response shape.
+
+Read shapes.baseline and each named report. The combined count takes
+the smallest guaranteed and largest possible counts among these cases.
+Inspect combined_status and combined_lot_status in lot_report alongside
+the individual shape rows. This is a discrete uncertainty set with no
+interpolation or probability weights. Runtime and storage scale with
+the number of curves. In tests/lot_shapes.py, two synthetic calibrations
+give either A or B a pass, always exactly one. Requiring two fails even
+though each could pass separately.
+
+在 coating_manifest 中用 response_shapes 给出多套完整的替代标定，波段、
+仪器、来源类别、暗底和饱和阈值与 protocol 一致。原方案始终参与，另给
+每套的原始 CSV 和来源。每套谱形整批共用，可再叠加共同倍率或独立标定。
+标定失败的方案仍按未决计入，成品留出不选谱形。只包络给出的离散方案，
+不插值、不赋概率。报告按方案分行，combined_status 和 combined_lot_status
+给出联合判定。合成两件例中每套都恰有一件通过，但不能指定哪一件。
