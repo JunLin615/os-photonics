@@ -403,6 +403,7 @@ def guide(name=None):
     catalog["coating_manifest"]["requires_node"] = True
     catalog["line_segments"]["requires_python_packages"] = ["python-flint"]
     catalog["line_report"]["requires_python_packages"] = ["python-flint"]
+    catalog["open_facet"]["requires_python_packages"] = ["numpy"]
     catalog["contrast_report"]["requires_python_packages"] = ["numpy"]
     catalog["jones_table"]["requires_python_packages"] = ["numpy"]
     catalog["drift_read"]["requires_python_packages"] = ["numpy", "scipy"]
