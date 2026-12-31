@@ -170,7 +170,61 @@ def solve(*, report, source, channels, reference_planes_nm, phase, power_unit, l
 
 
 
-def gates(*,report,windows_s,analyzer,**drive):
+def _phase_powers(report,drive,mode,windows,beat,anchor):
+    """Bound finite Fourier sums over a common continuous calibration variable."""
+    from cmath import phase
+    from math import ceil, cos, floor, pi
+    n = len(mode)
+    if (set(anchor)!={"source","range_rad","incident","outgoing","parts"}
+            or not isinstance(anchor["source"],str) or not anchor["source"].strip()
+            or any(len(anchor[k])!=n or not all(map(_number,anchor[k])) for k in ("incident","outgoing"))
+            or type(anchor["parts"]) is not int or anchor["parts"]<1 or drive.get("gauges") is not None):
+        raise ValueError("supply sourced phase slopes on registered channels and positive parts")
+    lo,hi = anchor["range_rad"]
+    if not _number(lo) or not _number(hi) or lo>hi:
+        raise ValueError("invalid anchor phase interval")
+    matrices = {_frequency(row["frequency_Hz"]):row["S"] for row in report["samples"]+report["uncovered"]
+                if row.get("status")=="solved"}
+    terms = {}
+    for line in drive["lines"]:
+        f = _frequency(line["frequency_Hz"])
+        a = _vector(line["incident"],n)
+        for j,row in enumerate(matrices[f]):
+            for k,s in enumerate(_vector(row,n)):
+                slope = Fraction(anchor["incident"][k])-Fraction(anchor["outgoing"][j])
+                value = mode[j].conjugate()*s*a[k]
+                if value:
+                    terms[f,slope] = terms.get((f,slope),0j)+value
+
+    def interval(z,slope,left,right):
+        a,b = phase(z)+float(slope)*left,phase(z)+float(slope)*right
+        ca,cb = cos(a),cos(b)
+        low = -1 if ceil((a-pi)/(2*pi))<=floor((b-pi)/(2*pi)) else min(ca,cb)
+        high = 1 if ceil(a/(2*pi))<=floor(b/(2*pi)) else max(ca,cb)
+        return abs(z)*low,abs(z)*high
+
+    result = []
+    for a,b in windows:
+        # Group equal phase slopes before bounding. Negative slopes are conjugates.
+        coeff = {}
+        for (f,u),x in terms.items():
+            for (g,v),y in terms.items():
+                if u>=v:
+                    coeff[u-v] = coeff.get(u-v,0j)+x*y.conjugate()*beat(f-g,a,b)
+        base = coeff.pop(0,0j).real
+        low,high = float("inf"),0.
+        left = lo
+        for i in range(1,anchor["parts"]+1):
+            right = hi if i==anchor["parts"] else lo+(hi-lo)*i/anchor["parts"]
+            bounds = [interval(2*z,d,left,right) for d,z in coeff.items()]
+            low = min(low,base+fsum(l for l,h in bounds))
+            high = max(high,base+fsum(h for l,h in bounds))
+            left = right
+        result.append([max(0.,low),high])
+    return result
+
+
+def gates(*,report,windows_s,analyzer,anchor_phase=None,**drive):
     """Rectangular coherent exposures and population covariance across joint realizations."""
     from math import pi, sin, cos
     n = len(drive["channels"])
@@ -201,6 +255,8 @@ def gates(*,report,windows_s,analyzer,**drive):
             return complex(cos(angle),-sin(angle))*sinc
         row["mean_W"] = [fsum((z*v.conjugate()*beat(f-g,a,b)).real
                               for f,z in lines for g,v in lines) for a,b in windows_s]
+        if anchor_phase is not None:
+            row["phase_bounds_W"] = _phase_powers(item["report"],drive,mode,windows_s,beat,anchor_phase)
     if not results:
         raise ValueError("empty ensemble")
     out = dict(windows_s=windows_s,analyzer=analyzer,scenarios=results)
@@ -210,6 +266,10 @@ def gates(*,report,windows_s,analyzer,**drive):
     means = [fsum(r["weight"]*r["mean_W"][i] for r in results)/total for i in range(len(windows_s))]
     cov = [[fsum(r["weight"]*(r["mean_W"][i]-u)*(r["mean_W"][j]-v)
                  for r in results)/total for j,v in enumerate(means)] for i,u in enumerate(means)]
+    if anchor_phase is not None:
+        out.update(anchor_phase=anchor_phase,phase_bounds_W=[
+            [min(r["phase_bounds_W"][i][0] for r in results),
+             max(r["phase_bounds_W"][i][1] for r in results)] for i in range(len(windows_s))])
     return dict(out,status="computed",mean_W=means,covariance_W2=cov)
 
 

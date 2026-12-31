@@ -834,3 +834,23 @@ frequencies. The original from_fields still rejects excessive cross flux.
 坐标槽，不能直接当成原传播模式。原系数驱动用 apply，净流出等于正功率
 减负方向功率。跨频相位和简并换基另需标定。tests/port_flux.py 原交叉
 超限仍未决，联合求解与独立 E、H 叠加积分一致，净流出 −10.693668 mW。
+
+### Common anchor phase / 连续锚相位
+
+In port_receiver.gates use e.g.
+`anchor_phase=dict(source="synthetic",range_rad=[-1,1],incident=[0,1],outgoing=[0,0],parts=8)`
+on already registered channels. Let θ range continuously over the stated
+interval. Entry jk of each S acquires exp(i θ (incident[k]−outgoing[j])).
+The same θ applies to every line. The receiver integrates rectangular
+beats, combines identical phase slopes, then bounds each sinusoid on
+each equal subdivision including interior extrema. phase_bounds_W
+gives per-window ranges and their hull across scenarios. The nominal
+mean and covariance still refer to θ=0, even if outside the interval.
+Multiple slopes can overestimate ranges. No rounding allowance or
+uncertainty in mixing angles is included.
+
+已配准通道共用一个连续相位变量，各通道分别指定入射、出射斜率。
+跨线先合并同斜率再分段包络，保留内部极值，逐窗报告各情形范围及总包络。
+各窗极值未必同时达到。均值与协方差仍指零相位扰动。多斜率可能偏宽，
+未计舍入与非对角换基误差。tests/port_phase.py 独立核对双频双通道、
+区间内部最大和入出同斜率抵消。
