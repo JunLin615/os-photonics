@@ -13,13 +13,16 @@ def permittivity(layer):
     return e
 
 
-def check(layers):
+def check(layers, *, absorbing=False):
     if not layers:
         raise ValueError("missing final medium")
     for row in layers[:-1]:
         if set(row)!={"cells","epsilon_r"} or type(row["cells"])!=int or row["cells"]<=0:
             raise ValueError("give each passive layer a positive integer cells")
-    if set(layers[-1])!={"epsilon_r"} or type(layers[-1]["epsilon_r"]) not in (int,float):
+    if absorbing:
+        if set(layers[-1])!={"epsilon_r"} or not permittivity(layers[-1]).imag:
+            raise ValueError("end with an absorbing half-space")
+    elif set(layers[-1])!={"epsilon_r"} or type(layers[-1]["epsilon_r"]) not in (int,float):
         raise ValueError("end with a transparent half-space")
     return max(abs(permittivity(row)) for row in layers)
 

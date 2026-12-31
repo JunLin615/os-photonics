@@ -1349,3 +1349,87 @@ modal basis.
 外接引线用指定正交出射模和复传播常数，输出相位、衰减和末端功率，无反射回扰。
 tests/yee_support.py 独立组装节点方程、计算逐格耗散、核对留数、真空退化和匹配
 引线。均为合成或数值对照，原 550/600 nm 与 PML 差异仍在。
+
+### Absorbing substrate and returning leads / 吸收基底与引线回扰
+
+With NumPy installed, run the following example outside the checkout.
+安装 NumPy 后在仓外运行。全部数据为合成，单位 J/Hz。
+
+```python
+from os_photonics import yee_stack, yee_feedback
+case = yee_stack.example()
+windows = case.pop("windows")
+case.update(nodes=48, support="absorbing", depths_cells=[.5, 1, 3, 20],
+            layers=[dict(epsilon_r=[3,.3], cells=3),
+                    dict(epsilon_r=[1.8,.2], cells=2), dict(epsilon_r=[2,.3])])
+windows.append(dict(index=11, first=[0,0], shape=[4,4]))
+single = yee_stack.solve(**case, windows=windows)
+lead = dict(length_nm=100, beta_nm_inv=[.015707963267949,.00693147180559945])
+job = dict(case=case, windows=windows, drive_sqrt_J_Hz=[[1,0],[0,.3]],
+           segments=[lead,lead], reflection=[[[0,0],[.6,0]],[[.6,0],[0,0]]],
+           transmission=[[[.8,0],[0,0]],[[0,0],[.8,0]]])
+result = yee_feedback.loaded(**job)
+print(result["fields"]["energy"], result["feedback"]["transmitted_J_Hz"])
+```
+
+Use `python -m os_photonics.yee_stack` on the case including windows, or
+`python -m os_photonics.yee_feedback --loaded` on job, via JSON stdin.
+For two-sided plane modes try
+`python -m os_photonics.yee_feedback --example | python -m os_photonics.yee_feedback`.
+The --connect option accepts an explicit scattering matrix instead of
+t, rho and layers. Complex numbers use [real, imaginary], exp(−iωt).
+
+* In absorbing mode the final permittivity must have positive imaginary part.
+  substrate_cone and substrate_supercritical count power crossing into
+  that medium, split by the vacuum light line, including evanescent
+  coupling over the entire Brillouin zone. Each angular component decays
+  in power as exp(−2 Im(q) d) for substrate normal lattice phase q and
+  depth d in pitches. depth_flux samples these integrals at increasing
+  positive depths_cells. depth_heat differences them starting at the
+  interface. tail_heat assumes all remaining flux thermalizes at larger
+  depth. This partitions the interface power. Count it once. Fractional
+  depths interpolate the modal envelope. plane_minus_outward_window
+  subtracts centred window flux at the same depth and includes sampling
+  and field centring errors. Heat is laterally integrated.
+* solve constructs a power-normalized S for vacuum TE, TM then substrate
+  TE, TM. Each side references tangential E at its interface with the same
+  tangential axes in both directions. Incident and outgoing waves use
+  opposite normal admittance signs. Set t = 2 sin(π courant pitch_nm /
+  wavelength_nm) / courant and transverse lattice momentum 0 ≤ rho < t.
+  Use transparent exterior media. Match tangential E and H at all
+  interfaces with independent forward and reverse waves. Evaluate layer
+  heat from the coherent net flux difference. No finite voxels here.
+* loaded uses case.excitations in insertion order as ideal current
+  terminals. Put D equal to the unit-norm direct columns and E equal
+  to the solved columns divided by those same norms. Z = −i D†E gives
+  the dimensionless terminal impedance with unit reference resistance.
+  For a and b in √(J/Hz), V = a+b, I = a−b and V = ZI. The physical
+  field superposition includes the inverse square root of the Yee source
+  work factor so that Re(I†V) equals source_J_Hz. Recompute matched
+  and loaded fields, heat and windows using these currents. This
+  prescribes the coupling patterns and reference phases through the
+  drive histories. It does not derive them from a guide cross section.
+* connect uses orthogonal power waves. Each finite segment propagates
+  each way by P = exp(iβL). The far termination has reflection R and
+  transmission T, with stacked operator norm ≤ 1. Solve b = S(a₀+PRPb).
+  Source a₀ is imposed at the device planes. source_work includes
+  interference with the return PRPb. It may be negative at one drive.
+  Account separately for the device deficit, both lead losses,
+  transmitted power and terminal_unaccounted (e.g. unmodelled channels).
+  Do not add returned power to these sinks. A smallest singular value of
+  I−SPRP at or below rtol × max(1, largest) returns unresolved.
+
+吸收模式的末介质虚部须为正。以基底起面为零、格距为单位，整横面通量按
+各角谱的衰减求积，非整数深度按模包络插值。各段热与末端余热划分同一笔
+基底流入，不能重复计入。窗外差值含场居中和采样误差。热量没有横向分辨率。
+solve 的真空和透明基底各有 TE、TM，界面切向电场同向为相位基准，反向波
+磁导纳反号。loaded 则以激励顺序和各电流谱相位定义理想端子，单位参考电阻，
+以源功归一化，共同求解回扰后的体素、分层热与窗口。实际波导截面到端子的
+耦合仍需提供。connect 可接任意指定无源功率散射阵，反射与透射在引线末端
+给定，源在器件面叠加。源功含回波干涉，回波不可计作耗散，终端未解释量
+也不直接视为热。近奇异回路按 rtol 返回未决。
+
+tests/yee_feedback.py checks a scalar series, independent node equations,
+interval work, substrate boundary translation and repeated modal returns.
+合成端子例中匹配与回反净输入约为 0.36873 和 0.38551 J/Hz。上述对照未解决
+弱损窄峰、近零交叉项、时频比较或 PML 误差，见 #1990。

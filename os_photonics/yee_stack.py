@@ -75,7 +75,7 @@ def _background(t, nodes, layers, z):
     return link
 
 
-def _radiation(t,dx,center,nodes,layers,z,keys,columns,passive):
+def _radiation(t,dx,center,nodes,layers,z,keys,columns,passive,depths):
     """Real-axis propagating and supercritical substrate channels."""
     import numpy as np
     a,w = np.polynomial.legendre.leggauss(nodes)
@@ -86,13 +86,20 @@ def _radiation(t,dx,center,nodes,layers,z,keys,columns,passive):
     eps = [yee_layers.permittivity(row) for row in layers]
     lossy = any(e.imag for e in eps)
     heat = np.zeros((len(layers)-1,columns.shape[1]))
+    # Evaluate the full-plane flux at each Yee window centre as well as
+    # the requested depth boundaries. Keep both distinct from window flux.
+    flux = np.zeros((len(depths)+24 if depths else 0,columns.shape[1]))
+    def deposit(qb,power):
+        if depths:
+            for i,d in enumerate([*depths,*(i+.5 for i in range(24))]):
+                flux[i] += np.exp(-2*d*qb.imag)@power
     cuts = sorted({0.,*(t*math.sqrt(e.real-1) for e in eps)})
     end = 1.92
     if lossy:
         cuts.append(math.sqrt(end**2-t*t))
     else:
         cuts = [h for h in cuts if h<=t*math.sqrt(eps[-1].real-1)]
-    modes = yee_layers.poles(t=t,layers=layers) if passive else []
+    modes = yee_layers.poles(t=t,layers=layers) if passive and not depths else []
     modal = np.zeros((len(modes),columns.shape[1]))
     for lo,hi in [(-t,0.),*zip(cuts,cuts[1:])]:
         theta = (a+1)*np.pi/4
@@ -101,7 +108,7 @@ def _radiation(t,dx,center,nodes,layers,z,keys,columns,passive):
         rho = np.sqrt(t*t+np.sign(lo or 1)*h*h)
         radial = rho[:,None]*np.exp(1j*phi)
         x,y = radial.real.ravel(),radial.imag.ravel()
-        p,q,r,_,_,_,trans,loss = yee_layers.waves(t,np.repeat(rho**2,len(phi)),layers)
+        p,q,r,_,qb,_,trans,loss = yee_layers.waves(t,np.repeat(rho**2,len(phi)),layers)
         k = np.column_stack((2*np.arcsin(x/2),2*np.arcsin(y/2),q))
         jac = scale*np.repeat(dh,len(phi))/np.cos(k/2).prod(axis=1).real
         for j,b in enumerate(_basis(x,y,p,t)):
@@ -110,6 +117,8 @@ def _radiation(t,dx,center,nodes,layers,z,keys,columns,passive):
                 intensity = abs(forward)**2
                 for m,part in enumerate(loss):
                     heat[m] += (.5*jac*part[j])@intensity
+                if depths:
+                    deposit(qb,(.5*jac*trans[j])[:,None]*intensity)
                 if lo<0:
                     bottom += (.5*jac*trans[j])@intensity
                 else:
@@ -145,14 +154,18 @@ def _radiation(t,dx,center,nodes,layers,z,keys,columns,passive):
             for sx,sy in ((1,1),(-1,1),(1,-1),(-1,-1)):
                 ux,vy = np.repeat(sx*u,nodes),sy*v.ravel()
                 x,y = 2*np.sin(ux/2),2*np.sin(vy/2)
-                p,q,_,_,_,_,_,loss = yee_layers.waves(t,x*x+y*y,layers)
+                p,q,_,_,qb,_,trans,loss = yee_layers.waves(t,x*x+y*y,layers)
                 k = np.column_stack((ux,vy,q))
                 jac = scale*nodes/np.pi*(du[:,None]*dv).ravel()/np.sin(q).imag
                 for j,b in enumerate(_basis(x,y,p,t)):
                     intensity = abs(_amplitude(k,b,keys,z)@columns)**2
+                    if depths:
+                        power = (.5*jac*trans[j])[:,None]*intensity
+                        high += power.sum(axis=0)
+                        deposit(qb,power)
                     for m,part in enumerate(loss):
                         heat[m] += (.5*jac*part[j])@intensity
-    return top,bottom,high,heat,modes,modal
+    return top,bottom,high,heat,modes,modal,flux
 
 
 def project(*,window,pitch_nm,ports,rtol=1e-10):
@@ -245,7 +258,7 @@ def prepare(**case):
 
 
 def _prepare(freeze, *,source,shape,pitch_nm,courant,steps,cells,excitations,valid_nm,wavelength_nm,
-            interface,layers,nodes=32,support="monotone"):
+            interface,layers,nodes=32,support="monotone",depths_cells=None):
     if open3d.np is None:
         return dict(status="missing_dependency",package="numpy"),None
     import numpy as np
@@ -257,9 +270,17 @@ def _prepare(freeze, *,source,shape,pitch_nm,courant,steps,cells,excitations,val
             or len(valid_nm)!=2 or not 0<valid_nm[0]<=valid_nm[1]<math.inf
             or type(interface)!=int or not 1<=interface<=2**31 or not layers):
         raise ValueError("invalid stratified lattice study")
-    if support not in ("monotone","passive"):
-        raise ValueError("expected monotone or passive support")
-    epsilon = yee_layers.check(layers)
+    if support not in ("monotone","passive","absorbing"):
+        raise ValueError("expected monotone, passive or absorbing support")
+    absorbing = support=="absorbing"
+    if absorbing:
+        if (not isinstance(depths_cells,(list,tuple)) or not depths_cells
+                or any(type(d) not in (int,float) or not 0<d<math.inf for d in depths_cells)
+                or any(a>=b for a,b in zip(depths_cells,depths_cells[1:]))):
+            raise ValueError("supply increasing positive depths_cells in the absorbing substrate")
+    elif depths_cells is not None:
+        raise ValueError("depths_cells requires absorbing support")
+    epsilon = yee_layers.check(layers,absorbing=absorbing)
     previous = 1
     for j,layer in enumerate(layers if support=="monotone" else []):
         if (set(layer)!=({"epsilon_r","cells"} if j<len(layers)-1 else {"epsilon_r"})
@@ -279,7 +300,9 @@ def _prepare(freeze, *,source,shape,pitch_nm,courant,steps,cells,excitations,val
     summary = dict(source=source,pitch_nm=pitch_nm,wavelength_nm=wavelength_nm,dt_s=dt,
                    time_origin="pulse_start",phase="exp(-iwt)",unit="J/Hz",nodes=nodes,
                    interface=interface,layers=layers,grid_refinement_verified=False)
-    if support=="passive":
+    if absorbing:
+        summary.update(depths_cells=list(depths_cells))
+    if support!="monotone":
         summary.update(support=support,substrate_index=interface+sum(l["cells"] for l in layers[:-1]))
     if not valid_nm[0]<=wavelength_nm<=valid_nm[1]:
         return dict(summary,status="outside_common_band"),None
@@ -340,8 +363,9 @@ def _output(summary,keys,direct,joint,total,t,center,link,cells,drives,excitatio
     pitch_nm = summary["pitch_nm"]
     dx, z = pitch_nm*1e-9, interface-.5
     xyz = np.array([p for p,axis in keys])
-    passive = summary.get("support")=="passive"
-    top,bottom,high,loss,modes,modal = _radiation(t,dx,center,nodes,layers,z,keys,joint,passive)
+    passive = summary.get("support") in ("passive","absorbing")
+    depths = summary.get("depths_cells",[])
+    top,bottom,high,loss,modes,modal,flux = _radiation(t,dx,center,nodes,layers,z,keys,joint,passive,depths)
     if passive:
         summary["guided_modes"] = modes
     factor = 2*center/(MU*C)*dx**2*t
@@ -356,6 +380,11 @@ def _output(summary,keys,direct,joint,total,t,center,link,cells,drives,excitatio
             report[name].update(layer_heat_J_Hz=loss[:,i].tolist(),guided_J_Hz=modal[:,i].sum(),
                                 modal_J_Hz=modal[:,i].tolist())
             report[name]["balance_J_Hz"] -= loss[:,i].sum()+modal[:,i].sum()
+        if depths:
+            levels = flux[:len(depths),i]
+            report[name].update(depth_flux_J_Hz=levels.tolist(),
+                                depth_heat_J_Hz=(-np.diff([bottom[i]+high[i],*levels])).tolist(),
+                                tail_heat_J_Hz=levels[-1])
     summary.update(status="computed",material_edges=n,all_edges=len(keys),energy=report)
     json.dumps(summary,allow_nan=False)
     occupied = {tuple(c["ijk"]) for c in cells}
@@ -397,7 +426,12 @@ def _output(summary,keys,direct,joint,total,t,center,link,cells,drives,excitatio
                                           segments=segments,direction=1 if substrate else -1)
             elif ports:
                 receiver["joint"] = project(window=window,pitch_nm=pitch_nm,ports=ports)
-            if substrate:
+            if substrate and depths:
+                depth = index-summary["substrate_index"]
+                plane = flux[len(depths)+depth,i]
+                receiver.update(depth_cells=depth+.5,plane_J_Hz=plane,
+                                plane_minus_outward_window_J_Hz=plane-receiver["signal"]["signed_J_Hz"])
+            elif substrate:
                 receiver["substrate_minus_outward_window_J_Hz"] = bottom[i]+high[i]-receiver["signal"]["signed_J_Hz"]
             if 2*index+1<min(xyz[:,2]):
                 receiver["vacuum_minus_outward_window_J_Hz"] = top[i]+receiver["signal"]["signed_J_Hz"]
