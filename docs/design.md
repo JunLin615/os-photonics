@@ -142,3 +142,27 @@ Run `python -BI tests/film_accept.py` after installation. 合成增透、高反�
 分光和窄带腔对照独立散射样点。标称腔在 555–580、620–645 nm 反射
 下界分别约 0.9880、0.9544，若跨越中间区间，600 nm 透射峰导致反射
 要求失败。单段预算第一阻带未决。没有实测验证。
+
+### Continuous cone and common thickness shift / 连续角域与整膜厚度比例
+
+Add `angle_range_deg=[-5,12], scale_range=[.99,1.01]` to a band above.
+The first interval must include angle_deg. The second multiplies **all**
+film thicknesses on the exported product, staying within any bounds_nm.
+These ranges and wavelength form a Cartesian product. At each fixed
+index both admittances are monotone in absolute transverse wavenumber.
+Include zero when the angle range crosses normal incidence. Bisect the
+axis with the widest isolated enclosure at the current center. This
+heuristic affects cost. Every leaf still encloses the full box. Here
+max_intervals counts boxes. Replay a failure at wavelength_nm, angle_deg
+and scale. Inspect unresolved_boxes for all three intervals.
+
+每个波段可按上例加入含名义角的外角范围和整膜厚度比例。后者在导出的
+具体工艺成品上再乘一次，全域须符合给定制造限值。逐点检验三维直积域，
+跨法向时含零切向波数。按各轴单独变化的包络宽度选择细分方向，每个
+叶盒仍包住完整三维变化。预算按盒数计，失败给出波长、角度和比例，
+未决保留三维盒。没有逐层独立误差或入射光束权重。
+
+Run `python -BI tests/film_cone.py`. 合成六对高反膜 582–618 nm、
+−5° 至 12°、0.99–1.01 倍厚度，s 和 p 反射下界均超过 0.98，
+分别用 481 和 755 盒。两盒预算未决，改为 0° 至 68° 得到可由
+散射法复现的失败点。
