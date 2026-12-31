@@ -97,7 +97,7 @@ def _exit(path,screen,k,n,pol):
     return h,np.concatenate(amps),_y(n,h/k,pol)
 
 
-def _face(run, screen, wavelength, pol, start, end, layers, d, slope, *,
+def _face(run, screen, wavelength, pol, start, end, layers, d, slope, npts, pad, *,
           reverse=False, launch=False):
     """Return a local strip operator. Depths use deposition file order."""
     if screen is not None:
@@ -114,6 +114,10 @@ def _face(run, screen, wavelength, pol, start, end, layers, d, slope, *,
                 or not np.all(np.isfinite(depths) & (depths>0))
                 or not -min(start,end)<low<high<min(start,end)):
             raise ValueError("check strip coverage, thicknesses and propagating q range")
+        dq = (high-low)/npts
+        if max(abs(low-pad*dq),abs(high+pad*dq)) >= min(start,end):
+            raise ValueError("expanded q interval must propagate at both ports")
+        p = low+(np.arange(-pad,npts+pad)+.5)*dq
         reference = sum(layer["thickness_nm"] for layer in layers)
     k = 2*pi/wavelength
     previous = None
@@ -127,8 +131,6 @@ def _face(run, screen, wavelength, pol, start, end, layers, d, slope, *,
         # After the first pass the incident grid repeats. Reuse the two
         # complex angular operators, never a previously illuminated field.
         if previous is None or not np.array_equal(previous[0],q):
-            dq = (high-low)/len(q)
-            p = low+(np.arange(len(q))+.5)*dq
             delta = k*(q[None,:]-p[:,None])
             R = np.zeros(delta.shape,complex)
             T = np.zeros_like(R)
@@ -150,20 +152,20 @@ def _face(run, screen, wavelength, pol, start, end, layers, d, slope, *,
                           * np.exp(.5j*delta*(left+right)))
                 R += kernel*r
                 T += kernel*t
-            previous = q,p,R,T
-        _,p,R,T = previous
+            previous = q,R,T
+        _,R,T = previous
         return p,R@incoming,T@incoming
     return apply
 
 
 def _diffract(run, front_screen, rear_screen, wavelength, pol, n, glass, out, front, rear,
-              d, tilt, q, a, count, slits, mu, exit_mask):
+              d, tilt, q, a, count, slits, mu, exit_mask, pads):
     """Alternating apertures in each face's own tangent coordinates."""
     k = 2*pi/wavelength
     slope = np.tan(tilt)
-    launch = _face(run,front_screen,wavelength,pol,n,glass,front,d,slope,launch=True)
-    inward = _face(run,front_screen,wavelength,pol,glass,n,front,d,slope,reverse=True)
-    outward = _face(run,rear_screen,wavelength,pol,glass,out,rear,d,np.sin(tilt))
+    launch = _face(run,front_screen,wavelength,pol,n,glass,front,d,slope,len(q),pads[0],launch=True)
+    inward = _face(run,front_screen,wavelength,pol,glass,n,front,d,slope,len(q),pads[0],reverse=True)
+    outward = _face(run,rear_screen,wavelength,pol,glass,out,rear,d,np.sin(tilt),len(q),pads[1])
 
     def cross(tangent, amplitude, returning=False):
         v = np.arcsin(tangent/glass)
@@ -187,7 +189,7 @@ def _diffract(run, front_screen, rear_screen, wavelength, pol, n, glass, out, fr
                      zip((reflected,transmitted),slits)])
 
 
-def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, profile, exit_mask, rear_screen, front_screen, *,
+def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, profile, exit_mask, rear_screen, front_screen, pads, *,
           wavelength_nm, angle_deg, polarization, waist_nm, power_W, x_nm=0):
     if (polarization not in ("s","p") or not -90 < angle_deg < 90
             or not all(isfinite(v) and v>0 for v in (wavelength_nm, waist_nm, power_W))
@@ -238,7 +240,7 @@ def _beam(run, npts, count, n, glass, out, front, rear, d, tilt, slits, mu, prof
 
     if rear_screen is not None or front_screen is not None:
         return _diffract(run,front_screen,rear_screen,wavelength_nm,pol,n,glass,out,
-                         front,rear,d,tilt,q,a,count,slits,mu,exit_mask)
+                         front,rear,d,tilt,q,a,count,slits,mu,exit_mask,pads)
     r,t = coat(n,glass,front,q)
     reflected = [(k*q,combine(a*r),_y(n,q,pol))]
     transmitted = []
@@ -302,7 +304,8 @@ def _media(run, beams, **specs):
 
 def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
-          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None, rear_screen=None, front_screen=None):
+          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None, rear_screen=None,
+          front_screen=None, q_padding=None):
     """coherence=None requests polynomial coefficients for continuous studies."""
     slits = (slit_R_nm,slit_T_nm)
     mu = np.asarray([0] if coherence is None else coherence,dtype=float)
@@ -323,14 +326,34 @@ def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
         mu = None
     if (rear_screen is not None or front_screen is not None) and profile is not None:
         raise ValueError("choose either screens or beamlet profiles")
+    if q_padding is None:
+        q_padding = {}
+    if not isinstance(q_padding,dict) or set(q_padding)-{"front","rear"}:
+        raise ValueError("provide q_padding by face")
+    pads = (q_padding.get("front",0),q_padding.get("rear",0))
+    for screen,pad in zip((front_screen,rear_screen),pads):
+        if (type(pad)!=int or pad<0 or pad%2 or samples+2*pad>512
+                or (pad and screen is None)):
+            raise ValueError("use even padding on finite faces with at most 512 total directions")
     records = []
     with session() as run:
         media = _media(run, beams, incident_n=incident_n, substrate_n=substrate_n, exit_n=exit_n)
         for beam, row in zip(beams, media):
-            fine, coarse = [_beam(run,m,returns,row["incident_n"],row["substrate_n"],row["exit_n"],layers,
-                                  back_layers,substrate_thickness_nm,tilt,
-                                  slits,mu,profile,exit_mask,rear_screen,front_screen,**beam) for m in (samples,samples//2)]
-            records.append((fine[:,0],fine[:,0]-coarse[:,0],fine[:,0]-fine[:,1]))
+            def trace(m, padding):
+                return _beam(run,m,returns,row["incident_n"],row["substrate_n"],row["exit_n"],
+                             layers,back_layers,substrate_thickness_nm,tilt,slits,mu,profile,
+                             exit_mask,rear_screen,front_screen,padding,**beam)
+            fine = trace(samples,pads)
+            coarse = trace(samples//2,tuple(p//2 for p in pads))
+            record = [fine[:,0],fine[:,0]-coarse[:,0],fine[:,0]-fine[:,1]]
+            if any(pads):
+                # Telescope the signed polynomial changes in a fixed order:
+                # original windows -> wider front -> wider front and rear.
+                middle = trace(samples,(pads[0],0)) if pads[1] else fine
+                base = trace(samples,(0,0)) if pads[0] else middle
+                record.extend([middle[:,0]-base[:,0],fine[:,0]-middle[:,0]])
+                row["q_padding"] = q_padding
+            records.append(record)
     if not np.all(np.isfinite(records)):
         raise ValueError("nonfinite flux")
     if profile is not None:
@@ -350,7 +373,8 @@ def _records(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
 
 def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
           slit_R_nm, slit_T_nm, coherence, atol_W, incident_n=1, exit_n=1,
-          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None, rear_screen=None, front_screen=None):
+          layers=(), back_layers=(), samples=64, returns=6, profile=None, exit_mask=None, rear_screen=None,
+          front_screen=None, q_padding=None):
     """Sum mutually incoherent beam watts at each round-trip coherence."""
     if np is None:
         return dict(status="missing_dependency",package="numpy")
@@ -361,16 +385,18 @@ def solve(*, source, substrate_n, substrate_thickness_nm, wedge_deg, beams,
                        beams=beams,slit_R_nm=slit_R_nm,slit_T_nm=slit_T_nm,coherence=coherence,
                        atol_W=atol_W,incident_n=incident_n,exit_n=exit_n,layers=layers,
                        back_layers=back_layers,samples=samples,returns=returns,profile=profile,exit_mask=exit_mask,
-                       rear_screen=rear_screen,front_screen=front_screen)
+                       rear_screen=rear_screen,front_screen=front_screen,q_padding=q_padding)
     records[:,1:] = abs(records[:,1:])
     mu = np.asarray(coherence,dtype=float)
-    powers, grid, tail = np.sum(records,axis=0)
+    powers, *changes = np.sum(records,axis=0)
+    total = sum(changes)
+    labels = ("grid_change_W","order_change_W","front_window_change_W","rear_window_change_W")
     def ports(v):
         return dict(slit_R_W=float(v[0]),slit_T_W=float(v[1]))
     cases = [dict(coherence=float(m), **ports(powers[:,i]),
-                  grid_change_W=grid[:,i].tolist(), order_change_W=tail[:,i].tolist(),
+                  **{key:v[:,i].tolist() for key,v in zip(labels,changes)},
                   by_beam=[ports(r[0][:,i]) for r in records],
-                  status="sampled" if max(grid[:,i]+tail[:,i])<=atol_W else "unresolved")
+                  status="sampled" if max(total[:,i])<=atol_W else "unresolved")
              for i,m in enumerate(mu)]
     return dict(source=source, incident_W=sum(b["power_W"] for b in beams),
                 media_by_beam=media, cases=cases, samples=samples, returns=returns, atol_W=atol_W,

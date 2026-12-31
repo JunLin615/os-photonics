@@ -37,3 +37,14 @@ for name,center in [("A",74),("B",77)]:
 print(both["fit"],both["holdout"],both["system"])
 assert both["fit"]==[[0,1]] and both["holdout"]["status"]=="pass"
 assert both["system"]["fail_on_fit"]==[[0,1]]
+
+# Added directions enter the same fit and system checks as the base map.
+settings.update(q_padding=dict(front=48,rear=24))
+front.update(q_range=[.20,.22])
+screen.update(q_range=[.20,.22])
+expanded = wedge_lot.solve(**job,rear_map=screen,front_map=front)
+print(expanded["fit"],expanded["holdout"],expanded["system"])
+for site in expanded["sites"].values():
+    for c in site["channels"].values():
+        assert c["front_window_change_cap_W"]>0 and c["rear_window_change_cap_W"]>0
+assert expanded["holdout"]["status"]==expanded["system"]["status"]=="unresolved"
