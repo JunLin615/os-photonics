@@ -1,7 +1,7 @@
 """Standalone standard-library reader for process-box power responses."""
 from hashlib import sha256
 import json
-from math import fsum, isfinite, prod
+from math import fsum, isfinite, prod, prod
 from itertools import product
 import sys
 
@@ -37,6 +37,35 @@ def read(*, table, rows):
     return _score(table,rows,[])
 
 
+def _paths(row,domain):
+    """Compile serial paths on the same joint process box. None means uncovered."""
+    if set(row)-{"id","paths","limits_W","uncovered_W"} or not row["paths"]:
+        raise ValueError("supply named paths and receiver limits")
+    for path in row["paths"]:
+        if set(path)!={"power_W","steps"} or not path["steps"]:
+            raise ValueError("give launch watts and a nonempty path")
+        indices = []
+        for j,step in enumerate(path["steps"]):
+            if set(step)!={"channel","ray"} or step["channel"] not in domain:
+                raise ValueError("use a known channel and a ray without power")
+            offset,channel = domain[step["channel"]]
+            if j+1<len(path["steps"]) and channel["quantity"] not in ("R","T"):
+                raise ValueError("absorption must terminate a path")
+            ray = step["ray"]
+            wave = ray["wavelength_nm"]
+            if (type(wave) not in (int,float) or not isfinite(wave) or wave<=0
+                    or ray.get("polarization") not in ("s","p")
+                    or type(ray.get("angle_deg")) not in (int,float) or not isfinite(ray["angle_deg"])
+                    or "power_W" in ray or "weight" in ray):
+                raise ValueError("require a single s or p ray at each step")
+            if j==0:
+                launch = wave,ray["polarization"]
+            if (wave,ray["polarization"])!=launch:
+                raise ValueError("use fixed wavelength and a transported s or p basis")
+            indices.append(offset+channel["samples"].index(ray) if ray in channel["samples"] else None)
+        yield tuple(indices),_power(path["power_W"])
+
+
 def _score(table, rows, grades):
     data = table["data"]
     if data["format"]!="process-power-1" or _digest(data)!=table["sha256"]:
@@ -50,24 +79,32 @@ def _score(table, rows, grades):
         raise ValueError("give distinct channel ids")
     channels, weights = [], []
     for row in rows:
-        if set(row)-{"id","device","quantity","layer_span","limits_W","samples","uncovered_W"}:
+        if "paths" not in row and set(row)-{"id","device","quantity","layer_span","limits_W","samples","uncovered_W"}:
             raise ValueError("unexpected channel fields")
-        offset,channel = domain[row["id"]]
-        if any(channel[k]!=row.get(k) for k in ("device","quantity","layer_span")):
-            raise ValueError("incompatible channel")
+        if "paths" not in row:
+            offset,channel = domain[row["id"]]
+            if any(channel[k]!=row.get(k) for k in ("device","quantity","layer_span")):
+                raise ValueError("incompatible channel")
         low,high = map(_power,row["limits_W"])
         if low>high:
             raise ValueError("reversed limits")
         covered,missing = [], [_power(row.get("uncovered_W",0))]
         unknown = []
-        for i,sample in enumerate(row["samples"]):
+        if "paths" in row:
+            for i,(indices,watts) in enumerate(_paths(row,domain)):
+                if None in indices:
+                    missing.append(watts)
+                    unknown.append(i)
+                else:
+                    covered.append((indices,watts))
+        for i,sample in enumerate(row.get("samples",[])):
             ray = dict(sample)
             watts = _power(ray.pop("power_W"))
             if any(type(ray.get(k)) not in (int,float) or not isfinite(ray[k])
                    for k in ("wavelength_nm","angle_deg")) or ray["wavelength_nm"]<=0:
                 raise ValueError("give finite angle and positive wavelength")
             if ray in channel["samples"]:
-                covered.append((offset+channel["samples"].index(ray),watts))
+                covered.append(((offset+channel["samples"].index(ray),),watts))
             else:
                 missing.append(watts)
                 unknown.append(i)
@@ -84,8 +121,8 @@ def _score(table, rows, grades):
                 raise ValueError("incomplete box")
             inside = possible = True
             for c,terms in zip(channels,weights):
-                lo = fsum(w*ranges[i][0] for i,w in terms)
-                hi = fsum(w*ranges[i][1] for i,w in terms)+c["uncovered_W"]
+                lo = fsum(w*prod(ranges[i][0] for i in path) for path,w in terms)
+                hi = fsum(w*prod(ranges[i][1] for i in path) for path,w in terms)+c["uncovered_W"]
                 a,b = c["predicted_W"] or (lo,hi)
                 c["predicted_W"] = [min(a,lo),max(b,hi)]
                 left,right = c["limits_W"]

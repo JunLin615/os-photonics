@@ -626,3 +626,23 @@ unresolved option could still work. No production yield estimates.
 对照六次直接求解。合成双层各从 ±8 nm 收窄到 ±2 nm，成本 4+7，
 泄漏上界从 698.820 降至 644.103 µW，六种组合两种通过四种未决。
 改动留出批会阻止验收。真实成本与工艺能力需另给。
+
+### Serial instrument paths / 多器件整机路径
+
+In process_table.read or plan use a receiver row with id, limits_W,
+optional uncovered_W and paths. Each path has power_W at launch and
+ordered steps with channel (stored row id) and ray (exact stored sample
+without power_W). Use one wavelength, one transported s or p basis and
+a known optical route. Supply any folding angles explicitly. Intermediate
+channels must be R or T. Products are evaluated on each common process
+box before summing mutually incoherent path powers. Missing rays leave
+the whole launch power of that path uncovered. Count each physical branch
+once. The reader does not trace geometry, model coherent loops, rotate
+polarization or validate branch completeness.
+
+同一个整机表内逐路径给出起始瓦数及有序通道、光线工况，固定波长并保持
+同一 s 或 p 基。最后一步可以是吸收。每个共同工艺盒内先连乘后作非相干
+功率求和，未命中工况按整条路径未覆盖处理。使用者负责方向、分支完备和
+防止重复计数。python -BI tests/process_path.py 复核共享厚度漂移下的反射
+再透射，201 个合成解析点均在范围内，上界 214.10 µW，拆开取最大值为
+276.67 µW。
