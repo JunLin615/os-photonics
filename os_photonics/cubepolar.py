@@ -745,6 +745,58 @@ def focus_far(packet, wavelength_nm, jones, directions, power_W=None):
                 rows=[sample(**d) for d in directions])
 
 
+def focus_guided(packet, wavelength_nm, jones, sectors, panels=64, power_W=None):
+    """Mode-resolved outgoing sector powers in a transparent symmetric plate."""
+    from cmath import exp
+    from math import pi, radians
+    if (packet.get("kind")!="focused_patch" or not _wavelength(wavelength_nm)
+            or type(panels) is not int or panels<2 or not sectors):
+        raise ValueError("expected focused packet, wavelength, sectors and panels >= 2")
+    x,y = (complex(*z) for z in jones)
+    _check_states([(1.,x,y)])
+    line, = [r for r in packet["rows"] if r["wavelength_nm"]==wavelength_nm] or [dict(status="outside_domain")]
+    if line["status"]!="computed":
+        return dict(status=line["status"])
+    data = line.get("radiation")
+    if not data:
+        return dict(status="moments_unavailable")
+    modes = line["probes"][0]["flux"].get("modes")
+    if not modes:
+        return dict(status="modes_unavailable")
+    power = data["pupil"]["power_W"] if power_W is None else power_W
+    if not 0<=power<float("inf"):
+        raise ValueError("expected nonnegative pupil watts")
+    k = 2*pi*data["host_n"]/wavelength_nm
+    sites = [(site["center_nm"],[x*complex(*u)+y*complex(*v) for u,v in zip(*site["basis_nm3"])])
+             for site in data["sites"]]
+
+    def project(mode,phi):
+        a,b = cos(phi),sin(phi)
+        u,q = mode["u"],mode["q"]
+        total = 0j
+        for (cx,cy,cz),(px,py,pz) in sites:
+            p = a*py-b*px if mode["polarization"]=="TE" else 1j*u*(a*px+b*py)+q*pz
+            total += exp(-k*(u*cz+1j*q*(a*cx+b*cy)))*p
+        return power*k**6*mode["residue"]*abs(total)**2/(2*pi)
+
+    rows = []
+    for start,end in sectors:
+        if not (isfinite(start) and 0<end-start<=360):
+            raise ValueError("supply increasing sectors of at most 360 degrees")
+        a,d = radians(start%360),radians(end-start)
+        terms = []
+        for mode in modes:
+            def integral(n):
+                values = [project(mode,a+d*j/(2*n)) for j in range(2*n+1)]
+                return d*(values[0]+values[-1]+4*fsum(values[1::2])+2*fsum(values[2:-1:2]))/(6*n)
+            coarse,fine = integral(panels),integral(2*panels)
+            terms.append(dict(polarization=mode["polarization"],order=mode["order"],
+                              effective_n=mode["effective_n"],power_W=fine,change_W=fine-coarse))
+        rows.append(dict(sector_deg=[start,end],modes=terms,power_W=fsum(t["power_W"] for t in terms),
+                         change_l1_W=fsum(abs(t["change_W"]) for t in terms)))
+    return dict(status="computed",panels=2*panels,rows=rows,power_W=power,wavelength_nm=wavelength_nm)
+
+
 def focus_near(packet, wavelength_nm, jones):
     """Read normalized complex electric fields at registered probes."""
     if packet.get("kind")!="focused_patch" or not _wavelength(wavelength_nm):
@@ -1384,6 +1436,8 @@ def _read(packet, query):
     if packet.get("kind") == "focused_patch":
         if set(query)=={"wavelength_nm","jones"}:
             return focus_near(packet,**query)
+        if "sectors" in query:
+            return focus_guided(packet, **query)
         if "widths_nm" in query:
             return focus_layer_heat(packet, **query)
         if "directions" in query:

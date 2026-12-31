@@ -26,3 +26,25 @@ packet=build(case,wavelengths_nm=[532])
 flux=read_focus(packet,[dict(wavelength_nm=532,weight=1,ensemble=[[1,[1,0],[0,0]]])])["flux"]
 assert abs(flux["covered_contribution"]["guided_W"]-beam["guided_W"])<1e-18
 print(beam["guided_W"],beam["balance_error_W"])
+
+# Load the same plate with transverse and axial photoelastic response.
+from os_photonics.cubepolar import focus_guided
+field=dict(source="synthetic",layers=[dict(strain_xy=.001,strain_z=.003,p11=.12,p12=.28,dn=.003)])
+hot=build(dict(case,support_field=field),wavelengths_nm=[532])
+jones=[[.6,0],[0,.8]]
+line=hot["rows"][0]
+layer,=line["support_layers"]
+assert layer["n"]!=layer["n_z"]
+sectors=focus_guided(hot,532,jones,[[0,120],[120,360],[-180,180]],panels=256)["rows"]
+for m in sectors[-1]["modes"]:
+    n=layer["n"]
+    ne=m["effective_n"]
+    b=layer["n_z"] if m["polarization"]=="TM" else n
+    h=sqrt(b*b-ne*ne)*n/b
+    t=tan(pi*layer["thickness_nm"]*h/532)
+    f=1 if m["polarization"]=="TE" else n*n
+    assert abs(h*(t if m["order"]==0 else -1/t)-f*sqrt(ne*ne-1))<1e-12
+guided=read_focus(hot,[dict(wavelength_nm=532,weight=1,ensemble=[[1,*jones]])])["rows"][0]["guided_W"]
+assert abs(sectors[-1]["power_W"]-guided)<1e-18
+assert abs(sectors[0]["power_W"]+sectors[1]["power_W"]-guided)<1e-18
+print(guided,[s["power_W"] for s in sectors])

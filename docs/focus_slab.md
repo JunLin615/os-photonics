@@ -3,7 +3,7 @@
 Install locally, then run `python -I tests/focus_slab.py`. For a finite
 `array_patch` illuminated through air set `support.n=1`, `background_n=1`,
 `support.glass_pupil` with NA up to one, and one `support.support_layers`
-entry with real n > 1 and thickness_nm. The plate extends laterally to
+entry with real n > 1, optional axial n_z > 1 and thickness_nm. The plate extends laterally to
 infinity. The pupil launches from the rear toward +z' with exp(−iωt),
 Jones x', y' and phase reference at the rear face. Near probes use the
 front origin. No wave is launched through an edge.
@@ -20,7 +20,7 @@ stored probes refer to the original test polarizations.
 相位参考在后表面，坐标同 subvoxel。合成用例和入口见上。
 逐极点在局部区间减去奇项、解析积分主值并加 iπ 倍留数，参与
 反射反馈和透射近场。导波功率按各模式的偶极角谱投影独立求和。
-`guided_W` 属于散射，与两侧辐射和吸收分列。只支持对称透明各向同性单板，
+`guided_W` 属于散射，与两侧辐射和吸收分列。只支持对称包层的透明单板，允许法向单轴，
 无侧边反射。限制为 k d sqrt((n/host)²−1) ≤ 64，近截止可能未决。
 须检查积分、偶极网格和板厚变化，能量平衡不保证场精度。
 
@@ -72,3 +72,18 @@ probe packet use the focus_layer_heat arguments excluding packet on stdin.
 限 12 个轴向切片、64 个占用单元。该模型含边缘散射和材料吸收，
 无无限板导模出射端口。离线读回的 material_W 按物理层汇总，
 device 按原始体元接 volumegrid。曲面是输入，未求机械平衡。
+
+## Guided sectors / 导模方位接收
+
+With export_models enabled call `cubepolar.focus_guided` or pass
+wavelength_nm, jones and sectors to the independent reader. Use ascending
+[start,end] degree pairs from +x' toward +y', at most one turn each.
+Each bin is independent and may overlap. Powers integrate all lateral
+flux crossing that angular sector at infinity, with no edge or receiver
+efficiency. Double the Simpson panel count and check change_l1_W.
+Both ordinary and axial indices must exceed the ambient index.
+
+支持法向单轴透明板的普通和非常光，两个折射率均须高于外界。
+保存偶极矩后可离线读指定方位的分模功率。各区间独立，从 +x'
+向 +y' 递增，角度为度。按无限远角谱积分，未计端面与接收器
+损失。请加密 panels 并检查逐模功率变化绝对值之和。

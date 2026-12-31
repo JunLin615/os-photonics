@@ -12,7 +12,7 @@ module.exports=function stack(input,k,m) {
   if(layers===undefined) return null;
   const host=input.background_n??1;
   const plate=m===1&&Array.isArray(layers)&&layers.length===1&&layers[0]?.n>host&&
-    (layers[0].n_z??layers[0].n)===layers[0].n;
+    (layers[0].n_z??layers[0].n)>host;
   if(!input.glass_pupil||!(m>1||plate)||!Array.isArray(layers)||!layers.length||
      layers.some(l=>!l||!(Number.isFinite(l.n)&&l.n>0&&(plate||l.n<=input.substrate_n)&&
        (l.n_z===undefined||(Number.isFinite(l.n_z)&&l.n_z>0&&(plate||l.n_z<=input.substrate_n)))&&
