@@ -652,3 +652,42 @@ Unlisted witnesses follow the original candidate scale rule.
 `python -I tests/lot_witness.py`。合成例见证膜 n=2.5，600 nm 处半波与
 四分之一波的反射率分别为 4% 和约 37.565%，与解析式核对。成品 n=2，
 留出和整机电流不随见证变化。只检验预列组合，未推断工艺概率。
+
+### Decide which parts to remeasure / 根据整批判据选择补测件
+
+```python
+probe = dict(wavelength_nm=400, angle_deg=0, polarization="s", quantity="R", abs_error=.01)
+options = [dict(unit=u, site="C", probe=probe, cost=c) for u,c in zip("ABA",[8,3,2])]
+job["decision"] = dict(options=options, max_states=10000)
+# After recording the manifest, append independent bounded spectra
+request = supplement(saved, verification=fresh, condition_decision=True)
+```
+
+Use with material_tables. Read result.decision separately from the original
+acceptance. The same calculation is available via lot_probes.decide(saved=saved,
+options=options, condition=False) or JSON stdin to os_photonics.lot_probes.
+Costs are additive positive integers in one user unit. Each probe follows
+lot_probes.plan. Two process cases with different lot grades are separated
+when every cross-case model pair on that part has disjoint closed intervals
+of possible readings. Missing predictions cannot separate. A dynamic
+program maximizes the number of separated case pairs then minimizes cost.
+selected indexes options from zero. over_budget leaves the plan unset.
+partial can also mean a case remains internally unresolved, for instance
+because a calibration or part is missing. Even separation assumes the true
+case is listed and the supplied error bounds hold.
+
+Only with explicit condition=True and independent verification does the
+conditional report exclude a whole process case, when some part has every
+retained model contradicted by at least one reading. Unavailable models
+stay possible. The original checks, candidate sets and grades are preserved.
+No remaining case gives inconsistent, never a pass. Confirm acquisition
+independence separately. The digest check detects identical bytes only.
+
+仅用于 material_tables。按整批结论不同的工艺方案配对，逐候选比较补测
+可能区间。某件能区分两方案需所有跨方案模型对的闭区间均不交。以正整数
+成本先最大化可区分对数，再最小化代价。返回从零开始的选项编号。状态
+过多返回 over_budget，方案内部仍有未决则 partial。显式启用条件判读并
+提供独立光谱后，某件全部候选均与补测冲突才排除该整批方案。无方案可留时
+为 inconsistent。保留原验收，不重拟合，结论依赖于方案覆盖和误差界。
+请自行核实采集独立性。安装后运行 `python -I tests/lot_decision.py`，
+合成两件例在三项中选成本 3 和 2 的两项，补测后分别检查通过、失败和矛盾。

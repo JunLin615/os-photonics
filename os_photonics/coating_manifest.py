@@ -303,7 +303,7 @@ def _materials(*, material_tables=None, **arguments):
     return _combined("materials", results)
 
 
-def solve(*, verification=None, **arguments):
+def solve(*, verification=None, decision=None, **arguments):
     """Keep supplementary validation separate from original acceptance."""
     result = _materials(**arguments)
     if verification is not None:
@@ -313,11 +313,14 @@ def solve(*, verification=None, **arguments):
         result["verification"] = [_compare(result, **item) for item in verification]
         if len(verification) > 1:
             result["joint_verification"] = joint_checks(result["verification"])
+    if decision is not None:
+        from .lot_probes import _decision
+        result["decision"] = _decision(result, **decision)
     return result
 
 
 def supplement(saved, *, spectra=None, exposure_files=None, thickness=None, verification=None,
-               blend_references=None, reference_weights=None):
+               blend_references=None, reference_weights=None, condition_decision=False):
     """Return a new study request. Never overwrite an acquisition or the old study."""
     request = deepcopy(saved["input"])
     if request.get("utility") != "coating_manifest":
@@ -347,7 +350,11 @@ def supplement(saved, *, spectra=None, exposure_files=None, thickness=None, veri
         job["exposure_files"] = (job.get("exposure_files") or []) + exposure_files
     if verification is not None:
         job["verification"] = (job.get("verification") or []) + verification
-    settings = ("continuous", "shared_gain", "references", "response_shapes", "material_tables", "verification")
+    if condition_decision:
+        if not verification or "decision" not in job:
+            raise ValueError("provide fresh verification for the existing decision plan")
+        job["decision"]["condition"] = True
+    settings = ("decision", "continuous", "shared_gain", "references", "response_shapes", "material_tables", "verification")
     prepare(**{k: v for k, v in job.items() if k not in settings})
     return request
 
