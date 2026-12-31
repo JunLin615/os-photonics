@@ -78,3 +78,21 @@ for d in (89.99,90.01):
         x,y = 30*a+5*t*b,5*a+20*t*b
     assert lo<=.0007*t*u<=hi
 print("manufacturing interval",lo,hi,bounded["acceptance"])
+
+# Same optical cascade with physical material and contact resistances.
+request.pop("response_K_W")
+request["columns"] = {name:dict(area_m2=1e-10,conductivity_W_mK=[1.,2.],
+    contacts_K_W=[2000],front_K_W=None,rear_K_W=10000) for name in "XY"}
+column = process_feedback.solve(**request)
+assert column["status"]=="enclosed"
+print("column rises",column["cells"][0]["history"][-1])
+for d in (89.99,90.01):
+    x = y = 0
+    for _ in range(24):
+        t,a = airy(.04,x,d)
+        u,b = airy(.08,y,d)
+        x = .001*a*(12750+10*d*(1+.0001*x)/3)
+        y = .001*t*b*(12750+10*d*(1+.0001*y)/3)
+    for value,(lo,hi) in zip([x,.001*a*10375,y,.001*t*b*10375],
+                              column["cells"][0]["history"][-1]["rise_K"]):
+        assert lo<=value<=hi

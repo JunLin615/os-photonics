@@ -24,7 +24,7 @@ def _warm(layer,width,law,span):
     return dict(n=n,thickness_nm=d*factor),(radius,err)
 
 
-def _cell(run,data,cell,box,paths,laws,matrix,steps):
+def _cell(run,data,cell,box,paths,laws,matrix,steps,columns):
     selected = {f["converters"][0]["device"]:f for f in cell["films"]}
     indices = data["materials"][cell["model"]]["indices"]
     cold = list(pf._stacks(data["system"],indices,cell["point"],selected,box))
@@ -32,10 +32,13 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps):
     lookup = {(a["device"],a["layer"]):i for i,a in enumerate(laws)}
     if set(lookup)!=set(keys) or len(lookup)!=len(laws):
         raise ValueError("map every exported layer exactly once")
+    if columns is not None and set(columns)!=set(selected):
+        raise ValueError("give one thermal column per device")
     spans = [[0,a["max_rise_K"]] for a in laws]
     history = []
     for _ in range(steps):
         updated = dict(cell,films=[])
+        geometry = {}
         for name,stack,widths,info in cold:
             film = selected[name]
             layers,spread = [],[]
@@ -44,6 +47,8 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps):
                 warm,error = _warm(layer,width,laws[k],spans[k])
                 layers.append(warm)
                 spread.append(error)
+            geometry[name] = [[max(0,l["thickness_nm"]-e),l["thickness_nm"]+e]
+                              for l,(e,_) in zip(layers,spread)]
             distances = [c["samples"][0]["reference"]["distance_nm"] for c in film["converters"][::2]]
             samples = [{k:v for k,v in s.items() if k!="launch"} for s in film["samples"]]
             hot = pf._solve(run,name,film["source"],dict(stack,layers=layers),samples,distances,spread,True)
@@ -53,7 +58,16 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps):
         for a in laws:
             loads = result["loads"].get(a["device"])
             power.append(loads["layer_ranges_W"][a["layer"]] if loads else [0,0])
-        image = [[pt._power(fsum(k*q[i] for k,q in zip(row,power))) for i in (0,1)] for row in matrix]
+        if columns is None:
+            image = [[pt._power(fsum(k*q[i] for k,q in zip(row,power))) for i in (0,1)] for row in matrix]
+        else:
+            from ._process_column import rise
+            image = [None]*len(laws)
+            for name,depth in geometry.items():
+                order = [lookup[name,i] for i in range(len(depth))]
+                bounds = rise(thickness_nm=depth,power_W=[power[i] for i in order],**columns[name])
+                for i,span in zip(order,bounds):
+                    image[i] = span
         history.append(dict(rise_K=spans,image_K=image))
         if len(history)==1 and any(b>v for (_,b),(_,v) in zip(image,spans)):
             return None,dict(result,history=history,status="unresolved")
@@ -68,35 +82,36 @@ def _cell(run,data,cell,box,paths,laws,matrix,steps):
     return updated,dict(result,history=history,status="enclosed")
 
 
-def solve(*,bundle,paths,rows,layers,response_K_W,source,steps=4,max_samples=4096):
+def solve(*,bundle,paths,rows,layers,source,response_K_W=None,columns=None,steps=4,max_samples=4096):
     """Enclose every fixed point in the specified rise box, testing initial invariance."""
     data = bundle["data"]
     n = len(layers)
     if ("thermal" in data or data["format"]!="process-films-2" or bundle["sha256"]!=pt._digest(data)
             or not isinstance(source,str) or not source.strip() or not n or not paths
             or not rows or any("paths" not in row for row in rows)
-            or len(response_K_W)!=n or any(len(row)!=n for row in response_K_W)
+            or (response_K_W is None)==(columns is None)
+            or response_K_W is not None and (len(response_K_W)!=n or any(len(row)!=n for row in response_K_W))
             or type(steps) is not int or steps<1 or type(max_samples) is not int or max_samples<1):
-        raise ValueError("give continuous bundle, paths, path rows, sourced square thermal matrix and budgets")
+        raise ValueError("give continuous bundle, paths, path rows, sourced thermal model and budgets")
     for law in layers:
         if (set(law)-{"dn_K_inv","dk_K_inv","expansion_K_inv"}!={"device","layer","max_rise_K"}
                 or type(law["layer"]) is not int or not pt._power(law["max_rise_K"])):
             raise ValueError("name each layer and a positive temperature rise limit")
-    for row in response_K_W:
+    for row in response_K_W or []:
         for k in row:
             pt._power(k)
     units = sum(len(f["samples"]) for c in data["cells"] for f in c["films"])*9*steps
     if units>max_samples:
         raise ValueError("thermal film sample budget exceeded")
     settings = dict(source=source,paths=paths,layers=layers,response_K_W=response_K_W,
-                    cold_sha256=bundle["sha256"],steps=steps)
+                    cold_sha256=bundle["sha256"],steps=steps,columns=columns)
     base = data["base"]
     models = {m["id"]:m for m in base["models"]}
     cells,reports = [],[]
     with session() as run:
         for cell in data["cells"]:
             box = models[cell["model"]]["process_boxes"][cell["index"]]
-            updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps)
+            updated,report = _cell(run,data,cell,box,paths,layers,response_K_W,steps,columns)
             reports.append(report)
             if updated:
                 cells.append(updated)
