@@ -54,3 +54,26 @@ for b in out["boxes"]:
             power = sum(_powers(stack,layers,r,r["polarization"])["T"]*r["weight"]/4 for r in rays)
             assert b["ranges"][2][0] <= power <= b["ranges"][2][1]
 print(out["initial"],out["visited"])
+
+# Absorbing first layer, transparent second layer. Flux deficit independently
+# gives both total and selected layer absorption, for every sampled process.
+stack["layers"][0]["n"] = [2,.04]
+job["stacks"][-1]["method"] = "taylor"
+job["rows"] += [dict(target,id=key,device="second",quantity=key,samples=rays,limits=[0,1],
+                      **(dict(layer_span=[0,1]) if key == "selected_A" else {}))
+                for key in ["R","A","selected_A"]]
+lossy = solve(job)["result"]
+assert lossy["initial"]["status"] == "feasible"
+widest = 0.
+for b in lossy["boxes"]:
+    for f in b["box"][0]:
+        for u in b["box"][1]:
+            layers = [((150*f+u),[(400,2+.04j),(800,2+.04j)]),(105*f,[(400,1.4),(800,1.4)])]
+            def mean(key):
+                return sum(_powers(stack,layers,r,r["polarization"])[key]*r["weight"]/4 for r in rays)
+            t,r = mean("T"),mean("R")
+            for (lo,hi),v in zip(b["ranges"][2:],[t,r,1-t-r,1-t-r]):
+                assert lo <= v <= hi
+                widest = max(widest,hi-lo)
+print("largest lossy interval",widest)
+assert widest < .1

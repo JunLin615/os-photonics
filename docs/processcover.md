@@ -64,3 +64,27 @@ fit 决定原始域，holdout 只检查是否重叠，verify 另算同一参数�
 与自身不可区分。盒数不代表概率。budget 表示仍有粗盒。使用浮点裕量，
 未定向舍入。仅整盒有解且全域结论一致才作明确判定。合成例按上述命令
 核对双解、独立补测、矛盾和多层双色成品。
+
+## Loss and layer heating budgets / 有损膜与分层吸收
+
+Use `method="taylor"` alongside id, unit, axes and stack for a front
+coating with passive films. Omit rear data. The two exterior media must
+be real and propagating at each sample. At each process box the method
+forms independent layer thickness intervals before bounding complex
+fields. This can overstate variation inside a box. The default reflection
+method above retains a shared scale for transparent stacks. Different
+devices may use different methods in the same study.
+
+For Taylor rows use R, T, A or selected_A. Supply layer_span=[start,stop]
+only for selected_A. Count layers from zero in incident order, excluding
+stop. The difference in normal Poynting flux includes interference inside
+lossy films. Values are absorbed fractions of incident power, before
+thermalization. Use actual power weights to predict absorbed fractions
+for the same discrete beam. Broad boxes can leave [0,1] bounds.
+
+有损正面膜在器件上指定 method="taylor"，两侧外介质要求透明且可传播。
+每盒内先对各层厚度取独立区间，可能放宽原有关联。同一任务可包含默认
+透明膜反射算法与有损算法。A 表示全部膜层吸收，selected_A 另给从零起
+左闭右开的 layer_span，按法向通量差保留有损层内干涉。吸收比例相对于
+入射功率，另需热化依据。上述安装测试还用双色斜入射、第一层有损而
+第二层透明的特征矩阵通量亏损核对全膜与选层吸收区间。
