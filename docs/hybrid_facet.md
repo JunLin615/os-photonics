@@ -1199,3 +1199,38 @@ window the bulk cladding model still applies.
 with OS Physics 3b4f004. Synthetic moving relief and right feed /
 合成倾斜端面联算，右引线两柱 303.77325、311.27369 K，
 与分区均温解相比 S 实虚分量最大变化 2.64e−6。
+
+### Moving joints / 多段共面
+
+Use the same relief_snap_nm setting with several consecutive both-sector
+layers, one core thermal law per original layer. Use identical sampled
+shape, padding, quadrature, core footprint and mask, orientation and
+cladding throughout. The core indices, extinction and lengths may differ.
+For saved bench motion call hybrid_solid.relief_stack with layers, solid,
+result, tolerance_m and snap_nm. Each layer must remain a connected axial
+span in the sampled representation.
+
+Both sides of each internal joint must give identical snapped heights at
+every column. Partition all interfaces together. A slab crossing a joint
+can now contain several materials side by side via column_index.
+relief.joints_nm records the internal maps in axial order. Each row of
+column_sections names the original zero-based layer for every padded
+column (x fastest, −1 for cladding). For this mode mapping.sections
+gives the original material temperature weights. Read power diagnostics
+from mapping.slabs because flux loss across a mixed slab belongs to the
+whole slab. Convergence checks all internal joints and both outer faces.
+Transverse motion and photoelasticity remain excluded in this mode.
+
+多段沿用单段配置，每段提供一条芯区温变律。双偏振，形状采样、补边、
+积分阶数、芯区几何、掩膜、方向和包层需一致，芯区复折射率与段长可不同。
+各段取整后轴向须连通。共面两侧逐柱高度必须吻合，联合划分所有端面，
+跨接面的薄片用 column_index 表示多种材料。joints_nm 顺序记录内部高度，
+column_sections 每行按 x 最快给出含补边的原段编号，−1 表示包层。按
+mapping.sections 读取原材料体积温度权重，功率账按 mapping.slabs 核对。
+内部共面也须稳定。仍略去横移和光弹。
+
+Run OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joints.py with OS
+Physics ad36bc7. Synthetic 200/300 nm sections, mixed slab from 202.529
+to 202.606 nm. Independent overlap integrals give 307.51552 and
+307.51868 K. 合成双段独立分柱体积核温，混合柱逐一核对复折射率，
+热源与环境收支差 1.23e−19 W。

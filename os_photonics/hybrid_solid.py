@@ -71,6 +71,64 @@ def relief(*, layer, solid, result, tolerance_m, origin_nm=0., snap_nm=None):
     return data
 
 
+def relief_stack(*, layers, solid, result, tolerance_m, snap_nm):
+    """Build a single axial partition of registered guides sharing deformed joints."""
+    from copy import deepcopy
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    if not layers:
+        raise ValueError("supply at least one guide")
+    if len(layers)==1:
+        return relief(layer=layers[0],solid=solid,result=result,tolerance_m=tolerance_m,snap_nm=snap_nm)
+    first = layers[0]
+    nx,ny,_ = first["shape"]
+    px,py = first.get("padding",[0,0])
+    mask = np.asarray(first.get("core_mask",np.ones((ny,nx),bool)))
+    profiles = []
+    z = 0.
+    for layer in layers:
+        if (layer["shape"]!=first["shape"] or layer.get("padding",[0,0])!=[px,py]
+                or layer.get("nodes",6)!=first.get("nodes",6)
+                or layer.get("k_clad",0)!=first.get("k_clad",0)
+                or not np.array_equal(layer.get("core_mask",np.ones((ny,nx),bool)),mask)
+                or {k:v for k,v in layer["guide"].items() if k!="n_core"} !=
+                   {k:v for k,v in first["guide"].items() if k!="n_core"}):
+            raise ValueError("use identical guide lattice, mask, cladding and quadrature")
+        profile = relief(layer=layer,solid=solid,result=result,tolerance_m=tolerance_m,
+                         origin_nm=z,snap_nm=snap_nm)
+        if profiles and profiles[-1]["exit_nm"]!=profile["entrance_nm"]:
+            raise ValueError("guide faces do not share a joint")
+        profiles.append(profile)
+        z += layer["length_nm"]
+
+    def index(layer,region):
+        n = layer["guide"]["n_"+region]
+        return n if isinstance(n,dict) else [n,layer.get("k_"+region,0)]
+
+    heights = np.asarray([profiles[0]["entrance_nm"]]+[p["exit_nm"] for p in profiles])
+    edges = np.unique(heights[:,mask])
+    sections,owners = [],[]
+    for a,b in zip(edges,edges[1:]):
+        ids = np.full((ny,nx),-1)
+        for j,(lo,hi) in enumerate(zip(heights,heights[1:])):
+            ids[mask & (lo<=a) & (hi>=b)] = j
+        active = ids>=0
+        if not active.any():
+            raise ValueError("unoccupied slab between guide faces")
+        segment = int(ids[active].min())
+        slab = dict(deepcopy(layers[segment]),length_nm=float(b-a),core_mask=active.tolist())
+        padded = np.pad(ids,((py,py),(px,px)),constant_values=-1).ravel().tolist()
+        if ids[active].max()!=segment:
+            slab["column_index"] = [index(layers[k],"core") if k>=0 else index(first,"clad")
+                                    for k in padded]
+        owners.append(padded)
+        sections.append(slab)
+    return dict(layers=sections,planes_nm=edges.tolist(),column_sections=owners,
+                entrance_nm=heights[0].tolist(),exit_nm=heights[-1].tolist(),
+                joints_nm=heights[1:-1].tolist(),
+                ignored_transverse_nm=max(p["ignored_transverse_nm"] for p in profiles))
+
+
 def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0., clip=False, spin=False, warp=False):
     """Volume mean strain and boundary triangle mean offsets on rectangular cores."""
     if np is None:
@@ -317,10 +375,10 @@ def thermal_return(*, band, grid, temperature_K, solid, stress_free_K, sample_no
     else:
         from .hybrid_band import solve as scatter
         params = band["parameters"]
-        if (set(projection)!={"tolerance_m"} or len(params["layers"])!=1
+        if (set(projection)!={"tolerance_m"} or not params["layers"]
                 or params["polarization"]!="both"):
-            raise ValueError("relief requires one both-sector layer and tolerance_m without strain projection")
-        profile = relief(layer=params["layers"][0],solid=body,result=result,
+            raise ValueError("relief requires both-sector layers and tolerance_m without strain projection")
+        profile = relief_stack(layers=params["layers"],solid=body,result=result,
                          tolerance_m=tol,snap_nm=relief_snap_nm)
         if profile["planes_nm"][0]!=0:
             raise ValueError("relief requires first occupied entrance at bench z=0 after snapping")
