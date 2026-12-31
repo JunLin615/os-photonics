@@ -66,6 +66,41 @@ function average(g,mu,step){
   return {load:ratio(M,plus(one,gm)),variance:sub(forward,norm(M)),forward}
 }
 
+// R has a prompt term at x=0, T starts half a step downstream.
+// Every path after the first return acquires the same round-trip factor.
+function slit(prompt,first,g,mu,step,edges){
+  const probability=require('./gaussian_interval.cjs')
+  const magnitude=z=>Math.hypot(z[0],z[1])+z[2]
+  const bound=magnitude(g)
+  if(!(bound<1))throw unresolved
+  const paths=prompt?[prompt,first]:[first]
+  let tail=magnitude(first)*bound/(1-bound)
+  while(tail>1e-13&&paths.length<64){
+    paths.push(times(paths.at(-1),g))
+    tail*=bound
+  }
+  const [l,h]=edges,center=l/2+h/2
+  const fraction=x=>probability(2*(l-x),2*(h-x))
+  const windows=Array.from({length:2*paths.length-1},(_,k)=>{
+    const t=(k+(prompt?0:1))/2,a=t*step[0],b=t*step[1]
+    const lo=Math.min(fraction(a),fraction(b))
+    const hi=fraction(Math.min(b,Math.max(a,center)))
+    return [(lo+hi)/2,0,(hi-lo)/2+1e-13]
+  })
+  let sum=real(0)
+  for(let k=0;k<paths.length;k++){
+    const overlap=x=>Math.exp(-.5*(k*x)**2)
+    const lo=overlap(step[1])*(mu[0]-mu[2])**k,hi=overlap(step[0])*(mu[0]+mu[2])**k
+    const weight=k?[lo+hi,0,hi-lo]:one
+    for(let i=k;i<paths.length;i++){
+      const pair=times(paths[i],conj(paths[i-k]))
+      sum=plus(sum,times(pair,times(weight,windows[2*i-k])))
+    }
+  }
+  sum[2]+=tail*(2*paths.reduce((s,z)=>s+magnitude(z),0)+tail)
+  return sum
+}
+
 function ray(stack,row,span,errors,gap){
   const {substrate_thickness_nm:d,alpha_power_m_inv:alpha=0,layers,back_layers=[]}=stack
   const {wavelength_nm:w,polarization,angle_deg,coherence:mu=stack.coherence}=row
@@ -130,6 +165,12 @@ function ray(stack,row,span,errors,gap){
       const slope=shift?.delta??0
       const coherence=[mu+slope*(l+h)/2,0,Math.abs(slope)*(h-l)/2]
       const L=times(B.r,round),g=times(V.r,L)
+      if(row.slit_nm){
+        const edges=row.slit_nm.map(v=>v/row.waist_nm*(x<0?-1:1)).sort((a,b)=>a-b)
+        if(!edges.every(Number.isFinite)||step&&!step.every(Number.isFinite))throw unresolved
+        const passed=(prompt,first)=>slit(prompt,first,g,coherence,step??[0,0],edges)
+        return {R:passed(F.r,times(times(F.t,V.t),L)),T:times(times(times(F.T,B.T),P),passed(null,one))}
+      }
       const avg=average(g,coherence,step)
       const mean=face(left,times(L,avg.load),front)
       const residual=times(F.T,times(norm(L),avg.variance))
@@ -154,7 +195,7 @@ module.exports=function plate(stack,rows,total,span,errors=[],gap){
     for(const {evaluate,weight} of terms){
       const powers=evaluate(boxes,process)
       for(const [key,range] of Object.entries(result)){
-        const [x,,r]=powers?powers[key]:[.5,0,.5]
+        const [x,,r]=powers?.[key]??[.5,0,.5]
         const lo=Math.max(0,x-r-pad),hi=Math.min(1,x+r+pad)
         if(lo<=hi){range[0]+=lo*weight;range[1]+=hi*weight}
         else range[1]+=weight

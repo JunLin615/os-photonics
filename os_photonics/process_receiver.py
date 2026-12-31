@@ -96,6 +96,33 @@ def _plate(stack, layers, ray, span):
 
     i0 = (A[0][0]+A[0][1]/y0)/2
     g = -(B[0][0]+B[0][1]/y0)/(2*i0)
+    if "slit_nm" in ray:
+        # Recover the prompt and delayed terms from the characteristic
+        # numerator over i0 (1-g Z). Integrate each shifted pair by erf.
+        waist = ray["waist_nm"]
+        step = 2*d*x/q/waist
+        lo,hi = (edge/waist for edge in ray["slit_nm"])
+
+        def passed(paths,offset):
+            if not abs(g)<1:
+                raise ValueError("nondecaying slit returns")
+            while abs(paths[-1]*g)/(1-abs(g))>1e-14:
+                if len(paths)>=512:
+                    raise ValueError("unresolved slit returns")
+                paths.append(paths[-1]*g)
+            def term(i,j):
+                center = (offset+(i+j)/2)*step
+                def edge(u):
+                    return math.erf(math.sqrt(2)*(u-center))
+                window = (edge(hi)-edge(lo))/2
+                lag = abs(i-j)
+                weight = window*mu**lag*math.exp(-.5*(lag*step)**2)
+                return weight*(paths[i]*paths[j].conjugate()).real
+            return math.fsum(term(i,j) for i in range(len(paths)) for j in range(len(paths)))
+
+        prompt = (A[0][0]-A[0][1]/y0)/(2*i0)
+        delayed = (B[0][0]-B[0][1]/y0)/(2*i0)+prompt*g
+        return dict(R=passed([prompt,delayed],0),T=P*ye/y0*passed([1/i0],.5))
     D = abs(1-mu*g)**2
     variance = 0 if mu==1 else (1-mu**2)/((1-abs(g)**2)*D)
     moment = mu/(1-mu*g)
