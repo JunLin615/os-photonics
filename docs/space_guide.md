@@ -71,3 +71,24 @@ center [495,100,510] nm. Boxes preserve orientation, lengths in m and
 integrated W. Check corner overlaps and gaps before remeshing.
 以上例结果为 report，另给独立热源。第 2 段（从零计）热砖中心转换到台架为
 [495,100,510] nm。输出保留方向，长度 m、积分功率 W。重网格前须另查转角重叠与缺口。
+
+## Bench heat transfer / 台架热交换
+
+With NumPy and SciPy, use `space_grid.project(boxes=grid["boxes"], target=target)`.
+Supply a bench frame, origin_m at the low corner, positive spacing_m and
+shape in xyz order as in hybrid_heat.assemble. Each uniform box contributes
+integrated W independently, even if volumes overlap. Six tetrahedra per
+candidate cell are clipped to the oriented box. Sparse rows give flat
+x-fastest indices and fractions of box volume. Inspect covered_fraction
+and signed remainder_W for missing power and roundoff. full_extent checks
+geometric containment only. Only full extents yield grid with generation_W_m3.
+Add conductivity and boundary conditions for OS Physics. Pass the returned
+flat temperature_K back to project for box means assuming cellwise constants.
+The synthetic tests/space_grid.py also needs OS Physics (tested e719253).
+Check thin intersections independently at extreme aspect ratios.
+
+台架格以最小角点为原点，三轴依次给 xyz，展平时 x 最快。每个均匀热砖按相交
+体积投到各格，重叠源相加，不推断材料占比。逐格拆六个四面体裁切。检查
+covered_fraction 与带符号余量 remainder_W，几何全覆盖时才给体热源网格。
+温度按单格常量回读，部分覆盖只给 covered_mean_K，整砖 mean_K 留空。
+极薄相交需另核。上述合成测试含 OS Physics 热平衡和回读。
