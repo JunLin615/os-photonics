@@ -36,7 +36,7 @@ function apply(grid, mask, jones) {
 }
 
 // Independent normally illuminated columns, referenced to a common exit plane.
-function coating(map, wavelength_nm, host) {
+function coating(map, wavelength_nm, host, crystal) {
   keys(map,['stacks','labels']);
   const {stacks,labels}=map;
   if (!Array.isArray(stacks) || !stacks.length || !Array.isArray(labels))
@@ -44,7 +44,8 @@ function coating(map, wavelength_nm, host) {
   const depths=stacks.map(layers=>{
     if (!Array.isArray(layers)) throw Error('expected layer array');
     return layers.reduce((d,layer)=>{
-      keys(layer,['n','thickness_nm']);
+      keys(layer, crystal ? ['axis','n_o','n_e','principal_axes','principal_n','bias_axis',
+        'n_plus','n_minus','n_parallel','oriented_lorentz','thickness_nm'] : ['n','thickness_nm']);
       if (!Number.isFinite(layer.thickness_nm) || layer.thickness_nm<0)
         throw Error('invalid film thickness');
       return d+layer.thickness_nm;
@@ -53,6 +54,12 @@ function coating(map, wavelength_nm, host) {
   const depth_nm=depths.reduce((a,b)=>Math.max(a,b),0);
   const columns=stacks.map((layers,i)=>{
     const padding_nm=depth_nm-depths[i];
+    if (crystal) {
+      const pad={n_o:host,n_e:host,axis:[0,0,1],thickness_nm:padding_nm};
+      const response=require('./oblique.cjs')({wavelength_nm,incident_n:host,substrate_n:host,
+        layers:padding_nm?[...layers,pad]:layers});
+      return {padding_nm,...response};
+    }
     const {t,R,T,A,balance_error,indices}=require('./film.cjs')({
       wavelength_nm,incident_n:host,substrate_n:host,polarization:'s',
       layers:padding_nm ? [...layers,{n:host,thickness_nm:padding_nm}] : layers
@@ -83,13 +90,16 @@ module.exports = function screens(input) {
   const planes=[], saved=[];
   let z=0, host=incident.host?.phase_index ?? n ?? 1;
   for (const [i,step] of steps.entries()) {
-    keys(step,['mask','jones','film_map','stack','gap_nm','save','detector']);
-    const {jones,film_map,stack,gap_nm,save=false}=step;
-    if (typeof save!=='boolean' || [step.mask,jones,film_map,stack].filter(v=>v!==undefined).length>1)
+    keys(step,['mask','jones','film_map','crystal_map','stack','gap_nm','save','detector']);
+    const {film_map,crystal_map,stack,gap_nm,save=false}=step;
+    if (typeof save!=='boolean' || [step.mask,step.jones,film_map,crystal_map,stack].filter(v=>v!==undefined).length>1)
       throw Error('expected boolean save and at most one screen per step');
     const film=film_map===undefined ? null :
       coating(film_map,wavelength_nm,host);
+    const crystal=crystal_map===undefined ? null :
+      coating(crystal_map,wavelength_nm,host,true);
     const mask=film ? film.mask : step.mask;
+    const jones=crystal ? crystal.mask : step.jones;
     let next=current.field ? {field:current.field} : {ex:current.ex,ey:current.ey};
     let uniform, reflection;
     if (stack!==undefined) {
@@ -130,7 +140,8 @@ module.exports = function screens(input) {
       diagnostics.closure_W=closure_w;
       if (detector) diagnostics.detector=detector;
     }
-    z+=gap_nm+(film ? film.report.depth_nm : 0);
+    if (crystal) diagnostics.crystal_map=crystal.report;
+    z+=gap_nm+(film?.report.depth_nm ?? crystal?.report.depth_nm ?? 0);
     if (!Number.isFinite(z)) throw Error('axial distance overflow');
     planes.push({step:i,z_nm:z,...diagnostics,...(film ? {film_map:film.report} : {})});
     if (save) saved.push({step:i,z_nm:z,...fields,...(reflection?{reflection}:{})});

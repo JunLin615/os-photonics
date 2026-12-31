@@ -237,3 +237,31 @@ mode by id. Never sum independent modal amplitudes as a coherent field.
 改变 +1.85 nW，固定间距扩窗后改变 −104 nW。各窗口分别归一化。
 仅比较离散位置，不给连续最优或局部膜误差界。第二条命令按模式编号
 和保存步号提取峰值电场。不要相加各面功率或相干叠加独立谱线的振幅。
+
+## Patterned crystal masks / 空间变轴晶体薄屏
+
+```python
+from os_photonics import solve
+plate = dict(n_o=1, n_e=2, axis=[1,1,0], thickness_nm=300)
+pattern = dict(stacks=[[], [plate]], labels=[[0,1]])
+case = dict(task="screens", wavelength_nm=600, dx_nm=200, dy_nm=200,
+            ex=[[[1,0],[1,0]]], ey=[[[0,0],[0,0]]],
+            steps=[dict(gap_nm=0, crystal_map=pattern)])
+print(solve(case)["result"]["ey"])
+```
+
+Use crystal_map in place of film_map for vector fields. Each label selects
+a stack of [oblique](oblique.md) layers, evaluated at normal incidence in
+fixed x,y axes. Material tables are evaluated per wavelength. A common
+transparent spacer fills shorter columns at the rear. The padding is
+included in layer_A where present. The reported R,T,A columns refer to
+pure x and y inputs. Use the full complex Jones transmission for coherent
+inputs, as screens does. The synthetic empty path gives −x and the plate
+gives +y. The two pixels test algebra only. Use slowly varying near-axis
+patterns, with no lateral scattering, coupling or return between steps.
+
+矢量场可用 crystal_map 替代 film_map。标签指定 oblique 的晶体膜系，
+取固定 x,y 坐标下的正入射复矩阵。每个波长分别求材料参数，较短列后方
+补透明宿主，逐层吸收含补层。功率列分别针对纯 x 与 y 入射，相干输入
+使用完整琼斯矩阵。空区得到 −x，半波片得到 +y。两点仅核对代数，
+实际需近轴缓变，不含横向散射、耦合或步间回光。
