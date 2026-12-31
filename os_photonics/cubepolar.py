@@ -560,6 +560,57 @@ def _focus_port(results, index):
     return packet
 
 
+def _focus_sites(rows):
+    sites = []
+    for group in zip(*(r["finite"]["sites"] for r in rows)):
+        base = dict(group[0])
+        del base["absorption_W"]
+        form = _matrix(s["absorption_W"] for s in group[:4])
+        error = _power(form,*_probes()[-1])-group[-1]["absorption_W"]
+        sites.append(dict(base, absorption_W=form, holdout_error_W=error))
+    scale = max(r["finite"]["absorption_W"] for r in rows)
+    error = fsum(abs(s["holdout_error_W"]) for s in sites)
+    floor = min(_minimum(s["absorption_W"]) for s in sites)
+    return dict(status="computed" if error<=1e-9*scale and floor>=-1e-10*scale else "unresolved",
+                sites=sites, pitch_nm=rows[0]["pitch_nm"], holdout_l1_W=error, minimum_W=floor)
+
+
+def _focus_device(packet, samples, flux):
+    case = packet["patch"]
+    meta = dict(task="focused_absorption", source=case["source"], periods=case["periods"],
+                covered_weight=flux["covered_weight"], missing_weight=flux["missing_weight"])
+    if flux["status"]=="unavailable":
+        return dict(meta,status="unavailable")
+    # Dispersion can remove an index-matched site from one solve. Merge by
+    # original patch lattice coordinate, never by serialized list position.
+    sites = {}
+    pitch = None
+    for s in samples:
+        if not s["weight"] or s["status"]!="computed":
+            continue
+        local = s.get("local")
+        if not local or local["status"]!="computed":
+            return dict(meta,status="unresolved" if local else "unavailable")
+        if pitch is not None and pitch != local["pitch_nm"]:
+            raise ValueError("inconsistent patch pitches")
+        pitch = local["pitch_nm"]
+        for site in local["sites"]:
+            info = dict(site)
+            value = info.pop("absorption_W")
+            key = tuple(site["ijk"])
+            previous, terms = sites.setdefault(key,(info,[]))
+            if previous != info:
+                raise ValueError("inconsistent patch site")
+            terms.append(s["weight"]*value)
+    ledger = flux["covered_contribution"]["ledger"]
+    combined = [dict(info,absorption_W=fsum(terms)) for info,terms in sites.values()]
+    delta = fsum(s["absorption_W"] for s in combined)-ledger["absorption_W"]
+    ok = (ledger["status"]=="computed" and abs(delta)<=1e-10*ledger["absorption_W"]
+          and all(s["absorption_W"]>=0 for s in combined))
+    return dict(meta,status=flux["status"] if ok else "unresolved", pitch_nm=pitch, sites=combined,
+                ledger=ledger, mapping_error_W=delta)
+
+
 def _focus_line(case, w, objectives):
     from . import solve
 
@@ -602,7 +653,7 @@ def _focus_line(case, w, objectives):
     power = case["support"]["glass_pupil"]["power_W"]
     ok = max(map(abs, errors.values())) <= 1e-9*power and ledger["status"] == "computed"
     return dict(status="computed" if ok else "unresolved", channels=channels, ledger=ledger,
-                probes=diagnostics, flux=forms, holdout_error_W=errors,
+                probes=diagnostics, local=_focus_sites(rows), flux=forms, holdout_error_W=errors,
                 interface_z_nm=rows[0]["interface_z_nm"], warnings=rows[0]["warnings"],
                 indices_at_wavelength=rows[0].get("indices_at_wavelength", {}))
 
@@ -705,6 +756,12 @@ def read_focus(packet, exposures):
             ledger = row["ledger"]
             sample["ledger"] = _sum_ledger([(p,_power(ledger["work_W"],x,y),_power(ledger["scattering_W"],x,y),
                                              [_power(H,x,y) for H in ledger["layer_W"]]) for p,x,y in states])
+            if "local" in row:
+                local = row["local"]
+                sample["local"] = dict(status=local["status"], pitch_nm=local["pitch_nm"], sites=[
+                    dict({k:v for k,v in site.items() if k!="holdout_error_W"},
+                         absorption_W=fsum(p*_power(site["absorption_W"],x,y) for p,x,y in states))
+                    for site in local["sites"]])
             sample["channels"] = [_focus_receive(port,c["receive"],states)
                                   for port,c in zip(row["channels"],packet["objectives"])]
         samples.append(sample)
@@ -714,7 +771,8 @@ def read_focus(packet, exposures):
     channels = [_focus_sum([(s["weight"],s["channels"][i] if "channels" in s else s) for s in samples],
                            ("signal_W","scattered_W","empty_W","interference_W","change_W",
                             "scattered_collected_W","scattered_selected_W")) for i in range(len(packet["objectives"]))]
-    return dict(status=_combined_status([flux,*channels]),flux=flux,channels=channels,rows=samples)
+    return dict(status=_combined_status([flux,*channels]),flux=flux,channels=channels,rows=samples,
+                device=_focus_device(packet,samples,flux))
 
 
 def _check_states(states):

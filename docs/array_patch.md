@@ -675,3 +675,10 @@ same discretization. Repeat with finer cells before inferring accuracy.
 含空界面，scattered_collected_W 仅算散射。逐项检查总通量及各路覆盖，
 缺测不重新归一。可不设接收机，若设置则每路需给 receive。四组偏振
 生成模型，第五组检查复用偏差，不能代替网格加密。
+
+For site absorption and bench transfer inspect result["device"] and
+[voxelheat](voxelheat.md). The local holdout reports the sum of absolute
+site errors in W. See device.status before using the covered subtotal.
+
+逐体元吸收和台架映射见 result["device"] 与 [voxelheat](voxelheat.md)。
+局部留出报告各位置绝对误差之和，单位瓦。检查状态后再使用已覆盖小计。

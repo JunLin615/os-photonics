@@ -521,3 +521,33 @@ Physics 接收面联算，全覆盖及半幅遗漏结果见上。
 For [focused patch illumination](array_patch.md#focus-through-the-substrate--从基底聚焦入射)
 omit irradiance_W_m2 everywhere. The glass pupil supplies the scale.
 基底聚焦照明时所有层级均省略辐照度，由入射孔径功率确定归一化。
+
+## Replay focused absorption / 复用多谱线聚焦吸收
+
+Use the packet and exposures from [array_patch](array_patch.md#focused-spectral-replay--聚焦多谱线复算)
+with a complete spectral query.
+
+```python
+answer = read_focus(packet, [dict(exposures[0],weight=.4),dict(exposures[1],weight=.6)])
+device = answer["device"]
+if device["status"] == "computed":
+    projected = solve(dict(task="voxelheat",device=device,source="synthetic",
+        origin_m=[0,0,0],axes_bench=[[0,1,0],[-1,0,0],[0,0,1]],sheet_z_m=30e-9,
+        local_conversion=dict(source="synthetic",layer_fractions=[.7])))["result"]
+    print(projected["status"],projected["heat"])
+```
+
+The isolated reader reconstructs per-site absorption forms in W and
+merges by original patch ijk. The thermal kernel needs no field solve.
+Use a trusted packet and retain its provenance, exposure query and
+probe errors. Check device separately from the receivers. Only complete
+optical coverage with resolved site power can enter voxelheat. A missing
+receiver does not suppress a valid thermal load. Older packets without
+local forms need rebuilding for heat. Heat fractions apply after mixing
+and must be common across exposures. See tests/patch_focus_heat.py for
+a volumegrid transfer and direct comparisons.
+
+独立读出按原片 ijk 合并各谱线的体元吸收瓦数。热映射无需重求场。
+保留可信原档、曝光条件与留出偏差。逐路接收缺测不影响已解出的吸收，
+但光学覆盖不全或体元未决时禁止当作完整热源。旧包缺局部数据需重建。
+转热比例在混合后施加，须适用于所有曝光。上述测试另含体积传递。
