@@ -11,6 +11,9 @@ _OPERATIONS = {
     "space_paths": ("solve", "ghosts", "discover"),
     "comb_meter": ("detect", "calibrate"),
     "space_comb": ("bench", "solve", "gates", "echoes"),
+    "patch_return": ("solve",),
+    "hybrid_dynamic": ("advance","transport","solve"),
+    "space_beat": ("solve","calibrate"),
     "patch_conjugate": ("solve",),
     "hybrid_track": ("solve",),
     "space_shutter": ("solve",),
@@ -512,7 +515,10 @@ def example(operation):
         paused = dict(setup,id="pause",arguments=dict(setup["arguments"],stop_at=1))
         setup["arguments"]["resume"] = {"$result":["pause","checkpoint"]}
         return dict(steps=[paused,setup],outputs={"$result":["case"]},select_spool=True,spool_bytes=5000000)
-    physical = {"conjugate":("patch_conjugate","patch_conjugate.solve"),
+    physical = {"external_return":("patch_return","patch_return.solve"),
+                "carriage":("hybrid_dynamic","hybrid_dynamic.solve"),
+                "beat":("space_beat","space_beat.solve"),
+                "conjugate":("patch_conjugate","patch_conjugate.solve"),
                 "track":("hybrid_track","hybrid_track.solve"),
                 "shutter":("space_shutter","space_shutter.solve"),
                 "moving_body":("patch_motion","patch_motion.solve"),

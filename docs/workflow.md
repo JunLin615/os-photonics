@@ -1237,3 +1237,27 @@ and retains the original midpoint_mismatch.
 iid_planned_shots_fixed_rules。同次多门可相关。缺门分别按全败、全过取外界，
 按节点和双尾均分误差预算，保证离散节点同时覆盖。计划内比例照列。
 示例仅演示算法，原中点超差仍在，未计连续网格、模型误差、时漂或重复查看后停采。
+
+## Coupled measurements / 联算与读数
+
+Use the full installation with NumPy, SciPy, Shapely, OS Physics and OS Optics.
+Choose one of the following example names. Keep the generated JSON with the
+version of each installed peer. The optical and thermal inputs are synthetic.
+
+```sh
+python -BI -m os_photonics.workflow --example beat | python -BI -m os_photonics.workflow
+```
+
+* [beat](space_beat.md) returns integrated pixel charge with three-valued decisions.
+  Call space_beat.calibrate separately with threshold observations at known temperatures.
+* [external_return](patch_return.md) returns port phases alongside a heat ledger.
+  Use the Python archive interface for subsequent frozen-state drives.
+* [carriage](hybrid_dynamic.md) recomputes the loaded guide at each accepted position.
+  Use hybrid_dynamic.advance for contact work alone or hybrid_dynamic.transport for
+  heat transferred across a window. Check incomplete frequencies before using a trajectory.
+* [contour_yield](film_contour.md) uses Shapely and the core installation only.
+  Retain unresolved parts and unknown areas in the batch count.
+
+示例名见各链接。用上面的命令替换 beat 即可。保存生成的 JSON 和各依赖版本。
+拍频相机的门限判定可未决，有限体改驱须用 Python 场档，惯性滑台缺频须查
+覆盖账，全片补采须保留缺面与缺件。工作流 completed 仅指调用完成。
