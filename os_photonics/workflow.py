@@ -7,6 +7,9 @@ from tempfile import TemporaryDirectory
 from contextlib import nullcontext
 
 _OPERATIONS = {
+    "tetra_clock": ("simulate",),
+    "tetra_vector": ("modes", "synthesize", "project"),
+    "space_spectrum": ("solve", "response"),
     "tetra_mesh": ("load", "box", "validate", "refine"),
     "tetra_wave": ("solve",),
     "tetra_radiation": ("solve", "project"),
@@ -539,7 +542,10 @@ def example(operation):
     if operation == "tetra":
         from . import tetra_device
         return tetra_device.example()
-    physical = {"tetra_network":("tetra_network","tetra_network.solve"),
+    physical = {"tetra_clock":("tetra_clock","tetra_clock.simulate"),
+                "tetra_vector":("tetra_vector","tetra_vector.modes"),
+                "spectral_camera":("space_spectrum","space_spectrum.solve"),
+                "tetra_network":("tetra_network","tetra_network.solve"),
                 "tetra_guide":("tetra_guide","tetra_guide.solve"),
                 "heated_circuit":("patch_feedback","patch_feedback.solve"),
                 "flowing_guide":("hybrid_flow","hybrid_flow.solve"),

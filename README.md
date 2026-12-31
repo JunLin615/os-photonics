@@ -48,12 +48,15 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| How does a loaded detector cool after switch-off? / 非等步长载流子、热容与断点 | [workflow.example tetra_clock](docs/tetra_clock.md) | tests/tetra_clock.py |
+| Which vector modes return? / 贴体端面双向投影 | [workflow.example tetra_vector](docs/tetra_vector.md) | tests/tetra_vector.py |
+| What reaches a polarized pixel through several films? / 偏心多面逐谱逐层热与偏振成像 | [workflow.example spectral_camera](docs/space_coated.md) | tests/space_spectrum.py |
 | Can I read local fields without the solver? / 四面体按频、按块及坐标独立读场 | [tetra_store and tetra_reader](docs/tetra_store.md) | tests/tetra_store.py |
 | What radiates from a magnetic inclusion? / 张量电磁与外表投影 | [tetra_wave.prepare and tetra_radiation.solve](docs/tetra_radiation.md) | tests/tetra_radiation.py |
 | Where does a loaded terminal dissipate power? / 反射端口、载流子与热网 | [workflow.example tetra_network](docs/tetra_network.md) | tests/tetra_network.py |
 | How do different end meshes couple? / 异格截面与异频曝光 | [workflow.example tetra_guide](docs/tetra_guide.md) | tests/tetra_guide.py |
 | Can imported tetrahedra share optical fields, distributed ports and heat? / 贴体多材料光热与端口 | [tetra](docs/tetra_device.md) | tests/tetra_device.py, NumPy + SciPy |
-| Can two spectrometers share a wafer campaign? / 多仪器时谱标定与冻结补采 | [workflow.example instrument_wafer](docs/film_frozen.md) | tests/film_frozen.py, examples/read_wafer.py |
+| Can two spectrometers share a wafer campaign? / 多仪器时谱标定与冻结补采 | [workflow.example instrument_wafer](docs/film_frozen.md) | tests/film_parallel.py, tests/film_frozen.py, examples/read_wafer.py |
 | Does distributed heating change a loaded detector? / 外网热回馈与有限负载 | [workflow.example heated_circuit](docs/patch_feedback.md) | tests/patch_feedback.py |
 | How does a flowing guide store returning light? / 变质量导波延时与调制 | [workflow.example flowing_guide](docs/hybrid_flow.md) | tests/hybrid_flow.py |
 | What do offset pixels see through a coated window? / 倾斜镀膜窗与偏心像元 | [workflow.example coated_camera](docs/space_coated.md) | tests/space_coated.py |

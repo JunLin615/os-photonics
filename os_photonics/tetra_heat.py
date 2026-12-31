@@ -7,7 +7,8 @@ def _positive(x):
     return type(x) in (float, int) and isfinite(x) and x > 0
 
 
-def solve(*, mesh, conductivity_W_mK, absorbed_W, boundaries):
+def solve(*, mesh, conductivity_W_mK, absorbed_W, boundaries, previous_K=None,
+          capacity_J_K=None, dt_s=None):
     """Solve continuous P1 conduction with constant per-cell tensors and heat.
 
     Supply one nonnegative total power per tetrahedron. Every exterior group
@@ -83,6 +84,21 @@ def solve(*, mesh, conductivity_W_mK, absorbed_W, boundaries):
         else:
             raise ValueError("invalid steady thermal boundary")
         reference[labels[ids]] = T
+    transient = any(x is not None for x in (previous_K, capacity_J_K, dt_s))
+    if transient:
+        from scipy.sparse import diags
+        if not _positive(dt_s):
+            raise ValueError("positive time step required")
+        previous, capacity = map(np.asarray, (previous_K, capacity_J_K))
+        for a, size in ((previous, n), (capacity, m)):
+            if (a.shape != (size,) or a.dtype.kind not in "iuf" or
+                    not np.isfinite(a).all() or (a <= 0).any()):
+                raise ValueError("positive nodal temperatures and per-cell J/K required")
+        mass = np.zeros(n)
+        np.add.at(mass, t, capacity[:, None]/4)
+        if (mass <= 0).any():
+            raise ValueError("unconnected node")
+        reference[np.isnan(reference)] = previous[0]
     if np.isnan(reference).any():
         raise ValueError("every component needs fixed temperature or convection")
 
@@ -92,6 +108,9 @@ def solve(*, mesh, conductivity_W_mK, absorbed_W, boundaries):
     np.add.at(load, t, power[:, None]/4)
     for tri, hA, T in convection.values():
         np.add.at(load, tri, hA[:, None]*(T-base[tri])/3)
+    if transient:
+        stiffness += diags(mass/dt_s)
+        load += (mass/dt_s)*(previous-base)
     free = np.isnan(fixed)
     delta = np.where(free, 0., fixed-base)
     if free.any():
@@ -110,8 +129,9 @@ def solve(*, mesh, conductivity_W_mK, absorbed_W, boundaries):
     total = fsum(power)
     if not np.isfinite(flux).all() or not np.isfinite(reaction).all():
         raise ArithmeticError("unresolved heat flux")
-    return dict(status="computed", node_K=temperature.tolist(),
+    stored = fsum(mass*(delta-(previous-base))) if transient else 0.
+    return dict(**(dict(storage_J=stored) if transient else {}), status="computed", node_K=temperature.tolist(),
                 cell_K=temperature[t].mean(axis=1).tolist(), flux_W_m2=flux.tolist(),
                 absorbed_W=total, fixed_out_W=fixed_out, convection_out_W=out,
-                residual_W=total-fixed_out-fsum(out.values()),
+                residual_W=total-fixed_out-fsum(out.values())-(stored/dt_s if transient else 0.),
                 max_free_residual_W=float(np.max(abs(reaction[free]), initial=0.)))
