@@ -3,9 +3,8 @@ import json
 import sys
 from math import isfinite
 
-import numpy as np
 
-from .wedge import _records
+from .wedge import _records, np
 
 
 def _enclose(coeff, nodes):
@@ -26,6 +25,8 @@ def _runs(nodes, mask):
 
 def solve(*, plate, coherence_range, channels, panels=128):
     """Check every coherence and retain intervals of joint feasibility."""
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
     lo, hi = coherence_range
     if (not 0<=lo<hi<=1 or not channels or type(panels)!=int or not 1<=panels<=4096
             or "coherence" in plate):
