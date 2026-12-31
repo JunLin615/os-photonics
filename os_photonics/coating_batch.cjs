@@ -13,13 +13,22 @@ function unique(rows, name) {
     new Set(rows.map(x => x.id)).size === rows.length, "require distinct "+name+" ids");
 }
 
-function checkBand({id, rays, uncovered_W=0, quantity, min, max}) {
-  check(["R","T"].includes(quantity) && (min !== undefined || max !== undefined) &&
+function checkBand({id, rays, uncovered_W=0, quantity, min, max, detector}) {
+  const nonnegative=x=>x===undefined || (Number.isFinite(x) && x>=0);
+  if (detector!==undefined) {
+    check(named(detector?.source) && [detector.min_A,detector.max_A,detector.missing_max_A_per_W]
+      .every(nonnegative) && !(detector.min_A>detector.max_A),
+      "invalid detector calibration or current limits in "+id);
+  }
+  check(["R","T"].includes(quantity) && (min !== undefined || max !== undefined ||
+    detector?.min_A!==undefined || detector?.max_A!==undefined) &&
     [min,max].every(x => x === undefined || (Number.isFinite(x) && x >= 0 && x <= 1)) &&
-    !(min > max), "expected fraction limits for "+id);
+    !(min > max), "expected power fraction or detector limits for "+id);
   check(Number.isFinite(uncovered_W) && uncovered_W >= 0 && Array.isArray(rays) &&
     (rays.length || uncovered_W > 0), "require incident power for "+id);
-  for (const {wavelength_nm, angle_deg, polarization, power_W} of rays) {
+  for (const {wavelength_nm, angle_deg, polarization, power_W, responsivity_A_per_W:q} of rays) {
+    check(q===undefined || (detector!==undefined && nonnegative(q)),
+      "ray responsivity requires a detector and nonnegative A/W in "+id);
     check(Number.isFinite(wavelength_nm) && wavelength_nm > 0 &&
       Number.isFinite(angle_deg) && Math.abs(angle_deg) < 90 &&
       ["s","p","unpolarized"].includes(polarization) &&
@@ -27,7 +36,14 @@ function checkBand({id, rays, uncovered_W=0, quantity, min, max}) {
   }
 }
 
-function evaluate(sites, {id, quantity, min=0, max=1, rays, uncovered_W=0}) {
+function grade(lo,hi,min=0,max=Infinity) {
+  if (lo>max || (hi!==null && hi<min)) return "fail";
+  if (lo>=min && (max===Infinity || (hi!==null && hi<=max))) return "pass";
+  return "unresolved";
+}
+
+function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}) {
+  let known_A=0, missing_W=uncovered_W;
   let incident_W = uncovered_W, reflected_W = 0, transmitted_W = 0;
   for (const ray of rays) {
     const stack=sites.get(ray.site);
@@ -44,6 +60,11 @@ function evaluate(sites, {id, quantity, min=0, max=1, rays, uncovered_W=0}) {
       const result = run({...stack,wavelength_nm,angle_deg,coherence,polarization});
       check(Math.abs(result.balance_error) < 1e-9 && result.A >= -1e-12 &&
         result.R >= 0 && result.T >= 0 && result.R <= 1+1e-12 && result.T <= 1+1e-12, "unresolved power balance in "+id);
+      if (detector) {
+        const output=Math.min(result[quantity],1)*power_W/states.length;
+        if (ray.responsivity_A_per_W===undefined) missing_W+=output;
+        else known_A+=output*ray.responsivity_A_per_W;
+      }
       reflected_W += Math.min(result.R,1)*power_W/states.length;
       transmitted_W += Math.min(result.T,1)*power_W/states.length;
     }
@@ -51,9 +72,21 @@ function evaluate(sites, {id, quantity, min=0, max=1, rays, uncovered_W=0}) {
   const watts = quantity === "T" ? transmitted_W : reflected_W;
   const lower = Math.min(1,watts/incident_W);
   const upper = Math.min(1,(watts+uncovered_W)/incident_W);
-  const status = upper < min || lower > max ? "fail" :
-    lower >= min && upper <= max ? "pass" : "unresolved";
-  return {id, incident_W, uncovered_W, known_R_W:reflected_W, known_T_W:transmitted_W,
+  const power_status=min===undefined && max===undefined ? "ungraded" : grade(lower,upper,min,max);
+  let status=power_status==="ungraded" ? "pass" : power_status, readout;
+  if (detector) {
+    const {min_A,max_A,missing_max_A_per_W:cap}=detector;
+    const hi=missing_W===0 ? known_A : cap===undefined ? null : known_A+missing_W*cap;
+    check(Number.isFinite(known_A) && (hi===null || Number.isFinite(hi)),
+      "current overflow in "+id);
+    const current_status=min_A===undefined && max_A===undefined ? "ungraded" :
+      grade(known_A,hi,min_A,max_A);
+    if (current_status==="fail" || (current_status==="unresolved" && status==="pass"))
+      status=current_status;
+    readout={power_status,detector:{source:detector.source,current_A:[known_A,hi],
+      missing_W,status:current_status}};
+  }
+  return {...readout,id, incident_W, uncovered_W, known_R_W:reflected_W, known_T_W:transmitted_W,
     quantity, power_W:[watts, watts+uncovered_W], fraction:[lower,upper], status};
 }
 
