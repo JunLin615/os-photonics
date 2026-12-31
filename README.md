@@ -48,6 +48,9 @@ Keep private archives local.
 
 | Question | Installed interface | Example or limitation |
 | --- | --- | --- |
+| Can a pulsed coating drive an oblique splitter? / 脉冲热态与原生偏振分光 | [workflow.example instrument](docs/workflow.md#pulsed-film-to-a-native-splitter--热态膜系接原生分光) | tests/workflow_instrument.py with OS Optics and tests/film_transient.py |
+| Can separated finite sources and receivers share a solve? / 分离源、材料与远端接收面 | [yee_remote.prepare](docs/yee3d.md) and [receiver_store](docs/workflow.md#remote-receiver-tiles--远端接收面分块) | tests/yee_remote.py and tests/receiver_store.py |
+| How can I illuminate two-sided screens without a dense matrix? / 任意照明与矩阵自由回返 | [space_field.solve](docs/space_guide.md) | tests/space_iterative.py and tests/space_native.py |
 | How do I run a hot design, native splitter or gated field? / 热态设计、原生分光与同窗全波 | [workflow.example](docs/workflow.md#integrated-installed-examples--安装后联算) | hot, splitter, gate and tests/workflow_installed.py |
 | How can I retrieve large results during a sweep? / 求解分块与选读 | [result_pages](docs/workflow.md#solve-into-pages--求解时分块) | tests/result_pages.py and tests/result_spectrum.py |
 | Can a manufactured design pass both channels? / 设计到成品与整机 | [workflow.example](docs/workflow.md) | coating, tests/workflow_select.py and standalone examples/read_coating.py |

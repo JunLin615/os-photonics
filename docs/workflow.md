@@ -306,3 +306,36 @@ storage failure or power loss is assumed. See tests/receiver_store.py.
 保留原安装环境，重算材料摘要须逐值相同。中断遗留的临时文件不计入预算，
 预算只计已提交文件内容，超限可提高后续算。选读只检验涉及的块，
 续算会检查全部已存块，完整复算另核所有场值。摘要不能认证来源，断电或介质失效另需备份。
+
+## Pulsed film to a native splitter / 热态膜系接原生分光
+
+~~~sh
+python -BI -m os_photonics.workflow --example instrument | python -BI -m os_photonics.workflow
+~~~
+
+Use NumPy, SciPy, Node and OS Optics (tested at b5dcfee35b8551d1bc087110bab065b6b0ce49fe).
+The synthetic 600 nm study uses film_array.design to fit the witness,
+then tests the part independently. Only the left patch feeds the relay.
+At 6 and 8 µs the raw transmitted s,p amplitudes in √W map to local x,y
+of a single source pixel at unit efficiency and zero added phase. The
+native laser supplies pose only. This ideal mapping omits imaging losses
+and feedback into the film. The complex analyzer readings include a
+reference drift and must stay separate from the physical source.
+The native oblique PBS splits the incident field of a 300 nm patch.
+The first window shadows the second. Compare screen branch powers with
+the much smaller collected power. No heat is inferred from missed light.
+Qualification reports the film study at a local fitted point only.
+Check violations, fits and both field statuses. See tests/workflow_instrument.py.
+
+合成 600 nm 例由见证片拟合后独立检验成品。取 6 和 8 微秒左区原始透射
+s,p 复振幅，理想无损零附加相位映射到光源单像元局部 x,y，原生光源只给位姿。
+检偏参考漂移不带入传播，未模拟中继成像损耗或膜系受回光影响。
+倾斜 PBS 的小片分支功率与下游截获功率分开，前窗遮挡后窗，遗漏光不算发热。
+qualification 仅为膜系局部拟合点判定，另查工艺违反、拟合状态及两次传播状态。
+
+To exercise an abrupt process exit before publishing tile three, run
+`python -BI tests/receiver_interrupt.py /path/to/minimal/bin/python`
+using a full installation as the driver. The optional argument tests
+the read-only CLI with a separate installation on the same machine.
+第三块提交前退出子进程，保留前两块并续算其余十八块。参数可给同机最小安装，
+检查跨环境只读命令与完整环境的通量和复投影。
