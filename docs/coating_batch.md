@@ -493,3 +493,44 @@ errors. They may overestimate the range under correlated calibration.
 另一侧功率端点。合成例暗底 0.1 A，饱和 2 A，响应为 0.9/2.2 至
 1.1/1.8 A/W。H150 透过 0.64 W 时净下限 0.31 A 未决。若误差相关，
 上述独立变化的最坏界可能偏宽。
+
+## Shared illumination setting / 共用光源倍率
+
+```python
+from os_photonics import solve
+job = solve(dict(task="examples"))["coating_batch"]
+job["source_scale"] = [.1, 4]
+def exposure(name, w, **limits):
+    ray = dict(wavelength_nm=w, angle_deg=0, polarization="s",
+               power_W=1, responsivity_A_per_W=1)
+    return dict(id=name, quantity="T", rays=[ray], detector=dict(source="synthetic", **limits))
+job["bands"] = [exposure("signal",400,min_A=.8),
+                exposure("reference",600,dark_A=.25,saturation_A=1.75)]
+print(solve(job)["result"]["source_scale"])
+```
+
+All retained products need a single positive incident-power multiplier
+inside the given closed interval. Here H150 needs at least 0.8/0.64
+at 400 nm. At 600 nm both require a multiplier strictly below 1.5.
+Choose inside [1.25,1.5) with numerical margins. Multiply all ray and
+uncovered watts together. Keep optical fractions, linear detector
+response and dark current fixed. No thermal or nonlinear feedback.
+
+The guaranteed interval meets the optical fraction, net current and
+saturation requirements in every band for all modeled extrema. The
+outer interval is necessary only. It permits different unknown responses
+at each constraint. A null outer interval means infeasible, a nonempty
+outer alone leaves the result unresolved. Check upper_open before using
+an endpoint. Inspect lower_limit and upper_limit for tightening constraints.
+The original grades still apply at the original power. Fit and holdout
+observations, including detector exposures, remain at their recorded
+conditions and are excluded from this prospective setting calculation.
+
+全部保留产品及波段使用同一正功率倍率，范围由用户给闭区间。合成例在
+400 nm 由 H150 要求至少 1.25，600 nm 两件都要求小于 1.5。按数值裕量
+取内部点。所有光线和未覆盖瓦数同乘，光功率比例、线性响应与暗底不变。
+无热反馈或非线性。guaranteed 满足全部模型极端下的光学比例、电流及饱和
+要求。outer 仅为必要条件，允许各约束的未知响应不同。外界空则不可行，
+仅外界非空则未决。检查上端是否开放及收紧边界的产品和波段。原始判定
+仍对应原功率，拟合与留出数据（含接收曝光）不随倍率改变，也不作新设置
+的约束。

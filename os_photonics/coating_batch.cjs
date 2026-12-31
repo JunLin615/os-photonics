@@ -4,6 +4,7 @@ const calibrate = require("./calibrate.cjs");
 const film = require("./film.cjs");
 const backside = require("./backside.cjs");
 const response = require("./coating_detector.cjs");
+const scale = require("./receiver_scale.cjs");
 const named = value => typeof value === "string" && value.trim();
 function check(ok, message) {
   if (!ok) throw new RangeError(message);
@@ -87,7 +88,8 @@ function evaluate(sites, {id, quantity, min, max, rays, uncovered_W=0, detector}
 }
 
 module.exports = function coatingBatch({source, candidates, calibration, bands,
-                                       max_fit_chi2, max_holdout_chi2}) {
+                                       max_fit_chi2, max_holdout_chi2, source_scale}) {
+  scale.validate(source_scale);
   check(named(source), "require coating and illumination source");
   unique(candidates, "candidate");
   unique(bands, "band");
@@ -125,7 +127,7 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
       id:candidate_ids[s.index],index:s.index,reason:"fit",fit_chi2:s.fit_chi2
     }))
   ].sort((a,b)=>a.index-b.index);
-  if (!retained.size) return {source,status:"process_rejected",candidate_ids,exclusions,
+  if (!retained.size) return {...scale.plan(source_scale,bands,[]),source,status:"process_rejected",candidate_ids,exclusions,
     pass:[],fail:[],unresolved:[],products:[],ranges:[],calibration:fitted};
   const scores = new Map(fitted.scores.map(score => [score.index,score]));
   const products = fitted.retained.map(index => {
@@ -159,7 +161,7 @@ module.exports = function coatingBatch({source, candidates, calibration, bands,
     return {id,quantity,fraction:[lower.bands[j].fraction[0],upper.bands[j].fraction[1]],
       endpoints:[lower.id,upper.id]};
   });
-  return {source,status,pass,fail,unresolved,ranges,products,
+  return {...scale.plan(source_scale,bands,products),source,status,pass,fail,unresolved,ranges,products,
     candidate_ids,exclusions,calibration:fitted};
 };
 

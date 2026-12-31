@@ -50,3 +50,8 @@ s、p 分量各至多 1 W。响应为 1 与 0.25 A/W，故净电流为 0.75–1.
 最大响应。missing_W 为缺响应出射功率区间，含未采样部分。无表格工况的
 采样入射瓦数另列 absent_condition_W。共用倍率沿用 beam 限制，不传
 comparison。判据需留数值裕量，各限分判，未决不保证同时存在可行解。
+
+Set top-level source_scale to a positive closed multiplier interval
+to [plan a common source setting](coating_batch.md#shared-illumination-setting--共用光源倍率).
+This scales incident power, independently of the spectrum calibration.
+顶层 source_scale 可对所有波段求共用入射功率倍率，与光谱标定倍率分开。
