@@ -98,11 +98,65 @@ def _radiate(t, h, positions, axes, polarization, rays):
     return (h*t*t/(4*np.pi))**2*jac*(abs(transverse)**2).sum(axis=1)
 
 
-def _run(t, h, positions2, axes, chi, incident, cell_edges, loss, n, rays, detector):
-    kernel = _dyadic(t, positions2, axes, n)
-    system = np.eye(len(axes))-kernel*chi
-    field = np.linalg.solve(system, incident)
-    residual = float(np.max(abs(system @ field-incident)))
+def _convolution(t, xyz2, axes, n):
+    # Integer addresses and parity offsets locate each staggered component.
+    # Padding to 2*span+1 makes every signed difference distinct modulo shape.
+    address = xyz2//2
+    address -= address.min(axis=0)
+    span = address.max(axis=0)
+    shape = tuple(2*span+1)
+    index = (*address.T, axes)
+    offset = 1-np.eye(3, dtype=int)
+    delta = np.indices(shape).reshape(3, -1).T
+    delta = np.where(delta > span, delta-np.array(shape), delta)
+    green = _green(t, int(span.max())+2, n)
+    blocks = []
+    for j in range(3):
+        target = (2*delta+offset[j], np.full(len(delta), j))
+        blocks.append(_dyadic(t, offset, np.arange(3), n, target, green))
+    dims = (0, 1, 2)
+    symbol = np.fft.fftn(np.stack(blocks, axis=1).reshape(*shape, 3, 3), axes=dims)
+
+    def apply(vector):
+        grid = np.zeros((*shape, 3), complex)
+        grid[index] = vector
+        out = np.einsum("...ij,...j->...i", symbol, np.fft.fftn(grid, axes=dims))
+        return np.fft.ifftn(out, axes=dims)[index]
+    return apply
+
+
+def _solver(t, positions2, axes, n, backend, linear_rtol, max_iterations, logs):
+    if backend == "dense":
+        kernel = _dyadic(t, positions2, axes, n)
+        def direct(contrast, rhs, labels):
+            system = np.eye(len(axes))-kernel*contrast
+            field = np.linalg.solve(system, rhs)
+            return field, float(np.max(abs(system @ field-rhs)))
+        return direct
+    from scipy.sparse.linalg import LinearOperator, gmres
+    apply = _convolution(t, positions2, axes, n)
+    def iterative(contrast, rhs, labels):
+        op = LinearOperator((len(axes),)*2, matvec=lambda x: x-apply(contrast*x), dtype=complex)
+        columns = []
+        residual = 0.
+        for label, b in zip(labels, rhs.reshape(len(axes), -1).T):
+            history = []
+            x, info = gmres(op, b, rtol=linear_rtol, atol=0., maxiter=max_iterations,
+                            restart=32, callback=history.append, callback_type="legacy")
+            diff = op @ x-b
+            rel = float(np.linalg.norm(diff)/(np.linalg.norm(b) or 1.))
+            logs[label] = dict(iterations=len(history), relative_residual=rel,
+                               converged=bool(info == 0 and rel <= linear_rtol))
+            residual = max(residual, float(np.max(abs(diff))))
+            columns.append(x)
+        return np.column_stack(columns).reshape(rhs.shape), residual
+    return iterative
+
+
+def _run(t, h, positions2, axes, chi, incident, cell_edges, loss, n, rays, detector, controls):
+    logs = {}
+    linear = _solver(t, positions2, axes, n, *controls, logs)
+    field, residual = linear(chi, incident, ["joint"])
     moment = chi*field
     # Quarter of each edge dual volume lies inside each adjacent cube.
     absorption = t*h*h*loss*(abs(field[cell_edges])**2).sum(axis=1)/4
@@ -119,24 +173,23 @@ def _run(t, h, positions2, axes, chi, incident, cell_edges, loss, n, rays, detec
                   scattering_nm2=float(scatter), differential_nm2_sr=differential.tolist(),
                   balance_nm2=float(extinction-absorption.sum()-scatter))
     if detector is not None:
-        result["detection"] = _detect(detector, t, h, cell_edges, kernel, chi, incident, field, loss)
+        result["detection"] = _detect(detector, t, h, cell_edges, linear, chi, incident, field, loss)
+    if logs:
+        result["linear_solves"] = logs
     return result, field
 
 
-def _detect(detector, t, h, cell_edges, kernel, chi, incident, joint, loss):
+def _detect(detector, t, h, cell_edges, linear, chi, incident, joint, loss):
     split, contrast, pixels, normal, irradiance = detector
     recv_chi = np.zeros_like(chi)
     np.add.at(recv_chi, cell_edges[split:], contrast[split:, None]/4)
     # Keep the same edge indexing even where contrast is zero. A shared
     # edge can carry contributions from both the object and receiver.
-    identity = np.eye(len(chi))
-    source = identity-kernel*(chi-recv_chi)
-    blank = np.linalg.solve(source, incident)
-    passive = identity-kernel*recv_chi
+    blank, a = linear(chi-recv_chi, incident, ["blank"])
     rhs = np.column_stack((incident, blank))
-    response = np.linalg.solve(passive, rhs)
+    response, b = linear(recv_chi, rhs, ["bare", "one_way"])
     bare, one_way = response.T
-    residual = max(np.max(abs(source @ blank-incident)), np.max(abs(passive @ response-rhs)))
+    residual = max(a, b)
     unit = irradiance*(h*1e-9)**2
     def absorbed(f, sl):
         return unit*t*loss[sl]*(abs(f[cell_edges[sl]])**2).sum(axis=1)/4
@@ -181,24 +234,39 @@ def _unit(v):
 
 
 def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
-          polarization=(1, 0, 0), rays=((0, 0, 1), (0, 0, -1)), nodes=24, rtol=.001, probes=None, receiver=None):
+          polarization=(1, 0, 0), rays=((0, 0, 1), (0, 0, -1)), nodes=24, rtol=.001, probes=None,
+          receiver=None, backend="dense", linear_rtol=1e-10, max_iterations=256):
     """Solve a vacuum-host finite object. Double contour and angular sampling."""
     if np is None:
         return dict(status="missing_dependency", package="numpy")
+    if (backend not in ("dense", "fft") or not 0 < _number(linear_rtol) < 1
+            or type(max_iterations) is not int or not 1 <= max_iterations <= 4096):
+        raise ValueError("invalid backend, linear_rtol or iteration budget")
+    if backend == "fft":
+        try:
+            from inspect import signature
+            from scipy.sparse.linalg import gmres
+            if "rtol" not in signature(gmres).parameters:
+                return dict(status="missing_dependency", package="scipy>=1.12")
+        except ModuleNotFoundError:
+            return dict(status="missing_dependency", package="scipy")
+    controls = (backend, linear_rtol, max_iterations)
+    limit, edges_limit, width = (1728, 6084, 12) if backend == "fft" else (128, 640, 10)
     if (not isinstance(source, str) or not source.strip() or _number(wavelength_nm) <= 0
             or _number(pitch_nm) <= 0 or _number(rtol) <= 0 or type(nodes) is not int
-            or not 8 <= nodes <= 48 or not 1 <= len(cells) <= 128 or not 1 <= len(rays) <= 512):
+            or not 8 <= nodes <= 48 or not 1 <= len(cells) <= limit or not 1 <= len(rays) <= 512):
         raise ValueError("invalid source, dimensions, tolerance or sampling budget")
     detector = None
     if receiver is not None:
-        if set(receiver) != {"cells", "normal", "irradiance_W_m2"}:
+        if (set(receiver)-{"columns"} != {"cells", "normal", "irradiance_W_m2"}
+                or type(receiver.get("columns", False)) is not bool):
             raise ValueError("receiver requires cells, normal and irradiance_W_m2")
         recv = receiver["cells"]
         normal = _unit(receiver["normal"])
         irradiance = _number(receiver["irradiance_W_m2"])
-        if (not recv or len(cells)+len(recv)>128 or np.count_nonzero(normal)!=1
+        if (not recv or len(cells)+len(recv)>limit or np.count_nonzero(normal)!=1
                 or irradiance <= 0):
-            raise ValueError("use axis normal, positive intensity and at most 128 total cells")
+            raise ValueError(f"use axis normal, positive intensity and at most {limit} total cells")
         split = len(cells)
         cells = [*cells, *recv]
     t = 2*np.pi*pitch_nm/wavelength_nm
@@ -225,8 +293,8 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
         incidence.append([edges.setdefault(key, len(edges)) for key in _edges(p)])
     xyz2 = np.array([key[0] for key in edges])
     axes = np.array([key[1] for key in edges])
-    if len(edges) > 640 or np.ptp(xyz2, axis=0).max() > 20:
-        raise ValueError("limit object to 640 edges and ten pitches per axis")
+    if len(edges) > edges_limit or np.ptp(xyz2, axis=0).max() > 2*width:
+        raise ValueError(f"limit object to {edges_limit} edges and {width} pitches per axis")
     if probes is not None:
         if (not 1 <= len(probes) <= 256 or any(
                 len(p) != 3 or any(type(i) is not int or abs(i)>10**6 for i in p)
@@ -243,8 +311,8 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
     q = 2*np.arcsin(t*d/2)
     incident = e[axes]*np.exp(.5j*(xyz2 @ q))
     args = (t, pitch_nm, xyz2, axes, chi, incident, np.array(incidence), np.imag(contrast))
-    coarse, old = _run(*args, nodes, samples, detector)
-    fine, field = _run(*args, 2*nodes, samples, detector)
+    coarse, old = _run(*args, nodes, samples, detector, controls)
+    fine, field = _run(*args, 2*nodes, samples, detector, controls)
     scale = fine["absorption_nm2"]+fine["scattering_nm2"]
     change = max(abs(fine[k]-coarse[k]) for k in ("extinction_nm2","scattering_nm2","absorption_nm2"))
     error = max(abs(fine["balance_nm2"]), change)
@@ -261,23 +329,43 @@ def solve(*, source, wavelength_nm, pitch_nm, cells, direction=(0, 0, 1),
     if receiver is not None:
         before, after = coarse["detection"], fine["detection"]
         unit = irradiance*(pitch_nm*1e-9)**2*len(pixels)
+        if receiver.get("columns"):
+            # All occupied transverse sites, including recessed columns.
+            columns = {}
+            for i, c in enumerate(recv):
+                key = tuple(v for j, v in enumerate(c["ijk"]) if j != axis)
+                columns.setdefault(key, []).append(i)
+            groups = list(columns.values())
+            extra["column_ijk"] = [recv[min(g, key=lambda i: depth[i]*normal[axis])]["ijk"]
+                                   for g in groups]
+            for report in (before, after):
+                for name in ("received_W", "one_way_W"):
+                    watts = report["cell_"+name]
+                    report["column_"+name] = [math.fsum(watts[i] for i in g) for g in groups]
         def power(v):
-            values = [v[k] for k in v if k.endswith("_W") and not k.startswith("cell_")]
+            values = [v[k] for k in v if k.endswith("_W") and not k.startswith(("cell_", "column_"))]
             values.extend(x for k, x in v["blank_plane"].items() if k != "pixel_W")
             return np.concatenate((values, v["cell_received_W"], v["cell_one_way_W"],
-                                   v["blank_plane"]["pixel_W"]))
+                                   v["blank_plane"]["pixel_W"], v.get("column_received_W", []),
+                                   v.get("column_one_way_W", [])))
         drift = float(np.max(abs(power(before)-power(after))))
         score = max(score, drift/unit, after["residual"])
         extra.update(receiver=receiver, pixel_ijk=[cells[i]["ijk"] for i in pixels],
                      power_change_W=drift, area_reference_W=unit)
         cells = cells[:split]
+    converged = True
+    if backend == "fft":
+        converged = all(log["converged"] for run in (coarse, fine)
+                        for log in run["linear_solves"].values())
+        extra.update(backend=backend, linear_rtol=linear_rtol, max_iterations=max_iterations,
+                     linear_converged=converged)
     result = dict(**extra, schema="os-photonics/open3d/1", source=source, wavelength_nm=wavelength_nm,
                   pitch_nm=pitch_nm, cells=cells, direction=direction, polarization=polarization,
                   rays=rays, rtol=rtol, phase_step_rad=q.tolist(), coarse=coarse, fine=fine,
                   max_change=score, grid_refinement_verified=False,
                   edge_xyz_nm=(xyz2*pitch_nm/2).tolist(), edge_axis=axes.tolist(),
                   edge_E=np.stack((field.real, field.imag), axis=-1).tolist(),
-                  status="within_tolerance" if score <= rtol else "unresolved")
+                  status="within_tolerance" if converged and score <= rtol else "unresolved")
     json.dumps(result, allow_nan=False)
     return result
 
