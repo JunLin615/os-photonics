@@ -861,3 +861,22 @@ Clipping, evanescent flux and edge currents remain unresolved.
 掠射和倏逝频点单列场范数占比，不直接转热。用
 `python -I tests/aperture_patches.py` 核对正弦为 0.6 时等切向场
 p、s 通量倍率 1.25 和 0.8，并复核双向无损屏。
+
+### Conductive patches / 导电薄屏
+
+Use sheet_heat.solve with aperture_patches inputs. On selected upstream
+screens replace r,t by sheet with source, kind (synthetic, measured or
+fitted), wavelength_nm, admittance_S as a real/imaginary pair, and
+heat_fraction in [0,1]. At local normal incidence in the same host,
+t=2/(2+ZY), r=t−1, Z=376.730313/n Ω. Each pixel dissipates
+Re(Y)|t(Efront+Eback)|² area/2 using peak fields. Only the declared
+fraction enters heat, a bench point source with rectangle edges after
+convergence. Keep radiation loss_minus_absorbed_W for the optical audit.
+FFT angular flux may disagree with this local constitutive model.
+No heat is assigned to arbitrary masks or the discrepancy.
+
+局部法向、同介质、标量面导纳模型。逐片标明来源、种类、波长、复面导纳
+（西门子）及就地热化率。双侧相干相加后算焦耳耗散，收敛后按行优先输出
+各像元中心米坐标、边矢量和瓦数。未转热部分及角谱收支差单列。运行
+python -BI tests/sheet_heat.py 验证合成匹配电阻膜单侧半吸收、同相全吸收、
+反相抵消及纯电抗零吸热。
