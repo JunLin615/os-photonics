@@ -201,7 +201,8 @@ function operator(sites,m,k,N,sphere,moments,uniform,linear) {
       return E.map(z=>scale(z,k**3));
     });
   }
-  return {apply,green_change:error,distinct_pairs:cache.size,consistency,gradient};
+  return {apply,green_change:error,distinct_pairs:cache.size,consistency,gradient,
+    probe:(point)=>({blocks:sites.map(site=>block(point,site)),change:error})};
 }
 
 // Far powers directly from angular radiation, independent of the pair
@@ -285,6 +286,44 @@ function jonesVector(p) {
   const n=Math.hypot(...p.flat());
   if (!positive(n)) throw Error("zero or nonfinite polarization");
   return p.map(z=>z.map(t=>t/n));
+}
+
+// External fields only. Keep probe quadrature diagnostics independent of
+// the source solve so that adding a readout cannot invalidate the heat map.
+function focusedNear(input,moments,active,k,m,jones,tol) {
+  const points=input.near_nm;
+  if(!input.glass_pupil||input.sphere||!Array.isArray(points)||!points.length||points.length>256)
+    throw Error("near_nm requires 1..256 host probes and a focused cube grid");
+  const pupil=require("./glasspupil.cjs").focus(input,jones,k,m);
+  const rows=points.map(point=>{
+    if(!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite)||point[2]<0)
+      throw Error("provide finite [x,y,z] probes on the host side");
+    const {blocks,change}=active.probe(point);
+    const direct=array(3,zero),reflected=array(3,zero);
+    let nearest_nm=Infinity;
+    moments.forEach(({center_nm,moment_nm3:p},j)=>{
+      const d=point.map((x,a)=>x-center_nm[a]);
+      if(Math.max(...d.map(Math.abs))<=input.pitch_nm/2)
+        throw Error("near probe touches an occupied cube");
+      const r=Math.hypot(...d),u=d.map(x=>x/r),t=k*r;
+      nearest_nm=Math.min(nearest_nm,r);
+      const f=scale(phase(t),1/r**3);
+      const radial=p.reduce((v,z,b)=>add(v,scale(z,u[b])),zero());
+      for(let a=0;a<3;a++) {
+        const g=add(mul([t*t-1,t],p[a]),scale(mul([3-t*t,-3*t],radial),u[a]));
+        direct[a]=add(direct[a],mul(f,g));
+        for(let b=0;b<3;b++)
+          reflected[a]=add(reflected[a],scale(mul(blocks[j][3*a+b],p[b]),k**3));
+      }
+    });
+    const empty=pupil.drive(point);
+    const total=empty.map((z,i)=>add(z,add(direct[i],reflected[i])));
+    return {point_nm:point,nearest_nm,empty,direct,reflected,total,green_change:change};
+  });
+  const {radial_change,azimuth_change}=pupil.diagnostics;
+  const error=Math.max(radial_change,azimuth_change,...rows.map(r=>r.green_change));
+  return {status:error>tol?"quadrature_unresolved":"computed",rows,radial_change,azimuth_change,
+    reference_W_m2:input.heat.irradiance_W_m2};
 }
 
 function solve(input,cache) {
@@ -437,7 +476,9 @@ function solve(input,cache) {
   }
   if(focus&&collection?.receive) beam.receive=totalPort(collection);
   if(focus&&collections) beam.receivers=collections.map(totalPort);
-  return {status,...(beam?{beam}:{}),jones,illumination:focus?.diagnostics??illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
+  const near=input.near_nm===undefined?undefined:beam?.status==="computed"?
+    focusedNear(input,moments,active,k,m,jones,quadrature_rtol):{status:"source_unresolved"};
+  return {status,...(near?{near}:{}),...(beam?{beam}:{}),jones,illumination:focus?.diagnostics??illumination,history,work_nm2,absorption_nm2,...fine,balance_error_nm2,
     diagnostics:{...result.diagnostics,sphere_feedback,consistency:active.consistency,gradient:active.gradient,
       grid_refinement_verified:false,azimuth_error_nm2,polar_increment_nm2,green_change,distinct_pairs,angular_change,balance,
       feedback_rtol:tol,feedback_threshold:threshold,quadrature_rtol,panels:2*N,azimuth_nodes:2*M},
