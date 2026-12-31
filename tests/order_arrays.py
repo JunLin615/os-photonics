@@ -44,3 +44,11 @@ job["errors"] = dict(source="dark box",kind="synthetic",positive_A=1e-21,negativ
 job["holdouts"] = [dict(holdout,observed_A=float(p-m))]
 bounded = order_process.arrays(report,**job)["designs"]["glass"]
 assert bounded["system"]=="pass" and bounded["current"]==bounded["status"]=="unresolved"
+for line in job["errors"]["lines"]:
+    line["R"][0]["collection"] = [.3,.5]
+    line["T"][0]["collection"] = [.2,.15]
+varying = order_process.arrays(report,**job)["designs"]["glass"]
+assert varying["system"]=="unresolved" and varying["optical"]=="pass"
+offsets = varying["scenarios"]["etched"]["readout"]["offsets_A"]["readings"]["difference_A"]
+assert offsets["joint"]==offsets["collection"] and offsets["gain"]==[0,0]
+assert offsets["collection"][0]<0<offsets["collection"][1]

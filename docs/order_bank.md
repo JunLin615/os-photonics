@@ -534,3 +534,25 @@ both intervals. These ranges exclude quadrature, optical and sampling errors.
 [−1.997, −0.748] × 10⁻¹⁹ A（约数），见 tests/order_band.py。
 过载或验收跨界为未决。tests/order_arrays.py 检查加入暗流误差后系统窗口
 仍通过，独立电流留出改为未决。未含收集率、光学离散与积分误差。
+
+### Passive collection errors / 双端收集率误差
+
+Each cell in the errors input to calibrate or arrays can also give
+`collection=[da,db]`, absolute nonnegative radii on the positive and negative
+fractions. The default is [0,0]. Intersect the box with a,b ≥ 0 and a+b ≤ 1.
+The largest feasible a is attained at the smallest b and vice versa.
+This bounds a−b even across zero. The largest sum is capped at one.
+For each quantity multiply each extremum by the extremizing shared gain,
+then add across independent cells, wavelengths and dark currents.
+
+At each truncation, offsets_A gives signed [lower,upper] shifts from nominal
+when varying gain alone, collection alone, both jointly, or dark alone.
+Use joint plus dark for the total shift. The four quantities have marginal
+intervals and need not reach their endpoints together. Optical fields remain fixed.
+
+可选的逐格双端收集率半宽与非负、总和不超过一的条件取交集，差分允许变号。
+每格两端共用响应，跨格跨波长独立。offsets_A 分列只变响应、只变收集率、
+两者联合、暗流相对标称的偏移，总范围采用联合与暗流两项。
+tests/order_band.py 独立枚举 1296 组顶点并计暗流，合成玻璃差分范围
+约 [−6.429, 3.114] × 10⁻¹⁹ A。tests/order_arrays.py 中光功率留出仍通过，
+制造场景电流窗口转未决。缺真实标定，不涵盖光学误差。

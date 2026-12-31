@@ -419,8 +419,20 @@ def band(table, *, lines, positive, negative, tolerance_A, tolerance_V_m, tolera
     return dict(record,status=status,readings=fine,coarse=coarse,harmonic_change=changes,overload=flags)
 
 
+def _coefficients(row,error):
+    """Ranges of a, b, a-b and a+b over the passive collection polygon."""
+    a,b = row["collection"]
+    da,db = map(_real,error.get("collection",[0,0]))
+    if min(da,db)<0:
+        raise ValueError("collection errors must be nonnegative radii")
+    x,y = max(0,a-da),max(0,b-db)
+    # Each largest feasible coordinate occurs at the other coordinate's minimum.
+    u,v = min(a+da,1-y),min(b+db,1-x)
+    return zip((a,b,a-b,a+b),(x,y,x-v,x+y),(u,v,u-y,min(1,u+v)))
+
+
 def calibrate(readout, *, source, kind, positive_A, negative_A, lines):
-    """Propagate independent absolute gain and dark error boxes on a saved band solve."""
+    """Propagate gain, passive collection and dark errors on a saved band solve."""
     if (not isinstance(source,str) or not source.strip()
             or kind not in ("synthetic","measured","fitted") or "bounds" in readout
             or len(lines)!=len(readout["lines"])):
@@ -432,11 +444,12 @@ def calibrate(readout, *, source, kind, positive_A, negative_A, lines):
         if not 0<=_real(radius)<=contact["dark_A"]:
             raise ValueError("dark current interval crosses zero or invalid radius")
     keys = ("positive_A","negative_A","difference_A","sum_A")
-    bounds = {}
+    bounds, contributions = {}, {}
     states = []
     for level,field in (("readings","cell_absorbed_W"),("coarse","coarse_cell_absorbed_W")):
         total = positive_A+negative_A
-        terms = [[positive_A,negative_A,total,total]]
+        dark = [positive_A,negative_A,total,total]
+        terms = {name:[[] for _ in keys] for name in ("gain","collection","joint")}
         for errors,line in zip(lines,readout["lines"]):
             calibration = line["calibration"]
             if errors["wavelength_nm"]!=calibration["wavelength_nm"]:
@@ -449,18 +462,28 @@ def calibrate(readout, *, source, kind, positive_A, negative_A, lines):
                     radius = _real(error["A_per_absorbed_W"])
                     if error["center_nm"]!=row["center_nm"] or not 0<=radius<=row["A_per_absorbed_W"]:
                         raise ValueError("register cell and keep responsivity nonnegative")
-                    a,b = row["collection"]
-                    terms.append([w*radius*f for f in (a,b,abs(a-b),a+b)])
+                    gain = row["A_per_absorbed_W"]
+                    for i,(nominal,low,high) in enumerate(_coefficients(row,error)):
+                        # Shared gain. Negative difference flips the extremizing endpoint.
+                        g = radius*abs(nominal)
+                        lo,hi = gain*(low-nominal),gain*(high-nominal)
+                        terms["gain"][i].append((-w*g,w*g))
+                        terms["collection"][i].append((w*lo,w*hi))
+                        terms["joint"][i].append((w*(lo-radius*abs(low)),w*(hi+radius*abs(high))))
         intervals = bounds[level] = {}
-        for key,column in zip(keys,zip(*terms)):
-            value,radius = readout[level][key],math.fsum(column)
-            intervals[key] = [value-radius,value+radius]
+        offsets = contributions[level] = {}
+        for i,key in enumerate(keys):
+            sources = offsets[key] = dict(dark=[-dark[i],dark[i]])
+            for name,rows in terms.items():
+                sources[name] = [math.fsum(col) for col in zip(*rows[i])]
+            intervals[key] = [math.fsum((readout[level][key],d,j))
+                              for d,j in zip(sources["dark"],sources["joint"])]
         def exceeds(i):
             return any(intervals[key][i]>contact["limit_A"] for key,contact in zip(keys,contacts))
         states.append("overload" if exceeds(0) else "unresolved" if exceeds(1) else "within_tolerance")
     status = states[0] if states[0]==states[1] and readout["status"]!="unresolved" else "unresolved"
     errors = dict(source=source,kind=kind,positive_A=positive_A,negative_A=negative_A,lines=lines)
-    return dict(readout,status=status,bounds=bounds,errors=errors)
+    return dict(readout,status=status,bounds=bounds,offsets_A=contributions,errors=errors)
 
 
 def _prepare(np,table,wavelength_nm,beams,side,tolerance_V_m,tolerance_A_m,include_incident,
