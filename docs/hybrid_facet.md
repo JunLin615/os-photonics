@@ -1204,8 +1204,9 @@ with OS Physics 3b4f004. Synthetic moving relief and right feed /
 
 Use the same relief_snap_nm setting with several consecutive both-sector
 layers, one core thermal law per original layer. Use identical sampled
-shape, padding, quadrature, core footprint and mask, orientation and
-cladding throughout. The core indices, extinction and lengths may differ.
+shape, padding, quadrature, lattice footprint, orientation and background
+cladding throughout. Each layer may have its own nonempty core_mask,
+core index, extinction and length.
 For saved bench motion call hybrid_solid.relief_stack with layers, solid,
 result, tolerance_m and snap_nm. Each layer must remain a connected axial
 span in the sampled representation.
@@ -1222,7 +1223,7 @@ whole slab. Convergence checks all internal joints and both outer faces.
 Transverse motion and photoelasticity remain excluded in this mode.
 
 多段沿用单段配置，每段提供一条芯区温变律。双偏振，形状采样、补边、
-积分阶数、芯区几何、掩膜、方向和包层需一致，芯区复折射率与段长可不同。
+积分阶数、网格几何、方向和背景包层需一致，非空掩膜、芯区复折射率与段长可不同。
 各段取整后轴向须连通。共面两侧逐柱高度必须吻合，联合划分所有端面，
 跨接面的薄片用 column_index 表示多种材料。joints_nm 顺序记录内部高度，
 column_sections 每行按 x 最快给出含补边的原段编号，−1 表示包层。按
@@ -1377,3 +1378,32 @@ returned.column_K 含填充且 x 快变，每柱需有正映射体积。外部�
 细分。save_traces 在热态保留模态场以便端口对齐。
 Run `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_temperature.py`
 with Physics 51155b9 for a synthetic two-material host and heat balance.
+
+
+### Changing core patterns at a moving joint / 共面处改变芯区掩膜
+
+Set core_mask independently per layer on the same lattice. The partition
+uses both end heights of each occupied column. When a core becomes
+cladding or vice versa, both materials use exactly the same snapped
+column centre height. The union of core spans must still have no empty
+axial interval. Use relief_sweep and transverse for separate temperatures,
+and supply clad laws for host feedback. The strain projection tagged
+geometry=relief_stack reports mask averages as diagnostics only. Different
+masks can average the same face differently. Use relief.joints_nm for the
+geometry. The independent flat-face project path still requires matched
+mean offsets.
+
+同一网格上可逐段指定不同的 core_mask。每根有效芯柱两端均参与分段。
+芯区变成包层或反向切换时共用同一取整柱心高度。所有芯柱轴向范围合并后
+仍须连续。配合 relief_sweep、transverse 和包层材料律逐柱反馈。标记
+geometry=relief_stack 的应变结果中，各掩膜面均值仅作诊断，真实分段看
+relief.joints_nm。独立平面投影 project 仍要求相邻面均位移相容。
+
+Run / 运行 `OPENBLAS_NUM_THREADS=1 python -BI tests/guide_joint_temperature.py`
+with OS Physics 51155b9 for synthetic swapped host columns, slab ownership,
+photoelastic sources, index and heat checks / 合成包层换位、逐薄片归属、
+光弹来源、折射率与热平衡核对。
+
+`python -BI tests/guide_joint_masks.py` uses an affine tilt to check the
+197.5–202.5 nm mixed slab and the reversed-tilt gap without OS Physics.
+无需 OS Physics 的仿射倾斜对照还检查了混合薄片和反向倾斜的轴向空隙。
