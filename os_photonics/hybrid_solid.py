@@ -1,0 +1,110 @@
+"""Read linear tetrahedral bench solids into constrained guide sections."""
+from itertools import combinations
+import math
+
+from .hybrid_mechanics import _array, np, solve
+
+
+def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0.):
+    """Volume mean strain and boundary triangle mean offsets on conforming core boxes."""
+    if np is None:
+        return dict(status="missing_dependency",package="numpy")
+    layers = band["parameters"]["layers"]
+    if (any(o.get("kind")!="solid" or o.get("frame")!="bench" for o in (solid,result))
+            or solid.get("order",1)!=1 or strain_kind not in ("total","elastic")
+            or len(groups)!=len(layers) or len(laws)!=len(layers)
+            or not math.isfinite(zero_shear_below) or zero_shear_below<0
+            or not math.isfinite(tolerance_m) or tolerance_m<0):
+        raise ValueError("require matching linear bench solid, sections, strain kind and registration tolerance")
+    n = len(solid["nodes_m"])
+    points = _array(solid["nodes_m"],(n,3))
+    motion = _array(result["displacement_m"],(n,3))
+    if not np.allclose(points+motion,_array(result["deformed_m"],(n,3)),rtol=1e-13,atol=tolerance_m):
+        raise ValueError("solid result does not match nodes")
+    cells = solid["tetrahedra"]
+    stress = _array(result["stress_Pa"],(len(cells),6))
+    delta = _array(solid.get("delta_K",[0]*n),(n,))
+    records,fields = [],[]
+    used = set()
+    z = prior = 0.
+    for layer,ids,law in zip(layers,groups,laws):
+        if not ids or set(law)!={"source","samples"}:
+            raise ValueError("supply solid cell indices and unstrained coefficient table per section")
+        g = layer["guide"]
+        angle = g.get("angle_rad",0)
+        c,s = math.cos(angle),math.sin(angle)
+        axes = np.array([[c,-s,0],[s,c,0],[0,0,1]])
+        spans = np.array([*g["core_nm"],layer["length_nm"]])*1e-9
+        if 2*tolerance_m>=min(spans):
+            raise ValueError("tolerance cannot distinguish opposite faces")
+        center = np.array([*g.get("center_nm",[0,0]),0])*1e-9
+        center[2] = z+spans[2]/2
+        z += spans[2]
+        local = (points-center) @ axes
+        faces = {}
+        volume = 0.
+        average = np.zeros((3,3))
+        thermal = 0.
+        sigma = np.zeros(6)
+        for index in ids:
+            if type(index) is not int or not 0<=index<len(cells) or index in used:
+                raise ValueError("unique tetrahedron indices required")
+            used.add(index)
+            cell = cells[index]
+            if np.any(abs(local[cell])>spans/2+tolerance_m):
+                raise ValueError("tetrahedron outside core")
+            x = points[cell]
+            u = motion[cell]
+            dx = x[1:]-x[0]
+            grad = np.linalg.solve(dx,u[1:]-u[0])
+            v = abs(np.linalg.det(dx))/6
+            volume += v
+            average += v*(grad+grad.T)/2
+            sigma += v*stress[index]
+            material = solid["materials"][solid["material_ids"][index]]
+            thermal += v*material.get("alpha_per_K",0)*delta[cell].mean()
+            for face in combinations(sorted(cell),3):
+                faces[face] = faces.get(face,0)+1
+        areas = np.zeros((3,2))
+        offsets = np.zeros_like(areas)
+        for face,count in faces.items():
+            if count==2:
+                continue
+            ids3 = list(face)
+            side = np.argwhere(np.all(abs(local[ids3,:,None]-spans[:,None]*np.array([-.5,.5]))<=tolerance_m,axis=0))
+            if count!=1 or len(side)!=1:
+                raise ValueError("unregistered or internal boundary triangle")
+            axis,end = side[0]
+            a,b,d = points[ids3]
+            area = np.linalg.norm(np.cross(b-a,d-a))/2
+            areas[axis,end] += area
+            offsets[axis,end] += area*(motion[ids3].mean(axis=0) @ axes[:,axis])
+        expected = spans.prod()
+        if (not np.isclose(volume,expected,rtol=1e-8,atol=0)
+                or not np.allclose(areas,expected/spans[:,None],rtol=1e-8,atol=0)):
+            raise ValueError("incomplete reference box volume or face area")
+        offsets /= areas
+        if abs(offsets[2,0]-prior)>tolerance_m:
+            raise ValueError("incompatible axial displacement")
+        raw = offsets.tolist()
+        offsets[2,0] = prior
+        prior = offsets[2,1]
+        total = average/volume
+        elastic = total-np.eye(3)*(thermal/volume)
+        active = (total if strain_kind=="total" else elastic).copy()
+        active[(abs(active)<zero_shear_below) & ~np.eye(3,dtype=bool)] = 0
+        records.append(dict(face_m=offsets.tolist(),photoelastic=dict(law,strain=active.tolist())))
+        fields.append(dict(volume_m3=float(volume),face_m=raw,total=total.tolist(),elastic=elastic.tolist(),
+                           stress_Pa=(sigma/volume).tolist(),free_thermal_strain=float(thermal/volume)))
+    return dict(sections=records,fields=fields,strain_kind=strain_kind,tolerance_m=tolerance_m,
+                zero_shear_below=zero_shear_below)
+
+
+def return_band(**request):
+    """Read a saved Physics solve without importing Physics."""
+    projection = project(**request)
+    if "sections" not in projection:
+        return projection
+    report = solve(band=request["band"],sections=projection["sections"])
+    report["solid_projection"] = projection
+    return report

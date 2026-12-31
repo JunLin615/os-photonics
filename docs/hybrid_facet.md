@@ -423,3 +423,26 @@ thermal table includes free expansion). Avoid double counting thermal motion.
 仅处理横向耦合和独立 zz，损耗修正保持原值。输出分列几何总伸长、光学应变、
 介电张量和多频端口，接收与热源须用新参考面。受约束的物理场由调用方提供，
 未解弹性方程或局部翘曲，温变材料与位移需避免重复计入自由膨胀。
+
+### Saved tetrahedral mechanics / 四面体物理场
+
+Run `python -I examples/guide_solid.py` with OS Physics 2ff79c8 and NumPy.
+For saved linear solid inputs and results, hybrid_solid.project needs only
+NumPy. Supply groups of zero-based tetrahedron indices covering each entire
+core box in the undeformed bench frame. Use conforming, non-overlapping
+meshes. Boundary triangles integrate the mean displacement on each face.
+Check registration with tolerance_m, total volume and all six face areas.
+An inlet or shared z mismatch within tolerance is snapped to the preceding
+face. Inspect raw face_m before use. Stress order in Pa is xx yy zz xy yz zx.
+Choose total strain or elastic strain (subtract isotropic alpha times nodal
+mean temperature change before volume averaging). Optional zero_shear_below
+sets a caller-selected absolute strain threshold on shear only for the
+optical projection. Raw strains remain available. Keep the solid inputs,
+results and residuals with the report. Use hybrid_solid.return_band for
+the optical response. This one-way return does not solve thermal equilibrium.
+
+合成横向约束、入口轴向固定、出口无牵引，均匀升温 20 K。六个线性四面体，
+核对横向应力 −37.333 MPa、轴向伸长 1/3 nm 和双频热源。按段列出覆盖整个
+矩形芯区的四面体编号，网格需共形且无重叠。按边界三角形求各面平均位移，
+按体积求总应变或扣除自由热膨胀的弹性应变。示例显式忽略低于 1e−16 的剪应变
+以消除约 1.7e−20 的求解噪声，保留原场。仅单向回读，未求热平衡。
