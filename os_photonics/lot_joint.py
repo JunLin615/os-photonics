@@ -66,25 +66,57 @@ def _key(row):
     return row["wavelength_nm"], row["angle_deg"], row["polarization"]
 
 
-def _calibration(shapes, drift_A, references):
+def _mix(values, shapes):
+    if (not isinstance(values, dict) or values.keys() != shapes.keys()
+            or any(type(v) not in (int, float) or not isfinite(v) or v < 0 for v in values.values())
+            or not any(values.values())):
+        raise ValueError("supply nonnegative relative weights for all shapes")
+    scale = sum(map(Q, values.values()))
+    return {k: Q(v)/scale for k, v in values.items()}
+
+
+def _calibration(shapes, drift_A, references, *, mixtures=None, endpoint_groups=None):
     # z = weight * row response has linear bounds even when the row is uncertain.
     weights = {name: "w"+str(i) for i, name in enumerate(shapes)}
     total = {k: 1 for k in weights.values()}
     dark = {"dark": 1}
-    edges = [(total, 1, False), (_sum((-1, total)), -1, False),
-             (dark, drift_A[1], False), ({"dark": -1}, -Q(drift_A[0]), False)]
+    edges = [(dark, drift_A[1], False), ({"dark": -1}, -Q(drift_A[0]), False)]
+    if mixtures is None:
+        edges[:0] = [(total, 1, False), (_sum((-1, total)), -1, False)]
     original, values, labels = set(), {}, {}
+    # Prescribed mixtures keep the joint problem linear. Each e is the
+    # fractional position inside a response interval, shared across exposures.
+    errors = {}
     for name, files in shapes.items():
         w = weights[name]
-        edges.append(({w: -1}, 0, False))
+        if mixtures is None:
+            edges.append(({w: -1}, 0, False))
         for band, spec in files.items():
             table = _read(spec)
             digest = table["raw_sha256"]
+            if mixtures is not None and not any(m[name] for m in mixtures.values()):
+                original.add(digest)
+                continue
             original.add(digest)
             for row in table["rows"]:
                 key = _key(row)
                 q = row["responsivity_A_per_W"]
                 lo, hi = map(Q, q if isinstance(q, list) else [q, q])
+                if mixtures is not None:
+                    identity = (name, spec["instrument"], spec["dark_A"], digest, row["line"])
+                    if lo != hi:
+                        token = identity[1:] if endpoint_groups is None else (
+                            endpoint_groups[name], spec["instrument"], spec["dark_A"], key)
+                        e = errors.setdefault(token, "e"+str(len(errors)))
+                        edges.extend([({e: 1}, 1, False), ({e: -1}, 0, False)])
+                        labels[identity] = (e, lo, hi)
+                    for unit, mix in mixtures.items():
+                        if mix[name]:
+                            term = {"one": mix[name]*lo}
+                            if lo != hi:
+                                term[e] = mix[name]*(hi-lo)
+                            values.setdefault((unit, band, key), []).append(term)
+                    continue
                 if lo == hi:
                     term = {w: lo}
                 else:
@@ -95,6 +127,12 @@ def _calibration(shapes, drift_A, references):
                 values.setdefault((band, key), []).append(term)
     curves = {key: _sum(*[(1, t) for t in terms]) for key, terms in values.items()
               if len(terms) == len(shapes)}
+    if mixtures is not None:
+        edges.extend([({"one": 1}, 1, False), ({"one": -1}, -1, False)])
+        curves = {unit: {} for unit in mixtures}
+        for (unit, band, key), terms in values.items():
+            if len(terms) == sum(v > 0 for v in mixtures[unit].values()):
+                curves[unit][band, key] = _sum(*[(1, t) for t in terms])
     evidence = dict(inputs={}, gaps=[], matches=[])
     if references is not None:
         files = shapes["baseline"]
@@ -109,7 +147,7 @@ def _calibration(shapes, drift_A, references):
             evidence["inputs"][band] = dict(source=spec["source"], raw_sha256=table["raw_sha256"])
             evidence["gaps"].extend(dict(band=band, **r) for r in table["rejected"])
             for r in table["rows"]:
-                q = curves.get((band, _key(r)))
+                q = (curves if mixtures is None else curves[None]).get((band, _key(r)))
                 if q is None:
                     evidence["gaps"].append(dict(band=band, reason="missing_endpoint", **r))
                     continue
@@ -134,7 +172,7 @@ def _candidate(check, product, settings, curves):
             grades.append("fail")
             continue
         rays = [r for r in meter["samples"] if r["output_W"]]
-        if meter["missing_W"] or any((band["id"], _key(r)) not in curves for r in rays):
+        if band["uncovered_W"] or any((band["id"], _key(r)) not in curves for r in rays):
             grades.append("unresolved")
             continue
         signal = _sum(*[(Q(r["output_W"]), curves[band["id"], _key(r)]) for r in rays])
@@ -173,7 +211,8 @@ def _regions(tests, domain, point, grades=()):
     yield from _regions(tests[1:], domain, point, grades+(grade,))
 
 
-def assess(report, protocol, shapes, *, source, drift_A, references=None):
+def assess(report, protocol, shapes, *, source, drift_A, references=None,
+           unit_weights=None, reference_weights=None, endpoint_groups=None):
     files = shapes["baseline"]
     settings = {b["id"]: b.get("detector", {}) for b in protocol["receiver"]["bands"]
                 if "detector" in b or b["id"] in files}
@@ -182,7 +221,22 @@ def assess(report, protocol, shapes, *, source, drift_A, references=None):
             or drift_A[0] > drift_A[1] or settings.keys() != files.keys()
             or any(Q(f["dark_A"])+Q(drift_A[0]) < 0 for f in files.values())):
         raise ValueError("identify calibration files and a valid dark drift interval in A")
-    domain, curves, evidence, weights, labels = _calibration(shapes, drift_A, references)
+    mixtures = None
+    if unit_weights is not None:
+        if (not isinstance(unit_weights, dict) or unit_weights.keys() != {u["id"] for u in report["units"]}
+                or (references is None) != (reference_weights is None)):
+            raise ValueError("give mixtures for the roster and for any independent reference")
+        mixtures = {u: _mix(v, shapes) for u, v in unit_weights.items()}
+        if references is not None:
+            mixtures[None] = _mix(reference_weights, shapes)
+    elif reference_weights is not None or endpoint_groups is not None:
+        raise ValueError("reference_weights and endpoint_groups require unit_weights")
+    if endpoint_groups is not None and (not isinstance(endpoint_groups, dict)
+            or endpoint_groups.keys() != shapes.keys()
+            or not all(isinstance(v, str) and v.strip() for v in endpoint_groups.values())):
+        raise ValueError("name one endpoint group per shape")
+    domain, curves, evidence, weights, labels = _calibration(
+        shapes, drift_A, references, mixtures=mixtures, endpoint_groups=endpoint_groups)
     point = _point(domain)
     info = dict(source=source, drift_A=drift_A, shared_rows=True, regions=0)
     report["continuous"] = info
@@ -198,6 +252,16 @@ def assess(report, protocol, shapes, *, source, drift_A, references=None):
         return report
 
     def describe(p):
+        if mixtures is not None:
+            def at(mix):
+                return dict(weights={k: str(v) for k, v in mix.items()}, weighted_rows=[
+                    dict(shape=name, instrument=meter, dark_A=dark, raw_sha256=digest, line=line,
+                         weighted_A_per_W=str(mix[name]*(lo+p[e]*(hi-lo))))
+                    for (name,meter,dark,digest,line),(e,lo,hi) in labels.items() if mix[name]])
+            out = dict(drift_A=str(p["dark"]), units={u: at(m) for u,m in mixtures.items() if u is not None})
+            if None in mixtures:
+                out["reference"] = at(mixtures[None])
+            return out
         return dict(weights={name: str(p[w]) for name,w in weights.items()}, drift_A=str(p["dark"]),
                     weighted_rows=[dict(shape=name, instrument=meter, dark_A=dark, raw_sha256=digest,
                                         line=line, weighted_A_per_W=str(p[z]))
@@ -211,7 +275,8 @@ def assess(report, protocol, shapes, *, source, drift_A, references=None):
             tests.append((0, []))
         else:
             for check, product in zip(case["checks"], case["batch"]["result"]["products"]):
-                grade, edges = _candidate(check, product, settings, curves)
+                grade, edges = _candidate(check, product, settings,
+                                          curves if mixtures is None else curves[unit["id"]])
                 tests.append((min(0, grade) if unit.get("missing_holdouts") else grade, edges))
         spans.append(slice(start, len(tests)))
     outcomes = [set() for _ in units]

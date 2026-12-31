@@ -278,12 +278,17 @@ def solve(*, verification=None, **arguments):
 
 
 def supplement(saved, *, spectra=None, exposure_files=None, thickness=None, verification=None,
-               blend_references=None):
+               blend_references=None, reference_weights=None):
     """Return a new study request. Never overwrite an acquisition or the old study."""
     request = deepcopy(saved["input"])
     if request.get("utility") != "coating_manifest":
         raise ValueError("expected a coating_manifest study")
     job = request["arguments"]
+    if reference_weights is not None:
+        if (not blend_references or "unit_weights" not in job.get("continuous", {})
+                or "reference_weights" in job["continuous"]):
+            raise ValueError("supply the reference mixture once with new references")
+        job["continuous"]["reference_weights"] = reference_weights
     if blend_references is not None:
         if "continuous" not in job or not isinstance(blend_references, dict) or not blend_references:
             raise ValueError("add reference files to a continuous calibration")

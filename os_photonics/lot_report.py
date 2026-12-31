@@ -26,22 +26,29 @@ def _operating(args, result):
     for endpoint, count in zip(("minimum_at", "maximum_at"), result["pass_count"]):
         point = info[endpoint]
         drift = Q(point["drift_A"])
-        z = {(r["shape"], r["instrument"], r["dark_A"], r["raw_sha256"], r["line"]):
-             Q(r["weighted_A_per_W"]) for r in point["weighted_rows"]}
-        curves = {}
-        for (shape, band), table in tables.items():
-            spec = files[shape][band]
-            for r in table["rows"]:
-                q = r["responsivity_A_per_W"]
-                lo, hi = q if isinstance(q, list) else (q, q)
-                if lo == hi:
-                    term = Q(point["weights"][shape])*Q(lo)
-                else:
-                    term = z[shape, spec["instrument"], spec["dark_A"], table["raw_sha256"], r["line"]]
-                key = (band, r["wavelength_nm"], r["angle_deg"], r["polarization"])
-                curves.setdefault(key, []).append(term)
-        response = {key: sum(values) for key, values in curves.items() if len(values) == len(files)}
         for unit in result["shapes"]["baseline"]["units"]:
+            if "units" in info[endpoint]:
+                point = info[endpoint]["units"][unit["id"]]
+                required = sum(Q(v) > 0 for v in point["weights"].values())
+            else:
+                required = len(files)
+            z = {(r["shape"], r["instrument"], r["dark_A"], r["raw_sha256"], r["line"]):
+                 Q(r["weighted_A_per_W"]) for r in point["weighted_rows"]}
+            curves = {}
+            for (shape, band), table in tables.items():
+                if "units" in info[endpoint] and not Q(point["weights"][shape]):
+                    continue
+                spec = files[shape][band]
+                for r in table["rows"]:
+                    q = r["responsivity_A_per_W"]
+                    lo, hi = q if isinstance(q, list) else (q, q)
+                    if lo == hi:
+                        term = Q(point["weights"][shape])*Q(lo)
+                    else:
+                        term = z[shape, spec["instrument"], spec["dark_A"], table["raw_sha256"], r["line"]]
+                    key = (band, r["wavelength_nm"], r["angle_deg"], r["polarization"])
+                    curves.setdefault(key, []).append(term)
+            response = {key: sum(values) for key, values in curves.items() if len(values) == required}
             case = unit.get("report")
             if not case or not case["checks"] or unit["reason"] == "repeated_unit_spectrum":
                 continue

@@ -592,3 +592,37 @@ observed in A. Output currents are rounded after rational comparisons.
 也取极值。detector_status 只检查信号限值、饱和和已有曝光。另查 units
 中的待补记录和完整判据。缺响应时预测留空，残差为预测减观测（安培）。
 比较后才舍入显示。安装后用 tests/lot_operating.py 核对。
+
+### Per-unit mixtures and common curve errors / 逐件谱形与跨曲线共同端点
+
+```python
+job["continuous"] = dict(source="synthetic", shared_rows=True, drift_A=[0,0],
+    unit_weights=dict(A=dict(baseline=1,alt=0), B=dict(baseline=0,alt=1)),
+    endpoint_groups=dict(baseline="meter",alt="meter"))
+```
+
+For a two-part manifest with baseline and alt calibration files, give
+nonnegative relative weights for every shape and every part, including
+pending ones. Each vector is normalized separately and fixed across bands.
+Only positive weights require coverage. For independent references include
+reference_weights in continuous or with the first supplement's blend_references.
+The original free common simplex remains available by omitting unit_weights.
+
+By default identical raw rows (instrument, dark, digest and line) share a
+response across shapes in this mode. To specify correlations explicitly,
+name an endpoint group per shape. Within a group, equal meter, dark and
+spectral/angular/polarization coordinates share the same fractional
+position e in [0,1] inside their respective A/W intervals. This asserts
+a common error mechanism, including between distinct files. Choose it only
+with supporting calibration evidence. It preserves the actual interval
+widths. It imposes no correlation between wavelengths. A single dark
+shift applies to the lot. Use lot_report's operating view for each
+attained endpoint. Run `python -I tests/lot_endpoints.py` after installation.
+
+逐件给定谱形相对权重，逐件归一化，每个波段沿用该件权重，零权重不要求覆盖。
+独立参考曝光另给权重，首次追加参考时可同时指定。此模式默认跨曲线复用
+同仪器、暗底、文件摘要和行号相同的响应。若改为逐曲线显式分组，同组、同仪器、
+同暗底、同波长角度偏振的标定区间共用分位位置 e，即低端 + e × 区间宽度，
+不同波长仍独立。仅在有标定依据时使用，不能凭此推断误差分布。合成两件例
+独立时合格数 [0,2]，共用后 [0,1]，加入等权参考曝光后 [1,1]。可导出
+极值点逐件电流，未涉及实测或自由逐件权重拟合。
