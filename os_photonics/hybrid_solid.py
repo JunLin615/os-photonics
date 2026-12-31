@@ -123,21 +123,21 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, tr
     first = layers[0]
     nx,ny,_ = first["shape"]
     px,py = first.get("padding",[0,0])
-    mask = np.asarray(first.get("core_mask",np.ones((ny,nx),bool)))
+    masks = []
     profiles = []
     z = 0.
     for layer in layers:
         if (layer["shape"]!=first["shape"] or layer.get("padding",[0,0])!=[px,py]
                 or layer.get("nodes",6)!=first.get("nodes",6)
                 or layer.get("k_clad",0)!=first.get("k_clad",0)
-                or not np.array_equal(layer.get("core_mask",np.ones((ny,nx),bool)),mask)
                 or {k:v for k,v in layer["guide"].items() if k!="n_core"} !=
                    {k:v for k,v in first["guide"].items() if k!="n_core"}):
-            raise ValueError("use identical guide lattice, mask, cladding and quadrature")
+            raise ValueError("use identical guide lattice, cladding and quadrature")
         profile = relief(layer=layer,solid=solid,result=result,tolerance_m=tolerance_m,
                          origin_nm=z,snap_nm=snap_nm)
         if profiles and profiles[-1]["exit_nm"]!=profile["entrance_nm"]:
             raise ValueError("guide faces do not share a joint")
+        masks.append(np.asarray(layer.get("core_mask",np.ones((ny,nx),bool))))
         profiles.append(profile)
         z += layer["length_nm"]
 
@@ -146,10 +146,12 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, tr
         return n if isinstance(n,dict) else [n,layer.get("k_"+region,0)]
 
     heights = np.asarray([profiles[0]["entrance_nm"]]+[p["exit_nm"] for p in profiles])
-    edges = np.unique(heights[:,mask])
+    # Only a column's own endpoints can delimit its material.
+    edges = np.unique(np.concatenate([heights[j:j+2,mask].ravel()
+                                      for j,mask in enumerate(masks)]))
     if track_clad:
         # Sample the extended lattice at the same pitch, including padded cells.
-        full = np.pad(mask,((py,py),(px,px)))
+        full = [np.pad(mask,((py,py),(px,px))) for mask in masks]
         spans = np.asarray(first["guide"]["core_nm"])/[nx,ny]*[nx+2*px,ny+2*py]
         expanded = []
         z = 0.
@@ -162,14 +164,17 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, tr
                                    origin_nm=z,snap_nm=snap_nm))
             z += layer["length_nm"]
         outer = np.asarray([expanded[0]["entrance_nm"]]+[p["exit_nm"] for p in expanded])
-        cuts = outer[:,~full]
+        # Keep the exact same snapped heights on a core/host transition.
+        outer[:,py:py+ny,px:px+nx] = heights
+        cuts = np.concatenate([outer[j:j+2,~mask].ravel()
+                               for j,mask in enumerate(full)])
         edges = np.union1d(edges,cuts[(cuts>edges[0]) & (cuts<edges[-1])])
         cladding = []
     sections,owners = [],[]
     for a,b in zip(edges,edges[1:]):
         ids = np.full((ny,nx),-1)
         for j,(lo,hi) in enumerate(zip(heights,heights[1:])):
-            ids[mask & (lo<=a) & (hi>=b)] = j
+            ids[masks[j] & (lo<=a) & (hi>=b)] = j
         active = ids>=0
         if not active.any():
             raise ValueError("unoccupied slab between guide faces")
@@ -180,9 +185,9 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, tr
             slab["column_index"] = [index(layers[k],"core") if k>=0 else index(first,"clad")
                                     for k in padded]
         if track_clad:
-            host = np.full(full.shape,-1)
+            host = np.full(full[0].shape,-1)
             for j,(lo,hi) in enumerate(zip(outer,outer[1:])):
-                host[~full & (lo<=a) & (hi>=b)] = j
+                host[~full[j] & (lo<=a) & (hi>=b)] = j
             cladding.append(host.ravel().tolist())
         owners.append(padded)
         sections.append(slab)
@@ -203,6 +208,13 @@ def relief_stack(*, layers, solid, result, tolerance_m, snap_nm, sweep=False, tr
 
 def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero_shear_below=0., clip=False, spin=False, warp=False):
     """Volume mean strain and boundary triangle mean offsets on rectangular cores."""
+    return _project(band=band, solid=solid, result=result, groups=groups, laws=laws,
+                    tolerance_m=tolerance_m, strain_kind=strain_kind, zero_shear_below=zero_shear_below,
+                    clip=clip, spin=spin, warp=warp, flat_faces=True)
+
+
+def _project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, flat_faces,
+             zero_shear_below=0., clip=False, spin=False, warp=False):
     if np is None:
         return dict(status="missing_dependency",package="numpy")
     layers = band["parameters"]["layers"]
@@ -368,11 +380,12 @@ def project(*, band, solid, result, groups, laws, tolerance_m, strain_kind, zero
                     or not np.allclose(areas,expected/spans[:,None],rtol=1e-8,atol=0)):
                 raise ValueError("incomplete reference box volume or face area")
             offsets /= areas
-        if abs(offsets[2,0]-prior)>tolerance_m:
-            raise ValueError("incompatible axial displacement")
         raw = offsets.tolist()
-        offsets[2,0] = prior
-        prior = offsets[2,1]
+        if flat_faces:
+            if abs(offsets[2,0]-prior)>tolerance_m:
+                raise ValueError("incompatible axial displacement")
+            offsets[2,0] = prior
+            prior = offsets[2,1]
         total = average/volume
         elastic = total-np.eye(3)*(thermal/volume)
         active = (total if strain_kind=="total" else elastic).copy()
@@ -431,8 +444,11 @@ def _joint_laws(params,profile,body,result,projection):
         active.append(ids)
         # project uses column_index presence to request local column strains.
         layer["column_index"] = [None]*((nx+2*px)*(ny+2*py))
-    evidence = project(band=dict(parameters=original),solid=body,result=result,
-                       clip=True,**projection)
+    # Joint geometry already uses the same sampled face on each side.
+    # Averages over two different subsets of that face need not coincide.
+    evidence = _project(band=dict(parameters=original),solid=body,result=result,
+                        clip=True,flat_faces=False,**projection)
+    evidence["geometry"] = "relief_stack"
     laws,hosts = [],[]
     for row,ids,layer in zip(evidence["sections"],active,original["layers"]):
         law = dict(row["photoelastic"])

@@ -22,25 +22,48 @@ settings["materials"] = [dict(settings["materials"][0],clad=dict(settings["mater
 settings["thermal"]["faces"] = {"x-":dict(temperature_K=300),"x+":dict(temperature_K=315)}
 settings["target"].update(shape=[2,2,4],origin_m=[-150e-9,-150e-9,0],spacing_m=[150e-9,150e-9,130e-9])
 case["physics_source"] = "os-physics 51155b9"
-out = hybrid_loop.solve(**case)
-assert out["status"]=="converged",out["status"]
-report = out["returned"]["report"]
-profile = report["relief"]
-assert report["samples"][0]["aligned_H"]
-temps = out["returned"]["column_K"]
-print(temps,profile["planes_nm"])
-assert abs(temps[0][0]-temps[0][1])>1
-assert np.allclose(out["returned"]["clad_mean_K"],[t[1] for t in temps])
-layers = report["tables"][0]["parameters"]["layers"]
-for slab,cores,hosts in zip(layers,profile["column_sections"],profile["clad_sections"]):
-    for j,(core,host) in enumerate(zip(cores,hosts)):
-        region = "core" if core>=0 else "clad"
-        owner = max(core,host)
-        n = layer["guide"]["n_"+region]
-        if owner>=0:
-            law = settings["materials"][owner]
-            if host>=0:
-                law = law["clad"]
-            n += law["dn_dK"]*(temps[owner][j]-law["reference_K"])
-        assert abs(slab["column_index"][j][0]-n)<1e-12
-assert abs(out["history"][-1]["heat_W"]-out["history"][-1]["environment_W"])<1e-14
+for alternate in (False,True):
+    if alternate:
+        band["parameters"]["layers"][1]["core_mask"] = [[False,True],[True,True]]
+    out = hybrid_loop.solve(**case)
+    assert out["status"]=="converged",out["status"]
+    report = out["returned"]["report"]
+    profile = report["relief"]
+    assert report["samples"][0]["aligned_H"]
+    temps = out["returned"]["column_K"]
+    print(temps,profile["planes_nm"])
+    assert abs(temps[0][0]-temps[0][1])>1
+    assert np.allclose(out["returned"]["clad_mean_K"],[temps[0][1],temps[1][0 if alternate else 1]])
+    layers = report["tables"][0]["parameters"]["layers"]
+    for slab,cores,hosts in zip(layers,profile["column_sections"],profile["clad_sections"]):
+        for j,(core,host) in enumerate(zip(cores,hosts)):
+            region = "core" if core>=0 else "clad"
+            owner = max(core,host)
+            n = layer["guide"]["n_"+region]
+            if owner>=0:
+                law = settings["materials"][owner]
+                if host>=0:
+                    law = law["clad"]
+                n += law["dn_dK"]*(temps[owner][j]-law["reference_K"])
+            assert abs(slab["column_index"][j][0]-n)<1e-12
+    assert abs(out["history"][-1]["heat_W"]-out["history"][-1]["environment_W"])<1e-14
+    if alternate:
+        # Check material identity from original masks and independent z cuts.
+        cuts = np.array([profile["entrance_nm"], *profile["joints_nm"], profile["exit_nm"]]).reshape(3,4)
+        masks = np.array([[True,False,True,True],[False,True,True,True]])
+        for i,(a,b) in enumerate(zip(profile["planes_nm"],profile["planes_nm"][1:])):
+            mid = (a+b)/2
+            for j in range(4):
+                owner = np.flatnonzero((cuts[:-1,j]<mid)&(cuts[1:,j]>mid))
+                core,host = -1,-1
+                if len(owner):
+                    k = int(owner[0])
+                    if masks[k,j]:
+                        core = k
+                    else:
+                        host = k
+                assert profile["column_sections"][i][j]==core
+                assert profile["clad_sections"][i][j]==host
+        evidence = report["samples"][0]["materials"]
+        observed = {(r["column"],r["sample"]["source"]) for r in evidence if r["field"]=="clad_photoelastic"}
+        assert observed == {(1,"host 0"),(0,"host 1")}
