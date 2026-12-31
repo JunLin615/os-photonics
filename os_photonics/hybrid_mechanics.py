@@ -108,7 +108,7 @@ def solve(*, band, sections):
     exit_m = 0.
     fields = []
     for i,(layer,record) in enumerate(zip(layers,sections)):
-        if set(record)-{"spin_rad","column_strain"}!={"face_m","photoelastic"} or "photoelastic" in layer:
+        if set(record)-{"spin_rad","column_strain","vertices_nm"}!={"face_m","photoelastic"} or "photoelastic" in layer:
             raise ValueError("supply face_m and photoelastic once")
         face = _array(record["face_m"],(3,2))
         if face[2,0]!=exit_m:
@@ -126,6 +126,8 @@ def solve(*, band, sections):
             raise ValueError("nonpositive deformed section")
         layer.update(guide=dict(guide,center_nm=center.tolist(),core_nm=moved[:2].tolist()),
                      length_nm=float(moved[2]),photoelastic=deepcopy(record["photoelastic"]))
+        if "vertices_nm" in record:
+            layer["vertices_nm"] = deepcopy(record["vertices_nm"])
         if "column_strain" in record:
             if "column_index" not in layer:
                 raise ValueError("column_strain requires column_index")

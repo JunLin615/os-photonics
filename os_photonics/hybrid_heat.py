@@ -4,7 +4,7 @@ from .open_facet import np, _pair_complex
 
 
 def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
-    from .hybrid_facet import _basis, _rectangle, _inside
+    from .hybrid_facet import _basis, _rectangle, _inside, _quad
     nx,ny,nz = layer["shape"]
     guide = layer["guide"]
     widths = [*guide["core_nm"],layer["length_nm"]]
@@ -31,7 +31,12 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                       for i in range(count)])
     angle = guide.get("angle_rad",0)
     rectangles = {}
-    if angle:
+    mesh = layer.get("vertices_nm")
+    if mesh is not None:
+        for iy in range(ny+2*py):
+            for ix in range(nx+2*px):
+                rectangles[ix,iy] = _quad(n,mesh,ix,iy,scale)
+    elif angle:
         c,s = math.cos(angle), math.sin(angle)
         for iy in range(ny+2*py):
             for ix in range(nx+2*px):
@@ -75,7 +80,7 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                         tensor = layer["column_epsilon"][index]
                         if tensor is not None:
                             eps += tensor[2][2]-value.real**2
-                if angle:
+                if rectangles:
                     xx = yy = zz = rectangles[ix,iy]
                 elif full:
                     xx = yy = zz = np.kron(x,y)
@@ -100,7 +105,7 @@ def _section(layer, scale, k, n, sector, modes, start, reverse, offset):
                 if clad.imag:
                     tail -= integral(clad) if inside or "column_index" in layer else gram
                 cells.append([list(map(_pair_complex,row)) for row in gram])
-    return dict(angle_rad=angle,shape=[nx+2*px,ny+2*py,nz],origin_nm=origin,spacing_nm=pitch,absorption=cells,
+    return dict(**({"vertices_nm":mesh} if mesh is not None else {}),angle_rad=angle,shape=[nx+2*px,ny+2*py,nz],origin_nm=origin,spacing_nm=pitch,absorption=cells,
                 regions=regions,outside=[list(map(_pair_complex,row)) for row in tail],k_clad=layer.get("k_clad",0))
 
 
@@ -125,6 +130,9 @@ def grid(trial, incident_sqrt_W, *, index, heat_fraction):
                 generation_W_m3=[x/volume for x in heat])
     if data.get("angle_rad"):
         grid.update(frame="rotated_section",angle_rad=data["angle_rad"])
+    if "vertices_nm" in data:
+        from .port_receiver import _warp_grid
+        _warp_grid(grid,data,heat)
     regions = data.get("regions", ["core"]*len(loss))
     by_region = {r:math.fsum(x for x,t in zip(loss,regions) if t==r) for r in ("core","clad")}
     outside = 0.
@@ -165,8 +173,9 @@ def band(*, report, index, heat_fraction, **receiver):
             raise ValueError("cannot add mismatched thermal grids")
         heat = [math.fsum(values) for values in zip(*(g["heat_W"] for g in pieces))]
         volume = math.prod(layout["spacing_m"])
+        volumes = layout.get("cell_volume_m3",[volume]*len(heat))
         total = dict(regions=pieces[0]["regions"],heat_W=heat,
-                     grid=dict(layout,generation_W_m3=[x/volume for x in heat]),
+                     grid=dict(layout,generation_W_m3=[x/v for x,v in zip(heat,volumes)]),
                      outside_W=math.fsum(p["outside_W"] for p in pieces),
                      flux_loss_W=math.fsum(p["flux_loss_W"] for p in pieces),
                      quadrature_delta_W=math.fsum(p["quadrature_delta_W"] for p in pieces))
@@ -188,7 +197,10 @@ def _clip(poly, axis, bound, sign):
 def _rotated(section,target,z,columns):
     """Clip each transverse footprint against candidate target rectangles."""
     src = section["grid"]
-    c,s = math.cos(src["angle_rad"]),math.sin(src["angle_rad"])
+    c,s = math.cos(src.get("angle_rad",0)),math.sin(src.get("angle_rad",0))
+    mesh = src.get("vertices_m")
+    if mesh is not None:
+        mesh = np.asarray(mesh)-target["origin_m"][:2]
     dx,dy,dz = src["spacing_m"]
     hx,hy,hz = target["spacing_m"]
     x0,y0,_ = [a-b for a,b in zip(src["origin_m"],target["origin_m"])]
@@ -206,6 +218,10 @@ def _rotated(section,target,z,columns):
                 columns.append([])
             corners = [(x0+x*c-y*s,y0+x*s+y*c) for x,y in
                        ((i*dx,j*dy),((i+1)*dx,j*dy),((i+1)*dx,(j+1)*dy),(i*dx,(j+1)*dy))]
+            footprint = dx*dy
+            if mesh is not None:
+                corners = mesh[[j,j,j+1,j+1],[i,i+1,i+1,i]].tolist()
+                footprint = src["cell_volume_m3"][j*nx+i]/dz
             xs,ys = zip(*corners)
             total = 0.
             power = z @ watts[:,j,i]
@@ -220,10 +236,10 @@ def _rotated(section,target,z,columns):
                     area = abs(math.fsum((x-u)*(b-v)-(y-v)*(a-u)
                                for (x,y),(a,b) in zip(poly,poly[1:])))/2
                     if columns is not None and area>0:
-                        columns[-1].extend([[int((k*ty+row)*tx+col),float(depth[k]*area/(dx*dy))]
+                        columns[-1].extend([[int((k*ty+row)*tx+col),float(depth[k]*area/footprint)]
                                             for k in np.flatnonzero(depth)])
-                    total += area/(dx*dy)
-                    heat[:,row,col] += power*(area/(dx*dy))
+                    total += area/footprint
+                    heat[:,row,col] += power*(area/footprint)
                     volume[:,row,col] += material*(area*dz/(hx*hy*hz))
             if abs(total-1)>1e-10:
                 complete = False
@@ -234,7 +250,7 @@ def _map(section, target, columns=None):
     source = section["grid"]
     fractions = []
     complete = True
-    rotated = source["frame"]=="rotated_section"
+    rotated = source["frame"] in ("rotated_section","warped_section")
     for i in ([2] if rotated else range(3)):
         width = source["spacing_m"][i]
         a = source["origin_m"][i] + width*np.arange(source["shape"][i]+1)
